@@ -1,25 +1,26 @@
-use transport::dto::{BitLockerProtectorDto, BitLockerVolumeStatusDto};
+use domain::bitlocker::{BitLockerProtector, BitLockerVolumeStatus};
 use volume_bitlocker::{MetadataFingerprint, ProtectorKind, VolumeIdentity};
 
 pub(crate) fn build_status(
-    data_source_id: &str,
+    binding: domain::structure::SourceBinding,
     partition_index: u32,
     identity: &VolumeIdentity,
     metadata_copy_count: usize,
     unlocked: bool,
     stored_key_available: bool,
     plaintext_filesystem: Option<String>,
-) -> BitLockerVolumeStatusDto {
+) -> BitLockerVolumeStatus {
     let metadata = &identity.metadata;
     let inventory = metadata.protector_inventory();
     let protectors = metadata
         .protector_codes()
         .into_iter()
         .zip(inventory.protectors().iter().copied())
-        .map(|(code, kind)| protector_dto(code, kind))
+        .map(|(code, kind)| protector(code, kind))
         .collect::<Vec<_>>();
-    BitLockerVolumeStatusDto {
-        data_source_id: data_source_id.to_string(),
+    BitLockerVolumeStatus {
+        data_source_id: binding.capture().source.source_id.clone(),
+        binding,
         partition_index,
         unlocked,
         encryption_method: metadata.encryption_method.label().to_string(),
@@ -44,15 +45,17 @@ pub(crate) fn build_status(
 pub(crate) fn matching_identity<'a>(
     identities: &'a [VolumeIdentity],
     fingerprint: &MetadataFingerprint,
-) -> &'a VolumeIdentity {
+) -> Result<&'a VolumeIdentity, super::BitLockerServiceError> {
     identities
         .iter()
         .find(|identity| MetadataFingerprint::from_metadata(&identity.metadata) == *fingerprint)
-        .unwrap_or(&identities[0])
+        .ok_or_else(|| super::BitLockerServiceError::EvidenceBinding(std::io::Error::other(
+            "BitLocker metadata identity changed",
+        )))
 }
 
-fn protector_dto(code: u16, kind: ProtectorKind) -> BitLockerProtectorDto {
-    BitLockerProtectorDto {
+fn protector(code: u16, kind: ProtectorKind) -> BitLockerProtector {
+    BitLockerProtector {
         code,
         kind: protector_kind_name(kind).to_string(),
         label: kind.label().to_string(),

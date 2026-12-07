@@ -214,6 +214,29 @@ fn invalidation_rejects_a_session_built_with_an_old_scope_token() {
 }
 
 #[test]
+fn preview_refresh_rejects_the_original_open_token_and_accepts_a_new_open() {
+    let registry = PreviewRuntimeRegistry::default();
+    let case_id = CaseId(format!("case-refresh-{}", uuid::Uuid::new_v4()));
+    let source_id = DataSourceId("source".into());
+    let read_lease =
+        source_kernel::source_runtime::lease::SourceReadLease::acquire(&case_id.0, &source_id.0);
+    let original = registry.begin_session(&case_id, &source_id).unwrap();
+    registry.refresh_source(&case_id.0, &source_id.0).unwrap();
+    read_lease.validate().unwrap();
+    assert!(registry
+        .insert_session(&original, routed_session(&case_id.0, &source_id.0, "file"))
+        .is_err());
+    assert_eq!(registry.stats().unwrap().session_count, 0);
+    drop(original);
+    let current = registry.begin_session(&case_id, &source_id).unwrap();
+    let handle = registry
+        .insert_session(&current, routed_session(&case_id.0, &source_id.0, "file"))
+        .unwrap();
+    assert!(registry.get_session(&case_id.0, &handle).is_ok());
+    read_lease.validate().unwrap();
+}
+
+#[test]
 fn retired_scope_waits_for_in_flight_reads_and_blocks_new_sessions() {
     let registry = std::sync::Arc::new(PreviewRuntimeRegistry::default());
     let handle = insert_routed_session(&registry, "case-a", "source-a", "file-a");

@@ -1,13 +1,16 @@
 use app_services::case_service;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, State};
-use transport::{commands::DeleteCaseRequest, CommandError};
+use tauri::{
+    ipc::{Request, Response},
+    AppHandle, State,
+};
+use transport::{proto::meow::cases::v1 as wire, CommandError};
 
 use super::drain::ACTIVE_CASE_DRAIN_TIMEOUT;
 use crate::{
     commands::case_commands::{
         close::drain_active_case_jobs,
-        recent::{read_recent_cases, save_recent_cases},
+        recent_store::{read_recent_cases, save_recent_cases},
         transition::{
             active_case_identity, clear_active_case_if_matches, same_path, ActiveCaseIdentity,
         },
@@ -16,16 +19,27 @@ use crate::{
     state::AppState,
 };
 
-#[tauri::command]
-pub async fn delete_case(
+#[tauri::command(async)]
+pub fn delete_case(
     state: State<'_, AppState>,
     app: AppHandle,
-    request: DeleteCaseRequest,
-) -> Result<String, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
-    let app_state = state.inner().clone();
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = super::super::super::protobuf::decode::<wire::DeleteCaseRequest>(&request)
+        .and_then(|input| transport::cases::case_root(input.case_root));
+    let state = state.inner().clone();
+    async move {
+        let result = match input {
+            Ok(root) => execute(state, app, root).await,
+            Err(error) => Err(error),
+        };
+        Response::new(transport::cases::delete_response(result))
+    }
+}
+
+async fn execute(app_state: AppState, app: AppHandle, root: PathBuf) -> Result<(), CommandError> {
     let _lifecycle = app_state.case_transition().await?;
-    let root = PathBuf::from(&request.case_root);
+    let mut recent = read_recent_cases()?;
     let active =
         active_case_identity(&app_state)?.filter(|active| same_path(&active.case_root, &root));
     if let Some(active) = &active {
@@ -62,16 +76,10 @@ pub async fn delete_case(
     .await
     .map_err(CommandError::from_join_error)??;
 
-    let mut recent = read_recent_cases().unwrap_or_else(|error| {
-        tracing::warn!("Failed to read recent cases, starting fresh: {}", error);
-        Vec::new()
-    });
-    recent.retain(|item| {
-        item.case_root != request.case_root && !same_path(Path::new(&item.case_root), &root)
-    });
+    recent.retain(|item| !same_path(Path::new(&item.case_root), &root));
     save_recent_cases(&recent)?;
 
-    Ok("Case deleted".to_string())
+    Ok(())
 }
 
 fn release_active_case_for_deletion(

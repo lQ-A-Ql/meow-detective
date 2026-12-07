@@ -8,6 +8,10 @@ use source_kernel::source_db;
 use std::path::Path;
 use timeline_service::{TimelineQuery, TimelineServiceError};
 
+#[path = "support/query_identity.rs"]
+mod query_identity;
+#[path = "support/query_identity_change.rs"]
+mod query_identity_change;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
@@ -25,6 +29,7 @@ fn register_source(conn: &Connection, root: &Path, case: &CaseId, id: &str) -> C
     DataSourceRepo::new(conn)
         .insert_with_storage(case, &source, &storage)
         .unwrap();
+    query_identity::register(conn, case, &source.id).unwrap();
     let database = source_db::open_source_db(root, &source.id).unwrap();
     DataSourceRepo::new(&database)
         .upsert_source_local_metadata(case, &source)
@@ -45,6 +50,89 @@ fn event(id: String) -> domain::TimelineEvent {
         confidence: Some(1.0),
         source_attribution: None,
         attrs: Default::default(),
+    }
+}
+
+#[test]
+fn timeline_cursor_rejects_changed_source_revision_and_equal_revision_generation_replacement() {
+    for replace_generation in [false, true] {
+        let workspace = tempfile::tempdir().unwrap();
+        let case = case_service::create_case(workspace.path(), "timeline-reference", None).unwrap();
+        case.with_conn(|connection| {
+            let source = domain::DataSourceId("source".into());
+            let database = register_source(connection, &case.case_root, &case.meta.id, &source.0);
+            TimelineRepo::new(&database).insert_batch_with_case(
+                &[event("first".into()), event("second".into())],
+                &case.meta.id.0,
+            )?;
+            publish_source(&database, &source.0);
+            let before = timeline_service::query_timeline_for_case(
+                connection,
+                &case.case_root,
+                &case.meta.id,
+                0,
+                1,
+            )
+            .unwrap();
+            let count = TimelineRepo::new(&database).count()?;
+            if replace_generation {
+                query_identity_change::clone_generation(
+                    &database,
+                    &source,
+                    "source.fjall.build.replacement",
+                )?;
+            } else {
+                query_identity_change::advance(connection, &case.meta.id, &source)?;
+            }
+            assert_eq!(TimelineRepo::new(&database).count()?, count);
+            let mut request = TimelineQuery::unfiltered(0, 1);
+            request.cursor = before.next_cursor.as_deref();
+            let error = timeline_service::query_timeline_filtered_for_case(
+                connection,
+                &case.case_root,
+                &case.meta.id,
+                request,
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("generation changed"));
+            let after = timeline_service::query_timeline_for_case(
+                connection,
+                &case.case_root,
+                &case.meta.id,
+                0,
+                1,
+            )
+            .unwrap();
+            assert_eq!(before.total, after.total);
+            assert_eq!(before.items[0].id, after.items[0].id);
+            assert_ne!(before.items[0].evidence_ref, after.items[0].evidence_ref);
+            let stale = timeline_service::get_timeline_event_by_id_for_case(
+                connection,
+                &case.case_root,
+                &case.meta.id,
+                before.items[0].evidence_ref.as_ref().unwrap(),
+            )
+            .unwrap_err();
+            assert_eq!(
+                transport::CommandError::from_typed_service_error(stale).code,
+                "EVIDENCE_BINDING_CHANGED"
+            );
+            let current = timeline_service::get_timeline_event_by_id_for_case(
+                connection,
+                &case.case_root,
+                &case.meta.id,
+                after.items[0].evidence_ref.as_ref().unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(current.evidence_ref, after.items[0].evidence_ref);
+            assert_eq!(
+                before.items[0].origin.as_ref().unwrap().record_revision,
+                after.items[0].origin.as_ref().unwrap().record_revision
+            );
+            Ok(())
+        })
+        .unwrap();
     }
 }
 

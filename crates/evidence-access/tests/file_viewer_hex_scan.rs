@@ -2,6 +2,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use evidence_access::file_service::{scan_chunks, FileServiceError, HexScanProgress};
 
+struct ProgressSnapshot {
+    scanned_bytes: u64,
+    truncated: bool,
+}
+
+impl From<HexScanProgress<'_>> for ProgressSnapshot {
+    fn from(progress: HexScanProgress<'_>) -> Self {
+        Self {
+            scanned_bytes: progress.scanned_bytes,
+            truncated: progress.truncated,
+        }
+    }
+}
+
 fn read_window(
     data: &[u8],
     window: usize,
@@ -33,7 +47,7 @@ fn collect_progress(
     max_matches: usize,
 ) -> (
     evidence_access::file_service::HexScanOutcome,
-    Vec<HexScanProgress>,
+    Vec<ProgressSnapshot>,
 ) {
     let mut progress = Vec::new();
     let outcome = scan_chunks(
@@ -42,7 +56,7 @@ fn collect_progress(
         pattern,
         max_matches,
         &AtomicBool::new(false),
-        &mut |update| progress.push(update),
+        &mut |update| progress.push(ProgressSnapshot::from(update)),
     )
     .expect("scan must succeed");
     (outcome, progress)
@@ -96,7 +110,7 @@ fn handles_files_shorter_than_the_pattern_and_empty_files() {
         b"AB",
         100,
         &AtomicBool::new(false),
-        &mut |update| progress.push(update),
+        &mut |update| progress.push(ProgressSnapshot::from(update)),
     )
     .unwrap();
     assert!(outcome.matches.is_empty());
@@ -127,7 +141,7 @@ fn pre_set_cancel_returns_cancelled_without_reading() {
         b"AB",
         100,
         &cancel,
-        &mut |update| progress.push(update),
+        &mut |update| progress.push(ProgressSnapshot::from(update)),
     )
     .unwrap();
 
@@ -149,7 +163,7 @@ fn cancel_requested_during_scan_stops_at_the_next_chunk() {
         100,
         &cancel,
         &mut |update| {
-            progress.push(update);
+            progress.push(ProgressSnapshot::from(update));
             cancel.store(true, Ordering::Release);
         },
     )
@@ -171,7 +185,7 @@ fn progress_is_monotonic_and_matches_associate_with_reported_offsets() {
         b"89",
         100,
         &AtomicBool::new(false),
-        &mut |update| progress.push(update),
+        &mut |update| progress.push(ProgressSnapshot::from(update)),
     )
     .unwrap();
 
@@ -201,6 +215,31 @@ fn empty_pattern_is_rejected() {
     )
     .unwrap_err();
     assert!(matches!(error, FileServiceError::InvalidInput(_)));
+}
+
+#[test]
+fn progress_borrows_the_match_buffer_returned_in_the_outcome() {
+    let data = b"ABxxABxxAB";
+    let mut last_buffer = std::ptr::null();
+    let mut last_count = 0;
+    let mut last_total = 0;
+    let outcome = scan_chunks(
+        data.len() as u64,
+        read_window(data, 3),
+        b"AB",
+        100,
+        &AtomicBool::new(false),
+        &mut |progress| {
+            last_buffer = progress.matches.as_ptr();
+            last_count = progress.matches.len();
+            last_total = progress.total_bytes;
+        },
+    )
+    .unwrap();
+    assert_eq!(outcome.matches, [0, 4, 8]);
+    assert_eq!(last_buffer, outcome.matches.as_ptr());
+    assert_eq!(last_count, outcome.matches.len());
+    assert_eq!(last_total, data.len() as u64);
 }
 
 #[test]

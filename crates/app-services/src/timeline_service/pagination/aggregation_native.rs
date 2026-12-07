@@ -1,11 +1,11 @@
 use super::ClusterRow;
+use domain::timeline::query::{TimelineAggregated, TimelineCluster, TimelineStripe};
 use persistence_source::fjall::{ScanDirection, TimelineRecordStore};
 use rusqlite::Connection;
 use std::{
     cmp::Ordering,
     collections::{BinaryHeap, HashMap},
 };
-use transport::dto::{TimelineAggregatedDto, TimelineClusterDto, TimelineStripeDto};
 
 use super::TimelineServiceError;
 
@@ -40,7 +40,7 @@ pub(super) fn query(
     conn: &Connection,
     offset: u64,
     limit: u32,
-) -> Result<TimelineAggregatedDto, TimelineServiceError> {
+) -> Result<TimelineAggregated, TimelineServiceError> {
     let source =
         persistence_source::detail::require_source_store(conn).map_err(TimelineServiceError::Db)?;
     let source_id = persistence_source::detail::source_id(conn)?
@@ -179,7 +179,7 @@ fn build_aggregated(
     totals: HashMap<String, u64>,
     offset: u64,
     limit: u32,
-) -> TimelineAggregatedDto {
+) -> TimelineAggregated {
     let rows = clusters
         .into_iter()
         .skip(offset as usize)
@@ -194,7 +194,7 @@ fn build_aggregated(
         .map(|event_type| {
             (
                 event_type.clone(),
-                TimelineStripeDto {
+                TimelineStripe {
                     clusters: Vec::new(),
                     total_events: *totals.get(event_type).unwrap_or(&0),
                 },
@@ -204,12 +204,12 @@ fn build_aggregated(
     for row in rows {
         stripes
             .entry(row.event_type.clone())
-            .or_insert_with(|| TimelineStripeDto {
+            .or_insert_with(|| TimelineStripe {
                 clusters: Vec::new(),
                 total_events: 0,
             })
             .clusters
-            .push(TimelineClusterDto {
+            .push(TimelineCluster {
                 event_type: row.event_type,
                 description: row.description,
                 count: row.count,
@@ -224,14 +224,12 @@ fn build_aggregated(
             });
     }
     for event_type in event_types {
-        stripes
-            .entry(event_type)
-            .or_insert_with(|| TimelineStripeDto {
-                clusters: Vec::new(),
-                total_events: 0,
-            });
+        stripes.entry(event_type).or_insert_with(|| TimelineStripe {
+            clusters: Vec::new(),
+            total_events: 0,
+        });
     }
-    TimelineAggregatedDto {
+    TimelineAggregated {
         stripes_by_type: stripes,
     }
 }

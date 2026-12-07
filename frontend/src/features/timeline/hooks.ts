@@ -10,6 +10,8 @@ import {
 import type { TimelineFacetsRequest } from '@/types/timeline';
 import { timelineQueryKeys } from '@/features/cache-invalidation';
 import { useCurrentCase } from '@/features/case/hooks';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { evidenceReferenceKey } from '@/lib/evidence-reference';
 
 function scopeKey(key: readonly unknown[], caseId: string | undefined) {
   return [key[0], caseId ?? null, ...key.slice(1)];
@@ -19,7 +21,7 @@ export function useTimelineEvents(request?: TimelineRequest) {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: scopeKey(timelineQueryKeys.events(request), currentCase.data?.id),
-    queryFn: () => getTimelineEvents(request),
+    queryFn: () => getTimelineEvents(currentCase.data!.id, request),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
   });
 }
@@ -36,7 +38,7 @@ export function useInfiniteTimelineEvents(
     ],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      getTimelineEvents({
+      getTimelineEvents(currentCase.data!.id, {
         ...request,
         limit: pageSize,
         cursor: pageParam,
@@ -46,12 +48,12 @@ export function useInfiniteTimelineEvents(
   });
 }
 
-export function useTimelineEventById(eventId?: string) {
+export function useTimelineEventById(reference?: EvidenceRef) {
   const currentCase = useCurrentCase();
   return useQuery({
-    queryKey: ['timeline', currentCase.data?.id ?? null, 'event-by-id', eventId ?? null],
-    queryFn: () => getTimelineEventById(eventId!),
-    enabled: currentCase.isSuccess && Boolean(currentCase.data) && Boolean(eventId),
+    queryKey: ['timeline', currentCase.data?.id ?? null, 'event-by-id', evidenceReferenceKey(reference)],
+    queryFn: () => getTimelineEventById(reference!),
+    enabled: currentCase.isSuccess && Boolean(currentCase.data) && Boolean(reference),
     retry: false,
   });
 }
@@ -60,7 +62,7 @@ export function useTimelineFacets(request?: TimelineFacetsRequest) {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: scopeKey(timelineQueryKeys.facets(request), currentCase.data?.id),
-    queryFn: () => getTimelineFacets(request),
+    queryFn: () => getTimelineFacets(currentCase.data!.id, request),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
   });
 }
@@ -71,7 +73,7 @@ export function useTimelineProjectionStatus() {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: scopeKey(PROJECTION_STATUS_KEY, currentCase.data?.id),
-    queryFn: () => getTimelineProjectionStatus(),
+    queryFn: () => getTimelineProjectionStatus(currentCase.data!.id),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
     refetchInterval: (query) => (query.state.data?.state === 'building' ? 3000 : false),
   });
@@ -80,11 +82,17 @@ export function useTimelineProjectionStatus() {
 export function useRebuildTimelineProjection() {
   const currentCase = useCurrentCase();
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (dataSourceId?: string) => rebuildTimelineProjection(dataSourceId),
-    onSuccess: async (status) => {
-      queryClient.setQueryData(scopeKey(PROJECTION_STATUS_KEY, currentCase.data?.id), status);
+  const mutation = useMutation({
+    mutationFn: (input: { caseId: string; dataSourceId?: string }) =>
+      rebuildTimelineProjection(input.caseId, input.dataSourceId),
+    onSuccess: async (status, input) => {
+      queryClient.setQueryData(scopeKey(PROJECTION_STATUS_KEY, input.caseId), status);
       await queryClient.invalidateQueries({ queryKey: timelineQueryKeys.root });
     },
   });
+  return {
+    ...mutation,
+    mutate: (dataSourceId?: string) => mutation.mutate({ caseId: currentCase.data!.id, dataSourceId }),
+    mutateAsync: (dataSourceId?: string) => mutation.mutateAsync({ caseId: currentCase.data!.id, dataSourceId }),
+  };
 }

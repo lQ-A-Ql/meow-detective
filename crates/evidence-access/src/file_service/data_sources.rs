@@ -1,5 +1,6 @@
 use crate::file_service::FileServiceError;
 use crate::source_db::{self, GlobalFileId};
+use domain::{evidence_lineage::EvidenceRef, source_query::RecentObject};
 use domain::{
     DataSourceHashStatus, DataSourceId, DataSourcePlatform, DataSourceProvenanceStatus, EntryType,
     FileEntry,
@@ -8,7 +9,6 @@ use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rusqlite::Connection;
 use std::path::Path;
-use transport::dto::RecentObjectDto;
 
 pub(crate) fn required_data_source_platform(
     storage: &DataSourceStorage,
@@ -55,9 +55,7 @@ pub fn rename_data_source_real(
     Ok(())
 }
 
-pub fn get_recent_objects_real(
-    conn: &Connection,
-) -> Result<Vec<RecentObjectDto>, FileServiceError> {
+pub fn get_recent_objects_real(conn: &Connection) -> Result<Vec<RecentObject>, FileServiceError> {
     let file_repo = FileRepo::new(conn);
     let roots = file_repo.find_root_entries()?;
     let mut recent = Vec::new();
@@ -77,7 +75,7 @@ pub fn get_recent_objects_real(
             .map(|dt| dt.to_rfc3339())
             .unwrap_or_else(|| "-".to_string());
 
-        recent.push(RecentObjectDto {
+        recent.push(RecentObject {
             id: entry.id.0.clone(),
             title: entry.name.clone(),
             detail: if entry.path.is_empty() {
@@ -87,6 +85,7 @@ pub fn get_recent_objects_real(
             },
             time: timestamp,
             kind: "file".to_string(),
+            file_ref: None,
         });
 
         if recent.len() >= 8 {
@@ -101,20 +100,34 @@ pub fn get_recent_objects_for_case(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &domain::CaseId,
-) -> Result<Vec<RecentObjectDto>, FileServiceError> {
+) -> Result<Vec<RecentObject>, FileServiceError> {
     let mut recent = Vec::new();
 
     for (source, _) in source_db::ready_data_sources(case_conn, case_id)? {
+        let revision =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                case_conn,
+            )
+            .current(&case_id.0, &source.id.0)?
+            .0;
+        let scope =
+            crate::source_runtime::content::acquire_catalog_scope(case_conn, case_root, &revision)?;
+        let generation = scope.generation_ref()?;
         let source_conn = source_db::open_ready_source_read_only_by_id(
             case_conn, case_root, case_id, &source.id,
         )?;
         let mut source_recent = get_recent_objects_real(&source_conn.connection)?;
         for item in &mut source_recent {
+            item.file_ref = Some(
+                EvidenceRef::file(generation.clone(), domain::FileEntryId(item.id.clone()))
+                    .map_err(|error| FileServiceError::invalid_input(error.to_string()))?,
+            );
             item.id = GlobalFileId::new(source.id.clone(), domain::FileEntryId(item.id.clone()))
                 .encode()
                 .0;
             item.detail = format!("{} · {}", source.name, item.detail);
         }
+        scope.validate_cached()?;
         recent.extend(source_recent);
     }
 

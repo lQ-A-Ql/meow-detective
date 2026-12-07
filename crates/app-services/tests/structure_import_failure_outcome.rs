@@ -10,6 +10,7 @@ use std::{
 };
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use domain::source_query::DataSourceSummary;
 use domain::{
     structure::{
         MetadataFailure, RunState, StructureBootstrapResult, StructureInputRef,
@@ -37,8 +38,7 @@ use structure_runtime::{
     structure_run_service::{execute_structure_run, StructureRunExecution},
 };
 use transport::dto::{
-    DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
+    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 use fixture::Fixture;
@@ -57,7 +57,7 @@ impl ImportEventSink for CancelAtEnumeration {
     }
 
     fn partition_progress(&self, _: &str, _: &str, _: u32, _: u32, _: u32) {}
-    fn data_source_imported(&self, _: &str, _: &DataSourceSummaryDto, _: &str) {}
+    fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {}
     fn import_phase_progress(&self, _: &ImportPhaseProgressDto) {}
     fn import_partial_result(&self, _: &PartialResultDto) {}
     fn cache_index_status(&self, _: &IndexCacheStatusDto) {}

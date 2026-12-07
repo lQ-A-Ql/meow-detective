@@ -1,4 +1,4 @@
-use domain::{EntryStatus, EvidenceCitation, NodeType, NotebookEntry, NotebookEntryType};
+use domain::{EntryStatus, EvidenceCitation, NotebookEntry, NotebookEntryType};
 
 use super::InvestigationStep;
 
@@ -17,17 +17,6 @@ pub(super) fn entry_status_str(status: &EntryStatus) -> &'static str {
         EntryStatus::Draft => "draft",
         EntryStatus::Reviewed => "reviewed",
         EntryStatus::Final => "final",
-    }
-}
-
-pub(super) fn node_type_str(node_type: &NodeType) -> &'static str {
-    match node_type {
-        NodeType::File => "file",
-        NodeType::Artifact => "artifact",
-        NodeType::TimelineEvent => "timeline_event",
-        NodeType::Entity => "entity",
-        NodeType::Lead => "lead",
-        NodeType::NotebookEntry => "notebook_entry",
     }
 }
 
@@ -52,11 +41,27 @@ pub(super) fn row_to_notebook_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result
 }
 
 pub(super) fn row_to_citation(row: &rusqlite::Row<'_>) -> rusqlite::Result<EvidenceCitation> {
+    let target_json: String = row.get(3)?;
+    let target: domain::notebook::CitationTarget =
+        serde_json::from_str(&target_json).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(3, rusqlite::types::Type::Text, error.into())
+        })?;
+    let expected_kind = match &target {
+        domain::notebook::CitationTarget::Evidence(_) => "evidence",
+        domain::notebook::CitationTarget::Entity(_) => "entity",
+        domain::notebook::CitationTarget::Lead(_) => "lead",
+        domain::notebook::CitationTarget::NotebookEntry(_) => "notebook_entry",
+    };
+    if row.get::<_, String>(2)? != expected_kind {
+        return Err(invalid_text(
+            2,
+            "citation target kind does not match its reference",
+        ));
+    }
     Ok(EvidenceCitation {
         id: row.get(0)?,
         entry_id: row.get(1)?,
-        target_node_type: parse_node_type(&row.get::<_, String>(2)?, 2)?,
-        target_node_id: row.get(3)?,
+        target,
         display_label: row.get(4)?,
         snippet: row.get(5)?,
         cited_at: row.get(6)?,
@@ -94,18 +99,6 @@ fn parse_entry_status(value: &str, column: usize) -> rusqlite::Result<EntryStatu
         "reviewed" => EntryStatus::Reviewed,
         "final" => EntryStatus::Final,
         _ => return Err(invalid_text(column, "unknown notebook entry status")),
-    })
-}
-
-fn parse_node_type(value: &str, column: usize) -> rusqlite::Result<NodeType> {
-    Ok(match value {
-        "file" => NodeType::File,
-        "artifact" => NodeType::Artifact,
-        "timeline_event" => NodeType::TimelineEvent,
-        "entity" => NodeType::Entity,
-        "lead" => NodeType::Lead,
-        "notebook_entry" => NodeType::NotebookEntry,
-        _ => return Err(invalid_text(column, "unknown citation node type")),
     })
 }
 

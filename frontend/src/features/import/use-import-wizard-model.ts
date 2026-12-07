@@ -118,7 +118,7 @@ export function useImportWizardModel({
       return;
     }
     setError('');
-    const request: ImportDataSourceRequest = {
+    const request: Omit<ImportDataSourceRequest, 'caseId'> = {
       sourcePath: trimmedPath,
       platform,
       profile: name.trim() || undefined,

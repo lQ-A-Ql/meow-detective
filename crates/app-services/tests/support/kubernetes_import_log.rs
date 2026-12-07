@@ -1,7 +1,7 @@
+use domain::source_query::DataSourceSummary;
 use import_core::import_pipeline::ImportEventSink;
 use transport::dto::{
-    DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
+    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 pub fn init() {
@@ -44,7 +44,7 @@ impl ImportEventSink for KubernetesImportLogSink {
     ) {
         eprintln!("[k8s-import][partition] job_id={job_id} current={current} completed={completed} total={total} percent={percent}");
     }
-    fn data_source_imported(&self, _: &str, source: &DataSourceSummaryDto, _: &str) {
+    fn data_source_imported(&self, _: &str, source: &DataSourceSummary, _: &str) {
         eprintln!(
             "[k8s-import][source-ready] source_id={} files={:?}",
             source.id, source.file_count

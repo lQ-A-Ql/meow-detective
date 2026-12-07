@@ -1,12 +1,11 @@
 use std::{io::Read, path::Path};
 
-use domain::{CaseId, DataSourceId};
+use domain::bitlocker::{BitLockerVolumeStatus, RecoveryPasswordReconstruction};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use memory_windows::{
     recover_vmks_structurally, resolve_profile_for_image, TargetedKernelSearchLimits,
 };
 use rusqlite::Connection;
-use transport::dto::{BitLockerVolumeStatusDto, RecoveryPasswordReconstructionDto};
 use volume_bitlocker::{
     recover_recovery_password, recovery_password_protectors, unlock_volume_with_recovered_vmk,
     FveMetadata, RecoveredVmk, VerifiedUnlock, VolumeIdentity,
@@ -14,7 +13,7 @@ use volume_bitlocker::{
 
 use super::{
     audit::{self, BitLockerAudit},
-    source::{open_partition_window, open_source_read_only, BitLockerSource},
+    source::{open_partition_window, BitLockerSource},
     use_cases::{complete_verified_unlock, UnlockContext, UnlockMethod},
     BitLockerRuntimeContext, BitLockerServiceError,
 };
@@ -31,33 +30,17 @@ const UPCASE_PREFIX: [u8; 8] = [0, 0, 1, 0, 2, 0, 3, 0];
 #[allow(clippy::too_many_arguments)]
 pub fn unlock_bitlocker_with_memory_image(
     case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    partition_index: u32,
+    source: &BitLockerSource,
     memory_image_path: &Path,
     runtimes: BitLockerRuntimeContext<'_>,
-) -> Result<BitLockerVolumeStatusDto, BitLockerServiceError> {
-    let context = UnlockContext {
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        partition_index,
-        runtimes,
-    };
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    let context = UnlockContext::new(case_conn, source, runtimes);
     let _read_lease = context
         .runtimes
         .preview_runtime
-        .begin_session(case_id, data_source_id)?;
-    let source = open_source_read_only(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        partition_index,
-    )?;
-    let identities = read_identities(&source)?;
+        .begin_session(context.case_id, context.data_source_id)?;
+    source.validate()?;
+    let identities = read_identities(source)?;
     let target = identities
         .first()
         .ok_or(BitLockerServiceError::MemoryKeyNotValidated)?;
@@ -85,7 +68,7 @@ pub fn unlock_bitlocker_with_memory_image(
     // reconstruction: the VMK that wrapped the protector's reverse datum is
     // not necessarily the active, volume-unlocking one.
     let reveal = reconstruct_recovery_password_from_any(&identities, &vmks);
-    let verified = select_verified_unlock(&source, vmks)?;
+    let verified = select_verified_unlock(source, vmks)?;
     audit_reconstruction(
         &context,
         &verified.identity().metadata,
@@ -93,7 +76,7 @@ pub fn unlock_bitlocker_with_memory_image(
     );
     complete_verified_unlock(
         &context,
-        &source,
+        source,
         &identities,
         verified,
         UnlockMethod::MemoryImage,
@@ -129,7 +112,7 @@ fn select_verified_unlock(
 fn reconstruct_recovery_password_from_any(
     identities: &[VolumeIdentity],
     vmks: &[RecoveredVmk],
-) -> RecoveryPasswordReconstructionDto {
+) -> RecoveryPasswordReconstruction {
     for identity in identities {
         for vmk in vmks {
             let reveal = reconstruct_recovery_password(&identity.metadata, vmk);
@@ -140,7 +123,7 @@ fn reconstruct_recovery_password_from_any(
     }
     match (identities.first(), vmks.first()) {
         (Some(identity), Some(vmk)) => reconstruct_recovery_password(&identity.metadata, vmk),
-        _ => RecoveryPasswordReconstructionDto {
+        _ => RecoveryPasswordReconstruction {
             status: "unavailable".to_string(),
             password: None,
             volume_guid: None,
@@ -158,8 +141,8 @@ fn reconstruct_recovery_password_from_any(
 fn reconstruct_recovery_password(
     metadata: &FveMetadata,
     vmk: &RecoveredVmk,
-) -> RecoveryPasswordReconstructionDto {
-    let unavailable = |reason: &str| RecoveryPasswordReconstructionDto {
+) -> RecoveryPasswordReconstruction {
+    let unavailable = |reason: &str| RecoveryPasswordReconstruction {
         status: "unavailable".to_string(),
         password: None,
         volume_guid: None,
@@ -176,7 +159,7 @@ fn reconstruct_recovery_password(
     for protector in protectors {
         if let Ok(recovered) = recover_recovery_password(metadata, protector, vmk) {
             let provenance = recovered.provenance();
-            return RecoveryPasswordReconstructionDto {
+            return RecoveryPasswordReconstruction {
                 status: "recovered".to_string(),
                 password: Some(
                     recovered

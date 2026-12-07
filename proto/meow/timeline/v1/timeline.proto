@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package meow.timeline.v1;
+
+import "meow/common/v1/attributes.proto";
+import "meow/common/v1/error.proto";
+import "meow/common/v1/result.proto";
+import "meow/evidence/v1/reference.proto";
+
+message TimelineEvent {
+  string id = 1;
+  optional string data_source_id = 2;
+  string source_object_id = 3;
+  string event_type = 4;
+  string ts = 5;
+  string title = 6;
+  string description = 7;
+  optional string parser_id = 8;
+  optional string parser_version = 9;
+  optional float confidence = 10;
+  optional string source_attribution = 11;
+  map<string, meow.common.v1.AttributeValue> attrs = 12;
+  meow.evidence.v1.EvidenceRef evidence_ref = 13;
+  meow.common.v1.ResultOrigin origin = 14;
+  meow.evidence.v1.EvidenceRef source_ref = 15;
+}
+
+message TimelinePage {
+  uint64 total = 1;
+  repeated TimelineEvent items = 2;
+  optional string next_cursor = 3;
+}
+
+message GetTimelineEventsRequest {
+  uint64 offset = 1;
+  optional uint32 limit = 2;
+  optional string time_start = 3;
+  optional string time_end = 4;
+  optional string event_type = 5;
+  optional string cursor = 6;
+  string case_id = 7;
+}
+
+message GetTimelineEventByIdRequest {
+  reserved 1;
+  reserved "event_id";
+  meow.evidence.v1.EvidenceRef event_ref = 2;
+}
+
+message GetTimelineEventsResponse {
+  oneof result {
+    TimelinePage value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetTimelineEventByIdResponse {
+  oneof result {
+    TimelineEvent value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

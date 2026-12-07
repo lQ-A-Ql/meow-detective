@@ -4,6 +4,8 @@ import { Tooltip } from '@/app/components/ui/tooltip';
 
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
+import { Badge } from '@/app/components/ui/badge';
+import { evidenceReferenceKey } from '@/lib/evidence-reference';
 import { InspectorPane, InspectorSection, InspectorValue } from '@/components/layout/InspectorPane';
 import { ContextBar } from '@/components/layout/ContextBar';
 import { DenseColumn, DenseDataTable } from '@/components/tables/DenseDataTable';
@@ -99,8 +101,8 @@ export function ArtifactsWorkspace({ model }: ArtifactsWorkspaceProps) {
             <DenseDataTableFrame layout="fill" variant="plain">
               <DenseDataTable<ArtifactRow>
                 rows={model.tableRows}
-                getRowKey={(row) => row.id}
-                selectedRowKey={model.selectedArtifact?.id}
+                getRowKey={(row) => evidenceReferenceKey(row.evidenceRef)}
+                selectedRowKey={evidenceReferenceKey(model.selectedArtifact?.evidenceRef)}
                 onRowClick={model.onArtifactRowClick}
                 emptyTitle={t('artifacts.emptyTitle')}
                 emptyDescription={t('artifacts.emptyDescription')}
@@ -143,6 +145,9 @@ export function ArtifactsWorkspace({ model }: ArtifactsWorkspaceProps) {
             widthClassName="w-80"
           >
             <div className="space-y-5">
+              {model.selectedResultPublication && (
+                <Badge>{t(`resultPublication.${model.selectedResultPublication}`)}</Badge>
+              )}
               <InspectorSection title={t('artifacts.inspector.targetPath')}>
                 <InspectorValue value={String(model.selectedArtifact?.attrs.targetPath ?? '-')} mono strong />
               </InspectorSection>
@@ -174,7 +179,7 @@ export function ArtifactsWorkspace({ model }: ArtifactsWorkspaceProps) {
                       variant="forensicsSurface"
                       size="xs"
                       onClick={() => model.openArtifactSource(model.selectedArtifact)}
-                      disabled={!model.selectedArtifact?.sourceObjectId}
+                      disabled={!model.selectedArtifact?.sourceRef}
                       className="font-light"
                     >
                       <ActionIcon name="list" />
@@ -187,7 +192,7 @@ export function ArtifactsWorkspace({ model }: ArtifactsWorkspaceProps) {
                       variant="forensicsLink"
                       size="xs"
                       onClick={() => model.openArtifactTimeline(model.selectedArtifact)}
-                      disabled={!model.selectedArtifact}
+                      disabled={!model.selectedArtifact?.sourceRef}
                     >
                       <ActionIcon name="history" />
                     </Button>

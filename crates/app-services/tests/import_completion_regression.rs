@@ -5,6 +5,7 @@ use app_services::{
     case_service, import_analysis::ImportAnalysisMode, import_precheck,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
+use domain::source_query::DataSourceSummary;
 use domain::{structure::RunState, DataSourcePlatform};
 use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
 use persistence_sqlite::repositories::{
@@ -23,8 +24,7 @@ use structure_runtime::{
     structure_run_service::{execute_structure_run, StructureRunExecution},
 };
 use transport::dto::{
-    DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
+    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 struct CancelAtFinalization {
@@ -45,7 +45,7 @@ impl ImportEventSink for FailJournalAtFinalization {
             fs::write(&self.journal, b"journal directory is no longer writable").unwrap();
         }
     }
-    fn data_source_imported(&self, _: &str, _: &DataSourceSummaryDto, _: &str) {
+    fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {
         self.ready.fetch_add(1, Ordering::AcqRel);
     }
     fn partition_progress(&self, _: &str, _: &str, _: u32, _: u32, _: u32) {}
@@ -57,7 +57,7 @@ impl ImportEventSink for FailJournalAtFinalization {
 
 impl ImportEventSink for CancelAtFinalization {
     fn job_progress(&self, _: &str, _: u32, _: &str) {}
-    fn data_source_imported(&self, _: &str, _: &DataSourceSummaryDto, _: &str) {
+    fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {
         self.ready.fetch_add(1, Ordering::AcqRel);
     }
     fn partition_progress(&self, _: &str, _: &str, _: u32, _: u32, _: u32) {}

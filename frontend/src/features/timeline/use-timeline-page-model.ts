@@ -2,38 +2,40 @@ import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { useSelectionStore } from '@/stores/selection-store';
 import type { TimelineEvent } from '@/types/models';
+import { useFileNavigationStore } from '@/stores/file-navigation-store';
+import { fileReferenceIdentity } from '@/lib/evidence-reference';
 
 export function useTimelineSelectionModel() {
   const navigate = useNavigate();
   const selectedTimelineId = useSelectionStore((state) => state.selectedTimelineId);
-  const setSelectedTimelineId = useSelectionStore((state) => state.setSelectedTimelineId);
-  const setSelectedFileId = useSelectionStore((state) => state.setSelectedFileId);
-  const setSelectedArtifactId = useSelectionStore((state) => state.setSelectedArtifactId);
+  const selectedTimelineReference = useSelectionStore((state) => state.selectedTimelineReference);
+  const selectTimeline = useSelectionStore((state) => state.selectTimeline);
+  const selectArtifact = useSelectionStore((state) => state.selectArtifact);
 
-  const eventLookupId =
-    selectedTimelineId && !selectedTimelineId.startsWith('artifact:') ? selectedTimelineId : undefined;
+  const eventLookupReference =
+    selectedTimelineReference?.target.case === 'timeline' ? selectedTimelineReference : undefined;
 
   const jumpToSource = useCallback(
     (event?: TimelineEvent) => {
-      if (!event) return;
-
-      const sourceId = event.sourceObjectId;
-      if (sourceId.startsWith('artifact:')) {
-        setSelectedArtifactId(sourceId.replace(/^artifact:/, ''));
+      const reference = event?.sourceRef;
+      if (!reference) return;
+      if (reference.target.case === 'artifact') {
+        selectArtifact(reference);
         navigate('/artifacts');
         return;
       }
 
-      setSelectedFileId(sourceId);
+      useFileNavigationStore.getState().begin(fileReferenceIdentity(reference)[0], reference, 'external');
       navigate('/files');
     },
-    [navigate, setSelectedArtifactId, setSelectedFileId],
+    [navigate, selectArtifact],
   );
 
   return {
-    eventLookupId,
+    eventLookupReference,
     jumpToSource,
     selectedTimelineId,
-    setSelectedTimelineId,
+    selectedTimelineReference,
+    selectTimeline,
   };
 }

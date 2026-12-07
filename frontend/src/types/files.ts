@@ -3,6 +3,8 @@ import type { ExtractFileRequestSchema } from '@/gen/proto/meow/evidence/v1/cata
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import type { FileExtractionProgress as ProtoFileProgress } from '@/gen/proto/meow/events/analysis/v1/analysis_pb';
 import type { TechnicalFile } from '@/gen/proto/meow/preview/ntfs/v1/ntfs_pb';
+import type { ImportDataSourceRequestSchema } from '@/gen/proto/meow/imports/v1/imports_pb';
+import type { StartSearchRequestSchema, SearchFileRequestSchema } from '@/gen/proto/meow/preview/hex/v1/hex_pb';
 
 export type {
   FileTreeNode,
@@ -31,40 +33,32 @@ export type BitLockerDictionaryAttackPhase =
  * IPC boundary. The UI only receives bounded progress counters and a coarse
  * terminal phase.
  */
-export interface BitLockerDictionaryAttack {
-  taskId: string;
+export type BitLockerDictionaryAttack = Omit<
+  import('@/gen/proto/meow/bitlocker/v1/bitlocker_pb').DictionaryAttack,
+  '$typeName' | 'phase' | 'backend'
+> & {
   phase: BitLockerDictionaryAttackPhase;
   backend: BitLockerDictionaryBackend;
-  testedCandidates: number;
-  bytesProcessed: number;
-  totalBytes: number;
-  error?: string;
-}
+};
 
 export type HexSearchMode = 'hex' | 'ascii';
 export type HexSearchPhase = 'queued' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
 
-export interface HexSearchRequest {
-  fileId: string;
+export type HexSearchRequest = Omit<MessageInitShape<typeof StartSearchRequestSchema>, 'fileRef' | 'mode'> & {
+  fileRef: EvidenceRef;
   mode: HexSearchMode;
-  pattern: string;
-  maxMatches?: number;
-}
+};
 
-export interface HexSearchFileRequest {
-  fileId: string;
-}
+export type HexSearchFileRequest = Omit<MessageInitShape<typeof SearchFileRequestSchema>, 'fileRef'> & {
+  fileRef: EvidenceRef;
+};
 
-export interface HexSearchStatus {
-  taskId: string;
-  fileId: string;
+export type HexSearchStatus = Omit<
+  import('@/gen/proto/meow/preview/hex/v1/hex_pb').SearchStatus,
+  '$typeName' | 'phase'
+> & {
   phase: HexSearchPhase;
-  scannedBytes: number;
-  totalBytes: number;
-  matches: number[];
-  truncated: boolean;
-  error?: string;
-}
+};
 
 export type ExtractFileRequest = Omit<MessageInitShape<typeof ExtractFileRequestSchema>, 'fileRef'> & {
   fileRef: EvidenceRef;
@@ -75,16 +69,14 @@ export type NtfsTechnicalFile = TechnicalFile;
 export type ImportTargetPlatform = 'windows' | 'linux' | 'android';
 export type ImportSourceKind = 'auto' | 'linuxEvidenceSet' | 'localDisk';
 
-export interface ImportDataSourceRequest {
-  clientRequestKey?: string;
+export type ImportDataSourceRequest = Omit<
+  MessageInitShape<typeof ImportDataSourceRequestSchema>,
+  'sourceKind' | 'platform' | 'caseId' | 'sourcePath'
+> & {
+  caseId: string;
   sourcePath: string;
   sourceKind?: ImportSourceKind;
   platform: ImportTargetPlatform;
-  profile?: string;
-}
+};
 
-export interface LocalDisk {
-  diskNumber: number;
-  path: string;
-  size: number;
-}
+export type LocalDisk = Omit<import('@/gen/proto/meow/imports/v1/imports_pb').LocalDisk, '$typeName'>;

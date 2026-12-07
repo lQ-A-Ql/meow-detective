@@ -199,7 +199,7 @@ fn case_overview_contract_contains_only_overview_facts() {
         generated_at: "2026-08-02T00:00:00Z".to_string(),
         data_sources: vec![],
         timeline_event_count: 12,
-        artifact_family_counts: vec![FamilyCountDto {
+        artifact_family_counts: vec![domain::artifact_query::FamilyCount {
             family: "LinuxJournal".to_string(),
             count: 7,
         }],

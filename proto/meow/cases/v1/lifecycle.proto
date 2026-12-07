@@ -1,0 +1,115 @@
+syntax = "proto3";
+
+package meow.cases.v1;
+
+import "meow/common/v1/error.proto";
+
+message CaseSummary {
+  string id = 1;
+  string name = 2;
+  optional string number = 3;
+  optional string examiner = 4;
+  string created_at = 5;
+  string updated_at = 6;
+}
+
+message RecentCase {
+  string case_root = 1;
+  string name = 2;
+  string opened_at = 3;
+}
+
+message OperationCompleted {}
+
+message CreateCaseRequest {
+  string case_root = 1;
+  string name = 2;
+  optional string examiner = 3;
+}
+
+message CreateCaseResponse {
+  oneof result {
+    CaseSummary value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message OpenCaseRequest {
+  string case_root = 1;
+}
+
+message OpenCaseResponse {
+  oneof result {
+    CaseSummary value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetCurrentCaseRequest {}
+
+message CurrentCase {
+  CaseSummary current = 1;
+}
+
+message GetCurrentCaseResponse {
+  oneof result {
+    CurrentCase value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message CloseCaseRequest { string case_id = 1; }
+
+message CloseCaseResponse {
+  oneof result {
+    OperationCompleted value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetRecentCasesRequest {}
+
+message RecentCases {
+  repeated RecentCase items = 1;
+}
+
+message GetRecentCasesResponse {
+  oneof result {
+    RecentCases value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message DeleteCaseRequest {
+  string case_root = 1;
+}
+
+message DeleteCaseResponse {
+  oneof result {
+    OperationCompleted value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message RemoveCaseFromListRequest {
+  string case_root = 1;
+}
+
+message RemoveCaseFromListResponse {
+  oneof result {
+    OperationCompleted value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message DeleteDataSourceRequest {
+  string data_source_id = 1;
+  string case_id = 2;
+}
+
+message DeleteDataSourceResponse {
+  oneof result {
+    OperationCompleted value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

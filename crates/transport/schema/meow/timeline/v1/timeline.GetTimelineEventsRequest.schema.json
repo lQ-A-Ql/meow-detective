@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest",
+  "$defs": {
+    ".meow.timeline.v1.GetTimelineEventsRequest": {
+      "properties": {
+        "offset": {
+          "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest.offset"
+        },
+        "limit": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest.limit"
+            }
+          ]
+        },
+        "timeStart": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest.time_start"
+            }
+          ]
+        },
+        "timeEnd": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest.time_end"
+            }
+          ]
+        },
+        "eventType": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest.event_type"
+            }
+          ]
+        },
+        "cursor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest.cursor"
+            }
+          ]
+        },
+        "caseId": {
+          "$ref": "#/$defs/.meow.timeline.v1.GetTimelineEventsRequest.case_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.timeline.v1.GetTimelineEventsRequest.case_id": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.GetTimelineEventsRequest.cursor": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.GetTimelineEventsRequest.event_type": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.GetTimelineEventsRequest.limit": {
+      "type": "integer"
+    },
+    ".meow.timeline.v1.GetTimelineEventsRequest.offset": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.timeline.v1.GetTimelineEventsRequest.time_end": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.GetTimelineEventsRequest.time_start": {
+      "type": "string"
+    }
+  }
+}

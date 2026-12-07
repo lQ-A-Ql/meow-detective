@@ -1,3 +1,3 @@
-export function partitionLengthLabel(length: number, unknownLabel: string): string | number {
-  return length > 0 ? length : unknownLabel;
+export function partitionLengthLabel(length: bigint, unknownLabel: string): string {
+  return length > 0n ? length.toString() : unknownLabel;
 }

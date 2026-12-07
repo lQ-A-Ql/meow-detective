@@ -8,10 +8,10 @@ mod preparation;
 
 use std::{path::Path, sync::Arc};
 
+use domain::bitlocker::BitLockerCatalogImport;
 use structure_runtime::structure_runtime::{
     frontier::CapabilityEntry, native_unlocked_catalog::UNLOCKED_CATALOG_ROLE, ExecutableRegistry,
 };
-use transport::dto::BitLockerCatalogImportDto;
 
 use super::{
     audit::{self, BitLockerAudit},
@@ -66,7 +66,7 @@ pub fn unlocked_bitlocker_catalog_response(
     case_root: &Path,
     prepared: PreparedBitLockerCatalog,
     cancel: &std::sync::atomic::AtomicBool,
-) -> Result<BitLockerCatalogImportDto, BitLockerServiceError> {
+) -> Result<BitLockerCatalogImport, BitLockerServiceError> {
     let result = import_core::bitlocker_catalog_service::published_bitlocker_catalog(
         connection,
         case_root,
@@ -97,7 +97,7 @@ pub fn unlocked_bitlocker_catalog_response(
             })),
         },
     );
-    Ok(BitLockerCatalogImportDto {
+    Ok(BitLockerCatalogImport {
         volume: prepared.volume,
         imported,
         file_count: imported.then_some(result.counts.files),

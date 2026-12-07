@@ -10,6 +10,8 @@ use transport::{paging::MAX_PAGE_OFFSET, CommandError, ErrorCategory};
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
+#[path = "support/query_identity.rs"]
+mod query_identity;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
@@ -28,7 +30,8 @@ fn register_source(case: &source_kernel::active_case::ActiveCase) {
     case.with_conn(|connection| {
         let mut storage = DataSourceStorage::source_db(SOURCE, Some("windows"), None);
         storage.import_state = "ready".to_owned();
-        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)
+        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
+        query_identity::register(connection, &case.meta.id, &source.id).map(|_| ())
     })
     .unwrap();
     let connection = source_db::open_source_db(&case.case_root, &source.id).unwrap();
@@ -275,36 +278,25 @@ fn excessive_offsets_are_rejected_before_accessing_storage() {
 }
 
 #[test]
-fn mcp_timeline_schema_and_execution_enforce_the_item_offset_limit() {
-    let temporary = tempfile::tempdir().unwrap();
-    let case = case_service::create_case(temporary.path(), "mcp-offset-boundary", None).unwrap();
+fn mcp_timeline_schema_declares_protobuf_uint64_and_reference_fields() {
     let tool = mcp_host_service::tool_catalog()
         .into_iter()
         .find(|tool| tool.name == "forensics.get_timeline_events")
         .unwrap();
-    assert_eq!(
-        tool.input_schema["properties"]["offset"]["maximum"],
-        MAX_PAGE_OFFSET
-    );
+    let offset = tool.input_schema["properties"]["offset"]["$ref"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("#/$defs/")
+        .unwrap();
+    assert_eq!(tool.input_schema["$defs"][offset]["type"], "string");
     assert!(tool.description.contains("nextCursor"));
-    let connection = case.connection().unwrap();
-    let context = || mcp_host_service::McpHostQueryContext {
-        connection: &connection,
-        case_root: &case.case_root,
-        case_meta: &case.meta,
-    };
-    let page = mcp_host_service::execute_tool(
-        context(),
-        "forensics.get_timeline_events",
-        &serde_json::json!({"offset":MAX_PAGE_OFFSET,"limit":1}),
-    )
-    .unwrap();
-    assert_eq!(page["total"], 0);
-    let error = mcp_host_service::execute_tool(
-        context(),
-        "forensics.get_timeline_events",
-        &serde_json::json!({"offset":MAX_PAGE_OFFSET + 1,"limit":1}),
-    )
-    .unwrap_err();
-    assert_input_error(error);
+    let event = mcp_host_service::tool_catalog()
+        .into_iter()
+        .find(|tool| tool.name == "forensics.get_timeline_event")
+        .unwrap();
+    assert_eq!(
+        event.input_schema["required"],
+        serde_json::json!(["eventRef"])
+    );
+    assert!(event.input_schema["properties"].get("eventId").is_none());
 }

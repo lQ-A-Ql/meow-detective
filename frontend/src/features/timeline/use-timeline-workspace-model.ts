@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
+import { selectedResultPublication } from '@/lib/result-publication';
+import { sameEvidenceReference } from '@/lib/evidence-reference';
 import {
   useInfiniteTimelineEvents,
   useRebuildTimelineProjection,
@@ -105,18 +107,20 @@ export function useTimelineWorkspaceModel() {
     [timelineQuery.data],
   );
   const totalEvents = facetsQuery.data?.totalEvents ?? 0;
-  const { eventLookupId, jumpToSource, selectedTimelineId, setSelectedTimelineId } = useTimelineSelectionModel();
-  const selectedTimelineEvent = useTimelineEventById(eventLookupId);
+  const { eventLookupReference, jumpToSource, selectedTimelineReference, selectTimeline } = useTimelineSelectionModel();
+  const selectedTimelineEvent = useTimelineEventById(eventLookupReference);
 
-  const selectedEvent =
-    events.find((event) => event.id === selectedTimelineId) ??
-    (selectedTimelineId?.startsWith('artifact:')
-      ? events.find((event) => event.sourceObjectId === selectedTimelineId)
-      : undefined) ??
-    selectedTimelineEvent.data ??
-    events[0];
+  const selectedEvent = selectedTimelineReference
+    ? selectedTimelineReference.target.case === 'timeline'
+      ? (selectedTimelineEvent.data ??
+        events.find((event) => sameEvidenceReference(event.evidenceRef, selectedTimelineReference)))
+      : events.find((event) => event.sourceRef && sameEvidenceReference(event.sourceRef, selectedTimelineReference))
+    : events[0];
   const tableEvents = useMemo(() => {
-    if (!selectedTimelineEvent.data || events.some((event) => event.id === selectedTimelineEvent.data?.id)) {
+    if (
+      !selectedTimelineEvent.data ||
+      events.some((event) => sameEvidenceReference(event.evidenceRef, selectedTimelineEvent.data!.evidenceRef))
+    ) {
       return events;
     }
     return [selectedTimelineEvent.data, ...events];
@@ -144,34 +148,31 @@ export function useTimelineWorkspaceModel() {
     if (!draftDatesValid) {
       return;
     }
-    setSelectedTimelineId(undefined);
+    selectTimeline(undefined);
     setTimeStart(draftTimeStart);
     setTimeEnd(draftTimeEnd);
-  }, [draftDatesValid, draftTimeEnd, draftTimeStart, setSelectedTimelineId]);
+  }, [draftDatesValid, draftTimeEnd, draftTimeStart, selectTimeline]);
   const clearFilters = useCallback(() => {
-    setSelectedTimelineId(undefined);
+    selectTimeline(undefined);
     setDraftTimeStart('');
     setDraftTimeEnd('');
     setTimeStart('');
     setTimeEnd('');
     setEventType('');
-  }, [setSelectedTimelineId]);
+  }, [selectTimeline]);
   const zoomIn = useCallback(() => {
     setBucketCount((current) => Math.min(MAX_BUCKET_COUNT, current + BUCKET_STEP));
   }, []);
   const zoomOut = useCallback(() => {
     setBucketCount((current) => Math.max(MIN_BUCKET_COUNT, current - BUCKET_STEP));
   }, []);
-  const onEventRowClick = useCallback(
-    (event: TimelineEvent) => setSelectedTimelineId(event.id),
-    [setSelectedTimelineId],
-  );
+  const onEventRowClick = useCallback((event: TimelineEvent) => selectTimeline(event.evidenceRef), [selectTimeline]);
   const selectEventType = useCallback(
     (value: string) => {
-      setSelectedTimelineId(undefined);
+      selectTimeline(undefined);
       setEventType(value === '__all__' ? '' : value);
     },
-    [setSelectedTimelineId],
+    [selectTimeline],
   );
   const selectTimeBucket = useCallback(
     (bar: { startTs?: string; endTs?: string }) => {
@@ -179,26 +180,26 @@ export function useTimelineWorkspaceModel() {
       const start = toDateTimeLocal(bar.startTs);
       const end = toDateTimeLocal(bar.endTs);
       if (!start || !end) return;
-      setSelectedTimelineId(undefined);
+      selectTimeline(undefined);
       setDraftTimeStart(start);
       setDraftTimeEnd(end);
       setTimeStart(start);
       setTimeEnd(end);
     },
-    [setSelectedTimelineId],
+    [selectTimeline],
   );
   const selectTimeRange = useCallback(
     (start: string, end: string) => {
       const nextStart = toDateTimeLocal(start);
       const nextEnd = toDateTimeLocal(end);
       if (!nextStart || !nextEnd) return;
-      setSelectedTimelineId(undefined);
+      selectTimeline(undefined);
       setDraftTimeStart(nextStart);
       setDraftTimeEnd(nextEnd);
       setTimeStart(nextStart);
       setTimeEnd(nextEnd);
     },
-    [setSelectedTimelineId],
+    [selectTimeline],
   );
   const loadNextPage = useCallback(() => {
     void fetchNextPage();
@@ -231,7 +232,9 @@ export function useTimelineWorkspaceModel() {
     projectionState: projectionStatusQuery.data?.state,
     projectionSources: projectionStatusQuery.data?.sources ?? [],
     projectionRebuilding: rebuildProjectionMutation.isPending,
-    projectionRebuildingSourceId: rebuildProjectionMutation.isPending ? rebuildProjectionMutation.variables : undefined,
+    projectionRebuildingSourceId: rebuildProjectionMutation.isPending
+      ? rebuildProjectionMutation.variables?.dataSourceId
+      : undefined,
     projectionRebuildError: rebuildProjectionMutation.error,
     timelineCapabilities,
     dataSources: dataSources ?? [],
@@ -251,6 +254,7 @@ export function useTimelineWorkspaceModel() {
       ? formatTimestamp(facetsQuery.data.histogram[Math.floor(facetsQuery.data.histogram.length / 2)].startTs)
       : '',
     tableEvents,
+    selectedResultPublication: selectedResultPublication(selectedEvent?.origin),
     timeRange,
     totalEvents,
     canZoomIn: bucketCount < MAX_BUCKET_COUNT,

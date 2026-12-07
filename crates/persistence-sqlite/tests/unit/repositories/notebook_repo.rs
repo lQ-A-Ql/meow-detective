@@ -1,6 +1,6 @@
 use super::*;
 use crate::{connection::open_in_memory, runner};
-use domain::NodeType;
+use domain::notebook::CitationTarget;
 
 #[test]
 fn invalid_notebook_fields_return_storage_errors() {
@@ -62,17 +62,11 @@ fn make_entry(
     }
 }
 
-fn make_citation(
-    id: &str,
-    entry_id: &str,
-    target_node_type: NodeType,
-    target_node_id: &str,
-) -> EvidenceCitation {
+fn make_citation(id: &str, entry_id: &str, target: CitationTarget) -> EvidenceCitation {
     EvidenceCitation {
         id: id.to_string(),
         entry_id: entry_id.to_string(),
-        target_node_type,
-        target_node_id: target_node_id.to_string(),
+        target,
         display_label: format!("cite-{id}"),
         snippet: Some("relevant snippet".to_string()),
         cited_at: "2026-06-14T00:00:00Z".to_string(),
@@ -235,11 +229,11 @@ fn get_thread_recursive_cte() {
     repo.create_entry(&child1).unwrap();
     repo.create_entry(&child2).unwrap();
 
-    let thread = repo.get_thread("root").unwrap();
+    let thread = repo.get_thread_page("case-1", "root", None, 100).unwrap();
     assert_eq!(thread.len(), 3);
-    assert_eq!(thread[0].id, "root");
-    assert_eq!(thread[1].id, "child1");
-    assert_eq!(thread[2].id, "child2");
+    assert_eq!(thread[0].0.id, "root");
+    assert_eq!(thread[1].0.id, "child1");
+    assert_eq!(thread[2].0.id, "child2");
 }
 
 #[test]
@@ -261,7 +255,10 @@ fn deleted_entry_is_absent_from_reads() {
     )
     .unwrap();
     assert!(repo.get_entry("e1").unwrap().is_none());
-    assert!(repo.get_thread("e1").unwrap().is_empty());
+    assert!(repo
+        .get_thread_page("case-1", "e1", None, 100)
+        .unwrap()
+        .is_empty());
     assert!(repo
         .list_entries("case-1", &NotebookEntryFilters::default())
         .unwrap()
@@ -281,8 +278,8 @@ fn add_and_list_citations() {
     );
     repo.create_entry(&entry).unwrap();
 
-    let c1 = make_citation("c1", "e1", NodeType::File, "node-1");
-    let c2 = make_citation("c2", "e1", NodeType::Artifact, "node-2");
+    let c1 = make_citation("c1", "e1", CitationTarget::NotebookEntry("e1".into()));
+    let c2 = make_citation("c2", "e1", CitationTarget::NotebookEntry("e1".into()));
     repo.add_citation(&c1).unwrap();
     repo.add_citation(&c2).unwrap();
 
@@ -339,9 +336,9 @@ fn batch_citations_maps_correctly() {
     repo.create_entry(&e1).unwrap();
     repo.create_entry(&e2).unwrap();
 
-    let c1 = make_citation("c1", "e1", NodeType::File, "node-1");
-    let c2 = make_citation("c2", "e1", NodeType::Artifact, "node-2");
-    let c3 = make_citation("c3", "e2", NodeType::Entity, "node-3");
+    let c1 = make_citation("c1", "e1", CitationTarget::NotebookEntry("e1".into()));
+    let c2 = make_citation("c2", "e1", CitationTarget::NotebookEntry("e1".into()));
+    let c3 = make_citation("c3", "e2", CitationTarget::NotebookEntry("e2".into()));
     repo.add_citation(&c1).unwrap();
     repo.add_citation(&c2).unwrap();
     repo.add_citation(&c3).unwrap();
@@ -384,10 +381,13 @@ fn thread_preserves_valid_descendants_of_deleted_entries() {
         [],
     )
     .unwrap();
-    let thread = repo.get_thread("child").unwrap();
+    let thread = repo.get_thread_page("case-1", "child", None, 100).unwrap();
     assert_eq!(thread.len(), 1);
-    assert_eq!(thread[0].id, "child");
-    assert!(repo.get_thread("middle").unwrap().is_empty());
+    assert_eq!(thread[0].0.id, "child");
+    assert!(repo
+        .get_thread_page("case-1", "middle", None, 100)
+        .unwrap()
+        .is_empty());
     assert_eq!(repo.count_active_entries_for_case("case-1").unwrap(), 1);
     assert_eq!(
         repo.list_entries("case-1", &NotebookEntryFilters::default())
@@ -436,9 +436,21 @@ fn case_counts_exclude_deleted_entries_and_other_cases() {
     }
 
     for citation in [
-        make_citation("active-citation", "active-1", NodeType::File, "node-1"),
-        make_citation("deleted-citation", "deleted-1", NodeType::File, "node-2"),
-        make_citation("other-citation", "other-1", NodeType::File, "node-3"),
+        make_citation(
+            "active-citation",
+            "active-1",
+            CitationTarget::NotebookEntry("active-1".into()),
+        ),
+        make_citation(
+            "deleted-citation",
+            "deleted-1",
+            CitationTarget::NotebookEntry("deleted-1".into()),
+        ),
+        make_citation(
+            "other-citation",
+            "other-1",
+            CitationTarget::NotebookEntry("other-1".into()),
+        ),
     ] {
         repo.add_citation(&citation).unwrap();
     }

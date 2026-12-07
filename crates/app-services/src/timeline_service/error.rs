@@ -31,6 +31,9 @@ pub enum TimelineServiceError {
 impl transport::ServiceErrorCategory for TimelineServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                transport::ErrorCategory::Validation
+            }
             Self::Db(_) | Self::Storage(_) | Self::ProjectionNotReady { .. } => {
                 transport::ErrorCategory::Io
             }
@@ -46,6 +49,9 @@ impl transport::ServiceErrorCategory for TimelineServiceError {
 
     fn code(&self) -> Option<&'static str> {
         match self {
+            Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                Some("EVIDENCE_BINDING_CHANGED")
+            }
             Self::ProjectionNotReady { .. } => Some("TIMELINE_PROJECTION_NOT_READY"),
             Self::RebuildInProgress { .. } => Some("TIMELINE_PROJECTION_REBUILD_IN_PROGRESS"),
             _ => None,

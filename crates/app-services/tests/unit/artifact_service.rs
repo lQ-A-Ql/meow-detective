@@ -16,6 +16,12 @@ use std::{
 
 #[path = "artifact_family_facets.rs"]
 mod family_facets;
+#[path = "artifact_service/identity.rs"]
+mod identity;
+#[path = "../support/query_identity.rs"]
+mod query_identity;
+#[path = "../support/query_identity_change.rs"]
+mod query_identity_change;
 
 fn in_memory_case_db() -> rusqlite::Connection {
     let conn = persistence_sqlite::connection::open_in_memory().unwrap();
@@ -45,6 +51,7 @@ fn in_memory_case_db() -> rusqlite::Connection {
         .unwrap();
     conn.execute_batch("UPDATE data_sources SET import_state='ready',platform='linux'")
         .unwrap();
+    query_identity::register(&conn, &case.id, &source.id).unwrap();
     conn
 }
 
@@ -91,6 +98,7 @@ fn register_ready_source(
     DataSourceRepo::new(case_conn)
         .insert_with_storage(&domain::CaseId("case-1".to_string()), &source, &storage)
         .unwrap();
+    query_identity::register(case_conn, &domain::CaseId("case-1".into()), &source.id).unwrap();
     let source_conn = source_kernel::source_db::open_source_db(case_root, &source.id).unwrap();
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&domain::CaseId("case-1".to_string()), &source)
@@ -262,19 +270,38 @@ fn case_queries_route_ready_sources_and_scope_ids() {
     .unwrap();
     assert_eq!(rows.len(), 1);
     assert!(rows[0].id.starts_with("ds:ds-1:"));
+    let reference = rows[0].evidence_ref.as_ref().unwrap();
+    assert_eq!(
+        reference.kind(),
+        domain::evidence_lineage::EvidenceKind::Artifact
+    );
+    assert_eq!(reference.source().unwrap().source_id, "ds-1");
+    assert_eq!(reference.source().unwrap().revision, 1);
+    assert_eq!(
+        rows[0].origin.as_ref().unwrap().publication,
+        domain::query_page::ResultPublication::Unconfirmed
+    );
     assert_eq!(rows[0].source_object_id.as_deref(), Some("ds:ds-1:src-1"));
     let case_id = domain::CaseId("case-1".to_string());
-    let detail = get_artifact_row_by_id_for_case(&case_conn, temp.path(), &case_id, &rows[0].id)
+    let detail = get_artifact_row_by_id_for_case(&case_conn, temp.path(), &case_id, reference)
         .unwrap()
         .unwrap();
     assert_eq!(detail.id, rows[0].id);
+    assert_eq!(detail.evidence_ref, rows[0].evidence_ref);
     assert_eq!(detail.title, rows[0].title);
     assert_eq!(detail.source_object_id, rows[0].source_object_id);
-    assert!(
-        get_artifact_row_by_id_for_case(&case_conn, temp.path(), &case_id, "ds:ds-1:missing")
-            .unwrap()
-            .is_none()
-    );
+    assert!(get_artifact_row_by_id_for_case(
+        &case_conn,
+        temp.path(),
+        &case_id,
+        &domain::evidence_lineage::EvidenceRef::artifact(
+            reference.generation().unwrap().clone(),
+            domain::ArtifactId("missing".into()),
+        )
+        .unwrap()
+    )
+    .unwrap()
+    .is_none());
 
     let counts = get_artifact_family_counts_for_case(
         &case_conn,
@@ -694,17 +721,31 @@ fn case_artifact_page_refills_each_source_across_multiple_batches() {
 }
 
 #[test]
-fn case_lookup_rejects_unscoped_artifact_id() {
+fn case_lookup_rejects_a_file_reference_before_opening_storage() {
     let temp = tempfile::TempDir::new().unwrap();
     let error = get_artifact_row_by_id_for_case(
         &in_memory_case_db(),
         temp.path(),
         &domain::CaseId("case-1".to_string()),
-        "artifact-1",
+        &domain::evidence_lineage::EvidenceRef::file(
+            domain::evidence_lineage::GenerationRef::new(
+                domain::structure::SourceRevisionRef {
+                    case_id: "case-1".into(),
+                    source_id: "ds-1".into(),
+                    revision: 1,
+                },
+                "generation",
+            )
+            .unwrap(),
+            domain::FileEntryId("file-1".into()),
+        )
+        .unwrap(),
     )
     .unwrap_err();
     assert!(matches!(error, ArtifactServiceError::InvalidInput(_)));
-    assert!(error.to_string().contains("ds:<dataSourceId>:<localId>"));
+    assert!(error
+        .to_string()
+        .contains("artifactRef must identify an artifact"));
 }
 
 #[test]

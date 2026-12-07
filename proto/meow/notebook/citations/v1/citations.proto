@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package meow.notebook.citations.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
+
+message CitationTarget {
+  oneof value {
+    meow.evidence.v1.EvidenceRef evidence = 1;
+    string entity_id = 2;
+    string lead_id = 3;
+    string notebook_entry_id = 4;
+  }
+}
+
+message AddCitationRequest {
+  string case_id = 1;
+  string entry_id = 2;
+  CitationTarget target = 3;
+  string display_label = 4;
+  optional string snippet = 5;
+}
+
+message Citation {
+  string id = 1;
+  string entry_id = 2;
+  CitationTarget target = 3;
+  string display_label = 4;
+  optional string snippet = 5;
+  string cited_at = 6;
+}
+
+message CitationResponse {
+  oneof result {
+    Citation value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

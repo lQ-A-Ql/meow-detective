@@ -5,6 +5,7 @@
 //! projection, and re-reads status. A second concurrent rebuild for the same
 //! (case_id, source_id) returns `RebuildInProgress` without executing.
 
+use domain::timeline::query::TimelineProjectionStatus;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
@@ -13,7 +14,6 @@ use std::{
     path::Path,
     sync::{atomic::AtomicBool, Mutex, OnceLock},
 };
-use transport::dto::TimelineProjectionStatusDto;
 
 use super::projection_status::get_timeline_projection_status;
 use super::{TimelineProjectionPolicy, TimelineServiceError};
@@ -62,7 +62,7 @@ pub fn rebuild_timeline_projection(
     data_source_id: Option<&str>,
     policy: TimelineProjectionPolicy,
     cancel: &AtomicBool,
-) -> Result<TimelineProjectionStatusDto, TimelineServiceError> {
+) -> Result<TimelineProjectionStatus, TimelineServiceError> {
     rebuild_timeline_projection_with_progress(
         case_conn,
         case_root,
@@ -82,7 +82,7 @@ pub fn rebuild_timeline_projection_with_progress(
     policy: TimelineProjectionPolicy,
     cancel: &AtomicBool,
     progress: Option<&import_core::timeline_projection::TimelineProgressCallback<'_>>,
-) -> Result<TimelineProjectionStatusDto, TimelineServiceError> {
+) -> Result<TimelineProjectionStatus, TimelineServiceError> {
     let target = data_source_id.map(|raw| DataSourceId(raw.to_owned()));
     let _guard = acquire_rebuild_guard(case_id, target.as_ref())?;
     let repo = DataSourceRepo::new(case_conn);

@@ -32,15 +32,26 @@ pub fn restore_enabled_bitlocker_volumes(
     let mut summary = BitLockerRestoreSummary::default();
     for intent in intents {
         summary.attempted += 1;
-        match restore_persisted_bitlocker_key_for_fingerprint(
-            case_conn,
-            case_root,
-            case_id,
-            &intent.data_source_id,
-            intent.partition_index,
-            Some(&intent.metadata_fingerprint),
-            runtimes,
-        ) {
+        let restore = || {
+            let (revision, _) =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    case_conn,
+                )
+                .current(&case_id.0, &intent.data_source_id.0)?;
+            let source = super::resolve_bitlocker_volume(
+                case_conn,
+                case_root,
+                &revision,
+                intent.partition_index,
+            )?;
+            restore_persisted_bitlocker_key_for_fingerprint(
+                case_conn,
+                &source,
+                Some(&intent.metadata_fingerprint),
+                runtimes,
+            )
+        };
+        match restore() {
             Ok(_) => {
                 record_status(
                     &repo,

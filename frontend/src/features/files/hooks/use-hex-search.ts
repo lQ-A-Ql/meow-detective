@@ -3,6 +3,8 @@ import { cancelHexSearch, getHexSearchStatus, startHexSearch } from '@/lib/api/f
 import { isApiErrorDto } from '@/lib/errors';
 import { useHexSearchStore } from '@/stores/hex-search-store';
 import type { HexSearchMode, HexSearchPhase } from '@/types/models';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 
 const POLL_INTERVAL_MS = 500;
 
@@ -43,39 +45,44 @@ export function hexPatternByteLength(mode: HexSearchMode, pattern: string): numb
 
 export interface UseHexSearchOptions {
   fileId?: string;
+  fileRef?: EvidenceRef;
   onJump: (offset: string) => Promise<boolean> | boolean | void;
 }
 
-export function useHexSearch({ fileId, onJump }: UseHexSearchOptions) {
-  const state = useHexSearchStore((store) => (fileId ? store.byFile[fileId] : undefined));
+export function useHexSearch({ fileId, fileRef, onJump }: UseHexSearchOptions) {
+  const referenceKey = fileReferenceKey(fileRef);
+  const key = `${fileId ?? ''}:${referenceKey}`;
+  const state = useHexSearchStore((store) => (fileRef ? store.byFile[key] : undefined));
   const beginSearch = useHexSearchStore((store) => store.beginSearch);
   const applyStatus = useHexSearchStore((store) => store.applyStatus);
   const failSearch = useHexSearchStore((store) => store.failSearch);
   const markCancelling = useHexSearchStore((store) => store.markCancelling);
   const setActiveIndex = useHexSearchStore((store) => store.setActiveIndex);
   const resetStore = useHexSearchStore((store) => store.reset);
-  const inFlightRef = useRef(false);
   const onJumpRef = useRef(onJump);
   const lastJumpRef = useRef<string>();
   const active = isHexSearchActive(state?.phase);
+  const sequence = state?.sequence;
+  const taskId = state?.taskId;
 
   useEffect(() => {
     onJumpRef.current = onJump;
   }, [onJump]);
 
   useEffect(() => {
-    if (!fileId || !active) return;
+    if (!fileId || !fileRef || !active || sequence === undefined || !taskId) return;
     let disposed = false;
+    let inFlight = false;
     const poll = async () => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
+      if (inFlight) return;
+      inFlight = true;
       try {
-        const status = await getHexSearchStatus({ fileId });
-        if (!disposed && status) applyStatus(fileId, status);
-      } catch {
-        // Keep the last known status; a transient poll failure is not a terminal state.
+        const status = await getHexSearchStatus({ fileRef });
+        if (!disposed && status && status.taskId === taskId) applyStatus(key, sequence, status);
+      } catch (error) {
+        if (!disposed) failSearch(key, sequence, isApiErrorDto(error) ? error.code : 'hex_search_failed');
       } finally {
-        inFlightRef.current = false;
+        inFlight = false;
       }
     };
     const timer = window.setInterval(() => void poll(), POLL_INTERVAL_MS);
@@ -83,13 +90,13 @@ export function useHexSearch({ fileId, onJump }: UseHexSearchOptions) {
       disposed = true;
       window.clearInterval(timer);
     };
-  }, [active, applyStatus, fileId]);
+  }, [active, applyStatus, failSearch, fileId, fileRef, key, sequence, taskId]);
 
   useEffect(() => {
     if (!fileId || !state || state.activeIndex < 0) return;
     const start = state.matches[state.activeIndex];
     if (start === undefined) return;
-    const jumpKey = `${state.taskId}:${state.activeIndex}`;
+    const jumpKey = `${state.sequence}:${state.taskId}:${state.activeIndex}`;
     if (lastJumpRef.current === jumpKey) return;
     lastJumpRef.current = jumpKey;
     void onJumpRef.current(`0x${start.toString(16)}`);
@@ -97,49 +104,50 @@ export function useHexSearch({ fileId, onJump }: UseHexSearchOptions) {
 
   const start = useCallback(
     async (mode: HexSearchMode, pattern: string) => {
-      if (!fileId) return;
-      beginSearch(fileId, mode, pattern);
+      if (!fileId || !fileRef) return;
+      const requestSequence = beginSearch(key, mode, pattern);
       try {
-        const status = await startHexSearch({ fileId, mode, pattern });
-        applyStatus(fileId, status);
+        const status = await startHexSearch({ fileRef, mode, pattern });
+        applyStatus(key, requestSequence, status);
       } catch (error) {
-        failSearch(fileId, isApiErrorDto(error) ? error.code : 'hex_search_failed');
+        failSearch(key, requestSequence, isApiErrorDto(error) ? error.code : 'hex_search_failed');
       }
     },
-    [applyStatus, beginSearch, failSearch, fileId],
+    [applyStatus, beginSearch, failSearch, fileId, fileRef, key],
   );
 
   const cancel = useCallback(async () => {
-    if (!fileId || !active) return;
-    markCancelling(fileId);
+    if (!fileId || !fileRef || !active || sequence === undefined) return;
+    markCancelling(key, sequence);
     try {
-      await cancelHexSearch({ fileId });
-    } catch {
-      // The poll reconciliation reports the terminal state.
+      await cancelHexSearch({ fileRef });
+    } catch (error) {
+      failSearch(key, sequence, isApiErrorDto(error) ? error.code : 'hex_search_failed');
     }
-  }, [active, fileId, markCancelling]);
+  }, [active, failSearch, fileId, fileRef, key, markCancelling, sequence]);
 
   const reset = useCallback(async () => {
-    if (!fileId) return;
+    if (!fileId || !fileRef || sequence === undefined) return;
     if (active) {
       try {
-        await cancelHexSearch({ fileId });
-      } catch {
-        // Best-effort cancellation before clearing the local state.
+        await cancelHexSearch({ fileRef });
+      } catch (error) {
+        failSearch(key, sequence, isApiErrorDto(error) ? error.code : 'hex_search_failed');
+        return;
       }
     }
-    resetStore(fileId);
-  }, [active, fileId, resetStore]);
+    resetStore(key, sequence);
+  }, [active, failSearch, fileId, fileRef, key, resetStore, sequence]);
 
   const next = useCallback(() => {
     if (!fileId || !state || state.matches.length === 0) return;
-    setActiveIndex(fileId, state.activeIndex + 1);
-  }, [fileId, setActiveIndex, state]);
+    setActiveIndex(key, state.activeIndex + 1);
+  }, [fileId, key, setActiveIndex, state]);
 
   const previous = useCallback(() => {
     if (!fileId || !state || state.matches.length === 0) return;
-    setActiveIndex(fileId, state.activeIndex - 1);
-  }, [fileId, setActiveIndex, state]);
+    setActiveIndex(key, state.activeIndex - 1);
+  }, [fileId, key, setActiveIndex, state]);
 
   return { state, start, cancel, reset, next, previous };
 }

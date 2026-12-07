@@ -1,4 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { create } from '@bufbuild/protobuf';
+import { CaseSummarySchema } from '@/gen/proto/meow/cases/v1/lifecycle_pb';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFileNavigation } from '@/features/files/hooks/use-file-navigation';
@@ -101,9 +103,9 @@ describe('source-owned file navigation', () => {
     act(() => result.current.jump(fileReferenceMessage('old-file')));
     await waitFor(() => expect(mocks.resolve).toHaveBeenCalledTimes(1));
     const summary = { name: 'case', createdAt: '', updatedAt: '' };
-    act(() => resetSearchContext(cache, { ...summary, id: 'case-b' }));
+    act(() => resetSearchContext(cache, create(CaseSummarySchema, { ...summary, id: 'case-b' })));
     rerender({ id: 'case-b' });
-    act(() => resetSearchContext(cache, { ...summary, id: 'case-a' }));
+    act(() => resetSearchContext(cache, create(CaseSummarySchema, { ...summary, id: 'case-a' })));
     rerender({ id: 'case-a' });
     await act(async () => finish(context('old-file')));
     await waitFor(() => expect(cache.getMutationCache().getAll()[0].state.status).not.toBe('pending'));

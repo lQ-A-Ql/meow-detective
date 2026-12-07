@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package meow.notebook.v1;
+
+import "meow/common/v1/error.proto";
+
+enum EntryType {
+  ENTRY_TYPE_UNSPECIFIED = 0;
+  ENTRY_TYPE_OBSERVATION = 1;
+  ENTRY_TYPE_HYPOTHESIS = 2;
+  ENTRY_TYPE_FINDING = 3;
+  ENTRY_TYPE_ACTION_ITEM = 4;
+  ENTRY_TYPE_CONCLUSION = 5;
+}
+
+enum EntryStatus {
+  ENTRY_STATUS_UNSPECIFIED = 0;
+  ENTRY_STATUS_DRAFT = 1;
+  ENTRY_STATUS_REVIEWED = 2;
+  ENTRY_STATUS_FINAL = 3;
+}
+
+message Entry {
+  string id = 1;
+  string case_id = 2;
+  optional string parent_id = 3;
+  string author = 4;
+  EntryType entry_type = 5;
+  string title = 6;
+  string body_markdown = 7;
+  repeated string tags = 8;
+  EntryStatus status = 9;
+  string created_at = 10;
+  string updated_at = 11;
+}
+
+message CreateEntryRequest {
+  string author = 1;
+  EntryType entry_type = 2;
+  string title = 3;
+  string body_markdown = 4;
+  repeated string tags = 5;
+  EntryStatus status = 6;
+  optional string parent_id = 7;
+  string case_id = 8;
+}
+
+message UpdateEntryRequest {
+  string entry_id = 1;
+  optional string title = 2;
+  optional string body_markdown = 3;
+  optional StringList tags = 4;
+  optional EntryStatus status = 5;
+  string case_id = 6;
+}
+
+message StringList {
+  repeated string values = 1;
+}
+
+message ListEntriesRequest {
+  reserved 6;
+  reserved "offset";
+  optional EntryType entry_type = 1;
+  optional EntryStatus status = 2;
+  repeated string tags = 3;
+  optional string search = 4;
+  optional uint32 limit = 5;
+  optional string cursor = 8;
+  string case_id = 7;
+}
+
+message EntryList {
+  repeated Entry entries = 1;
+  optional string next_cursor = 2;
+}
+
+message EntryRequest {
+  string entry_id = 1;
+  string case_id = 2;
+  optional uint32 limit = 3;
+  optional string cursor = 4;
+}
+
+message EntryResponse {
+  oneof result {
+    Entry value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message EntryListResponse {
+  oneof result {
+    EntryList value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

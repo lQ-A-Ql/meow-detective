@@ -18,6 +18,8 @@ use source_kernel::source_db;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+#[path = "support/query_identity.rs"]
+mod query_identity;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
@@ -50,6 +52,7 @@ fn source(
     DataSourceRepo::new(case)
         .insert_with_storage(case_id, &source, &storage)
         .unwrap();
+    query_identity::register(case, case_id, &source.id).unwrap();
     let db = source_db::open_source_db(root, &source.id).unwrap();
     DataSourceRepo::new(&db)
         .upsert_source_local_metadata(case_id, &source)
@@ -298,7 +301,7 @@ fn timeline_pages_facets_and_detail_are_read_only() {
             &case,
             &active.case_root,
             &active.meta.id,
-            &page.items[0].id,
+            page.items[0].evidence_ref.as_ref().unwrap(),
         )
         .unwrap()
         .unwrap();

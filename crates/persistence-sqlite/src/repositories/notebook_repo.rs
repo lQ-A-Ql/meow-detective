@@ -5,11 +5,14 @@ use rusqlite::{params, Connection};
 use std::collections::HashMap;
 
 mod mapping;
+mod paging;
 mod phase_attempts;
+mod thread;
+pub use paging::NotebookPageKey;
+pub use thread::NotebookThreadKey;
 
 use mapping::{
-    entry_status_str, entry_type_str, node_type_str, row_to_citation, row_to_notebook_entry,
-    row_to_step,
+    entry_status_str, entry_type_str, row_to_citation, row_to_notebook_entry, row_to_step,
 };
 
 /// A recorded investigation step for provenance tracking.
@@ -34,7 +37,7 @@ pub struct NotebookEntryFilters {
     pub tags: Option<Vec<String>>,
     pub search: Option<String>,
     pub limit: Option<u32>,
-    pub offset: Option<u32>,
+    pub after: Option<NotebookPageKey>,
 }
 
 /// Filter criteria for listing investigation steps.
@@ -43,7 +46,7 @@ pub struct StepFilters {
     pub step_kind: Option<String>,
     pub success: Option<bool>,
     pub limit: Option<u32>,
-    pub offset: Option<u32>,
+    pub after: Option<NotebookPageKey>,
 }
 
 // ── SQL constants ──
@@ -52,7 +55,7 @@ const NOTEBOOK_ENTRY_COLUMNS: &str =
     "id, case_id, parent_id, author, entry_type, title, body_markdown, tags, status, created_at, updated_at";
 
 const CITATION_COLUMNS: &str =
-    "id, entry_id, target_node_type, target_node_id, display_label, snippet, cited_at";
+    "id, entry_id, target_kind, target_json, display_label, snippet, cited_at";
 
 const STEP_COLUMNS: &str =
     "id, case_id, step_kind, params_json, timestamp, duration_ms, case_state_hash, success, error_code";
@@ -182,15 +185,14 @@ impl<'a> NotebookRepo<'a> {
         }
 
         let limit = filters.limit.unwrap_or(500);
-        let offset = filters.offset.unwrap_or(0);
+        paging::apply_after(&mut builder, filters.after.as_ref(), "created_at");
         let limit_param = builder.push_param(limit);
-        let offset_param = builder.push_param(offset);
 
         let sql = format!(
             "SELECT {NOTEBOOK_ENTRY_COLUMNS} FROM notebook_entries
              {}
-             ORDER BY created_at DESC
-             LIMIT ?{limit_param} OFFSET ?{offset_param}",
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?{limit_param}",
             builder.where_clause(),
         );
 
@@ -203,42 +205,18 @@ impl<'a> NotebookRepo<'a> {
         Ok(entries)
     }
 
-    /// Retrieve a complete thread from any entry, using a recursive CTE.
-    /// Returns entries in depth-first order (parent before children).
-    pub fn get_thread(&self, entry_id: &str) -> DbResult<Vec<NotebookEntry>> {
-        let sql = format!(
-            "WITH RECURSIVE ancestors(id, parent_id) AS (
-                SELECT id, parent_id FROM notebook_entries WHERE id = ?1 AND status != 'deleted'
-                UNION
-                SELECT ne.id, ne.parent_id FROM notebook_entries ne
-                JOIN ancestors ON ne.id = ancestors.parent_id
-            ), thread AS (
-                SELECT {NOTEBOOK_ENTRY_COLUMNS}, 0 AS depth
-                FROM notebook_entries
-                WHERE id IN (SELECT id FROM ancestors WHERE parent_id IS NULL)
-                UNION ALL
-                SELECT ne.{cols}, t.depth + 1
-                FROM notebook_entries ne
-                JOIN thread t ON ne.parent_id = t.id
-            )
-            SELECT {NOTEBOOK_ENTRY_COLUMNS}
-            FROM thread WHERE status != 'deleted'
-            ORDER BY depth ASC, created_at ASC",
-            cols = NOTEBOOK_ENTRY_COLUMNS.replace(", ", ", ne."),
-        );
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![entry_id], row_to_notebook_entry)?;
-        let mut entries = Vec::new();
-        for row in rows {
-            entries.push(row?);
-        }
-        Ok(entries)
-    }
-
     // ── Evidence citations ──
 
     /// Add a citation linking a notebook entry to a graph node.
     pub fn add_citation(&self, citation: &EvidenceCitation) -> DbResult<()> {
+        let target_json = serde_json::to_string(&citation.target)
+            .map_err(|error| crate::DbError::System(error.to_string()))?;
+        let kind = match &citation.target {
+            domain::notebook::CitationTarget::Evidence(_) => "evidence",
+            domain::notebook::CitationTarget::Entity(_) => "entity",
+            domain::notebook::CitationTarget::Lead(_) => "lead",
+            domain::notebook::CitationTarget::NotebookEntry(_) => "notebook_entry",
+        };
         let sql = format!(
             "INSERT INTO evidence_citations ({CITATION_COLUMNS})
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
@@ -248,8 +226,8 @@ impl<'a> NotebookRepo<'a> {
             params![
                 citation.id,
                 citation.entry_id,
-                node_type_str(&citation.target_node_type),
-                citation.target_node_id,
+                kind,
+                target_json,
                 citation.display_label,
                 citation.snippet,
                 citation.cited_at,
@@ -384,15 +362,14 @@ impl<'a> NotebookRepo<'a> {
         }
 
         let limit = filters.limit.unwrap_or(500);
-        let offset = filters.offset.unwrap_or(0);
+        paging::apply_after(&mut builder, filters.after.as_ref(), "timestamp");
         let limit_param = builder.push_param(limit);
-        let offset_param = builder.push_param(offset);
 
         let sql = format!(
             "SELECT {STEP_COLUMNS} FROM investigation_steps
              {}
-             ORDER BY timestamp DESC
-             LIMIT ?{limit_param} OFFSET ?{offset_param}",
+             ORDER BY timestamp DESC, id DESC
+             LIMIT ?{limit_param}",
             builder.where_clause(),
         );
 

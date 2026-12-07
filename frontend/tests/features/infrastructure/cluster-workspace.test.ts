@@ -20,10 +20,13 @@ const source = (id: string, parents: string[] = []): DataSourceSummary => ({
   platform: 'linux',
   sourcePath: id,
   importedAt: '2026-12-01T00:00:00Z',
+  warnings: [],
+  partitions: [],
+  linuxRootMounts: [],
   derivation: parents.length
     ? {
         relationKind: 'lvm_logical_volume',
-        parents: parents.map((id) => ({ dataSourceId: id, name: id, kind: 'raw', revision: 1 })),
+        parents: parents.map((id) => ({ dataSourceId: id, name: id, kind: 'raw', revision: 1n })),
       }
     : undefined,
 });

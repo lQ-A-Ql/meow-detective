@@ -13,9 +13,6 @@ mod analysis_linux_events;
 mod analysis_plugin;
 mod analysis_registry;
 mod analysis_system;
-pub mod artifacts;
-pub mod bitlocker;
-pub mod bitlocker_dictionary;
 pub mod bolt_reader;
 pub mod carving;
 pub mod case;
@@ -36,10 +33,8 @@ pub mod import_benchmark;
 pub mod jobs;
 pub mod task_progress;
 pub use task_progress::*;
-pub mod ledger;
 pub mod mcp_host;
 pub mod mount;
-pub mod notebook;
 pub mod ntfs;
 pub mod recovery;
 pub mod registry;
@@ -48,7 +43,6 @@ pub mod storage_range;
 pub mod storage_recovery;
 mod structure_run;
 pub use structure_run::*;
-pub mod timeline;
 pub mod topology;
 pub mod v3_governance;
 pub mod viewer;
@@ -57,18 +51,7 @@ pub use analysis::*;
 pub use analysis_linux::LinuxSystemConfigPageDto;
 pub use analysis_linux_cluster::*;
 pub use analysis_linux_events::LinuxEvidenceEventDto;
-pub use artifacts::{ArtifactRowDto, FamilyCountDto};
-pub use bitlocker::{
-    BitLockerCatalogImportDto, BitLockerProtectorDto, BitLockerVolumeStatusDto,
-    RecoveryPasswordReconstructionDto,
-};
-pub use bitlocker_dictionary::{BitLockerDictionaryAttackDto, BitLockerDictionaryBackendDto};
-pub use case::{
-    CaseMetricsDto, CaseSummaryDto, DataSourceDerivationDto, DataSourceDerivationLocatorDto,
-    DataSourceDerivationParentDto, DataSourcePartitionDto, DataSourceSummaryDto,
-    DirectNtfsVolumeDto, LinuxRootMountDto, NestedEvidenceLineageDto,
-    NestedEvidenceMaterializedDto, RecentCaseDto, RecentObjectDto,
-};
+pub use case::{DirectNtfsVolumeDto, NestedEvidenceLineageDto, NestedEvidenceMaterializedDto};
 pub use correlation::{
     CorrelationClusterDto, CorrelationConfidenceDto, CorrelationEdgeDto, CorrelationEdgeKindDto,
     CorrelationJumpTargetDto, CorrelationLeadDto, CorrelationNodeDto, CorrelationNodeKindDto,
@@ -90,7 +73,7 @@ pub use emulation::{
     EmulationSessionStatusDto, EmulationStateDto, PrepareEmulationRequestDto,
 };
 pub use evidence_task::*;
-pub use files::{FileExtractionPhaseDto, FileExtractionProgressDto, LocalDiskDto};
+pub use files::{FileExtractionPhaseDto, FileExtractionProgressDto};
 pub use graph::{
     GetNodeNeighborhoodRequest, GetProvenanceChainRequest, GraphEdgeDto, GraphEdgeTypeDto,
     GraphNodeDto, GraphNodeTypeDto, GraphProvenanceEntryDto, GraphQueryDto, GraphQueryResultDto,
@@ -103,19 +86,9 @@ pub use import::{
     PerformanceReportSummaryDto, ResultFreshnessDto,
 };
 pub use jobs::{JobActivityDto, JobSnapshotDto, TraceItemDto, WarningItemDto};
-pub use ledger::{
-    GetLedgerProofRequest, GetLedgerRequest, LedgerBatchDto, LedgerBatchVerificationDto,
-    LedgerEntryDto, LedgerProofDto, LedgerProofStepDto, LedgerSnapshotDto, LedgerVerificationDto,
-};
 pub use mount::{
     MountImageRequestDto, MountModeDto, MountPhysicalImageRequestDto, MountStateDto,
     MountStatusDto, MountTargetDto,
-};
-pub use notebook::{
-    AddEvidenceCitationRequest, CreateNotebookEntryRequest, EvidenceCitationDto,
-    GetNotebookThreadRequest, InvestigationStepDto, ListInvestigationStepsRequest,
-    ListNotebookEntriesRequest, NotebookEntryDto, NotebookEntryStatusDto, NotebookEntryTypeDto,
-    UpdateNotebookEntryRequest,
 };
 pub use ntfs::{
     ForensicDataRunDto, NtfsRecordSourceRangeDto, NtfsTechnicalAttributeDto, NtfsTechnicalFileDto,
@@ -133,11 +106,6 @@ pub use storage_range::{StorageRangePlanDto, StorageRangePlanRequestDto};
 pub use storage_recovery::{
     RepairStorageOperationRequestDto, StorageRecoveryDispositionDto, StorageRecoveryItemDto,
     StorageRecoveryReportDto,
-};
-pub use timeline::{
-    TimelineAggregatedDto, TimelineClusterDto, TimelineEventDto, TimelineFacetCountDto,
-    TimelineFacetsDto, TimelineHistogramBucketDto, TimelineProjectionSourceStatusDto,
-    TimelineProjectionStateDto, TimelineProjectionStatusDto, TimelineStripeDto,
 };
 pub use topology::{
     AnalysisObjectKindDto, EnvironmentObjectKindDto, InfrastructureRelationKindDto,

@@ -42,6 +42,9 @@ const dataSource: DataSourceSummary = {
     state: structureRunStatus.state,
   },
   catalogVersion: 'catalog-publication-2',
+  warnings: [],
+  partitions: [],
+  linuxRootMounts: [],
 };
 
 describe('DataSourcesPanel', () => {
@@ -168,7 +171,7 @@ describe('DataSourcesPanel', () => {
       sourcePath: 'lvm.json',
       derivation: {
         relationKind: 'lvm_logical_volume',
-        parents: [{ dataSourceId: root.id, name: root.name, kind: root.kind, revision: 4 }],
+        parents: [{ dataSourceId: root.id, name: root.name, kind: root.kind, revision: 4n }],
       },
     };
     render(

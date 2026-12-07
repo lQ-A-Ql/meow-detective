@@ -1,9 +1,10 @@
+use domain::source_query::DataSourceSummary;
 use tauri::{AppHandle, Manager};
 use transport::{
     dto::{
-        AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto, DataSourceSummaryDto,
-        FileExtractionProgressDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-        PartialResultDto, PerformanceReportDto,
+        AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto, FileExtractionProgressDto,
+        ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
+        PerformanceReportDto,
     },
     proto::meow::events::{
         lifecycle::v1 as life,
@@ -148,7 +149,7 @@ pub fn emit_analysis_extraction_failed(
 pub fn emit_data_source_imported(
     app: &AppHandle,
     case_id: &str,
-    data_source: &DataSourceSummaryDto,
+    data_source: &DataSourceSummary,
     job_id: &str,
 ) {
     crate::cache_invalidation::clear_preview_caches_for_source(app, case_id, &data_source.id);

@@ -169,8 +169,8 @@ export function DataSourcesPanel({
                         </div>
                         {source.derivation.locator ? (
                           <div className="mt-1 break-all font-mono text-[10px] text-forensics-muted-light">
-                            {source.derivation.locator.nestedFilePath} @ {source.derivation.locator.offset} +{' '}
-                            {source.derivation.locator.length}
+                            {source.derivation.locator.nestedFilePath} @ {source.derivation.locator.offset.toString()} +{' '}
+                            {source.derivation.locator.length.toString()}
                           </div>
                         ) : null}
                       </div>
@@ -315,7 +315,9 @@ export function DataSourcesPanel({
                     ) : null}
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-[11px] text-forensics-text font-mono">{source.fileCount ?? 0}</div>
+                    <div className="text-[11px] text-forensics-text font-mono">
+                      {(source.fileCount ?? 0n).toLocaleString()}
+                    </div>
                     <div className="text-[10px] text-forensics-muted-light">{t('caseHome.dataSources.objects')}</div>
                   </div>
                 </div>

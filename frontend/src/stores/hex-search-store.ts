@@ -2,13 +2,14 @@ import { create } from 'zustand';
 import type { HexSearchMode, HexSearchPhase, HexSearchStatus } from '@/types/models';
 
 export interface HexSearchFileState {
+  sequence: number;
   mode: HexSearchMode;
   pattern: string;
   taskId?: string;
   phase?: HexSearchPhase;
-  scannedBytes: number;
-  totalBytes: number;
-  matches: number[];
+  scannedBytes: bigint;
+  totalBytes: bigint;
+  matches: bigint[];
   truncated: boolean;
   activeIndex: number;
   error?: string;
@@ -16,34 +17,45 @@ export interface HexSearchFileState {
 
 interface HexSearchStore {
   byFile: Record<string, HexSearchFileState>;
-  beginSearch: (fileId: string, mode: HexSearchMode, pattern: string) => void;
-  applyStatus: (fileId: string, status: HexSearchStatus) => void;
-  failSearch: (fileId: string, error: string) => void;
-  markCancelling: (fileId: string) => void;
+  nextSequence: number;
+  beginSearch: (fileId: string, mode: HexSearchMode, pattern: string) => number;
+  applyStatus: (fileId: string, sequence: number, status: HexSearchStatus) => void;
+  failSearch: (fileId: string, sequence: number, error: string) => void;
+  markCancelling: (fileId: string, sequence: number) => void;
   setActiveIndex: (fileId: string, index: number) => void;
-  reset: (fileId: string) => void;
+  reset: (fileId: string, sequence: number) => void;
 }
 
-const emptyState = (mode: HexSearchMode, pattern: string): HexSearchFileState => ({
+const emptyState = (sequence: number, mode: HexSearchMode, pattern: string): HexSearchFileState => ({
+  sequence,
   mode,
   pattern,
   phase: 'queued',
-  scannedBytes: 0,
-  totalBytes: 0,
+  scannedBytes: 0n,
+  totalBytes: 0n,
   matches: [],
   truncated: false,
   activeIndex: -1,
 });
 
-export const useHexSearchStore = create<HexSearchStore>((set) => ({
+export const useHexSearchStore = create<HexSearchStore>((set, get) => ({
   byFile: {},
+  nextSequence: 0,
   beginSearch(fileId, mode, pattern) {
-    set((state) => ({ byFile: { ...state.byFile, [fileId]: emptyState(mode, pattern) } }));
+    const sequence = get().nextSequence;
+    set((state) => ({
+      nextSequence: sequence + 1,
+      byFile: { ...state.byFile, [fileId]: emptyState(sequence, mode, pattern) },
+    }));
+    return sequence;
   },
-  applyStatus(fileId, status) {
+  applyStatus(fileId, sequence, status) {
     set((state) => {
       const previous = state.byFile[fileId];
-      const sameTask = previous?.taskId === status.taskId;
+      if (!previous || previous.sequence !== sequence || (previous.taskId && previous.taskId !== status.taskId)) {
+        return state;
+      }
+      const sameTask = previous.taskId === status.taskId;
       const matches = sameTask && previous.matches.length === status.matches.length ? previous.matches : status.matches;
       const activeIndex =
         matches.length === 0
@@ -52,10 +64,12 @@ export const useHexSearchStore = create<HexSearchStore>((set) => ({
             ? Math.min(previous.activeIndex, matches.length - 1)
             : 0;
       const next: HexSearchFileState = {
-        mode: previous?.mode ?? 'hex',
-        pattern: previous?.pattern ?? '',
+        sequence,
+        mode: previous.mode,
+        pattern: previous.pattern,
         taskId: status.taskId,
-        phase: status.phase,
+        phase:
+          previous.phase === 'cancelling' && ['queued', 'running'].includes(status.phase) ? 'cancelling' : status.phase,
         scannedBytes: status.scannedBytes,
         totalBytes: status.totalBytes,
         matches,
@@ -66,17 +80,17 @@ export const useHexSearchStore = create<HexSearchStore>((set) => ({
       return { byFile: { ...state.byFile, [fileId]: next } };
     });
   },
-  failSearch(fileId, error) {
+  failSearch(fileId, sequence, error) {
     set((state) => {
       const previous = state.byFile[fileId];
-      if (!previous) return state;
+      if (!previous || previous.sequence !== sequence) return state;
       return { byFile: { ...state.byFile, [fileId]: { ...previous, phase: 'failed', error } } };
     });
   },
-  markCancelling(fileId) {
+  markCancelling(fileId, sequence) {
     set((state) => {
       const previous = state.byFile[fileId];
-      if (!previous) return state;
+      if (!previous || previous.sequence !== sequence) return state;
       return { byFile: { ...state.byFile, [fileId]: { ...previous, phase: 'cancelling' } } };
     });
   },
@@ -88,9 +102,9 @@ export const useHexSearchStore = create<HexSearchStore>((set) => ({
       return { byFile: { ...state.byFile, [fileId]: { ...previous, activeIndex } } };
     });
   },
-  reset(fileId) {
+  reset(fileId, sequence) {
     set((state) => {
-      if (!state.byFile[fileId]) return state;
+      if (state.byFile[fileId]?.sequence !== sequence) return state;
       const byFile = { ...state.byFile };
       delete byFile[fileId];
       return { byFile };

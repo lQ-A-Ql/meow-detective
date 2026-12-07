@@ -1,9 +1,7 @@
+use domain::timeline::query::{TimelineAggregated, TimelineRow};
 use rusqlite::Connection;
 use std::path::Path;
-use transport::{
-    dto::{TimelineAggregatedDto, TimelineEventDto},
-    paging::{validate_page_offset, PageResponse},
-};
+use transport::paging::{validate_page_offset, PageResponse};
 
 use super::{TimelineQuery, TimelineServiceError};
 
@@ -24,7 +22,7 @@ pub fn query_timeline_for_case(
     case_id: &domain::CaseId,
     offset: u64,
     limit: u32,
-) -> Result<PageResponse<TimelineEventDto>, TimelineServiceError> {
+) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
     query_timeline_filtered_for_case(
         case_conn,
         case_root,
@@ -38,7 +36,7 @@ pub fn query_timeline_filtered_for_case(
     case_root: &Path,
     case_id: &domain::CaseId,
     query: TimelineQuery<'_>,
-) -> Result<PageResponse<TimelineEventDto>, TimelineServiceError> {
+) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
     validate_page_offset(query.offset)
         .map_err(|error| TimelineServiceError::InvalidInput(error.to_string()))?;
     if query.cursor.is_some() && query.offset != 0 {
@@ -53,7 +51,7 @@ pub fn query_timeline_aggregated(
     conn: &Connection,
     offset: u64,
     limit: u32,
-) -> Result<TimelineAggregatedDto, TimelineServiceError> {
+) -> Result<TimelineAggregated, TimelineServiceError> {
     validate_page_offset(offset)
         .map_err(|error| TimelineServiceError::InvalidInput(error.to_string()))?;
     if persistence_source::detail::source_id(conn)?.is_none() {

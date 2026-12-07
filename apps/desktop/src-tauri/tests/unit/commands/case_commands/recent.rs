@@ -1,10 +1,9 @@
 use super::super::{
-    lifecycle_support::meta_to_dto,
-    recent::{read_recent_cases, recent_cases_path, remember_recent_case, save_recent_cases},
+    recent::remember_recent_case,
+    recent_store::{read_recent_cases, recent_cases_path, save_recent_cases, RecentCase},
 };
 use app_services::case_service;
 use std::sync::{Mutex, OnceLock};
-use transport::dto::RecentCaseDto;
 use uuid::Uuid;
 
 fn recent_cases_test_lock() -> &'static Mutex<()> {
@@ -15,20 +14,17 @@ fn recent_cases_test_lock() -> &'static Mutex<()> {
 #[test]
 fn remember_recent_case_uses_actual_case_directory() {
     let _lock = recent_cases_test_lock().lock().unwrap();
-    let parent = std::env::temp_dir().join(format!(
-        "Meow_Detective-recent-case-test-{}",
-        Uuid::new_v4()
-    ));
+    let parent = recent_test_root("directory");
     let previous = std::env::var_os("FORENSICS_RECENT_CASES_DIR");
     std::env::set_var("FORENSICS_RECENT_CASES_DIR", parent.join("recent-state"));
 
     let active = case_service::create_case(&parent, "recent-case", Some("tester"))
         .expect("create recent case fixture");
-    let dto = meta_to_dto(&active.meta);
+    let meta = active.meta.clone();
     let actual_case_root = active.case_root.clone();
     drop(active);
 
-    remember_recent_case(&actual_case_root, &dto).expect("remember recent case");
+    remember_recent_case(&actual_case_root, &meta).expect("remember recent case");
     let recent = read_recent_cases().expect("read recent cases");
 
     assert_eq!(recent[0].case_root, actual_case_root.display().to_string());
@@ -44,19 +40,15 @@ fn remember_recent_case_uses_actual_case_directory() {
 #[test]
 fn recent_cases_file_is_restricted_and_round_trips() {
     let _lock = recent_cases_test_lock().lock().unwrap();
-    let dir = std::env::temp_dir().join(format!(
-        "Meow_Detective-recent-cases-security-test-{}",
-        Uuid::new_v4()
-    ));
+    let dir = recent_test_root("security");
     let previous = std::env::var_os("FORENSICS_RECENT_CASES_DIR");
     std::env::set_var("FORENSICS_RECENT_CASES_DIR", &dir);
 
     let active =
         case_service::create_case(&dir, "Secure Case", Some("tester")).expect("create case");
-    let summary = meta_to_dto(&active.meta);
-    let cases = vec![RecentCaseDto {
+    let cases = vec![RecentCase {
         case_root: active.case_root.display().to_string(),
-        name: summary.name,
+        name: active.meta.name.clone(),
         opened_at: chrono::Utc::now().to_rfc3339(),
     }];
 
@@ -71,7 +63,29 @@ fn recent_cases_file_is_restricted_and_round_trips() {
     assert_eq!(loaded[0].name, "Secure Case");
 
     restore_recent_cases_dir(previous);
+    drop(active);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn damaged_recent_cases_fail_without_replacing_the_stored_data() {
+    let _lock = recent_cases_test_lock().lock().unwrap();
+    let directory = recent_test_root("invalid");
+    let previous = std::env::var_os("FORENSICS_RECENT_CASES_DIR");
+    std::env::set_var("FORENSICS_RECENT_CASES_DIR", &directory);
+    let path = recent_cases_path().unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"invalid persisted data").unwrap();
+    assert!(read_recent_cases().is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"invalid persisted data");
+    restore_recent_cases_dir(previous);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+fn recent_test_root(label: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../target/test-workspaces/case-lifecycle")
+        .join(format!("recent-{label}-{}", Uuid::new_v4()))
 }
 
 fn restore_recent_cases_dir(previous: Option<std::ffi::OsString>) {

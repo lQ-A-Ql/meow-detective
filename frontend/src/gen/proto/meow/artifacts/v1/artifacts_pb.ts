@@ -8,6 +8,10 @@ import type { AttributeValue } from '../../common/v1/attributes_pb';
 import { file_meow_common_v1_attributes } from '../../common/v1/attributes_pb';
 import type { RpcError } from '../../common/v1/error_pb';
 import { file_meow_common_v1_error } from '../../common/v1/error_pb';
+import type { ResultOrigin } from '../../common/v1/result_pb';
+import { file_meow_common_v1_result } from '../../common/v1/result_pb';
+import type { EvidenceRef } from '../../evidence/v1/reference_pb';
+import { file_meow_evidence_v1_reference } from '../../evidence/v1/reference_pb';
 import type { Message } from '@bufbuild/protobuf';
 
 /**
@@ -16,8 +20,13 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_artifacts_v1_artifacts: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'CiFtZW93L2FydGlmYWN0cy92MS9hcnRpZmFjdHMucHJvdG8SEW1lb3cuYXJ0aWZhY3RzLnYxIuIDCgtBcnRpZmFjdFJvdxIKCgJpZBgBIAEoCRIVCg1hcnRpZmFjdF90eXBlGAIgASgJEg0KBXRpdGxlGAMgASgJEg8KB3N1bW1hcnkYBCABKAkSHQoQc291cmNlX29iamVjdF9pZBgFIAEoCUgAiAEBEhkKDGV4dHJhY3Rvcl9pZBgGIAEoCUgBiAEBEh4KEWV4dHJhY3Rvcl92ZXJzaW9uGAcgASgJSAKIAQESFwoKY29uZmlkZW5jZRgIIAEoAkgDiAEBEh8KEnNvdXJjZV9hdHRyaWJ1dGlvbhgJIAEoCUgEiAEBEhIKCmNyZWF0ZWRfYXQYCiABKAkSOAoFYXR0cnMYCyADKAsyKS5tZW93LmFydGlmYWN0cy52MS5BcnRpZmFjdFJvdy5BdHRyc0VudHJ5GkwKCkF0dHJzRW50cnkSCwoDa2V5GAEgASgJEi0KBXZhbHVlGAIgASgLMh4ubWVvdy5jb21tb24udjEuQXR0cmlidXRlVmFsdWU6AjgBQhMKEV9zb3VyY2Vfb2JqZWN0X2lkQg8KDV9leHRyYWN0b3JfaWRCFAoSX2V4dHJhY3Rvcl92ZXJzaW9uQg0KC19jb25maWRlbmNlQhUKE19zb3VyY2VfYXR0cmlidXRpb24iLAoLRmFtaWx5Q291bnQSDgoGZmFtaWx5GAEgASgJEg0KBWNvdW50GAIgASgEIiQKEEFydGlmYWN0RmFtaWxpZXMSEAoIZmFtaWxpZXMYASADKAkiRgoUQXJ0aWZhY3RGYW1pbHlDb3VudHMSLgoGY291bnRzGAEgAygLMh4ubWVvdy5hcnRpZmFjdHMudjEuRmFtaWx5Q291bnQidgoMQXJ0aWZhY3RQYWdlEg0KBXRvdGFsGAEgASgEEi0KBWl0ZW1zGAIgAygLMh4ubWVvdy5hcnRpZmFjdHMudjEuQXJ0aWZhY3RSb3cSGAoLbmV4dF9jdXJzb3IYAyABKAlIAIgBAUIOCgxfbmV4dF9jdXJzb3IiHAoaR2V0QXJ0aWZhY3RGYW1pbGllc1JlcXVlc3QihgEKFkdldEFydGlmYWN0Um93c1JlcXVlc3QSEwoGZmFtaWx5GAEgASgJSACIAQESDgoGb2Zmc2V0GAIgASgEEhIKBWxpbWl0GAMgASgNSAGIAQESEwoGY3Vyc29yGAQgASgJSAKIAQFCCQoHX2ZhbWlseUIICgZfbGltaXRCCQoHX2N1cnNvciItChZHZXRBcnRpZmFjdEJ5SWRSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJIiAKHkdldEFydGlmYWN0RmFtaWx5Q291bnRzUmVxdWVzdCKIAQobR2V0QXJ0aWZhY3RGYW1pbGllc1Jlc3BvbnNlEjQKBXZhbHVlGAEgASgLMiMubWVvdy5hcnRpZmFjdHMudjEuQXJ0aWZhY3RGYW1pbGllc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQigAEKF0dldEFydGlmYWN0Um93c1Jlc3BvbnNlEjAKBXZhbHVlGAEgASgLMh8ubWVvdy5hcnRpZmFjdHMudjEuQXJ0aWZhY3RQYWdlSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCJ/ChdHZXRBcnRpZmFjdEJ5SWRSZXNwb25zZRIvCgV2YWx1ZRgBIAEoCzIeLm1lb3cuYXJ0aWZhY3RzLnYxLkFydGlmYWN0Um93SAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCKQAQofR2V0QXJ0aWZhY3RGYW1pbHlDb3VudHNSZXNwb25zZRI4CgV2YWx1ZRgBIAEoCzInLm1lb3cuYXJ0aWZhY3RzLnYxLkFydGlmYWN0RmFtaWx5Q291bnRzSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdGIGcHJvdG8z',
-    [file_meow_common_v1_attributes, file_meow_common_v1_error],
+    'CiFtZW93L2FydGlmYWN0cy92MS9hcnRpZmFjdHMucHJvdG8SEW1lb3cuYXJ0aWZhY3RzLnYxIvgECgtBcnRpZmFjdFJvdxIKCgJpZBgBIAEoCRIVCg1hcnRpZmFjdF90eXBlGAIgASgJEg0KBXRpdGxlGAMgASgJEg8KB3N1bW1hcnkYBCABKAkSHQoQc291cmNlX29iamVjdF9pZBgFIAEoCUgAiAEBEhkKDGV4dHJhY3Rvcl9pZBgGIAEoCUgBiAEBEh4KEWV4dHJhY3Rvcl92ZXJzaW9uGAcgASgJSAKIAQESFwoKY29uZmlkZW5jZRgIIAEoAkgDiAEBEh8KEnNvdXJjZV9hdHRyaWJ1dGlvbhgJIAEoCUgEiAEBEhIKCmNyZWF0ZWRfYXQYCiABKAkSOAoFYXR0cnMYCyADKAsyKS5tZW93LmFydGlmYWN0cy52MS5BcnRpZmFjdFJvdy5BdHRyc0VudHJ5EjMKDGV2aWRlbmNlX3JlZhgMIAEoCzIdLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VSZWYSLAoGb3JpZ2luGA0gASgLMhwubWVvdy5jb21tb24udjEuUmVzdWx0T3JpZ2luEjEKCnNvdXJjZV9yZWYYDiABKAsyHS5tZW93LmV2aWRlbmNlLnYxLkV2aWRlbmNlUmVmGkwKCkF0dHJzRW50cnkSCwoDa2V5GAEgASgJEi0KBXZhbHVlGAIgASgLMh4ubWVvdy5jb21tb24udjEuQXR0cmlidXRlVmFsdWU6AjgBQhMKEV9zb3VyY2Vfb2JqZWN0X2lkQg8KDV9leHRyYWN0b3JfaWRCFAoSX2V4dHJhY3Rvcl92ZXJzaW9uQg0KC19jb25maWRlbmNlQhUKE19zb3VyY2VfYXR0cmlidXRpb24iLAoLRmFtaWx5Q291bnQSDgoGZmFtaWx5GAEgASgJEg0KBWNvdW50GAIgASgEIiQKEEFydGlmYWN0RmFtaWxpZXMSEAoIZmFtaWxpZXMYASADKAkiRgoUQXJ0aWZhY3RGYW1pbHlDb3VudHMSLgoGY291bnRzGAEgAygLMh4ubWVvdy5hcnRpZmFjdHMudjEuRmFtaWx5Q291bnQidgoMQXJ0aWZhY3RQYWdlEg0KBXRvdGFsGAEgASgEEi0KBWl0ZW1zGAIgAygLMh4ubWVvdy5hcnRpZmFjdHMudjEuQXJ0aWZhY3RSb3cSGAoLbmV4dF9jdXJzb3IYAyABKAlIAIgBAUIOCgxfbmV4dF9jdXJzb3IiLQoaR2V0QXJ0aWZhY3RGYW1pbGllc1JlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCSKXAQoWR2V0QXJ0aWZhY3RSb3dzUmVxdWVzdBITCgZmYW1pbHkYASABKAlIAIgBARIOCgZvZmZzZXQYAiABKAQSEgoFbGltaXQYAyABKA1IAYgBARITCgZjdXJzb3IYBCABKAlIAogBARIPCgdjYXNlX2lkGAUgASgJQgkKB19mYW1pbHlCCAoGX2xpbWl0QgkKB19jdXJzb3IiYAoWR2V0QXJ0aWZhY3RCeUlkUmVxdWVzdBIzCgxhcnRpZmFjdF9yZWYYAiABKAsyHS5tZW93LmV2aWRlbmNlLnYxLkV2aWRlbmNlUmVmSgQIARACUgthcnRpZmFjdF9pZCIxCh5HZXRBcnRpZmFjdEZhbWlseUNvdW50c1JlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCSKIAQobR2V0QXJ0aWZhY3RGYW1pbGllc1Jlc3BvbnNlEjQKBXZhbHVlGAEgASgLMiMubWVvdy5hcnRpZmFjdHMudjEuQXJ0aWZhY3RGYW1pbGllc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQigAEKF0dldEFydGlmYWN0Um93c1Jlc3BvbnNlEjAKBXZhbHVlGAEgASgLMh8ubWVvdy5hcnRpZmFjdHMudjEuQXJ0aWZhY3RQYWdlSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCJ/ChdHZXRBcnRpZmFjdEJ5SWRSZXNwb25zZRIvCgV2YWx1ZRgBIAEoCzIeLm1lb3cuYXJ0aWZhY3RzLnYxLkFydGlmYWN0Um93SAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdCKQAQofR2V0QXJ0aWZhY3RGYW1pbHlDb3VudHNSZXNwb25zZRI4CgV2YWx1ZRgBIAEoCzInLm1lb3cuYXJ0aWZhY3RzLnYxLkFydGlmYWN0RmFtaWx5Q291bnRzSAASKQoFZXJyb3IYAiABKAsyGC5tZW93LmNvbW1vbi52MS5ScGNFcnJvckgAQggKBnJlc3VsdGIGcHJvdG8z',
+    [
+      file_meow_common_v1_attributes,
+      file_meow_common_v1_error,
+      file_meow_common_v1_result,
+      file_meow_evidence_v1_reference,
+    ],
   );
 
 /**
@@ -78,6 +87,21 @@ export type ArtifactRow = Message<'meow.artifacts.v1.ArtifactRow'> & {
    * @generated from field: map<string, meow.common.v1.AttributeValue> attrs = 11;
    */
   attrs: { [key: string]: AttributeValue };
+
+  /**
+   * @generated from field: meow.evidence.v1.EvidenceRef evidence_ref = 12;
+   */
+  evidenceRef?: EvidenceRef | undefined;
+
+  /**
+   * @generated from field: meow.common.v1.ResultOrigin origin = 13;
+   */
+  origin?: ResultOrigin | undefined;
+
+  /**
+   * @generated from field: meow.evidence.v1.EvidenceRef source_ref = 14;
+   */
+  sourceRef?: EvidenceRef | undefined;
 };
 
 /**
@@ -178,7 +202,12 @@ export const ArtifactPageSchema: GenMessage<ArtifactPage> =
 /**
  * @generated from message meow.artifacts.v1.GetArtifactFamiliesRequest
  */
-export type GetArtifactFamiliesRequest = Message<'meow.artifacts.v1.GetArtifactFamiliesRequest'> & {};
+export type GetArtifactFamiliesRequest = Message<'meow.artifacts.v1.GetArtifactFamiliesRequest'> & {
+  /**
+   * @generated from field: string case_id = 1;
+   */
+  caseId: string;
+};
 
 /**
  * Describes the message meow.artifacts.v1.GetArtifactFamiliesRequest.
@@ -211,6 +240,11 @@ export type GetArtifactRowsRequest = Message<'meow.artifacts.v1.GetArtifactRowsR
    * @generated from field: optional string cursor = 4;
    */
   cursor?: string | undefined;
+
+  /**
+   * @generated from field: string case_id = 5;
+   */
+  caseId: string;
 };
 
 /**
@@ -226,9 +260,9 @@ export const GetArtifactRowsRequestSchema: GenMessage<GetArtifactRowsRequest> =
  */
 export type GetArtifactByIdRequest = Message<'meow.artifacts.v1.GetArtifactByIdRequest'> & {
   /**
-   * @generated from field: string artifact_id = 1;
+   * @generated from field: meow.evidence.v1.EvidenceRef artifact_ref = 2;
    */
-  artifactId: string;
+  artifactRef?: EvidenceRef | undefined;
 };
 
 /**
@@ -242,7 +276,12 @@ export const GetArtifactByIdRequestSchema: GenMessage<GetArtifactByIdRequest> =
 /**
  * @generated from message meow.artifacts.v1.GetArtifactFamilyCountsRequest
  */
-export type GetArtifactFamilyCountsRequest = Message<'meow.artifacts.v1.GetArtifactFamilyCountsRequest'> & {};
+export type GetArtifactFamilyCountsRequest = Message<'meow.artifacts.v1.GetArtifactFamilyCountsRequest'> & {
+  /**
+   * @generated from field: string case_id = 1;
+   */
+  caseId: string;
+};
 
 /**
  * Describes the message meow.artifacts.v1.GetArtifactFamilyCountsRequest.

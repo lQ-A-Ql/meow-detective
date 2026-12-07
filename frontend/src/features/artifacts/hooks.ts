@@ -6,6 +6,8 @@ import {
   getArtifactFamilyCounts,
 } from '@/lib/api/artifacts';
 import { useCurrentCase } from '@/features/case/hooks';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { evidenceReferenceKey } from '@/lib/evidence-reference';
 
 function scopeKey(key: readonly unknown[], caseId: string | undefined) {
   return [key[0], caseId ?? null, ...key.slice(1)];
@@ -15,7 +17,7 @@ export function useArtifactFamilies() {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: scopeKey(['artifacts', 'families'], currentCase.data?.id),
-    queryFn: getArtifactFamilies,
+    queryFn: () => getArtifactFamilies(currentCase.data!.id),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
   });
 }
@@ -24,7 +26,7 @@ export function useArtifactFamilyCounts() {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: scopeKey(['artifacts', 'counts'], currentCase.data?.id),
-    queryFn: getArtifactFamilyCounts,
+    queryFn: () => getArtifactFamilyCounts(currentCase.data!.id),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
   });
 }
@@ -34,18 +36,18 @@ export function useInfiniteArtifactRows(family: string, pageSize = 200) {
   return useInfiniteQuery({
     queryKey: scopeKey(['artifacts', 'rows', 'infinite', family, pageSize], currentCase.data?.id),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => getArtifactRowsPage(family, pageParam, pageSize),
+    queryFn: ({ pageParam }) => getArtifactRowsPage(currentCase.data!.id, family, pageParam, pageSize),
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
   });
 }
 
-export function useArtifactById(artifactId?: string) {
+export function useArtifactById(reference?: EvidenceRef) {
   const currentCase = useCurrentCase();
   return useQuery({
-    queryKey: scopeKey(['artifacts', 'by-id', artifactId ?? null], currentCase.data?.id),
-    queryFn: () => getArtifactById(artifactId!),
-    enabled: currentCase.isSuccess && Boolean(currentCase.data) && Boolean(artifactId),
+    queryKey: scopeKey(['artifacts', 'by-id', evidenceReferenceKey(reference)], currentCase.data?.id),
+    queryFn: () => getArtifactById(reference!),
+    enabled: currentCase.isSuccess && Boolean(currentCase.data) && Boolean(reference),
     retry: false,
   });
 }

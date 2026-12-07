@@ -1,4 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
+import { create } from '@bufbuild/protobuf';
+import { RecentCaseSchema } from '@/gen/proto/meow/cases/v1/lifecycle_pb';
 import { describe, expect, it, vi } from 'vitest';
 import { CaseWelcomeForms } from '@/features/case/components/CaseActions';
 import type { CaseWelcomeFormsProps } from '@/features/case/components/CaseActions';
@@ -91,7 +93,9 @@ describe('CaseWelcomeForms', () => {
     render(
       <CaseWelcomeForms
         {...baseWelcomeProps({
-          recentCases: [{ caseRoot: 'C:\\cases\\case-1', name: 'Case One', openedAt: '2026-06-01' }],
+          recentCases: [
+            create(RecentCaseSchema, { caseRoot: 'C:\\cases\\case-1', name: 'Case One', openedAt: '2026-06-01' }),
+          ],
           onOpenCase,
         })}
       />,
@@ -113,7 +117,9 @@ describe('CaseWelcomeForms', () => {
     render(
       <CaseWelcomeForms
         {...baseWelcomeProps({
-          recentCases: [{ caseRoot: 'C:\\cases\\case-1', name: 'Case One', openedAt: '2026-06-01' }],
+          recentCases: [
+            create(RecentCaseSchema, { caseRoot: 'C:\\cases\\case-1', name: 'Case One', openedAt: '2026-06-01' }),
+          ],
           onRequestDeleteCase,
           onOpenCase,
         })}
@@ -122,11 +128,13 @@ describe('CaseWelcomeForms', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '最近打开案件' }));
     fireEvent.click(screen.getByRole('button', { name: '删除案件' }));
-    expect(onRequestDeleteCase).toHaveBeenCalledWith({
-      caseRoot: 'C:\\cases\\case-1',
-      name: 'Case One',
-      openedAt: '2026-06-01',
-    });
+    expect(onRequestDeleteCase).toHaveBeenCalledWith(
+      create(RecentCaseSchema, {
+        caseRoot: 'C:\\cases\\case-1',
+        name: 'Case One',
+        openedAt: '2026-06-01',
+      }),
+    );
     expect(onOpenCase).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -135,12 +143,12 @@ describe('CaseWelcomeForms', () => {
     const onRequestDeleteCase = vi.fn();
     const onOpenCase = vi.fn();
     const cases = [
-      {
+      create(RecentCaseSchema, {
         caseRoot: 'D:/cases/' + 'long-parent-directory/'.repeat(12) + 'first',
         name: 'Same name',
         openedAt: '2026-10-19',
-      },
-      { caseRoot: 'E:/cases/second', name: 'Same name', openedAt: '2026-10-18' },
+      }),
+      create(RecentCaseSchema, { caseRoot: 'E:/cases/second', name: 'Same name', openedAt: '2026-10-18' }),
     ];
     render(<CaseWelcomeForms {...baseWelcomeProps({ recentCases: cases, onRequestDeleteCase, onOpenCase })} />);
     fireEvent.click(screen.getByRole('button', { name: '最近打开案件' }));

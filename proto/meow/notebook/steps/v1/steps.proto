@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package meow.notebook.steps.v1;
+
+import "meow/common/v1/error.proto";
+
+message ListStepsRequest {
+  string case_id = 1;
+  optional string step_kind = 2;
+  optional bool success = 3;
+  optional uint32 limit = 4;
+  optional string cursor = 5;
+}
+
+message InvestigationStep {
+  string id = 1;
+  string case_id = 2;
+  string step_kind = 3;
+  string params_json = 4;
+  string timestamp = 5;
+  optional uint64 duration_ms = 6;
+  optional string case_state_hash = 7;
+  optional bool success = 8;
+  optional string error_code = 9;
+}
+
+message StepList {
+  repeated InvestigationStep steps = 1;
+  optional string next_cursor = 2;
+}
+
+message StepListResponse {
+  oneof result {
+    StepList value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

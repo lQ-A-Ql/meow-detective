@@ -1,9 +1,7 @@
 //! Import command scheduling facade.
 
-use tauri::{AppHandle, State};
-use transport::{
-    commands::ImportDataSourceRequest, dto::StructureRunSubmissionResultDto, CommandError,
-};
+use tauri::AppHandle;
+use transport::{proto::meow::imports::v1 as wire, CommandError};
 
 use crate::state::AppState;
 
@@ -12,11 +10,12 @@ mod request;
 mod structure_queue;
 
 pub async fn import_data_source(
-    state: State<'_, AppState>,
+    state: AppState,
     app: AppHandle,
-    request: ImportDataSourceRequest,
-) -> Result<StructureRunSubmissionResultDto, CommandError> {
-    request::import_data_source(state, app, request).await
+    request: wire::ImportDataSourceRequest,
+    active: crate::commands::command_support::ActiveCaseSnapshot,
+) -> Result<domain::source_query::RunReference, CommandError> {
+    request::import_data_source(state, app, request, active).await
 }
 
 #[cfg(test)]

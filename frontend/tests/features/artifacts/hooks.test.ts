@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { artifactReference } from '../../lib/result-reference-fixtures';
 
 const mocks = vi.hoisted(() => ({
   getArtifactById: vi.fn(),
@@ -111,14 +112,14 @@ describe('artifacts hooks', () => {
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.getArtifactRowsPage).toHaveBeenNthCalledWith(1, 'Registry', undefined, 2);
+    expect(mocks.getArtifactRowsPage).toHaveBeenNthCalledWith(1, 'case-1', 'Registry', undefined, 2);
 
     let nextResult: Awaited<ReturnType<typeof result.current.fetchNextPage>> | undefined;
     await act(async () => {
       nextResult = await result.current.fetchNextPage();
     });
 
-    expect(mocks.getArtifactRowsPage).toHaveBeenNthCalledWith(2, 'Registry', 'artifact-cursor-1', 2);
+    expect(mocks.getArtifactRowsPage).toHaveBeenNthCalledWith(2, 'case-1', 'Registry', 'artifact-cursor-1', 2);
     expect(nextResult?.data?.pages.flatMap((page) => page.items)).toHaveLength(3);
     expect(nextResult?.hasNextPage).toBe(false);
   });
@@ -137,12 +138,12 @@ describe('artifacts hooks', () => {
   });
 
   it('fetches artifact by id when id is provided', async () => {
-    const { result } = renderHook(() => useArtifactById('a1'), {
+    const { result } = renderHook(() => useArtifactById(artifactReference('a1')), {
       wrapper: createWrapper(),
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.getArtifactById).toHaveBeenCalledWith('a1');
+    expect(mocks.getArtifactById).toHaveBeenCalledWith(artifactReference('a1'));
   });
 
   it('does not fetch artifact by id when id is undefined', () => {

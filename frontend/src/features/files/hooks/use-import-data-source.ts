@@ -10,8 +10,15 @@ export function useImportDataSource() {
   const currentCase = useCurrentCase();
   const jobsQueryKey = ['jobs', 'snapshot', currentCase.data?.id ?? null];
   return useMutation({
-    mutationFn: (request: ImportDataSourceRequest) =>
-      importDataSource({ ...request, clientRequestKey: request.clientRequestKey ?? crypto.randomUUID() }),
+    mutationFn: (request: Omit<ImportDataSourceRequest, 'caseId'>) => {
+      const caseId = currentCase.data?.id;
+      if (!caseId) throw new Error('An active case is required');
+      return importDataSource({
+        ...request,
+        caseId,
+        clientRequestKey: request.clientRequestKey ?? crypto.randomUUID(),
+      });
+    },
     onMutate: () => {
       expectJobsSnapshotActivity(qc.getQueryData(jobsQueryKey));
       qc.invalidateQueries({ queryKey: jobsQueryKey });

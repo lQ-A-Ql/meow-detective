@@ -3,8 +3,8 @@ use super::{
     dictionary_parallel::{worker_count, BatchResult, DictionaryWorkers},
     BitLockerServiceError,
 };
+use domain::bitlocker::BitLockerDictionaryBackend;
 use std::sync::atomic::AtomicBool;
-use transport::dto::BitLockerDictionaryBackendDto;
 use volume_bitlocker::VolumeIdentity;
 use zeroize::Zeroizing;
 
@@ -14,12 +14,12 @@ pub(super) enum DictionaryBackend {
 }
 impl DictionaryBackend {
     pub(super) fn new(
-        mode: BitLockerDictionaryBackendDto,
+        mode: BitLockerDictionaryBackend,
         identities: &[VolumeIdentity],
     ) -> Result<Self, BitLockerServiceError> {
         match mode {
-            BitLockerDictionaryBackendDto::Cpu => Ok(Self::Cpu(DictionaryWorkers::new()?)),
-            BitLockerDictionaryBackendDto::Gpu => {
+            BitLockerDictionaryBackend::Cpu => Ok(Self::Cpu(DictionaryWorkers::new()?)),
+            BitLockerDictionaryBackend::Gpu => {
                 Ok(Self::Gpu(Box::new(GpuWorkers::new(identities)?)))
             }
         }

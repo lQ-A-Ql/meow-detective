@@ -1,49 +1,68 @@
 //! Whole-file hex search commands.
 
-use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use domain::CaseId;
+use domain::hex_search::{HexSearchError, HexSearchPhase, HexSearchRequest, HexSearchStatus};
 use source_kernel::task_runtime::TaskPriority;
 use tauri::State;
-use transport::{
-    dto::{HexSearchFileRequestDto, HexSearchRequestDto, HexSearchStatusDto},
-    CommandError, ServiceErrorCategory,
-};
+use transport::CommandError;
 
-use crate::commands::command_support::{get_case_read_connection, require_active_case};
+use crate::commands::command_support::require_active_case;
 use crate::state::hex_search::HexSearchAdmission;
 use crate::state::{AppState, TaskScope};
 
 mod worker;
 use worker::{run_hex_search, HexSearchJob};
 
-#[tauri::command]
-pub async fn start_hex_search(
+#[tauri::command(async)]
+pub fn start_hex_search(
     state: State<'_, AppState>,
-    request: HexSearchRequestDto,
-) -> Result<HexSearchStatusDto, CommandError> {
-    if request.file_id.trim().is_empty() {
-        return Err(CommandError::invalid_input("fileId is required"));
+    request: tauri::ipc::Request<'_>,
+) -> impl std::future::Future<Output = tauri::ipc::Response> + Send + 'static {
+    let decoded = crate::commands::protobuf::decode::<
+        transport::proto::meow::preview::hex::v1::StartSearchRequest,
+    >(&request)
+    .and_then(transport::hex_search::start_request);
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok(request) => start(state, request).await,
+            Err(error) => Err(error),
+        };
+        tauri::ipc::Response::new(transport::hex_search::start_response(result))
     }
+}
+
+async fn start(
+    state: AppState,
+    request: HexSearchRequest,
+) -> Result<HexSearchStatus, CommandError> {
     let pattern = request.normalized_pattern().map_err(invalid_pattern)?;
     let max_matches = request.max_matches();
-    let app_state = state.inner().clone();
+    let app_state = state;
     let active = require_active_case(&app_state)?;
-    let data_source_id = resolve_data_source_id(
-        &app_state,
-        &active.case_id,
-        active.case_root.clone(),
-        &request.file_id,
-    )
-    .await?;
+    if request.file_ref.case_id() != active.case_id {
+        return Err(CommandError::invalid_input(
+            "fileRef belongs to a different case",
+        ));
+    }
+    let data_source_id = request
+        .file_ref
+        .source()
+        .expect("validated file reference")
+        .source_id
+        .clone();
     let case_id = active.case_id;
-    let file_id = request.file_id;
-    let status = match app_state
-        .hex_search_jobs
-        .admit(&case_id, &file_id, request.mode, &pattern)
-    {
+    let file_id = hex_file_id(&request.file_ref)?;
+    let status = match app_state.hex_search_jobs.admit(
+        &case_id,
+        &file_id,
+        request.mode,
+        &pattern,
+        request.file_ref.clone(),
+        max_matches,
+    ) {
         HexSearchAdmission::Reuse(status) => return Ok(status),
         HexSearchAdmission::Busy => {
             return Err(CommandError::conflict(
@@ -67,6 +86,7 @@ pub async fn start_hex_search(
         case_root: active.case_root,
         case_id: case_id.clone(),
         file_id: file_id.clone(),
+        file_ref: request.file_ref.clone(),
         task_id: task_id.clone(),
         pattern,
         max_matches,
@@ -84,108 +104,94 @@ pub async fn start_hex_search(
         mark_failed(&app_state, &case_id, &file_id, &task_id);
         return Err(CommandError::internal("Hex search task failed to start"));
     }
+    if app_state
+        .hex_search_jobs
+        .registered(&case_id, &file_id, &task_id)
+    {
+        app_state.task_manager.cancel(&task_id);
+    }
     Ok(status)
 }
 
 #[tauri::command]
 pub fn get_hex_search_status(
     state: State<'_, AppState>,
-    request: HexSearchFileRequestDto,
-) -> Result<Option<HexSearchStatusDto>, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
-    let app_state = state.inner();
-    let active = require_active_case(app_state)?;
-    let task_manager = Arc::clone(&app_state.task_manager);
-    Ok(app_state
-        .hex_search_jobs
-        .reconcile(&active.case_id, &request.file_id, |task_id| {
-            task_manager.is_running(task_id)
-        }))
+    request: tauri::ipc::Request<'_>,
+) -> tauri::ipc::Response {
+    let result = crate::commands::protobuf::decode::<
+        transport::proto::meow::preview::hex::v1::SearchFileRequest,
+    >(&request)
+    .and_then(transport::hex_search::file_request)
+    .and_then(|request| {
+        let app_state = state.inner();
+        let active = require_active_case(app_state)?;
+        let task_manager = Arc::clone(&app_state.task_manager);
+        Ok(app_state
+            .hex_search_jobs
+            .reconcile_reference(&active.case_id, &request, |task_id| {
+                task_manager.is_running(task_id)
+            }))
+    });
+    tauri::ipc::Response::new(transport::hex_search::status_response(result))
 }
 
 #[tauri::command]
 pub fn cancel_hex_search(
     state: State<'_, AppState>,
-    request: HexSearchFileRequestDto,
-) -> Result<bool, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
-    let app_state = state.inner();
-    let active = require_active_case(app_state)?;
-    let Some(current) = app_state
-        .hex_search_jobs
-        .get(&active.case_id, &request.file_id)
-    else {
-        return Ok(false);
-    };
-    if current.phase.is_terminal() {
-        return Ok(false);
-    }
-    let requested = app_state.task_manager.cancel(&current.task_id);
-    if requested {
-        app_state.hex_search_jobs.mark_cancelling(
+    request: tauri::ipc::Request<'_>,
+) -> tauri::ipc::Response {
+    let result = crate::commands::protobuf::decode::<
+        transport::proto::meow::preview::hex::v1::SearchFileRequest,
+    >(&request)
+    .and_then(transport::hex_search::file_request)
+    .and_then(|request| {
+        let app_state = state.inner();
+        let active = require_active_case(app_state)?;
+        let Some(current) = app_state
+            .hex_search_jobs
+            .get_reference(&active.case_id, &request)
+        else {
+            return Ok(false);
+        };
+        let requested = app_state.hex_search_jobs.request_cancel(
             &active.case_id,
-            &request.file_id,
+            &current.file_id,
             &current.task_id,
         );
-    }
-    Ok(requested)
-}
-
-async fn resolve_data_source_id(
-    app_state: &AppState,
-    case_id: &str,
-    case_root: PathBuf,
-    file_id: &str,
-) -> Result<String, CommandError> {
-    let app_state = app_state.clone();
-    let case_id = CaseId(case_id.to_string());
-    let file_id = file_id.to_string();
-    tauri::async_runtime::spawn_blocking(move || -> Result<String, CommandError> {
-        let connection = get_case_read_connection(&app_state)?;
-        let global_id = app_services::evidence::EvidenceService::source_for_file(
-            &connection,
-            &case_root,
-            &case_id,
-            &file_id,
-        )
-        .map_err(source_resolution_error)?;
-        Ok(global_id.data_source_id.0)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
-}
-
-fn source_resolution_error(error: app_services::evidence::FileServiceError) -> CommandError {
-    let (code, message) = match error.category() {
-        transport::ErrorCategory::Unsupported => (
-            "unsupported_source",
-            "This source cannot be searched in hex view",
-        ),
-        transport::ErrorCategory::Validation => {
-            ("source_unavailable", "The file is unavailable in this case")
+        if requested {
+            app_state.task_manager.cancel(&current.task_id);
         }
-        _ => (
-            "hex_search_failed",
-            "The file could not be opened for hex search",
-        ),
-    };
-    let mut command_error = CommandError::from_typed_service_error(error);
-    command_error.code = code.to_string();
-    command_error.message = message.to_string();
-    command_error
+        Ok(requested)
+    });
+    tauri::ipc::Response::new(transport::hex_search::cancel_response(result))
 }
 
-fn invalid_pattern(_message: String) -> CommandError {
+fn invalid_pattern(_error: HexSearchError) -> CommandError {
     let mut error = CommandError::invalid_input("Search pattern is invalid");
     error.code = "invalid_pattern".to_string();
     error
+}
+
+fn hex_file_id(reference: &domain::evidence_lineage::EvidenceRef) -> Result<String, CommandError> {
+    let source = reference
+        .source()
+        .ok_or_else(|| CommandError::invalid_input("fileRef must identify a file"))?;
+    let local = reference
+        .local_id()
+        .ok_or_else(|| CommandError::invalid_input("fileRef must identify a file"))?;
+    Ok(source_kernel::source_db::GlobalFileId::new(
+        domain::DataSourceId(source.source_id.clone()),
+        domain::FileEntryId(local.into()),
+    )
+    .encode()
+    .0)
 }
 
 fn mark_failed(app_state: &AppState, case_id: &str, file_id: &str, task_id: &str) {
     app_state
         .hex_search_jobs
         .update_if_current(case_id, file_id, task_id, |status| {
-            status.phase = transport::dto::HexSearchPhaseDto::Failed;
+            status.phase = HexSearchPhase::Failed;
             status.error = Some("hex_search_failed".to_string());
         });
 }

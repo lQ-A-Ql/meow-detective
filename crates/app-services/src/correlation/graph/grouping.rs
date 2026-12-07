@@ -4,17 +4,17 @@ use super::super::{
 use super::{group_title, rule_group_confidence, timeline_context::TimelineContext};
 use crate::correlation::rules::{build_artifact_rule_matches, FileLookup};
 use domain::FileEntryId;
+use domain::{artifact_query::ArtifactRow, timeline::query::TimelineRow};
 use persistence_source::repositories::file_repo::FileRepo;
 use rayon::prelude::*;
 use rusqlite::Connection;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
-use transport::dto::{ArtifactRowDto, TimelineEventDto};
 
 pub(crate) fn build_source_groups(
     conn: &Connection,
-    artifacts: &[ArtifactRowDto],
-    timelines: &[TimelineEventDto],
+    artifacts: &[ArtifactRow],
+    timelines: &[TimelineRow],
 ) -> Result<Vec<CorrelationSourceGroup>, CorrelationError> {
     // Thread-local maps merged by `reduce`, no shared lock on the hot path.
     let artifact_groups = artifacts
@@ -103,8 +103,8 @@ fn resolve_source_files(
 
 pub(crate) fn build_rule_groups(
     conn: &Connection,
-    artifacts: &[ArtifactRowDto],
-    timelines: &[TimelineEventDto],
+    artifacts: &[ArtifactRow],
+    timelines: &[TimelineRow],
 ) -> Result<Vec<CorrelationRuleGroup>, CorrelationError> {
     if artifacts.is_empty() {
         return Ok(Vec::new());
@@ -123,7 +123,7 @@ pub(crate) fn build_rule_groups(
     finalize_rule_groups(groups, timelines)
 }
 
-fn group_timelines(timelines: &[TimelineEventDto]) -> BTreeMap<String, Vec<TimelineEventDto>> {
+fn group_timelines(timelines: &[TimelineRow]) -> BTreeMap<String, Vec<TimelineRow>> {
     timelines.iter().fold(BTreeMap::new(), |mut groups, item| {
         groups
             .entry(item.source_object_id.clone())
@@ -135,7 +135,7 @@ fn group_timelines(timelines: &[TimelineEventDto]) -> BTreeMap<String, Vec<Timel
 
 fn group_rule_matches(
     matches: Vec<super::super::CorrelationRuleMatch>,
-    timeline_map: &BTreeMap<String, Vec<TimelineEventDto>>,
+    timeline_map: &BTreeMap<String, Vec<TimelineRow>>,
 ) -> BTreeMap<String, CorrelationRuleGroup> {
     let mut groups = BTreeMap::<String, CorrelationRuleGroup>::new();
     for rule_match in matches {
@@ -161,7 +161,7 @@ fn group_rule_matches(
 
 fn finalize_rule_groups(
     groups: BTreeMap<String, CorrelationRuleGroup>,
-    timelines: &[TimelineEventDto],
+    timelines: &[TimelineRow],
 ) -> Result<Vec<CorrelationRuleGroup>, CorrelationError> {
     let mut items = groups.into_values().collect::<Vec<_>>();
     let context = TimelineContext::new(timelines);

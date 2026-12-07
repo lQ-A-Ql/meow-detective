@@ -27,8 +27,24 @@ pub struct FileEvidenceRef {
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ArtifactEvidenceRef {
+    #[prost(message, optional, tag = "1")]
+    pub generation: ::core::option::Option<GenerationRef>,
+    #[prost(string, tag = "2")]
+    pub artifact_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TimelineEvidenceRef {
+    #[prost(message, optional, tag = "1")]
+    pub generation: ::core::option::Option<GenerationRef>,
+    #[prost(string, tag = "2")]
+    pub timeline_event_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EvidenceRef {
-    #[prost(oneof = "evidence_ref::Target", tags = "1")]
+    #[prost(oneof = "evidence_ref::Target", tags = "1, 2, 3")]
     pub target: ::core::option::Option<evidence_ref::Target>,
 }
 /// Nested message and enum types in `EvidenceRef`.
@@ -38,6 +54,10 @@ pub mod evidence_ref {
     pub enum Target {
         #[prost(message, tag = "1")]
         File(super::FileEvidenceRef),
+        #[prost(message, tag = "2")]
+        Artifact(super::ArtifactEvidenceRef),
+        #[prost(message, tag = "3")]
+        Timeline(super::TimelineEvidenceRef),
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

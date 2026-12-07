@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.timeline.facets.v1.TimelineFacets",
+  "$defs": {
+    ".meow.timeline.facets.v1.FacetCount": {
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/.meow.timeline.facets.v1.FacetCount.value"
+        },
+        "count": {
+          "$ref": "#/$defs/.meow.timeline.facets.v1.FacetCount.count"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.timeline.facets.v1.FacetCount.count": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.timeline.facets.v1.FacetCount.value": {
+      "type": "string"
+    },
+    ".meow.timeline.facets.v1.HistogramBucket": {
+      "properties": {
+        "startTs": {
+          "$ref": "#/$defs/.meow.timeline.facets.v1.HistogramBucket.start_ts"
+        },
+        "endTs": {
+          "$ref": "#/$defs/.meow.timeline.facets.v1.HistogramBucket.end_ts"
+        },
+        "count": {
+          "$ref": "#/$defs/.meow.timeline.facets.v1.HistogramBucket.count"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.timeline.facets.v1.HistogramBucket.count": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.timeline.facets.v1.HistogramBucket.end_ts": {
+      "type": "string"
+    },
+    ".meow.timeline.facets.v1.HistogramBucket.start_ts": {
+      "type": "string"
+    },
+    ".meow.timeline.facets.v1.TimelineFacets": {
+      "properties": {
+        "totalEvents": {
+          "$ref": "#/$defs/.meow.timeline.facets.v1.TimelineFacets.total_events"
+        },
+        "startTs": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.facets.v1.TimelineFacets.start_ts"
+            }
+          ]
+        },
+        "endTs": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.facets.v1.TimelineFacets.end_ts"
+            }
+          ]
+        },
+        "eventTypes": {
+          "$ref": "#/$defs/.meow.timeline.facets.v1.TimelineFacets.event_types"
+        },
+        "dataSources": {
+          "$ref": "#/$defs/.meow.timeline.facets.v1.TimelineFacets.data_sources"
+        },
+        "histogram": {
+          "$ref": "#/$defs/.meow.timeline.facets.v1.TimelineFacets.histogram"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.timeline.facets.v1.TimelineFacets.data_sources": {
+      "items": {
+        "$ref": "#/$defs/.meow.timeline.facets.v1.FacetCount"
+      },
+      "type": "array"
+    },
+    ".meow.timeline.facets.v1.TimelineFacets.end_ts": {
+      "type": "string"
+    },
+    ".meow.timeline.facets.v1.TimelineFacets.event_types": {
+      "items": {
+        "$ref": "#/$defs/.meow.timeline.facets.v1.FacetCount"
+      },
+      "type": "array"
+    },
+    ".meow.timeline.facets.v1.TimelineFacets.histogram": {
+      "items": {
+        "$ref": "#/$defs/.meow.timeline.facets.v1.HistogramBucket"
+      },
+      "type": "array"
+    },
+    ".meow.timeline.facets.v1.TimelineFacets.start_ts": {
+      "type": "string"
+    },
+    ".meow.timeline.facets.v1.TimelineFacets.total_events": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    }
+  }
+}

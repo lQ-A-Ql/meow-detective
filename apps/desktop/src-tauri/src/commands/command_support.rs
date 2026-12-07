@@ -6,7 +6,9 @@ use transport::CommandError;
 use crate::state::AppState;
 
 mod query;
-pub(crate) use query::{run_case_read_command, run_optional_case_read_command};
+pub(crate) use query::{
+    run_bound_case_read_command, run_case_read_command, run_optional_case_read_command,
+};
 
 #[derive(Clone, Debug)]
 pub(crate) struct ActiveCaseSnapshot {
@@ -70,6 +72,20 @@ pub(crate) fn snapshot_active_case(
 
 pub(crate) fn require_active_case(state: &AppState) -> Result<ActiveCaseSnapshot, CommandError> {
     snapshot_active_case(state)?.ok_or_else(CommandError::no_active_case)
+}
+
+pub(crate) fn require_case(
+    state: &AppState,
+    case_id: &str,
+) -> Result<ActiveCaseSnapshot, CommandError> {
+    if case_id.trim().is_empty() {
+        return Err(CommandError::invalid_input("caseId is required"));
+    }
+    let snapshot = require_active_case(state)?;
+    if snapshot.case_id != case_id {
+        return Err(CommandError::conflict("Case context changed"));
+    }
+    Ok(snapshot)
 }
 
 /// Get a fresh connection to the active case's database.

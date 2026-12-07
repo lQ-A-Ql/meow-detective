@@ -7,29 +7,56 @@ use domain::{CaseId, DataSource, DataSourceId, DataSourceKind};
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
+use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
 
 use super::BitLockerServiceError;
 
-pub(crate) struct BitLockerSource {
-    pub source: DataSource,
-    pub partition: crate::partition_query_service::PartitionRecord,
+pub struct BitLockerSource {
+    pub(super) source: DataSource,
+    pub(super) partition: crate::partition_query_service::PartitionRecord,
+    pub(super) case_id: CaseId,
+    pub(super) scope: SourceReadScope,
     _source_conn: Connection,
     factory: evidence_core::SharedReaderFactory,
 }
 
 impl BitLockerSource {
+    pub fn binding(&self) -> domain::structure::SourceBinding {
+        binding_for_scope(&self.scope)
+    }
+
+    pub fn partition_index(&self) -> u32 {
+        self.partition.partition_index as u32
+    }
+
+    pub fn revision(&self) -> &domain::structure::SourceRevisionRef {
+        self.scope.source()
+    }
+
+    pub fn validate(&self) -> Result<(), BitLockerServiceError> {
+        self.scope
+            .validate_cached()
+            .map_err(BitLockerServiceError::EvidenceBinding)
+    }
+
     pub(super) fn reader_factory(&self) -> evidence_core::SharedReaderFactory {
         self.factory.clone()
     }
 }
 
-pub(crate) fn open_source_read_only(
+pub fn open_source_read_only(
     case_conn: &Connection,
     case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
+    revision: &domain::structure::SourceRevisionRef,
     partition_index: u32,
 ) -> Result<BitLockerSource, BitLockerServiceError> {
+    let case_id = &CaseId(revision.case_id.clone());
+    let data_source_id = &DataSourceId(revision.source_id.clone());
+    let scope =
+        evidence_access::structure_access::acquire_registered_scope(case_conn, case_root, revision)
+            .map_err(|error| {
+                BitLockerServiceError::EvidenceBinding(std::io::Error::other(error))
+            })?;
     let source = DataSourceRepo::new(case_conn)
         .find_by_case(case_id)?
         .into_iter()
@@ -53,9 +80,14 @@ pub(crate) fn open_source_read_only(
         return Err(BitLockerServiceError::NotBitLocker { partition_index });
     }
     let factory = open_source_factory(case_conn, case_root, case_id, &source)?;
+    scope
+        .validate_full()
+        .map_err(BitLockerServiceError::EvidenceBinding)?;
     Ok(BitLockerSource {
         source,
         partition,
+        case_id: case_id.clone(),
+        scope,
         _source_conn: source_conn,
         factory,
     })
@@ -64,10 +96,15 @@ pub(crate) fn open_source_read_only(
 pub(crate) fn open_partition_window(
     source: &BitLockerSource,
 ) -> Result<PartitionWindowReader, BitLockerServiceError> {
+    source.validate()?;
     let reader = source
         .factory
         .open_reader()
         .map_err(BitLockerServiceError::EvidenceOpen)?;
+    let reader = source
+        .scope
+        .wrap(reader)
+        .map_err(BitLockerServiceError::EvidenceBinding)?;
     let length = (source.partition.length > 0).then_some(source.partition.length);
     PartitionWindowReader::new(reader, source.partition.offset, length)
         .map_err(BitLockerServiceError::InvalidWindow)
@@ -78,10 +115,15 @@ pub(crate) fn open_registered_plaintext(
     case_id: &CaseId,
     registry: &std::sync::Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
 ) -> Result<Box<dyn EvidenceReader>, BitLockerServiceError> {
+    source.validate()?;
     let reader = source
         .factory
         .open_reader()
         .map_err(BitLockerServiceError::EvidenceOpen)?;
+    let reader = source
+        .scope
+        .wrap(reader)
+        .map_err(BitLockerServiceError::EvidenceBinding)?;
     let length = (source.partition.length > 0).then_some(source.partition.length);
     crate::bitlocker_runtime::open_registered_bitlocker_volume(
         reader,

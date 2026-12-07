@@ -208,14 +208,24 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
             let preview_runtime = Arc::new(PreviewRuntimeRegistry::default());
             let bitlocker_runtime = Arc::new(BitLockerUnlockRegistry::default());
             let key_store = EmptyKeyStore;
-            let inspection = inspect_bitlocker_volume(
+            let revision =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    conn,
+                )
+                .current(&case.active.meta.id.0, &source.id.0)?
+                .0;
+            let inspection = app_services::bitlocker_service::resolve_bitlocker_volume(
                 conn,
                 &case.active.case_root,
-                &case.active.meta.id,
-                &source.id,
+                &revision,
                 partition_index,
-                BitLockerRuntimeContext::new(&preview_runtime, &bitlocker_runtime, &key_store),
-            );
+            )
+            .and_then(|volume| {
+                inspect_bitlocker_volume(
+                    &volume,
+                    BitLockerRuntimeContext::new(&preview_runtime, &bitlocker_runtime, &key_store),
+                )
+            });
             assert!(matches!(
                 inspection,
                 Err(BitLockerServiceError::NotBitLocker {

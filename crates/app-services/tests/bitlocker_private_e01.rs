@@ -264,12 +264,22 @@ fn private_liuyang_memory_image_completes_the_production_unlock_service() {
             let runtimes =
                 BitLockerRuntimeContext::new(&preview_runtime, &bitlocker_runtime, &key_store);
             let started = Instant::now();
-            let status = app_services::bitlocker_service::unlock_bitlocker_with_memory_image(
+            let revision =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    case_conn,
+                )
+                .current(&case_id.0, &source.id.0)?
+                .0;
+            let volume = app_services::bitlocker_service::resolve_bitlocker_volume(
                 case_conn,
                 &active.case_root,
-                &case_id,
-                &source.id,
+                &revision,
                 partition.index as u32,
+            )
+            .expect("resolve the selected source revision");
+            let status = app_services::bitlocker_service::unlock_bitlocker_with_memory_image(
+                case_conn,
+                &volume,
                 &memory_path,
                 runtimes,
             )
@@ -445,12 +455,22 @@ fn private_liuyang_memory_unlock_reconstructs_the_expected_recovery_password() {
 
             let runtimes =
                 BitLockerRuntimeContext::new(&preview_runtime, &bitlocker_runtime, &key_store);
-            let status = app_services::bitlocker_service::unlock_bitlocker_with_memory_image(
+            let revision =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    case_conn,
+                )
+                .current(&case_id.0, &source.id.0)?
+                .0;
+            let volume = app_services::bitlocker_service::resolve_bitlocker_volume(
                 case_conn,
                 &active.case_root,
-                &case_id,
-                &source.id,
+                &revision,
                 partition.index as u32,
+            )
+            .expect("resolve the selected source revision");
+            let status = app_services::bitlocker_service::unlock_bitlocker_with_memory_image(
+                case_conn,
+                &volume,
                 &memory_path,
                 runtimes,
             )

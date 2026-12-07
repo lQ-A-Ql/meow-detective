@@ -4,7 +4,8 @@ use std::path::Path;
 use chrono::Utc;
 use domain::CaseId;
 use rusqlite::Connection;
-use transport::dto::{CaseOverviewSnapshotDto, CorrelationOverviewDto, FamilyCountDto};
+use domain::artifact_query::FamilyCount;
+use transport::dto::{CaseOverviewSnapshotDto, CorrelationOverviewDto};
 
 use super::platform_coverage::assess_source_artifact_counts;
 use super::{build_batch_status, V3GovernanceError};
@@ -102,7 +103,7 @@ pub fn get_case_overview_snapshot_for_case_read_only(
 
 fn aggregate_artifact_family_counts(
     source_counts: &[crate::artifact_service::SourceArtifactFamilyCount],
-) -> Vec<FamilyCountDto> {
+) -> Vec<FamilyCount> {
     let mut counts = BTreeMap::<String, u64>::new();
     for source_count in source_counts {
         let count = counts.entry(source_count.family.clone()).or_default();
@@ -110,6 +111,6 @@ fn aggregate_artifact_family_counts(
     }
     counts
         .into_iter()
-        .map(|(family, count)| FamilyCountDto { family, count })
+        .map(|(family, count)| FamilyCount { family, count })
         .collect()
 }

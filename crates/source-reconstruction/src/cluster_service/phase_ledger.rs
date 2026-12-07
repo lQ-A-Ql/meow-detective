@@ -1,9 +1,8 @@
 use std::path::Path;
 
 use domain::CaseId;
-use persistence_sqlite::repositories::notebook_repo::NotebookRepo;
+use persistence_sqlite::repositories::notebook_repo::{InvestigationStep, NotebookRepo};
 use rusqlite::Connection;
-use transport::dto::InvestigationStepDto;
 
 use super::Result;
 
@@ -21,7 +20,7 @@ pub fn record_linux_import_phase(
     connection: &Connection,
     case_root: &Path,
     input: LinuxImportPhaseInput<'_>,
-) -> Result<InvestigationStepDto> {
+) -> Result<InvestigationStep> {
     let step_kind = "linux_evidence_set_import";
     let attempt = NotebookRepo::new(connection)
         .count_import_phase_steps(

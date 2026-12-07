@@ -15,6 +15,8 @@ export function resetSearchContext(cache: QueryClient, currentCase: CaseSummary 
     selectedSearchHitId: undefined,
     selectedArtifactId: undefined,
     selectedTimelineId: undefined,
+    selectedArtifactReference: undefined,
+    selectedTimelineReference: undefined,
   });
   cache.setQueryData(['case', 'current'], currentCase);
 }

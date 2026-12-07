@@ -342,12 +342,14 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                     &key_store,
                 );
                 for partition_index in bitlocker_indices.iter().copied() {
+                    let revision = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+                        .current(&case_id.0, &source.id.0)?.0;
+                    let volume = app_services::bitlocker_service::resolve_bitlocker_volume(
+                        case_conn, &active.case_root, &revision, partition_index,
+                    ).map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
                     let status = app_services::bitlocker_service::unlock_bitlocker_with_recovery_password(
                         case_conn,
-                        &active.case_root,
-                        &case_id,
-                        &source.id,
-                        partition_index,
+                        &volume,
                         Passphrase::new(recovery_password.clone()),
                         runtimes,
                     )
@@ -362,8 +364,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                             app_services::structure_unlocked_import_service::UnlockedCatalogImport {
                                 connection: case_conn,
                                 root: &active.case_root,
-                                case_id: &case_id,
-                                source_id: &source.id,
+                                source_revision: &revision,
                                 partition_index,
                                 readers: runtimes,
                                 capabilities: Arc::new(

@@ -30,12 +30,14 @@ pub enum CorrelationEdgeKindDto {
     RecoveredOriginalPath,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CorrelationJumpTargetDto {
     pub route: String,
     pub target_id: String,
     pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence_ref: Option<domain::evidence_lineage::EvidenceRef>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

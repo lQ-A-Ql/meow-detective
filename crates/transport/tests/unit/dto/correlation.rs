@@ -31,6 +31,7 @@ fn correlation_snapshot_serializes_camel_case_contract() {
                 route: "/files".to_string(),
                 target_id: "file-1".to_string(),
                 label: "定位文件".to_string(),
+                evidence_ref: None,
             }],
         }],
         edges: vec![CorrelationEdgeDto {
@@ -78,6 +79,7 @@ fn correlation_snapshot_serializes_camel_case_contract() {
                 route: "/timeline".to_string(),
                 target_id: "timeline-1".to_string(),
                 label: "打开时间线".to_string(),
+                evidence_ref: None,
             }],
             provenance: vec![CorrelationProvenanceDto {
                 source_kind: "timeline".to_string(),

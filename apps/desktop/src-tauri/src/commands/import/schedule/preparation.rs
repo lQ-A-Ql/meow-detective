@@ -1,20 +1,22 @@
 use app_services::import::{ImportRequest, ImportSettings, ImportSourceKind};
 use domain::DataSourcePlatform;
-use transport::{
-    commands::{ImportDataSourceRequest, ImportSourceKindDto, ImportTargetPlatformDto},
-    CommandError,
-};
+use transport::{proto::meow::imports::v1 as wire, CommandError};
 
 pub(super) fn import_request(
-    request: ImportDataSourceRequest,
+    request: wire::ImportDataSourceRequest,
     settings: ImportSettings,
 ) -> Result<ImportRequest, CommandError> {
-    let platform = import_platform_from_dto(request.platform)?;
-    request.validate().map_err(CommandError::invalid_input)?;
-    let source_kind = match request.source_kind {
-        ImportSourceKindDto::Auto => ImportSourceKind::Auto,
-        ImportSourceKindDto::LinuxEvidenceSet => ImportSourceKind::LinuxEvidenceSet,
-        ImportSourceKindDto::LocalDisk => ImportSourceKind::LocalDisk,
+    let platform = import_platform(request.platform)?;
+    transport::imports::validate_request(&request)?;
+    let source_kind = match wire::SourceKind::try_from(request.source_kind) {
+        Ok(wire::SourceKind::Auto) => ImportSourceKind::Auto,
+        Ok(wire::SourceKind::LinuxEvidenceSet) => ImportSourceKind::LinuxEvidenceSet,
+        Ok(wire::SourceKind::LocalDisk) => ImportSourceKind::LocalDisk,
+        _ => {
+            return Err(CommandError::invalid_input(
+                "import source kind is required",
+            ))
+        }
     };
     Ok(ImportRequest {
         client_request_key: request.client_request_key,
@@ -26,14 +28,12 @@ pub(super) fn import_request(
     })
 }
 
-pub(super) fn import_platform_from_dto(
-    platform: ImportTargetPlatformDto,
-) -> Result<DataSourcePlatform, CommandError> {
-    match platform {
-        ImportTargetPlatformDto::Windows => Ok(DataSourcePlatform::Windows),
-        ImportTargetPlatformDto::Linux => Ok(DataSourcePlatform::Linux),
-        ImportTargetPlatformDto::Android => Ok(DataSourcePlatform::Android),
-        ImportTargetPlatformDto::Unsupported => Err(CommandError::unsupported(
+pub(super) fn import_platform(platform: i32) -> Result<DataSourcePlatform, CommandError> {
+    match wire::TargetPlatform::try_from(platform) {
+        Ok(wire::TargetPlatform::Windows) => Ok(DataSourcePlatform::Windows),
+        Ok(wire::TargetPlatform::Linux) => Ok(DataSourcePlatform::Linux),
+        Ok(wire::TargetPlatform::Android) => Ok(DataSourcePlatform::Android),
+        _ => Err(CommandError::unsupported(
             "unsupported data source platform",
         )),
     }

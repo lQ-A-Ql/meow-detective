@@ -149,19 +149,29 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
     let mut last_report = Instant::now();
     let result = active
         .with_conn(|conn| {
+            let revision =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    conn,
+                )
+                .current(&active.meta.id.0, &source.id.0)?
+                .0;
+            let volume = app_services::bitlocker_service::resolve_bitlocker_volume(
+                conn,
+                &active.case_root,
+                &revision,
+                0,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             app_services::bitlocker_service::try_password_dictionary(
                 DictionaryAttackRequest {
                     case_conn: conn,
-                    case_root: &active.case_root,
-                    case_id: &active.meta.id,
-                    data_source_id: &source.id,
-                    partition_index: 0,
+                    source: &volume,
                     dictionary_path: &dictionary,
                     backend: match std::env::var("FORENSICS_BITLOCKER_DICTIONARY_BACKEND")
                         .as_deref()
                     {
-                        Ok("gpu") => transport::dto::BitLockerDictionaryBackendDto::Gpu,
-                        Ok("cpu") | Err(_) => transport::dto::BitLockerDictionaryBackendDto::Cpu,
+                        Ok("gpu") => domain::bitlocker::BitLockerDictionaryBackend::Gpu,
+                        Ok("cpu") | Err(_) => domain::bitlocker::BitLockerDictionaryBackend::Cpu,
                         _ => panic!("backend must be cpu or gpu"),
                     },
                     runtimes: BitLockerRuntimeContext::new(&preview, &unlock, &store),
@@ -262,12 +272,13 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
     if outcome_name == "found" {
         let status = active
             .with_conn(|conn| {
+                let revision = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+                    .current(&active.meta.id.0, &source.id.0)?.0;
+                let volume = app_services::bitlocker_service::resolve_bitlocker_volume(
+                    conn, &active.case_root, &revision, 0,
+                ).map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
                 app_services::bitlocker_service::inspect_bitlocker_volume(
-                    conn,
-                    &active.case_root,
-                    &active.meta.id,
-                    &source.id,
-                    0,
+                    &volume,
                     BitLockerRuntimeContext::new(&preview, &unlock, &store),
                 )
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))

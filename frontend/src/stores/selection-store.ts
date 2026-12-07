@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { evidenceRecordId } from '@/lib/evidence-reference';
 
 export interface FileSelectionReference {
   id: string;
@@ -13,14 +14,16 @@ type SelectionState = {
   selectedFileReference?: FileSelectionReference;
   selectedSearchHitId?: string;
   selectedTimelineId?: string;
+  selectedTimelineReference?: EvidenceRef;
   selectedArtifactFamily: string;
   selectedArtifactId?: string;
+  selectedArtifactReference?: EvidenceRef;
   setSelectedDirectoryId: (id?: string) => void;
   setSelectedFileId: (id?: string) => void;
   setSelectedSearchHitId: (id?: string) => void;
-  setSelectedTimelineId: (id?: string) => void;
+  selectTimeline: (reference?: EvidenceRef) => void;
   setSelectedArtifactFamily: (family: string) => void;
-  setSelectedArtifactId: (id?: string) => void;
+  selectArtifact: (reference?: EvidenceRef) => void;
 };
 
 export const useSelectionStore = create<SelectionState>((set) => ({
@@ -30,16 +33,29 @@ export const useSelectionStore = create<SelectionState>((set) => ({
   selectedTimelineId: undefined,
   selectedArtifactFamily: 'LNK',
   selectedArtifactId: undefined,
-  setSelectedDirectoryId: (id) => set((current) => ({
-    selectedDirectoryId: id,
-    selectedDirectoryReference: current.selectedDirectoryReference?.id === id ? current.selectedDirectoryReference : undefined,
-  })),
-  setSelectedFileId: (id) => set((current) => ({
-    selectedFileId: id,
-    selectedFileReference: current.selectedFileReference?.id === id ? current.selectedFileReference : undefined,
-  })),
+  setSelectedDirectoryId: (id) =>
+    set((current) => ({
+      selectedDirectoryId: id,
+      selectedDirectoryReference:
+        current.selectedDirectoryReference?.id === id ? current.selectedDirectoryReference : undefined,
+    })),
+  setSelectedFileId: (id) =>
+    set((current) => ({
+      selectedFileId: id,
+      selectedFileReference: current.selectedFileReference?.id === id ? current.selectedFileReference : undefined,
+    })),
   setSelectedSearchHitId: (id) => set({ selectedSearchHitId: id }),
-  setSelectedTimelineId: (id) => set({ selectedTimelineId: id }),
+  selectTimeline: (reference) =>
+    set({
+      selectedTimelineId: reference ? evidenceRecordId(reference) : undefined,
+      selectedTimelineReference: reference,
+    }),
   setSelectedArtifactFamily: (family) => set({ selectedArtifactFamily: family }),
-  setSelectedArtifactId: (id) => set({ selectedArtifactId: id }),
+  selectArtifact: (reference) => {
+    if (reference && reference.target.case !== 'artifact') throw new Error('Artifact reference is required');
+    set({
+      selectedArtifactId: reference ? evidenceRecordId(reference) : undefined,
+      selectedArtifactReference: reference,
+    });
+  },
 }));

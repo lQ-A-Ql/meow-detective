@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::Path;
 use thiserror::Error;
-use transport::dto::{TimelineProjectionSourceStatusDto, TimelineProjectionStateDto};
+use domain::timeline::query::{TimelineProjectionSourceStatus, TimelineProjectionState};
 
 mod attempt;
 mod results;
@@ -133,7 +133,7 @@ fn push_source_rows(
     out: &mut Vec<SourceCapability>,
     source_id: &str,
     facts: (bool, bool, bool),
-    timeline: &TimelineProjectionSourceStatusDto,
+    timeline: &TimelineProjectionSourceStatus,
     confirmed: &mut HashMap<String, SourceCapabilityRow>,
 ) -> Result<(), CapabilityServiceError> {
     let (import_ready, metadata_only, supported) = facts;
@@ -207,7 +207,7 @@ fn processing_dto(
 fn timeline_dto(
     confirmed: Option<SourceCapabilityRow>,
     source: &str,
-    marker: &TimelineProjectionSourceStatusDto,
+    marker: &TimelineProjectionSourceStatus,
     now: &str,
 ) -> Result<SourceCapability, CapabilityServiceError> {
     Ok(if let Some(row) = confirmed {
@@ -229,13 +229,13 @@ fn timeline_dto(
 }
 
 fn timeline_mapping(
-    entry: &TimelineProjectionSourceStatusDto,
+    entry: &TimelineProjectionSourceStatus,
 ) -> (CapabilityState, Option<String>, bool) {
     if entry.updated_at.is_some() {
         match entry.state {
-            TimelineProjectionStateDto::Complete => (CapabilityState::Ready, None, false),
-            TimelineProjectionStateDto::Building => (CapabilityState::Running, None, false),
-            TimelineProjectionStateDto::Deferred => {
+            TimelineProjectionState::Complete => (CapabilityState::Ready, None, false),
+            TimelineProjectionState::Building => (CapabilityState::Running, None, false),
+            TimelineProjectionState::Deferred => {
                 (CapabilityState::Deferred, entry.reason.clone(), false)
             }
         }

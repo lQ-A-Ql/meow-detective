@@ -1,8 +1,8 @@
 //! Resolve configured Linux root mounts from source-scoped fstab evidence.
+use domain::source_query::{DataSourcePartition, LinuxRootMount};
 use domain::{DataSourceId, EntryType, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
-use transport::dto::{DataSourcePartitionDto, LinuxRootMountDto};
 
 use super::FileServiceError;
 use crate::partition_query_service::PartitionRecord;
@@ -13,10 +13,10 @@ const MAX_PARTITIONS: usize = 64;
 pub(super) fn collect(
     conn: &Connection,
     source: &DataSourceId,
-    partitions: &[DataSourcePartitionDto],
+    partitions: &[DataSourcePartition],
     records: &[PartitionRecord],
     mut read: impl FnMut(&FileEntryId, u32) -> Result<Vec<u8>, FileServiceError>,
-) -> Result<Vec<LinuxRootMountDto>, FileServiceError> {
+) -> Result<Vec<LinuxRootMount>, FileServiceError> {
     let repo = FileRepo::new(conn);
     let mut results = Vec::new();
     for partition in partitions
@@ -64,7 +64,7 @@ pub(super) fn collect(
                             .as_deref()
                             .is_some_and(|kind| kind.eq_ignore_ascii_case(&filesystem))
                 });
-            results.push(LinuxRootMountDto {
+            results.push(LinuxRootMount {
                 fstab_partition_index: partition.index,
                 source_spec: spec,
                 evidence_path: entry.path.clone(),
@@ -131,7 +131,7 @@ fn decode_field(field: &str) -> Option<String> {
 
 fn matches_spec(
     spec: &str,
-    partition: &DataSourcePartitionDto,
+    partition: &DataSourcePartition,
     record: Option<&crate::partition_query_service::PartitionRecord>,
 ) -> bool {
     matches_linux_root_spec(

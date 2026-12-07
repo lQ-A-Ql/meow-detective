@@ -1,13 +1,10 @@
 mod analysis;
-mod artifacts;
 mod case;
 mod digest;
 mod files;
-mod import;
-mod platform;
-mod timeline;
 mod validation;
 pub(crate) use validation::validate_export_destination_path;
+pub(crate) use validation::{validate_import_source_path, validate_local_disk_source_path};
 
 pub use crate::dto::PrepareEmulationRequestDto;
 pub use crate::dto::RegistrySearchRequestDto;
@@ -18,26 +15,15 @@ pub use analysis::{
     GetLinuxEvidenceSetSummaryRequest, GetPluginFamilyEntriesRequest, ListLinuxEvidenceSetsRequest,
     ListPluginActionsRequest, RunPluginExtractionRequest,
 };
-pub use artifacts::{GetArtifactByIdRequest, GetArtifactRowsRequest};
-pub use case::{
-    CreateCaseRequest, DeleteCaseRequest, DeleteDataSourceRequest, GetNestedEvidenceLineageRequest,
-    MaterializeNestedEvidenceRequest, OpenCaseRequest, RenameDataSourceRequest,
-};
+pub use case::{GetNestedEvidenceLineageRequest, MaterializeNestedEvidenceRequest};
 pub use digest::CalculateEvidenceDigestRequest;
 pub use files::{
     ExportDeletedRecoveryRequest, FileSortDirectionDto, FileSortKeyDto,
     ListDeletedRecoveriesRequest, ReadDeletedRecoveryRangeRequest, RunDeletedRecoveryRequest,
     SearchDeletedRecoveriesByHashRequest,
 };
-pub use import::{ImportDataSourceRequest, ImportSourceKindDto};
-pub use platform::ImportTargetPlatformDto;
-pub use timeline::{
-    GetTimelineEventByIdRequest, GetTimelineFacetsRequest, GetTimelineRequest,
-    RebuildTimelineProjectionRequest,
-};
 
 pub use crate::dto::{
-    ArtifactRowDto, CaseMetricsDto, CaseSummaryDto, CorrelationSnapshotDto, DataSourceSummaryDto,
-    JobSnapshotDto, NestedEvidenceLineageDto, RecentCaseDto, RecentObjectDto, TimelineEventDto,
-    TraceItemDto, V2GovernanceSnapshotDto, WarningItemDto,
+    CorrelationSnapshotDto, JobSnapshotDto, NestedEvidenceLineageDto, TraceItemDto,
+    V2GovernanceSnapshotDto, WarningItemDto,
 };

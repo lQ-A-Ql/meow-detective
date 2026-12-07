@@ -1,8 +1,11 @@
 use super::*;
 mod cache_revision;
 mod lookup;
+#[path = "../../support/query_identity.rs"]
+mod query_identity;
 crate::native_source_test_support!();
 use chrono::Utc;
+use domain::artifact_query::ArtifactRow;
 use domain::{
     Artifact, ArtifactId, CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     EntryType, FileEntry, FileEntryId, TimelineEvent, TimelineEventId,
@@ -18,7 +21,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use test_support::NativeSourceFixture;
-use transport::dto::{ArtifactRowDto, CorrelationCoverageStatusDto, CorrelationNodeKindDto};
+use transport::dto::{CorrelationCoverageStatusDto, CorrelationNodeKindDto};
 
 fn setup_case_db() -> NativeSourceFixture {
     NativeSourceFixture::new("ds-1", "case-1")
@@ -115,6 +118,7 @@ fn register_source(case_conn: &Connection, case_id: &CaseId, source_id: &str) {
     case_conn
         .execute_batch("UPDATE data_sources SET import_state='ready'")
         .unwrap();
+    query_identity::register(case_conn, case_id, &ds_id).unwrap();
 }
 
 fn insert_source_correlation_fixture(case_root: &std::path::Path, source_id: &str, title: &str) {
@@ -181,6 +185,11 @@ fn insert_source_correlation_fixture(case_root: &std::path::Path, source_id: &st
             "case-1",
         )
         .unwrap();
+    let store = persistence_source::detail::open_store_for_write(&source_conn).unwrap().unwrap();
+    persistence_source::fjall::replace_source_generation(
+        &store, source_id, "correlation-fixture", &"a".repeat(64),
+    ).unwrap();
+    test_support::mark_source_projection_complete(&source_conn, source_id);
 }
 
 #[test]
@@ -925,8 +934,8 @@ fn second_call_reuses_cached_snapshot() {
     assert_eq!(second.edge_count, first.edge_count);
 }
 
-fn artifact_dto(artifact_type: &str, attrs: BTreeMap<String, Value>) -> ArtifactRowDto {
-    ArtifactRowDto {
+fn artifact_dto(artifact_type: &str, attrs: BTreeMap<String, Value>) -> ArtifactRow {
+    ArtifactRow {
         id: format!("dto-{artifact_type}"),
         artifact_type: artifact_type.to_string(),
         title: format!("{artifact_type} dto"),
@@ -938,6 +947,9 @@ fn artifact_dto(artifact_type: &str, attrs: BTreeMap<String, Value>) -> Artifact
         source_attribution: None,
         created_at: String::new(),
         attrs,
+        evidence_ref: None,
+        origin: None,
+        source_ref: None,
     }
 }
 

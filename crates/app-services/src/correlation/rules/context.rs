@@ -1,6 +1,6 @@
 use super::super::{first_string_attr, parse_rfc3339_utc, string_array_attr, CorrelationRuleMatch};
 use super::looks_like_path;
-use transport::dto::TimelineEventDto;
+use domain::timeline::query::TimelineRow;
 
 pub(crate) fn rule_match_timestamps(
     rule: &CorrelationRuleMatch,
@@ -49,7 +49,7 @@ fn string_attrs(rule: &CorrelationRuleMatch, keys: &[&str]) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn timeline_path_candidates(timeline: &TimelineEventDto) -> Vec<String> {
+pub(crate) fn timeline_path_candidates(timeline: &TimelineRow) -> Vec<String> {
     let mut candidates = Vec::new();
     if let Some(value) = first_string_attr(&timeline.attrs, &["path", "targetPath", "sourcePath"]) {
         candidates.push(value);
@@ -62,7 +62,7 @@ pub(crate) fn timeline_path_candidates(timeline: &TimelineEventDto) -> Vec<Strin
     candidates
 }
 
-pub(crate) fn timeline_text_candidates(timeline: &TimelineEventDto) -> Vec<String> {
+pub(crate) fn timeline_text_candidates(timeline: &TimelineRow) -> Vec<String> {
     let mut candidates = vec![timeline.title.clone(), timeline.description.clone()];
     if let Some(value) = first_string_attr(&timeline.attrs, &["url", "title"]) {
         candidates.push(value);

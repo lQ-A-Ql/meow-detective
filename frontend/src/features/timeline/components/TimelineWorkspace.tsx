@@ -3,6 +3,8 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
+import { Badge } from '@/app/components/ui/badge';
+import { evidenceReferenceKey } from '@/lib/evidence-reference';
 import { Input } from '@/app/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import { InspectorPane, InspectorSection, InspectorValue } from '@/components/layout/InspectorPane';
@@ -204,8 +206,8 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
             <DenseDataTableFrame layout="fill" variant="plain">
               <DenseDataTable<TimelineEvent>
                 rows={model.tableEvents}
-                getRowKey={(row) => row.id}
-                selectedRowKey={model.selectedEvent?.id}
+                getRowKey={(row) => evidenceReferenceKey(row.evidenceRef)}
+                selectedRowKey={evidenceReferenceKey(model.selectedEvent?.evidenceRef)}
                 onRowClick={model.onEventRowClick}
                 emptyTitle={t('timeline.emptyTitle')}
                 emptyAction={
@@ -246,6 +248,9 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
             widthClassName="w-80"
           >
             <div className="space-y-5">
+              {model.selectedResultPublication && (
+                <Badge>{t(`resultPublication.${model.selectedResultPublication}`)}</Badge>
+              )}
               <InspectorSection title={t('timeline.inspector.timestamp')}>
                 <InspectorValue value={model.selectedEvent?.ts ?? '-'} mono strong />
               </InspectorSection>
@@ -271,7 +276,7 @@ export function TimelineWorkspace({ model }: TimelineWorkspaceProps) {
                     variant="forensicsSurface"
                     size="xs"
                     onClick={() => model.jumpToSource(model.selectedEvent)}
-                    disabled={!model.selectedEvent}
+                    disabled={!model.selectedEvent?.sourceRef}
                     aria-label={t('timeline.jumpToSource')}
                   >
                     <ActionIcon name="chevron-right" />

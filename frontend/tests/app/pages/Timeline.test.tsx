@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PagedResponse } from '@/lib/api/timeline';
 import type { TimelineEvent } from '@/types/models';
 import { Timeline } from '@/app/pages/Timeline';
+import { timelineReference, fileReference, resultOrigin } from '../../lib/result-reference-fixtures';
 
 const mocks = vi.hoisted(() => ({
   infiniteTimelineEvents: vi.fn(),
@@ -26,9 +27,9 @@ const mocks = vi.hoisted(() => ({
     selectedTimelineId: undefined as string | undefined,
     selectedFileId: undefined as string | undefined,
     selectedArtifactId: undefined as string | undefined,
-    setSelectedTimelineId: vi.fn(),
+    selectTimeline: vi.fn(),
     setSelectedFileId: vi.fn(),
-    setSelectedArtifactId: vi.fn(),
+    selectArtifact: vi.fn(),
   },
 }));
 
@@ -87,6 +88,9 @@ const populatedTimelineResult: PagedResponse<TimelineEvent> = {
   items: [
     {
       id: 'evt-1',
+      evidenceRef: timelineReference('evt-1'),
+      sourceRef: fileReference('file-1'),
+      origin: resultOrigin(),
       sourceObjectId: 'file-1',
       eventType: 'FileAccess',
       ts: '2026-06-01T10:15:00Z',
@@ -96,6 +100,9 @@ const populatedTimelineResult: PagedResponse<TimelineEvent> = {
     },
     {
       id: 'evt-2',
+      evidenceRef: timelineReference('evt-2'),
+      sourceRef: fileReference('file-2'),
+      origin: resultOrigin(),
       sourceObjectId: 'artifact-2',
       eventType: 'RegistryModified',
       ts: '2026-06-01T11:30:00Z',
@@ -112,6 +119,7 @@ describe('Timeline page', () => {
     vi.clearAllMocks();
     Object.assign(mocks.selectionState, {
       selectedTimelineId: undefined,
+      selectedTimelineReference: undefined,
       selectedFileId: undefined,
       selectedArtifactId: undefined,
     });
@@ -198,14 +206,17 @@ describe('Timeline page', () => {
       timeEnd: '2026-06-01T11:00:00.000Z',
       eventType: undefined,
     });
-    expect(mocks.selectionState.setSelectedTimelineId).toHaveBeenCalledWith(undefined);
+    expect(mocks.selectionState.selectTimeline).toHaveBeenCalledWith(undefined);
     expect((screen.getByLabelText('起始') as HTMLInputElement).value).not.toBe('');
     expect((screen.getByLabelText('结束') as HTMLInputElement).value).not.toBe('');
   });
 
   it('shows inspector pane for selected event', () => {
     mocks.infiniteTimelineEvents.mockReturnValue(infiniteQueryState(populatedTimelineResult));
-    Object.assign(mocks.selectionState, { selectedTimelineId: 'evt-1' });
+    Object.assign(mocks.selectionState, {
+      selectedTimelineId: 'evt-1',
+      selectedTimelineReference: timelineReference('evt-1'),
+    });
 
     renderPage();
 
@@ -217,11 +228,17 @@ describe('Timeline page', () => {
 
   it('hydrates a selected event from by-id query when it is outside the current page', () => {
     mocks.infiniteTimelineEvents.mockReturnValue(infiniteQueryState(emptyTimelineResult));
-    Object.assign(mocks.selectionState, { selectedTimelineId: 'evt-offpage' });
+    Object.assign(mocks.selectionState, {
+      selectedTimelineId: 'evt-offpage',
+      selectedTimelineReference: timelineReference('evt-offpage'),
+    });
     mocks.timelineEventById.mockReturnValue(
       queryState({
         data: {
           id: 'evt-offpage',
+          evidenceRef: timelineReference('evt-offpage'),
+          sourceRef: fileReference('file-9'),
+          origin: resultOrigin(),
           sourceObjectId: 'file-9',
           eventType: 'BrowserDownload',
           ts: '2026-06-13T08:00:00Z',

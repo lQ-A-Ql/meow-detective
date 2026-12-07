@@ -23,6 +23,7 @@ import type {
   BitLockerVolumeStatus,
 } from '@/types/models';
 import type { BitLockerTarget } from '@/features/files/bitlocker';
+import { bitLockerQueryKey } from '@/features/files/bitlocker';
 
 export type BitLockerUnlockMethod = 'password' | 'recoveryPassword';
 export type BitLockerCatalogImportPhase = 'catalog' | 'refreshing';
@@ -101,7 +102,11 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
     setLoading(true);
     setError(undefined);
     try {
-      const next = await inspectBitLockerVolume(target.dataSourceId, target.partitionIndex);
+      const next = await queryClient.fetchQuery({
+        queryKey: bitLockerQueryKey(target, 'volume'),
+        queryFn: () => inspectBitLockerVolume(target.sourceRevision, target.partitionIndex),
+        staleTime: 0,
+      });
       if (!isCurrent()) {
         return;
       }
@@ -116,42 +121,67 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
         setLoading(false);
       }
     }
-  }, [target]);
+  }, [queryClient, target]);
 
   useEffect(() => {
     setStatus(undefined);
     setCatalog(undefined);
     setCatalogImport(undefined);
     setImporting(false);
+    setUnlocking(false);
+    setMemoryUnlocking(false);
     setDictionaryAttack(undefined);
     setDictionaryCancelling(false);
     setError(undefined);
     if (target) {
       void inspect();
+      const epoch = inspectEpochRef.current;
+      void queryClient
+        .fetchQuery({
+          queryKey: bitLockerQueryKey(target, 'dictionary'),
+          queryFn: () => getBitLockerDictionaryAttackStatus(target.sourceRevision, target.partitionIndex),
+          staleTime: 0,
+        })
+        .then((next) => {
+          if (inspectEpochRef.current === epoch) setDictionaryAttack(next ?? undefined);
+        })
+        .catch((reason: unknown) => {
+          if (inspectEpochRef.current === epoch) setError(safeErrorMessage(reason));
+        });
     }
     return () => {
       inspectEpochRef.current += 1;
     };
-  }, [inspect, target]);
+  }, [inspect, queryClient, target]);
 
   // Polling only depends on the attack phase: every status poll replaces the
   // `dictionaryAttack` object, so depending on the object itself would tear down
   // and restart the interval on each poll.
   const dictionaryAttackPhase = dictionaryAttack?.phase;
+  const dictionaryTaskId = dictionaryAttack?.taskId;
 
   useEffect(() => {
-    if (!target || !dictionaryAttackPhase || !['queued', 'running', 'cancelling'].includes(dictionaryAttackPhase)) {
+    if (
+      !target ||
+      !dictionaryTaskId ||
+      !dictionaryAttackPhase ||
+      !['queued', 'running', 'cancelling'].includes(dictionaryAttackPhase)
+    ) {
       return;
     }
     let active = true;
     const poll = async () => {
       try {
-        const next = await getBitLockerDictionaryAttackStatus(target.dataSourceId, target.partitionIndex);
-        if (!active || !next) {
+        const next = await queryClient.fetchQuery({
+          queryKey: bitLockerQueryKey(target, 'dictionary'),
+          queryFn: () => getBitLockerDictionaryAttackStatus(target.sourceRevision, target.partitionIndex),
+          staleTime: 0,
+        });
+        if (!active) {
           return;
         }
-        setDictionaryAttack(next);
-        if (next.phase === 'found') {
+        setDictionaryAttack(next ?? undefined);
+        if (next?.phase === 'found') {
           await inspect();
         }
       } catch (reason) {
@@ -166,7 +196,7 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
       active = false;
       window.clearInterval(timer);
     };
-  }, [dictionaryAttackPhase, inspect, target]);
+  }, [dictionaryAttackPhase, dictionaryTaskId, inspect, queryClient, target]);
 
   const unlock = useCallback(
     async (method: BitLockerUnlockMethod, credential: string) => {
@@ -175,18 +205,20 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
       }
       setUnlocking(true);
       setError(undefined);
+      const epoch = inspectEpochRef.current;
       try {
         const next =
           method === 'password'
-            ? await unlockBitLockerWithPassword(target.dataSourceId, target.partitionIndex, credential)
-            : await unlockBitLockerWithRecoveryPassword(target.dataSourceId, target.partitionIndex, credential);
+            ? await unlockBitLockerWithPassword(target.sourceRevision, target.partitionIndex, credential)
+            : await unlockBitLockerWithRecoveryPassword(target.sourceRevision, target.partitionIndex, credential);
+        if (inspectEpochRef.current !== epoch) return false;
         setStatus(next);
         return true;
       } catch (reason) {
-        setError(safeErrorMessage(reason));
+        if (inspectEpochRef.current === epoch) setError(safeErrorMessage(reason));
         return false;
       } finally {
-        setUnlocking(false);
+        if (inspectEpochRef.current === epoch) setUnlocking(false);
       }
     },
     [target],
@@ -198,14 +230,17 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
     }
     setLoading(true);
     setError(undefined);
+    const epoch = inspectEpochRef.current;
     try {
-      setStatus(await restorePersistedBitLockerKey(target.dataSourceId, target.partitionIndex));
+      const next = await restorePersistedBitLockerKey(target.sourceRevision, target.partitionIndex);
+      if (inspectEpochRef.current !== epoch) return false;
+      setStatus(next);
       return true;
     } catch (reason) {
-      setError(safeErrorMessage(reason));
+      if (inspectEpochRef.current === epoch) setError(safeErrorMessage(reason));
       return false;
     } finally {
-      setLoading(false);
+      if (inspectEpochRef.current === epoch) setLoading(false);
     }
   }, [target]);
 
@@ -214,6 +249,7 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
       return false;
     }
     setError(undefined);
+    const epoch = inspectEpochRef.current;
     try {
       const memoryImagePath = singleDialogPath(
         await openDialog({
@@ -225,14 +261,17 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
       if (!memoryImagePath) {
         return false;
       }
+      if (inspectEpochRef.current !== epoch) return false;
       setMemoryUnlocking(true);
-      setStatus(await unlockBitLockerWithMemoryImage(target.dataSourceId, target.partitionIndex, memoryImagePath));
+      const next = await unlockBitLockerWithMemoryImage(target.sourceRevision, target.partitionIndex, memoryImagePath);
+      if (inspectEpochRef.current !== epoch) return false;
+      setStatus(next);
       return true;
     } catch (reason) {
-      setError(safeErrorMessage(reason));
+      if (inspectEpochRef.current === epoch) setError(safeErrorMessage(reason));
       return false;
     } finally {
-      setMemoryUnlocking(false);
+      if (inspectEpochRef.current === epoch) setMemoryUnlocking(false);
     }
   }, [target]);
 
@@ -247,7 +286,7 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
     setCatalogImport({ phase: 'catalog', startedAt });
     setError(undefined);
     try {
-      const result = await importUnlockedBitLockerCatalog(target.dataSourceId, target.partitionIndex);
+      const result = await importUnlockedBitLockerCatalog(target.sourceRevision, target.partitionIndex);
       if (!isCurrent()) return false;
       setCatalogImport({ phase: 'refreshing', startedAt });
       await refreshFileCatalogQueries(queryClient);
@@ -272,15 +311,18 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
     }
     setLoading(true);
     setError(undefined);
+    const epoch = inspectEpochRef.current;
     try {
-      setStatus(await lockBitLockerVolume(target.dataSourceId, target.partitionIndex));
+      const next = await lockBitLockerVolume(target.sourceRevision, target.partitionIndex);
+      if (inspectEpochRef.current !== epoch) return false;
+      setStatus(next);
       setCatalog(undefined);
       return true;
     } catch (reason) {
-      setError(safeErrorMessage(reason));
+      if (inspectEpochRef.current === epoch) setError(safeErrorMessage(reason));
       return false;
     } finally {
-      setLoading(false);
+      if (inspectEpochRef.current === epoch) setLoading(false);
     }
   }, [target]);
 
@@ -290,14 +332,17 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
     }
     setLoading(true);
     setError(undefined);
+    const epoch = inspectEpochRef.current;
     try {
-      setStatus(await forgetPersistedBitLockerKey(target.dataSourceId, target.partitionIndex));
+      const next = await forgetPersistedBitLockerKey(target.sourceRevision, target.partitionIndex);
+      if (inspectEpochRef.current !== epoch) return false;
+      setStatus(next);
       return true;
     } catch (reason) {
-      setError(safeErrorMessage(reason));
+      if (inspectEpochRef.current === epoch) setError(safeErrorMessage(reason));
       return false;
     } finally {
-      setLoading(false);
+      if (inspectEpochRef.current === epoch) setLoading(false);
     }
   }, [target]);
 
@@ -312,6 +357,7 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
         return false;
       }
       setError(undefined);
+      const epoch = inspectEpochRef.current;
       try {
         const selectedPath = singleDialogPath(
           await openDialog({
@@ -328,19 +374,21 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
         if (!selectedPath) {
           return false;
         }
+        if (inspectEpochRef.current !== epoch) return false;
         const next = await startBitLockerDictionaryAttack(
-          target.dataSourceId,
+          target.sourceRevision,
           target.partitionIndex,
           selectedPath,
           backend,
         );
+        if (inspectEpochRef.current !== epoch) return false;
         setDictionaryAttack(next);
         if (next.phase === 'found') {
           await inspect();
         }
         return true;
       } catch (reason) {
-        setError(safeErrorMessage(reason));
+        if (inspectEpochRef.current === epoch) setError(safeErrorMessage(reason));
         return false;
       }
     },
@@ -350,6 +398,7 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
   const cancelDictionaryAttack = useCallback(async () => {
     if (
       !target ||
+      !dictionaryTaskId ||
       !dictionaryAttackPhase ||
       !['queued', 'running'].includes(dictionaryAttackPhase) ||
       dictionaryCancelling
@@ -358,16 +407,17 @@ export function useBitLockerVolumeModel(target?: BitLockerTarget): BitLockerVolu
     }
     setDictionaryCancelling(true);
     setError(undefined);
+    const epoch = inspectEpochRef.current;
     try {
-      const cancelled = await cancelBitLockerDictionaryAttack(target.dataSourceId, target.partitionIndex);
+      const cancelled = await cancelBitLockerDictionaryAttack(target.sourceRevision, dictionaryTaskId);
       return cancelled;
     } catch (reason) {
-      setError(safeErrorMessage(reason));
+      if (inspectEpochRef.current === epoch) setError(safeErrorMessage(reason));
       return false;
     } finally {
-      setDictionaryCancelling(false);
+      if (inspectEpochRef.current === epoch) setDictionaryCancelling(false);
     }
-  }, [dictionaryAttackPhase, dictionaryCancelling, target]);
+  }, [dictionaryAttackPhase, dictionaryTaskId, dictionaryCancelling, target]);
 
   return {
     status,

@@ -1,11 +1,13 @@
 mod case_graph;
 mod error;
+mod node_lookup;
 mod pagination;
 mod query;
 mod snapshot;
 mod source_aggregation;
 
 pub use error::GraphServiceError;
+pub use node_lookup::get_graph_node_for_case_read_only;
 pub use pagination::{list_graph_nodes, list_graph_nodes_for_case};
 pub use source_aggregation::{
     get_graph_snapshot_for_case, get_graph_snapshot_for_case_read_only,

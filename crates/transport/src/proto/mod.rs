@@ -4,6 +4,27 @@
 //! `proto/`. Do not edit them by hand.
 
 pub mod meow {
+    pub mod imports {
+        pub mod v1;
+    }
+    pub mod sources {
+        pub mod v1;
+    }
+    pub mod artifacts {
+        pub mod v1;
+    }
+    pub mod timeline {
+        pub mod v1;
+        pub mod facets {
+            pub mod v1;
+        }
+        pub mod projection {
+            pub mod v1;
+        }
+    }
+    pub mod cases {
+        pub mod v1;
+    }
     pub mod analysis {
         pub mod classification {
             pub mod v1;
@@ -46,6 +67,21 @@ pub mod meow {
     }
     pub mod capability {
         pub mod v1;
+    }
+    pub mod bitlocker {
+        pub mod v1;
+    }
+    pub mod ledger {
+        pub mod v1;
+    }
+    pub mod notebook {
+        pub mod v1;
+        pub mod citations {
+            pub mod v1;
+        }
+        pub mod steps {
+            pub mod v1;
+        }
     }
 
     pub mod evidence {

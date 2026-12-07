@@ -81,6 +81,7 @@ impl std::fmt::Debug for CaseReadConnection {
 
 impl AppState {
     pub(crate) fn clear_case_read_pool(&self) -> Result<(), CommandError> {
+        self.ledger.clear().map_err(CommandError::from_typed_service_error)?;
         let mut pool = self
             .read_pool
             .lock()
@@ -168,6 +169,7 @@ impl AppState {
             .case_lifecycle
             .try_write()
             .map_err(|_| "Case operations must drain before clearing database state".to_string())?;
+        self.ledger.clear().map_err(|error| error.to_string())?;
         let mut guard = self
             .active_case
             .lock()

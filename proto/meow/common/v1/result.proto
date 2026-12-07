@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package meow.common.v1;
+
+enum ResultPublicationState {
+  RESULT_PUBLICATION_STATE_UNSPECIFIED = 0;
+  RESULT_PUBLICATION_STATE_UNCONFIRMED = 1;
+  RESULT_PUBLICATION_STATE_CONFIRMED = 2;
+}
+
+message ResultOrigin {
+  string storage_generation = 1;
+  uint64 record_revision = 2;
+  ResultPublicationState publication = 3;
+}

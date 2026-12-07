@@ -70,5 +70,18 @@ pub fn publish_processing_capability(
     row.result_generation_name = Some(result.manifest.generation.clone());
     repository
         .upsert(&row)
-        .map_err(CommandError::from_service_error)
+        .map_err(CommandError::from_service_error)?;
+    let revision = match result.kind {
+        NativeProcessingKind::Artifacts | NativeProcessingKind::Android => {
+            Some(result.manifest.artifact_revision)
+        }
+        NativeProcessingKind::Timeline => Some(result.manifest.timeline_revision),
+        _ => None,
+    };
+    if let Some(revision) = revision {
+        repository
+            .bind_record_revision(&row, revision)
+            .map_err(CommandError::from_service_error)?;
+    }
+    Ok(())
 }

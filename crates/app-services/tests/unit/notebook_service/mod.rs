@@ -1,4 +1,5 @@
 use super::*;
+use domain::notebook::CitationTarget;
 use domain::{CaseId, CaseMeta, EntryStatus, NotebookEntryType};
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
@@ -6,12 +7,11 @@ use persistence_sqlite::repositories::{
 };
 use persistence_sqlite::runner;
 use rusqlite::Connection;
-use transport::dto::{GraphNodeTypeDto, NotebookEntryStatusDto, NotebookEntryTypeDto};
 
 fn setup() -> Connection {
-    let conn = Connection::open_in_memory().unwrap();
-    runner::run_all(&conn).unwrap();
-    CaseRepo::new(&conn)
+    let connection = Connection::open_in_memory().unwrap();
+    runner::run_all(&connection).unwrap();
+    CaseRepo::new(&connection)
         .create(&CaseMeta {
             id: CaseId("case-1".to_string()),
             name: "Notebook Test Case".to_string(),
@@ -22,293 +22,285 @@ fn setup() -> Connection {
             updated_at: chrono::Utc::now(),
         })
         .unwrap();
-    conn
+    connection
+}
+
+fn create(
+    connection: &Connection,
+    title: &str,
+    entry_type: NotebookEntryType,
+    status: EntryStatus,
+    parent_id: Option<&str>,
+) -> domain::NotebookEntry {
+    create_entry(
+        connection,
+        "case-1",
+        "investigator",
+        &entry_type,
+        title,
+        "## Details\n\nFound `cmd.exe` with unexpected hash.",
+        &["suspicious".into(), "cmd".into()],
+        &status,
+        parent_id,
+    )
+    .unwrap()
 }
 
 #[test]
 fn create_and_retrieve_entry() {
-    let conn = setup();
-    let dto = create_entry(
-        &conn,
-        "case-1",
-        "investigator",
-        &NotebookEntryTypeDto::Finding,
+    let connection = setup();
+    let entry = create(
+        &connection,
         "Suspicious file found",
-        "## Details\n\nFound `cmd.exe` with unexpected hash.",
-        &["suspicious".to_string(), "cmd".to_string()],
-        &NotebookEntryStatusDto::Draft,
+        NotebookEntryType::Finding,
+        EntryStatus::Draft,
         None,
-    )
-    .unwrap();
-
-    assert_eq!(dto.case_id, "case-1");
-    assert_eq!(dto.author, "investigator");
-    assert_eq!(dto.entry_type, NotebookEntryTypeDto::Finding);
-    assert_eq!(dto.title, "Suspicious file found");
-    assert!(dto.body_markdown.contains("cmd.exe"));
-    assert_eq!(dto.tags, vec!["suspicious", "cmd"]);
-    assert_eq!(dto.status, NotebookEntryStatusDto::Draft);
-    assert!(dto.parent_id.is_none());
+    );
+    assert_eq!(entry.case_id, "case-1");
+    assert_eq!(entry.author, "investigator");
+    assert_eq!(entry.entry_type, NotebookEntryType::Finding);
+    assert_eq!(entry.title, "Suspicious file found");
+    assert!(entry.body_markdown.contains("cmd.exe"));
+    assert_eq!(entry.tags, ["suspicious", "cmd"]);
+    assert_eq!(entry.status, EntryStatus::Draft);
+    assert!(entry.parent_id.is_none());
+    assert_eq!(
+        NotebookRepo::new(&connection).get_entry(&entry.id).unwrap(),
+        Some(entry)
+    );
 }
 
 #[test]
 fn create_entry_with_parent() {
-    let conn = setup();
-    let parent = create_entry(
-        &conn,
-        "case-1",
-        "investigator",
-        &NotebookEntryTypeDto::Observation,
+    let connection = setup();
+    let parent = create(
+        &connection,
         "Parent",
-        "Parent body",
-        &[],
-        &NotebookEntryStatusDto::Draft,
+        NotebookEntryType::Observation,
+        EntryStatus::Draft,
         None,
-    )
-    .unwrap();
-
-    let child = create_entry(
-        &conn,
-        "case-1",
-        "investigator",
-        &NotebookEntryTypeDto::Hypothesis,
-        "Child hypothesis",
-        "Child body",
-        &[],
-        &NotebookEntryStatusDto::Draft,
+    );
+    let child = create(
+        &connection,
+        "Child",
+        NotebookEntryType::Hypothesis,
+        EntryStatus::Draft,
         Some(&parent.id),
-    )
-    .unwrap();
-
+    );
     assert_eq!(child.parent_id.as_deref(), Some(parent.id.as_str()));
 }
 
 #[test]
 fn update_entry_fields() {
-    let conn = setup();
-    let dto = create_entry(
-        &conn,
-        "case-1",
-        "investigator",
-        &NotebookEntryTypeDto::Observation,
+    let connection = setup();
+    let entry = create(
+        &connection,
         "Original title",
-        "Original body",
-        &["tag-a".to_string()],
-        &NotebookEntryStatusDto::Draft,
+        NotebookEntryType::Observation,
+        EntryStatus::Draft,
         None,
-    )
-    .unwrap();
-
+    );
     let updated = update_entry(
-        &conn,
-        &dto.id,
+        &connection,
+        "case-1",
+        &entry.id,
         Some("Updated title"),
         Some("Updated body"),
         Some(&["tag-b".to_string()]),
-        Some(&NotebookEntryStatusDto::Reviewed),
+        Some(&EntryStatus::Reviewed),
     )
     .unwrap();
-
-    assert_eq!(updated.id, dto.id);
+    assert_eq!(updated.id, entry.id);
     assert_eq!(updated.title, "Updated title");
     assert_eq!(updated.body_markdown, "Updated body");
-    assert_eq!(updated.tags, vec!["tag-b"]);
-    assert_eq!(updated.status, NotebookEntryStatusDto::Reviewed);
+    assert_eq!(updated.tags, ["tag-b"]);
+    assert_eq!(updated.status, EntryStatus::Reviewed);
 }
 
 #[test]
-fn update_entry_partial() {
-    let conn = setup();
-    let dto = create_entry(
-        &conn,
+fn update_entry_preserves_absent_fields_and_clears_explicit_empty_fields() {
+    let connection = setup();
+    let entry = create(
+        &connection,
+        "Original title",
+        NotebookEntryType::Observation,
+        EntryStatus::Draft,
+        None,
+    );
+    let updated = update_entry(
+        &connection,
         "case-1",
-        "investigator",
-        &NotebookEntryTypeDto::Observation,
-        "Title",
-        "Body",
-        &["original-tag".to_string()],
-        &NotebookEntryStatusDto::Draft,
+        &entry.id,
+        Some("New title"),
+        None,
+        None,
         None,
     )
     .unwrap();
-
-    // Update only title
-    let updated = update_entry(&conn, &dto.id, Some("New title"), None, None, None).unwrap();
-
-    assert_eq!(updated.title, "New title");
-    assert_eq!(updated.body_markdown, "Body"); // unchanged
-    assert_eq!(updated.tags, vec!["original-tag"]); // unchanged
-    assert_eq!(updated.status, NotebookEntryStatusDto::Draft); // unchanged
+    assert_eq!(updated.body_markdown, entry.body_markdown);
+    assert_eq!(updated.tags, entry.tags);
+    assert_eq!(updated.status, entry.status);
+    let cleared = update_entry(
+        &connection,
+        "case-1",
+        &entry.id,
+        None,
+        Some(""),
+        Some(&[]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(cleared.title, "New title");
+    assert!(cleared.body_markdown.is_empty());
+    assert!(cleared.tags.is_empty());
 }
 
 #[test]
 fn list_entries_with_filters() {
-    let conn = setup();
-    create_entry(
-        &conn,
+    let connection = setup();
+    for (title, entry_type, status) in [
+        (
+            "Finding One",
+            NotebookEntryType::Finding,
+            EntryStatus::Draft,
+        ),
+        (
+            "Observation ABC",
+            NotebookEntryType::Observation,
+            EntryStatus::Final,
+        ),
+        (
+            "Conclusion XYZ",
+            NotebookEntryType::Conclusion,
+            EntryStatus::Draft,
+        ),
+    ] {
+        create(&connection, title, entry_type, status, None);
+    }
+    assert_eq!(
+        list_entries(
+            &connection,
+            "case-1",
+            &NotebookEntryFilters::default(),
+            None
+        )
+        .unwrap()
+        .items
+        .len(),
+        3
+    );
+    let filtered = list_entries(
+        &connection,
         "case-1",
-        "a",
-        &NotebookEntryTypeDto::Finding,
-        "Finding One",
-        "body",
-        &[],
-        &NotebookEntryStatusDto::Draft,
+        &NotebookEntryFilters {
+            entry_type: Some(NotebookEntryType::Finding),
+            ..Default::default()
+        },
         None,
     )
     .unwrap();
-    create_entry(
-        &conn,
+    assert_eq!(filtered.items.len(), 1);
+    assert_eq!(filtered.items[0].entry_type, NotebookEntryType::Finding);
+    let filtered = list_entries(
+        &connection,
         "case-1",
-        "a",
-        &NotebookEntryTypeDto::Observation,
-        "Observation ABC",
-        "body with searchable text",
-        &[],
-        &NotebookEntryStatusDto::Final,
+        &NotebookEntryFilters {
+            status: Some(EntryStatus::Final),
+            ..Default::default()
+        },
         None,
     )
     .unwrap();
-    create_entry(
-        &conn,
+    assert_eq!(filtered.items.len(), 1);
+    assert_eq!(filtered.items[0].status, EntryStatus::Final);
+    let filtered = list_entries(
+        &connection,
         "case-1",
-        "a",
-        &NotebookEntryTypeDto::Conclusion,
-        "Conclusion XYZ",
-        "another body",
-        &[],
-        &NotebookEntryStatusDto::Draft,
+        &NotebookEntryFilters {
+            search: Some("XYZ".to_string()),
+            ..Default::default()
+        },
         None,
     )
     .unwrap();
-
-    // All entries
-    let all = list_entries(&conn, "case-1", &NotebookEntryFilters::default()).unwrap();
-    assert_eq!(all.len(), 3);
-
-    // Filter by entry type
-    let filters = NotebookEntryFilters {
-        entry_type: Some(NotebookEntryType::Finding),
-        ..Default::default()
-    };
-    let filtered = list_entries(&conn, "case-1", &filters).unwrap();
-    assert_eq!(filtered.len(), 1);
-    assert_eq!(filtered[0].entry_type, NotebookEntryTypeDto::Finding);
-
-    // Filter by status
-    let filters = NotebookEntryFilters {
-        status: Some(EntryStatus::Final),
-        ..Default::default()
-    };
-    let filtered = list_entries(&conn, "case-1", &filters).unwrap();
-    assert_eq!(filtered.len(), 1);
-    assert_eq!(filtered[0].status, NotebookEntryStatusDto::Final);
-
-    // Search
-    let filters = NotebookEntryFilters {
-        search: Some("searchable".to_string()),
-        ..Default::default()
-    };
-    let filtered = list_entries(&conn, "case-1", &filters).unwrap();
-    assert_eq!(filtered.len(), 1);
-    assert!(filtered[0].body_markdown.contains("searchable"));
+    assert_eq!(filtered.items.len(), 1);
+    assert_eq!(filtered.items[0].title, "Conclusion XYZ");
 }
 
 #[test]
 fn get_thread_returns_full_parent_chain_and_replies() {
-    let conn = setup();
-    let root = create_entry(
-        &conn,
-        "case-1",
-        "a",
-        &NotebookEntryTypeDto::Observation,
+    let connection = setup();
+    let root = create(
+        &connection,
         "Root",
-        "root body",
-        &[],
-        &NotebookEntryStatusDto::Draft,
+        NotebookEntryType::Observation,
+        EntryStatus::Draft,
         None,
-    )
-    .unwrap();
-    let child1 = create_entry(
-        &conn,
-        "case-1",
-        "a",
-        &NotebookEntryTypeDto::Hypothesis,
-        "Child 1",
-        "child1 body",
-        &[],
-        &NotebookEntryStatusDto::Draft,
+    );
+    let child = create(
+        &connection,
+        "Child",
+        NotebookEntryType::Hypothesis,
+        EntryStatus::Draft,
         Some(&root.id),
-    )
-    .unwrap();
-    let child2 = create_entry(
-        &conn,
-        "case-1",
-        "a",
-        &NotebookEntryTypeDto::Finding,
-        "Child 2",
-        "child2 body",
-        &[],
-        &NotebookEntryStatusDto::Draft,
-        Some(&child1.id),
-    )
-    .unwrap();
-
-    // Starting from leaf (child2), should get root + child1 + child2
-    let thread = get_thread(&conn, &child2.id).unwrap();
-    assert_eq!(thread.len(), 3);
-    assert_eq!(thread[0].id, root.id);
-    assert_eq!(thread[1].id, child1.id);
-    assert_eq!(thread[2].id, child2.id);
-
-    // Starting from root should also work
-    let thread = get_thread(&conn, &root.id).unwrap();
-    assert_eq!(thread.len(), 3);
+    );
+    let leaf = create(
+        &connection,
+        "Leaf",
+        NotebookEntryType::Finding,
+        EntryStatus::Draft,
+        Some(&child.id),
+    );
+    for entry_id in [&leaf.id, &root.id] {
+        let thread = get_thread(&connection, "case-1", entry_id, Some(100), None).unwrap();
+        let ids = thread
+            .items
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, [&root.id, &child.id, &leaf.id]);
+    }
+    assert!(get_thread(&connection, "case-1", "missing", Some(100), None).is_err());
 }
 
 #[test]
 fn add_citation_and_retrieve() {
-    let conn = setup();
-    let entry = create_entry(
-        &conn,
-        "case-1",
-        "a",
-        &NotebookEntryTypeDto::Finding,
+    let connection = setup();
+    let entry = create(
+        &connection,
         "Entry with citations",
-        "body",
-        &[],
-        &NotebookEntryStatusDto::Draft,
+        NotebookEntryType::Finding,
+        EntryStatus::Draft,
         None,
-    )
-    .unwrap();
-
+    );
     let citation = add_citation(
-        &conn,
+        &connection,
+        std::path::Path::new("."),
+        "case-1",
         &entry.id,
-        &GraphNodeTypeDto::File,
-        "node-file-1",
+        CitationTarget::NotebookEntry(entry.id.clone()),
         "cmd.exe hash mismatch",
         Some("SHA256: abcd1234"),
     )
     .unwrap();
-
-    assert_eq!(citation.entry_id, entry.id);
-    assert_eq!(citation.target_node_type, GraphNodeTypeDto::File);
-    assert_eq!(citation.target_node_id, "node-file-1");
-    assert_eq!(citation.display_label, "cmd.exe hash mismatch");
+    assert_eq!(
+        citation.target,
+        CitationTarget::NotebookEntry(entry.id.clone())
+    );
     assert_eq!(citation.snippet.as_deref(), Some("SHA256: abcd1234"));
-
-    // Verify via repo
-    let repo = NotebookRepo::new(&conn);
-    let citations = repo.list_citations_for_entry(&entry.id).unwrap();
-    assert_eq!(citations.len(), 1);
-    assert_eq!(citations[0].id, citation.id);
+    assert_eq!(
+        NotebookRepo::new(&connection)
+            .list_citations_for_entry(&entry.id)
+            .unwrap(),
+        [citation]
+    );
 }
 
 #[test]
 fn record_and_list_steps() {
-    let conn = setup();
-    let s1 = record_step(
-        &conn,
+    let connection = setup();
+    let success = record_step(
+        &connection,
         "case-1",
         "import",
         r#"{"source":"disk.img"}"#,
@@ -316,23 +308,11 @@ fn record_and_list_steps() {
         5000,
         true,
         None,
-        None,
-    )
-    .unwrap();
-    let s2 = record_step(
-        &conn,
-        "case-1",
-        "search",
-        r#"{"query":"malware"}"#,
-        "2026-06-14T12:01:00Z",
-        150,
-        true,
-        None,
         Some("abc123hash"),
     )
     .unwrap();
-    let s3 = record_step(
-        &conn,
+    let failure = record_step(
+        &connection,
         "case-1",
         "artifact_extract",
         r#"{"family":"LNK"}"#,
@@ -343,35 +323,43 @@ fn record_and_list_steps() {
         None,
     )
     .unwrap();
-
-    // List all
-    let all = list_steps(&conn, "case-1", &StepFilters::default()).unwrap();
-    assert_eq!(all.len(), 3);
-
-    assert_eq!(s1.step_kind, "import");
-    assert_eq!(s1.duration_ms, 5000);
-    assert!(s1.success);
-
-    assert_eq!(s2.case_state_hash.as_deref(), Some("abc123hash"));
-
-    assert!(!s3.success);
-    assert_eq!(s3.error_code.as_deref(), Some("E_PARSE_FAILED"));
-
-    // Filter by step_kind
-    let filters = StepFilters {
-        step_kind: Some("search".to_string()),
-        ..Default::default()
-    };
-    let filtered = list_steps(&conn, "case-1", &filters).unwrap();
-    assert_eq!(filtered.len(), 1);
-    assert_eq!(filtered[0].step_kind, "search");
-
-    // Filter by success
-    let filters = StepFilters {
-        success: Some(false),
-        ..Default::default()
-    };
-    let filtered = list_steps(&conn, "case-1", &filters).unwrap();
-    assert_eq!(filtered.len(), 1);
-    assert!(!filtered[0].success);
+    assert_eq!(success.duration_ms, Some(5000));
+    assert_eq!(success.success, Some(true));
+    assert_eq!(success.case_state_hash.as_deref(), Some("abc123hash"));
+    assert_eq!(failure.success, Some(false));
+    assert_eq!(failure.error_code.as_deref(), Some("E_PARSE_FAILED"));
+    assert_eq!(
+        list_steps(&connection, "case-1", &StepFilters::default(), None)
+            .unwrap()
+            .items
+            .len(),
+        2
+    );
+    let filtered = list_steps(
+        &connection,
+        "case-1",
+        &StepFilters {
+            step_kind: Some("import".into()),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(filtered.items.len(), 1);
+    assert_eq!(filtered.items[0].id, success.id);
+    let filtered = list_steps(
+        &connection,
+        "case-1",
+        &StepFilters {
+            success: Some(false),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(filtered.items.len(), 1);
+    assert_eq!(filtered.items[0].id, failure.id);
 }
+
+mod case_scope;
+mod paging;

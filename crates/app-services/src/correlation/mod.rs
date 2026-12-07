@@ -32,13 +32,13 @@ pub(crate) const RULE_TIMELINE_PROXIMITY_WINDOW_SECS: i64 = 24 * 60 * 60;
 pub(crate) struct CorrelationSourceGroup {
     pub source_object_id: String,
     pub file: Option<domain::FileEntry>,
-    pub artifacts: Vec<transport::dto::ArtifactRowDto>,
-    pub timelines: Vec<transport::dto::TimelineEventDto>,
+    pub artifacts: Vec<domain::artifact_query::ArtifactRow>,
+    pub timelines: Vec<domain::timeline::query::TimelineRow>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct CorrelationRuleMatch {
-    pub artifact: transport::dto::ArtifactRowDto,
+    pub artifact: domain::artifact_query::ArtifactRow,
     pub file: domain::FileEntry,
     pub kind: CorrelationEdgeKindDto,
     pub confidence: CorrelationConfidenceDto,
@@ -50,6 +50,6 @@ pub(crate) struct CorrelationRuleMatch {
 pub(crate) struct CorrelationRuleGroup {
     pub file: domain::FileEntry,
     pub matches: Vec<CorrelationRuleMatch>,
-    pub timelines: Vec<transport::dto::TimelineEventDto>,
+    pub timelines: Vec<domain::timeline::query::TimelineRow>,
     pub timeline_signals: Vec<String>,
 }

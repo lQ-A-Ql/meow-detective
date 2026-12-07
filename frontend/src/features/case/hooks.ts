@@ -17,6 +17,12 @@ import {
 import { getFileTree } from '@/lib/api/files';
 import i18n from '@/i18n';
 import { resetSearchContext } from './hooks/reset-search-context';
+import type { CaseSummary } from '@/types/models';
+
+function requireCaseId(current: CaseSummary | null | undefined): string {
+  if (!current) throw new Error('An active case is required');
+  return current.id;
+}
 
 export function useCurrentCase() {
   return useQuery({ queryKey: ['case', 'current'], queryFn: getCurrentCase, retry: false });
@@ -26,7 +32,7 @@ export function useCaseMetrics() {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: ['case', 'metrics', currentCase.data?.id ?? null],
-    queryFn: getCaseMetrics,
+    queryFn: () => getCaseMetrics(requireCaseId(currentCase.data)),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
   });
 }
@@ -35,7 +41,7 @@ export function useRecentObjects() {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: ['case', 'recent-objects', currentCase.data?.id ?? null],
-    queryFn: getRecentObjects,
+    queryFn: () => getRecentObjects(requireCaseId(currentCase.data)),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
   });
 }
@@ -48,7 +54,7 @@ export function useDataSources() {
   const currentCase = useCurrentCase();
   return useQuery({
     queryKey: ['case', 'data-sources', currentCase.data?.id ?? null],
-    queryFn: getDataSources,
+    queryFn: () => getDataSources(requireCaseId(currentCase.data)),
     enabled: currentCase.isSuccess && Boolean(currentCase.data),
   });
 }
@@ -88,8 +94,10 @@ export function useOpenCase() {
 
 export function useRenameDataSource() {
   const qc = useQueryClient();
+  const currentCase = useCurrentCase();
   return useMutation({
-    mutationFn: (params: { dataSourceId: string; name: string }) => renameDataSource(params.dataSourceId, params.name),
+    mutationFn: (params: { dataSourceId: string; name: string }) =>
+      renameDataSource(requireCaseId(currentCase.data), params.dataSourceId, params.name),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['case', 'data-sources'] });
       qc.invalidateQueries({ queryKey: ['analysis', 'case-overview'] });
@@ -99,8 +107,9 @@ export function useRenameDataSource() {
 
 export function useCloseCase() {
   const qc = useQueryClient();
+  const currentCase = useCurrentCase();
   return useMutation({
-    mutationFn: () => closeCase(),
+    mutationFn: () => closeCase(requireCaseId(currentCase.data)),
     onSuccess: () => {
       resetSearchContext(qc, null);
       qc.invalidateQueries();
@@ -123,8 +132,9 @@ export function useDeleteCase() {
 
 export function useDeleteDataSource() {
   const qc = useQueryClient();
+  const currentCase = useCurrentCase();
   return useMutation({
-    mutationFn: (dataSourceId: string) => deleteDataSource(dataSourceId),
+    mutationFn: (dataSourceId: string) => deleteDataSource(requireCaseId(currentCase.data), dataSourceId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['case'] });
       qc.invalidateQueries({ queryKey: ['files', 'tree'] });

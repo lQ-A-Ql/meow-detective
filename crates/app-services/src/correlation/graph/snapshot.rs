@@ -7,17 +7,15 @@ use super::{
     append_rule_group, append_source_group, build_rule_groups, build_source_groups, empty_snapshot,
     finalize_snapshot_counts, merge_source_snapshot, persist_correlation_edges,
 };
-use crate::artifact_service::artifact_to_dto;
+use crate::artifact_service::artifact_to_row;
 use chrono::Utc;
+use domain::{artifact_query::ArtifactRow, timeline::query::TimelineRow};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
-use transport::dto::{
-    ArtifactRowDto, CorrelationEdgeDto, CorrelationNodeDto, CorrelationSnapshotDto,
-    TimelineEventDto,
-};
+use transport::dto::{CorrelationEdgeDto, CorrelationNodeDto, CorrelationSnapshotDto};
 
 pub fn get_correlation_snapshot(
     conn: &Connection,
@@ -63,11 +61,15 @@ pub fn get_correlation_snapshot_for_case(
     for (source_id, source_conn) in
         source_kernel::source_db::open_ready_source_connections(case_conn, case_root, case_id)?
     {
-        merge_source_snapshot(
-            &mut merged,
-            get_correlation_snapshot(&source_conn)?,
+        let binding = super::read_binding::CorrelationReadBinding::capture(
+            case_conn,
+            case_id,
             &source_id,
-        );
+            &source_conn,
+        )?;
+        let mut snapshot = get_correlation_snapshot(&source_conn)?;
+        binding.finish(case_conn, &source_conn, &mut snapshot)?;
+        merge_source_snapshot(&mut merged, snapshot, &source_id);
     }
     finalize_snapshot_counts(&mut merged);
     Ok(merged)
@@ -84,11 +86,15 @@ pub fn get_correlation_snapshot_read_only_for_case(
             case_conn, case_root, case_id,
         )?
     {
-        merge_source_snapshot(
-            &mut merged,
-            get_correlation_snapshot_read_only(&source_conn)?,
+        let binding = super::read_binding::CorrelationReadBinding::capture(
+            case_conn,
+            case_id,
             &source_id,
-        );
+            &source_conn,
+        )?;
+        let mut snapshot = get_correlation_snapshot_read_only(&source_conn)?;
+        binding.finish(case_conn, &source_conn, &mut snapshot)?;
+        merge_source_snapshot(&mut merged, snapshot, &source_id);
     }
     finalize_snapshot_counts(&mut merged);
     Ok(merged)
@@ -117,7 +123,7 @@ fn compute_and_store(
     conn: &Connection,
     case_id: &str,
     artifact_hash: &str,
-    artifacts: Vec<ArtifactRowDto>,
+    artifacts: Vec<ArtifactRow>,
 ) -> Result<CorrelationSnapshotDto, CorrelationError> {
     let snapshot = build_snapshot_from(conn, &artifacts, &load_timelines(conn)?)?;
     store_cached_snapshot(conn, case_id, &snapshot, artifact_hash)?;
@@ -152,7 +158,7 @@ fn compute_correlation_snapshot_read_only(
 /// Load at most [`MAX_CORRELATION_ARTIFACTS`] artifacts straight from the
 /// created-order index (`created_at DESC, id ASC`), newest first, instead of
 /// materializing every artifact DTO and truncating afterwards.
-fn load_artifacts(conn: &Connection) -> Result<Vec<ArtifactRowDto>, CorrelationError> {
+fn load_artifacts(conn: &Connection) -> Result<Vec<ArtifactRow>, CorrelationError> {
     if persistence_source::detail::source_id(conn)?.is_none() {
         return Ok(Vec::new());
     }
@@ -161,11 +167,11 @@ fn load_artifacts(conn: &Connection) -> Result<Vec<ArtifactRowDto>, CorrelationE
         .map_err(|error| CorrelationError::Other(error.to_string()))?;
     Ok(rows
         .into_iter()
-        .map(|row| artifact_to_dto(&row.artifact))
+        .map(|row| artifact_to_row(&row.artifact))
         .collect())
 }
 
-fn load_timelines(conn: &Connection) -> Result<Vec<TimelineEventDto>, CorrelationError> {
+fn load_timelines(conn: &Connection) -> Result<Vec<TimelineRow>, CorrelationError> {
     if persistence_source::detail::source_id(conn)?.is_none() {
         return Ok(Vec::new());
     }
@@ -181,8 +187,8 @@ fn load_timelines(conn: &Connection) -> Result<Vec<TimelineEventDto>, Correlatio
 
 fn build_snapshot_from(
     conn: &Connection,
-    artifacts: &[ArtifactRowDto],
-    timelines: &[TimelineEventDto],
+    artifacts: &[ArtifactRow],
+    timelines: &[TimelineRow],
 ) -> Result<CorrelationSnapshotDto, CorrelationError> {
     let source_groups = build_source_groups(conn, artifacts, timelines)?;
     let rule_groups = build_rule_groups(conn, artifacts, timelines)?;
@@ -195,8 +201,8 @@ fn build_snapshot_from(
 
 fn build_snapshot_from_read_only(
     conn: &Connection,
-    artifacts: &[ArtifactRowDto],
-    timelines: &[TimelineEventDto],
+    artifacts: &[ArtifactRow],
+    timelines: &[TimelineRow],
 ) -> Result<CorrelationSnapshotDto, CorrelationError> {
     let source_groups = build_source_groups(conn, artifacts, timelines)?;
     let rule_groups = build_rule_groups(conn, artifacts, timelines)?;

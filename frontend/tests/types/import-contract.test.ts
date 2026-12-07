@@ -17,6 +17,7 @@ describe('import progress contract models', () => {
     expectTypeOf<ImportDataSourceRequest['platform']>().toEqualTypeOf<'windows' | 'linux' | 'android'>();
 
     const request = {
+      caseId: 'case',
       sourcePath: 'D:/evidence/windows.E01',
       platform: 'windows',
     } satisfies ImportDataSourceRequest;

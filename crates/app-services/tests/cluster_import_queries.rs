@@ -51,7 +51,7 @@ fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
         assert_eq!(params["readyCount"], 2);
         assert_eq!(params["failedCount"], u32::from(!success));
         assert_eq!(params["error"], serde_json::to_value(error).unwrap());
-        assert_eq!(step.success, success);
+        assert_eq!(step.success, Some(success));
         assert_eq!(step.error_code.as_deref(), error);
         assert!(step.case_state_hash.is_some());
     }

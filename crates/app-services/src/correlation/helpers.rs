@@ -1,9 +1,8 @@
 use chrono::Utc;
+use domain::artifact_query::ArtifactRow;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use transport::dto::{
-    ArtifactRowDto, CorrelationConfidenceDto, CorrelationEdgeKindDto, CorrelationNodeDto,
-};
+use transport::dto::{CorrelationConfidenceDto, CorrelationEdgeKindDto, CorrelationNodeDto};
 
 use super::rules;
 
@@ -74,7 +73,7 @@ pub(crate) fn has_family(families: &[String], family: &str) -> bool {
         .any(|item| item.eq_ignore_ascii_case(family))
 }
 
-pub(crate) fn artifact_family(artifact: &ArtifactRowDto) -> Option<String> {
+pub(crate) fn artifact_family(artifact: &ArtifactRow) -> Option<String> {
     let artifact_type = artifact.artifact_type.as_str();
     if artifact_type.eq_ignore_ascii_case("RegistryValue") || artifact_type.starts_with("Registry")
     {
@@ -89,7 +88,7 @@ pub(crate) fn artifact_family(artifact: &ArtifactRowDto) -> Option<String> {
         .map(|(family, _)| (*family).to_string())
 }
 
-fn linux_artifact_family(artifact: &ArtifactRowDto) -> Option<String> {
+fn linux_artifact_family(artifact: &ArtifactRow) -> Option<String> {
     let family = match artifact.artifact_type.as_str() {
         // Text-log fallback lines share the LinuxJournal type but are not
         // journald records; the extractor marks them with `logKind`.

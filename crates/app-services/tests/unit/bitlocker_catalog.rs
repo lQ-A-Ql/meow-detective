@@ -121,8 +121,7 @@ impl Fixture {
         let input = crate::bitlocker_service::source::open_source_read_only(
             &connection,
             root.path(),
-            &case,
-            &source.id,
+            &capture.source,
             5,
         )
         .unwrap();

@@ -10,7 +10,7 @@ export function useMdRaidImportEntry() {
   const openDialog = useCallback(() => setOpen(true), []);
 
   const importRaidEvidence = useCallback(
-    (request: ImportDataSourceRequest) => {
+    (request: Omit<ImportDataSourceRequest, 'caseId'>) => {
       importMutation.mutate(request, {
         onSuccess: () => setOpen(false),
       });

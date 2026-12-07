@@ -125,7 +125,7 @@ fn insert_fstab(conn: &Connection, source: &str, index: u32, path: &str, text: &
     test_support::mark_source_projection_complete(conn, source);
 }
 
-fn resolve(conn: &Connection, text: &str) -> Vec<LinuxRootMountDto> {
+fn resolve(conn: &Connection, text: &str) -> Vec<LinuxRootMount> {
     let records = crate::partition_query_service::PartitionQueryRepo::new(conn)
         .find_by_data_source("source")
         .unwrap();

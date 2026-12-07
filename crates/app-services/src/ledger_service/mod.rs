@@ -1,11 +1,14 @@
 //! Read, verify, and seal the local forensic ledger.
 
-mod dto_conversion;
 pub mod error;
+mod model;
 mod operations;
+mod snapshot;
+pub use model::{LedgerPageRequest, LedgerSnapshot};
+pub use snapshot::LedgerService;
 
 pub use error::LedgerServiceError;
-pub use operations::{get_proof, get_snapshot, seal_next_batch};
+pub use operations::{get_proof, seal_next_batch};
 
 #[cfg(test)]
 #[path = "../../tests/unit/ledger_service/mod.rs"]

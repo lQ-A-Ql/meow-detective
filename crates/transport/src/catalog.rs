@@ -71,7 +71,7 @@ pub fn jump_request(
         .file_ref
         .ok_or_else(|| invalid("fileRef is required"))?;
     Ok(model::FileJumpRequest {
-        file_ref: crate::evidence_reference::from_proto(&file_ref)
+        file_ref: crate::evidence_reference::file_from_proto(&file_ref)
             .map_err(|error| invalid(error.to_string()))?,
         show_hidden: value.show_hidden,
         page_limit: page_length(value.page_limit)?,
@@ -98,7 +98,7 @@ pub fn extraction_request(
     crate::commands::validate_export_destination_path(&value.destination_path).map_err(invalid)?;
     Ok(model::FileExtractionRequest {
         operation_id: value.operation_id,
-        file_ref: crate::evidence_reference::from_proto(&file_ref)
+        file_ref: crate::evidence_reference::file_from_proto(&file_ref)
             .map_err(|error| invalid(error.to_string()))?,
         destination_path: value.destination_path.into(),
         overwrite: value.overwrite,

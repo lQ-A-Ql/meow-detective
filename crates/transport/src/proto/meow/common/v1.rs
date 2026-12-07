@@ -126,4 +126,43 @@ pub mod attribute_value {
         Object(super::AttributeObject),
     }
 }
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ResultOrigin {
+    #[prost(string, tag = "1")]
+    pub storage_generation: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub record_revision: u64,
+    #[prost(enumeration = "ResultPublicationState", tag = "3")]
+    pub publication: i32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ResultPublicationState {
+    Unspecified = 0,
+    Unconfirmed = 1,
+    Confirmed = 2,
+}
+impl ResultPublicationState {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            ResultPublicationState::Unspecified => "RESULT_PUBLICATION_STATE_UNSPECIFIED",
+            ResultPublicationState::Unconfirmed => "RESULT_PUBLICATION_STATE_UNCONFIRMED",
+            ResultPublicationState::Confirmed => "RESULT_PUBLICATION_STATE_CONFIRMED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "RESULT_PUBLICATION_STATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "RESULT_PUBLICATION_STATE_UNCONFIRMED" => Some(Self::Unconfirmed),
+            "RESULT_PUBLICATION_STATE_CONFIRMED" => Some(Self::Confirmed),
+            _ => None,
+        }
+    }
+}
 // @@protoc_insertion_point(module)

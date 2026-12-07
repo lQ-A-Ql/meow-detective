@@ -1,5 +1,6 @@
 use crate::DbResult;
 use rusqlite::{params, Connection};
+mod publication;
 
 pub struct SourceCapabilityRepo<'a> {
     conn: &'a Connection,
@@ -71,6 +72,12 @@ impl<'a> SourceCapabilityRepo<'a> {
                 result_receipt_id = excluded.result_receipt_id,
                 result_sha256 = excluded.result_sha256,
                 result_generation_name = excluded.result_generation_name,
+                result_record_revision = CASE
+                    WHEN source_capability.result_receipt_id IS excluded.result_receipt_id
+                     AND source_capability.result_generation_name IS excluded.result_generation_name
+                     AND source_capability.result_sha256 IS excluded.result_sha256
+                    THEN source_capability.result_record_revision
+                    ELSE NULL END,
                 updated_at = excluded.updated_at",
             params![
                 row.case_id,

@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { timelineReference } from '../../lib/result-reference-fixtures';
 
 const mocks = vi.hoisted(() => ({
   getTimelineEvents: vi.fn(),
@@ -99,7 +100,7 @@ describe('timeline hooks', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data).toEqual(paged);
-      expect(mocks.getTimelineEvents).toHaveBeenCalledWith(undefined);
+      expect(mocks.getTimelineEvents).toHaveBeenCalledWith('case-1', undefined);
     });
 
     it('passes filter params to the API', async () => {
@@ -119,7 +120,7 @@ describe('timeline hooks', () => {
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(mocks.getTimelineEvents).toHaveBeenCalledWith(request);
+      expect(mocks.getTimelineEvents).toHaveBeenCalledWith('case-1', request);
     });
 
     it('handles API errors', async () => {
@@ -164,7 +165,7 @@ describe('timeline hooks', () => {
       const { result } = renderHook(() => useInfiniteTimelineEvents(request, 2), { wrapper: createWrapper() });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(mocks.getTimelineEvents).toHaveBeenNthCalledWith(1, {
+      expect(mocks.getTimelineEvents).toHaveBeenNthCalledWith(1, 'case-1', {
         eventType: 'FileCreate',
         limit: 2,
         cursor: undefined,
@@ -175,7 +176,7 @@ describe('timeline hooks', () => {
         nextResult = await result.current.fetchNextPage();
       });
 
-      expect(mocks.getTimelineEvents).toHaveBeenNthCalledWith(2, {
+      expect(mocks.getTimelineEvents).toHaveBeenNthCalledWith(2, 'case-1', {
         eventType: 'FileCreate',
         limit: 2,
         cursor: 'timeline-cursor-1',
@@ -212,13 +213,13 @@ describe('timeline hooks', () => {
       const event = { id: 'evt-42', eventType: 'FileDelete' };
       mocks.getTimelineEventById.mockResolvedValue(event);
 
-      const { result } = renderHook(() => useTimelineEventById('evt-42'), {
+      const { result } = renderHook(() => useTimelineEventById(timelineReference('evt-42')), {
         wrapper: createWrapper(),
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data).toEqual(event);
-      expect(mocks.getTimelineEventById).toHaveBeenCalledWith('evt-42');
+      expect(mocks.getTimelineEventById).toHaveBeenCalledWith(timelineReference('evt-42'));
     });
   });
 
@@ -236,7 +237,7 @@ describe('timeline hooks', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data).toEqual(facets);
-      expect(mocks.getTimelineFacets).toHaveBeenCalledWith({ bucketCount: 60 });
+      expect(mocks.getTimelineFacets).toHaveBeenCalledWith('case-1', { bucketCount: 60 });
     });
   });
 
@@ -272,7 +273,7 @@ describe('timeline hooks', () => {
         await result.current.mutateAsync(undefined);
       });
 
-      expect(mocks.rebuildTimelineProjection).toHaveBeenCalledWith(undefined);
+      expect(mocks.rebuildTimelineProjection).toHaveBeenCalledWith('case-1', undefined);
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['timeline'] });
       await waitFor(() => expect(result.current.data).toEqual(status));
     });

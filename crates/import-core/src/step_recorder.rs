@@ -9,7 +9,6 @@ use persistence_sqlite::repositories::notebook_repo::{InvestigationStep, Noteboo
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::path::Path;
-use transport::dto::InvestigationStepDto;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StepRecorderError {
@@ -68,7 +67,7 @@ pub fn record_step(
     conn: &Connection,
     case_root: &Path,
     input: CaseStepInput<'_>,
-) -> Result<InvestigationStepDto, StepRecorderError> {
+) -> Result<InvestigationStep, StepRecorderError> {
     let timestamp = chrono::Utc::now().to_rfc3339();
     let case_state_hash = compute_case_state_hash(conn, case_root, input.case_id)?;
     let step = InvestigationStep {
@@ -83,17 +82,7 @@ pub fn record_step(
         error_code: input.error_code.map(str::to_string),
     };
     NotebookRepo::new(conn).record_step(&step)?;
-    Ok(InvestigationStepDto {
-        id: step.id,
-        case_id: step.case_id,
-        step_kind: step.step_kind,
-        params_json: step.params_json,
-        timestamp: step.timestamp,
-        duration_ms: input.duration_ms,
-        case_state_hash: step.case_state_hash,
-        success: input.success,
-        error_code: step.error_code,
-    })
+    Ok(step)
 }
 
 #[derive(Default)]

@@ -13,6 +13,9 @@ const sources: DataSourceSummary[] = [
     sourcePath: 'a.raw',
     importedAt: '2026-12-01T00:00:00Z',
     platform: 'linux',
+    warnings: [],
+    partitions: [],
+    linuxRootMounts: [],
   },
   {
     id: 'derived-a',
@@ -21,9 +24,12 @@ const sources: DataSourceSummary[] = [
     sourcePath: 'lvm.json',
     importedAt: '2026-12-01T00:00:00Z',
     platform: 'linux',
+    warnings: [],
+    partitions: [],
+    linuxRootMounts: [],
     derivation: {
       relationKind: 'lvm_logical_volume',
-      parents: [{ dataSourceId: 'root-a', name: 'Evidence A', kind: 'raw', revision: 1 }],
+      parents: [{ dataSourceId: 'root-a', name: 'Evidence A', kind: 'raw', revision: 1n }],
     },
   },
 ];

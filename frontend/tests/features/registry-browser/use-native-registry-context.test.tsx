@@ -15,8 +15,18 @@ const source: DataSourceSummary = {
   importState: 'ready',
   schemaVersion: '2',
   catalogVersion: '18446744073709551615',
+  warnings: [],
+  linuxRootMounts: [],
   partitions: [
-    { index: 1, name: 'Windows', kindLabel: 'NTFS', status: 'supported', filesystem: 'ntfs', offset: 0, length: 4096 },
+    {
+      index: 1,
+      name: 'Windows',
+      kindLabel: 'NTFS',
+      status: 'supported',
+      filesystem: 'ntfs',
+      offset: 0n,
+      length: 4096n,
+    },
   ],
 };
 

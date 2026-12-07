@@ -2,13 +2,12 @@ import { useCallback, useMemo, useState } from 'react';
 import { useHexSearch, hexPatternByteLength } from '@/features/files/hooks/use-hex-search';
 import { useHexSearchToolbarModel } from '@/features/files/hooks/use-hex-search-toolbar-model';
 import type { FilePreviewTabsProps } from '@/components/preview/FilePreviewTabs';
-import { jsonByteOffset } from '@/lib/byte-offset';
 export type HexPreviewProps = Pick<
   FilePreviewTabsProps,
   'viewer' | 'onHexJumpInputChange' | 'onHexJump' | 'onLoadNextHexRange' | 'onLoadPreviousHexRange'
-> & { fileId?: string };
+> & { fileId?: string; fileRef?: import('@/gen/proto/meow/evidence/v1/reference_pb').EvidenceRef };
 export function useHexPreviewModel(props: HexPreviewProps) {
-  const search = useHexSearch({ fileId: props.fileId, onJump: props.onHexJump });
+  const search = useHexSearch({ fileId: props.fileId, fileRef: props.fileRef, onJump: props.onHexJump });
   const toolbar = useHexSearchToolbarModel({
     fileId: props.fileId,
     state: search.state,
@@ -22,12 +21,10 @@ export function useHexPreviewModel(props: HexPreviewProps) {
   const matches = search.state?.matches;
   const searchRanges = useMemo(() => {
     if (!matches || matchLength === undefined) return undefined;
-    return matches.map((start) => ({ start: jsonByteOffset(start), end: jsonByteOffset(start) + BigInt(matchLength) }));
+    return matches.map((start) => ({ start, end: start + BigInt(matchLength) }));
   }, [matchLength, matches]);
   const activeMatchStart =
-    search.state && search.state.activeIndex >= 0
-      ? jsonByteOffset(search.state.matches[search.state.activeIndex])
-      : undefined;
+    search.state && search.state.activeIndex >= 0 ? search.state.matches[search.state.activeIndex] : undefined;
   const { onLoadNextHexRange, onLoadPreviousHexRange } = props;
   const key = props.viewer?.handle.handleId;
   const [disclosure, setDisclosure] = useState({ key, expanded: false });

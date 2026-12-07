@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Arc};
 
-use domain::{structure::SourceCaptureRef, CaseId, DataSourceId};
+use domain::{structure::SourceCaptureRef, CaseId};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_core::EvidenceReader;
 use import_core::bitlocker_catalog_service::{BitLockerCatalogError, BitLockerCatalogIdentity};
@@ -36,13 +36,7 @@ pub(super) fn open(
         return Err(BitLockerCatalogError::Identity.into());
     }
     let case = CaseId(capture.source.case_id.clone());
-    let source = open_source_read_only(
-        connection,
-        root,
-        &case,
-        &DataSourceId(capture.source.source_id.clone()),
-        partition,
-    )?;
+    let source = open_source_read_only(connection, root, &capture.source, partition)?;
     let (identities, registered) = super::preparation::registered_volume(&source, &case, registry)?;
     let fingerprint = registered.scope().metadata_fingerprint().clone();
     let mut plaintext = open_registered_plaintext(&source, &case, registry)?;

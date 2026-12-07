@@ -1,62 +1,56 @@
-export interface TimelineEvent {
-  id: string;
-  dataSourceId?: string;
-  sourceObjectId: string;
-  eventType: string;
-  ts: string;
-  title: string;
-  description: string;
-  parserId?: string;
-  parserVersion?: string;
-  confidence?: number;
-  sourceAttribution?: string;
+import type { TimelineEvent as TimelineMessage } from '@/gen/proto/meow/timeline/v1/timeline_pb';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { ResultOrigin } from '@/gen/proto/meow/common/v1/result_pb';
+import type {
+  FacetCount,
+  HistogramBucket,
+  TimelineFacets as FacetsMessage,
+  GetTimelineFacetsRequest,
+} from '@/gen/proto/meow/timeline/facets/v1/facets_pb';
+import type {
+  SourceProjectionStatus,
+  TimelineProjectionStatus as ProjectionMessage,
+} from '@/gen/proto/meow/timeline/projection/v1/projection_pb';
+
+export type TimelineEvent = Omit<TimelineMessage, '$typeName' | 'attrs' | 'evidenceRef' | 'origin'> & {
   attrs: Record<string, unknown>;
-}
+  evidenceRef: EvidenceRef;
+  origin: ResultOrigin;
+};
 
-export interface TimelineFacetsRequest {
-  timeStart?: string;
-  timeEnd?: string;
-  eventType?: string;
-  bucketCount?: number;
-}
+export type TimelineFacetsRequest = Omit<GetTimelineFacetsRequest, '$typeName' | 'caseId'>;
 
-export interface TimelineFacetCount {
-  value: string;
+export type TimelineFacetCount = Omit<FacetCount, '$typeName' | 'count'> & {
   count: number;
-}
+};
 
-export interface TimelineHistogramBucket {
-  startTs: string;
-  endTs: string;
+export type TimelineHistogramBucket = Omit<HistogramBucket, '$typeName' | 'count'> & {
   count: number;
-}
+};
 
-export interface TimelineFacets {
+export type TimelineFacets = Omit<
+  FacetsMessage,
+  '$typeName' | 'totalEvents' | 'eventTypes' | 'dataSources' | 'histogram'
+> & {
   totalEvents: number;
-  startTs?: string;
-  endTs?: string;
   eventTypes: TimelineFacetCount[];
   dataSources: TimelineFacetCount[];
   histogram: TimelineHistogramBucket[];
-}
+};
 
-/** Mirrors `TimelineProjectionStateDto` (camelCase) from the transport contract. */
 export type TimelineProjectionState = 'complete' | 'building' | 'deferred';
 
-/** Mirrors `TimelineProjectionSourceStatusDto` (camelCase; optional fields skip when none). */
-export interface TimelineProjectionSourceStatus {
-  dataSourceId: string;
+export type TimelineProjectionSourceStatus = Omit<
+  SourceProjectionStatus,
+  '$typeName' | 'state' | 'insertedEvents' | 'requiredBytes' | 'availableBytes'
+> & {
   state: TimelineProjectionState;
-  identity?: string;
   insertedEvents: number;
   requiredBytes?: number;
   availableBytes?: number;
-  reason?: string;
-  updatedAt?: string;
-}
+};
 
-/** Mirrors `TimelineProjectionStatusDto` (camelCase). Worst-of-source aggregate state. */
-export interface TimelineProjectionStatus {
+export type TimelineProjectionStatus = Omit<ProjectionMessage, '$typeName' | 'state' | 'sources'> & {
   state: TimelineProjectionState;
   sources: TimelineProjectionSourceStatus[];
-}
+};

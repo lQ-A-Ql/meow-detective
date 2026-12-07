@@ -1,8 +1,8 @@
 use super::super::{
     context::BitLockerRuntimeContext,
     source::{
-        open_partition_window, open_registered_plaintext, open_source_read_only,
-        probe_plaintext_filesystem,
+        open_partition_window, open_registered_plaintext, probe_plaintext_filesystem,
+        BitLockerSource,
     },
     status::build_status,
     BitLockerServiceError,
@@ -10,31 +10,20 @@ use super::super::{
 
 use super::super::status::matching_identity;
 use crate::bitlocker_runtime::BitLockerRuntimeError;
-use domain::{CaseId, DataSourceId};
-use rusqlite::Connection;
-use std::path::Path;
-use transport::dto::BitLockerVolumeStatusDto;
+use domain::bitlocker::BitLockerVolumeStatus;
 use volume_bitlocker::{read_volume_identities, MetadataFingerprint};
 
 pub fn inspect_bitlocker_volume(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    partition_index: u32,
+    source: &BitLockerSource,
     runtimes: BitLockerRuntimeContext<'_>,
-) -> Result<BitLockerVolumeStatusDto, BitLockerServiceError> {
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    let case_id = &source.case_id;
+    let data_source_id = &source.source.id;
+    let partition_index = source.partition_index();
     let _read_lease = runtimes
         .preview_runtime
         .begin_session(case_id, data_source_id)?;
-    let source = open_source_read_only(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        partition_index,
-    )?;
-    let mut window = open_partition_window(&source)?;
+    let mut window = open_partition_window(source)?;
     let identities = read_volume_identities(&mut window)?;
     let registered = match runtimes.bitlocker_runtime.resolve_for_identities(
         &case_id.0,
@@ -54,14 +43,14 @@ pub fn inspect_bitlocker_volume(
         runtimes.key_store,
     )?;
     let plaintext_filesystem = if registered.is_some() {
-        let mut plaintext =
-            open_registered_plaintext(&source, case_id, runtimes.bitlocker_runtime)?;
+        let mut plaintext = open_registered_plaintext(source, case_id, runtimes.bitlocker_runtime)?;
         probe_plaintext_filesystem(plaintext.as_mut())?
     } else {
         None
     };
+    source.validate()?;
     Ok(build_status(
-        &data_source_id.0,
+        source.binding(),
         partition_index,
         identity,
         identities.len(),
@@ -77,7 +66,7 @@ fn status_identity<'a>(
     key_store: &dyn super::super::BitLockerKeyStore,
 ) -> Result<(&'a volume_bitlocker::VolumeIdentity, bool), BitLockerServiceError> {
     if let Some(fingerprint) = registered {
-        let identity = matching_identity(identities, fingerprint);
+        let identity = matching_identity(identities, fingerprint)?;
         return Ok((identity, key_store.contains(fingerprint)?));
     }
     for identity in identities {

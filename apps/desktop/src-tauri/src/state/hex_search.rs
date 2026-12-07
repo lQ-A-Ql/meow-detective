@@ -3,26 +3,28 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use transport::dto::{HexSearchModeDto, HexSearchPhaseDto, HexSearchStatusDto};
+use domain::hex_search::{HexSearchMode, HexSearchPhase, HexSearchStatus};
 
 pub const MAX_HEX_SEARCH_JOBS: usize = 16;
 pub const MAX_ACTIVE_HEX_SEARCHES: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HexSearchAdmission {
-    Start(HexSearchStatusDto),
+    Start(HexSearchStatus),
     Replace {
         cancelled_task_id: String,
-        status: HexSearchStatusDto,
+        status: HexSearchStatus,
     },
-    Reuse(HexSearchStatusDto),
+    Reuse(HexSearchStatus),
     Busy,
 }
 
 struct Entry {
-    status: HexSearchStatusDto,
-    mode: HexSearchModeDto,
+    status: HexSearchStatus,
+    registered: bool,
+    mode: HexSearchMode,
     pattern: Vec<u8>,
+    max_matches: usize,
     seq: u64,
     updated: u64,
 }
@@ -41,7 +43,9 @@ pub struct HexSearchJobRegistry {
 
 impl HexSearchJobRegistry {
     fn lock(&self) -> std::sync::MutexGuard<'_, RegistryState> {
-        self.state.lock().unwrap_or_else(|error| error.into_inner())
+        self.state
+            .lock()
+            .expect("hex search registry lock is poisoned")
     }
 
     /// Decide what a new request for `(case_id, file_id)` should do.
@@ -52,19 +56,27 @@ impl HexSearchJobRegistry {
         &self,
         case_id: &str,
         file_id: &str,
-        mode: HexSearchModeDto,
+        mode: HexSearchMode,
         pattern: &[u8],
+        file_ref: domain::evidence_lineage::EvidenceRef,
+        max_matches: usize,
     ) -> HexSearchAdmission {
         let mut guard = self.lock();
         let state = &mut *guard;
         let key = (case_id.to_string(), file_id.to_string());
         if let Some(entry) = state.entries.get(&key) {
             if !entry.status.phase.is_terminal() {
-                if entry.mode == mode && entry.pattern == pattern {
+                if entry.status.file_ref == file_ref
+                    && entry.mode == mode
+                    && entry.pattern == pattern
+                    && entry.max_matches == max_matches
+                {
                     return HexSearchAdmission::Reuse(entry.status.clone());
                 }
                 let cancelled_task_id = entry.status.task_id.clone();
-                let Some(status) = insert_entry(state, key, mode, pattern, file_id) else {
+                let Some(status) =
+                    insert_entry(state, key, mode, pattern, file_id, file_ref, max_matches)
+                else {
                     return HexSearchAdmission::Busy;
                 };
                 return HexSearchAdmission::Replace {
@@ -81,13 +93,14 @@ impl HexSearchJobRegistry {
         if active >= MAX_ACTIVE_HEX_SEARCHES {
             return HexSearchAdmission::Busy;
         }
-        let Some(status) = insert_entry(state, key, mode, pattern, file_id) else {
+        let Some(status) = insert_entry(state, key, mode, pattern, file_id, file_ref, max_matches)
+        else {
             return HexSearchAdmission::Busy;
         };
         HexSearchAdmission::Start(status)
     }
 
-    pub fn get(&self, case_id: &str, file_id: &str) -> Option<HexSearchStatusDto> {
+    pub fn get(&self, case_id: &str, file_id: &str) -> Option<HexSearchStatus> {
         let guard = self.lock();
         guard
             .entries
@@ -95,12 +108,38 @@ impl HexSearchJobRegistry {
             .map(|entry| entry.status.clone())
     }
 
+    pub fn get_reference(
+        &self,
+        case_id: &str,
+        reference: &domain::evidence_lineage::EvidenceRef,
+    ) -> Option<HexSearchStatus> {
+        let guard = self.lock();
+        guard
+            .entries
+            .iter()
+            .find(|((entry_case, _), entry)| {
+                entry_case == case_id && &entry.status.file_ref == reference
+            })
+            .map(|(_, entry)| entry.status.clone())
+    }
+
+    pub fn reconcile_reference(
+        &self,
+        case_id: &str,
+        reference: &domain::evidence_lineage::EvidenceRef,
+        is_running: impl Fn(&str) -> bool,
+    ) -> Option<HexSearchStatus> {
+        let file_id = self.get_reference(case_id, reference)?.file_id;
+        self.reconcile(case_id, &file_id, is_running)
+            .filter(|status| &status.file_ref == reference)
+    }
+
     pub fn update_if_current(
         &self,
         case_id: &str,
         file_id: &str,
         task_id: &str,
-        update: impl FnOnce(&mut HexSearchStatusDto),
+        update: impl FnOnce(&mut HexSearchStatus),
     ) -> bool {
         let mut guard = self.lock();
         let state = &mut *guard;
@@ -117,12 +156,28 @@ impl HexSearchJobRegistry {
         true
     }
 
-    pub fn mark_cancelling(&self, case_id: &str, file_id: &str, task_id: &str) -> bool {
+    pub fn registered(&self, case_id: &str, file_id: &str, task_id: &str) -> bool {
+        let mut guard = self.lock();
+        let Some(entry) = guard
+            .entries
+            .get_mut(&(case_id.to_string(), file_id.to_string()))
+            .filter(|entry| entry.status.task_id == task_id)
+        else {
+            return true;
+        };
+        entry.registered = true;
+        entry.status.phase == HexSearchPhase::Cancelling
+    }
+
+    pub fn request_cancel(&self, case_id: &str, file_id: &str, task_id: &str) -> bool {
+        let mut requested = false;
         self.update_if_current(case_id, file_id, task_id, |status| {
             if !status.phase.is_terminal() {
-                status.phase = HexSearchPhaseDto::Cancelling;
+                status.phase = HexSearchPhase::Cancelling;
+                requested = true;
             }
-        })
+        });
+        requested
     }
 
     /// Resolve non-terminal entries whose task is no longer running.
@@ -135,16 +190,19 @@ impl HexSearchJobRegistry {
         case_id: &str,
         file_id: &str,
         is_running: impl Fn(&str) -> bool,
-    ) -> Option<HexSearchStatusDto> {
+    ) -> Option<HexSearchStatus> {
         let mut guard = self.lock();
         let state = &mut *guard;
         let key = (case_id.to_string(), file_id.to_string());
         let entry = state.entries.get_mut(&key)?;
-        if !entry.status.phase.is_terminal() && !is_running(&entry.status.task_id) {
-            if entry.status.phase == HexSearchPhaseDto::Cancelling {
-                entry.status.phase = HexSearchPhaseDto::Cancelled;
+        if entry.registered
+            && !entry.status.phase.is_terminal()
+            && !is_running(&entry.status.task_id)
+        {
+            if entry.status.phase == HexSearchPhase::Cancelling {
+                entry.status.phase = HexSearchPhase::Cancelled;
             } else {
-                entry.status.phase = HexSearchPhaseDto::Failed;
+                entry.status.phase = HexSearchPhase::Failed;
                 entry.status.error = Some("task_interrupted".to_string());
             }
             state.clock += 1;
@@ -157,10 +215,12 @@ impl HexSearchJobRegistry {
 fn insert_entry(
     state: &mut RegistryState,
     key: (String, String),
-    mode: HexSearchModeDto,
+    mode: HexSearchMode,
     pattern: &[u8],
     file_id: &str,
-) -> Option<HexSearchStatusDto> {
+    file_ref: domain::evidence_lineage::EvidenceRef,
+    max_matches: usize,
+) -> Option<HexSearchStatus> {
     if !state.entries.contains_key(&key) && state.entries.len() >= MAX_HEX_SEARCH_JOBS {
         let evicted = state
             .entries
@@ -173,22 +233,25 @@ fn insert_entry(
     let seq = state.next_seq;
     state.next_seq += 1;
     state.clock += 1;
-    let status = HexSearchStatusDto {
+    let status = HexSearchStatus {
         task_id: format!("hex-search:{}:{}:{}", key.0, key.1, seq),
         file_id: file_id.to_string(),
-        phase: HexSearchPhaseDto::Queued,
+        phase: HexSearchPhase::Queued,
         scanned_bytes: 0,
         total_bytes: 0,
         matches: Vec::new(),
         truncated: false,
         error: None,
+        file_ref,
     };
     state.entries.insert(
         key,
         Entry {
             status: status.clone(),
+            registered: false,
             mode,
             pattern: pattern.to_vec(),
+            max_matches,
             seq,
             updated: state.clock,
         },

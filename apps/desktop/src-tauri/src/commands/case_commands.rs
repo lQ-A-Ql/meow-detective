@@ -9,6 +9,7 @@ mod metrics;
 mod open;
 mod open_restore;
 mod recent;
+mod recent_store;
 mod recovery;
 mod transition;
 

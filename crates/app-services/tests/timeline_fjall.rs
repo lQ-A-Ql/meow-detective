@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
+#[path = "support/query_identity.rs"]
+mod query_identity;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
@@ -56,7 +58,8 @@ fn publish_source(
     case.with_conn(|connection| {
         let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
         storage.import_state = "ready".to_owned();
-        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)
+        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
+        query_identity::register(connection, &case.meta.id, &source.id).map(|_| ())
     })
     .unwrap();
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();

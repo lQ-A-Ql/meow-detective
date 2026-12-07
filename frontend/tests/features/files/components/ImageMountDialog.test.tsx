@@ -12,14 +12,16 @@ const source: DataSourceSummary = {
   importedAt: '2026-08-04T00:00:00Z',
   platform: 'windows',
   importState: 'ready',
+  warnings: [],
+  linuxRootMounts: [],
   partitions: [
     {
       index: 3,
       name: 'Windows',
       kindLabel: 'Basic data partition',
       status: 'ready',
-      offset: 0,
-      length: 1024 * 1024,
+      offset: 0n,
+      length: 1024n * 1024n,
       filesystem: 'NTFS',
     },
   ],

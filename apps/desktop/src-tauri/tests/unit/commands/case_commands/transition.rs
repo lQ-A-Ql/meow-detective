@@ -58,6 +58,24 @@ fn conditional_clear_does_not_remove_a_different_case() {
     std::fs::remove_dir_all(parent).unwrap();
 }
 
+#[test]
+fn conditional_clear_rejects_a_reopened_session_of_the_same_case() {
+    let parent = test_parent("reopened-session");
+    let active = case_service::create_case(&parent, "current", None).unwrap();
+    let root = active.case_root.clone();
+    let state = AppState::default();
+    *state.active_case.lock().unwrap() = Some(active);
+    let expected = active_case_identity(&state).unwrap().unwrap();
+    *state.active_case.lock().unwrap() = None;
+    let reopened = case_service::open_case(&root).unwrap();
+    assert_ne!(reopened.session_id, expected.session_id);
+    *state.active_case.lock().unwrap() = Some(reopened);
+    assert!(!clear_active_case_if_matches(&state, &expected).unwrap());
+    assert!(state.active_case.lock().unwrap().is_some());
+    drop(state);
+    std::fs::remove_dir_all(parent).unwrap();
+}
+
 #[tokio::test]
 async fn conditional_clear_releases_the_case_read_pool() {
     let parent = test_parent("read-pool-clear");
@@ -122,7 +140,7 @@ async fn reopening_the_active_root_preserves_the_session_and_running_background_
     let current = current_case_summary(&state, &root.join("."))
         .unwrap()
         .unwrap();
-    assert_eq!(current.id, case_id);
+    assert_eq!(current.id.0, case_id);
     assert_eq!(
         state
             .active_case

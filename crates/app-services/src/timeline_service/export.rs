@@ -1,9 +1,7 @@
+use domain::timeline::query::TimelineRow;
 use rusqlite::Connection;
 use std::path::Path;
-use transport::{
-    dto::{PerformanceReportDto, TimelineEventDto},
-    paging::PageResponse,
-};
+use transport::{dto::PerformanceReportDto, paging::PageResponse};
 
 use super::pagination::{query_timeline_filtered_for_case, query_timeline_for_case};
 use super::query::{query_timeline, query_timeline_filtered};
@@ -23,7 +21,7 @@ pub fn query_timeline_for_case_instrumented(
     case_id: &domain::CaseId,
     offset: u64,
     limit: u32,
-) -> Result<InstrumentedPage<TimelineEventDto>, TimelineServiceError> {
+) -> Result<InstrumentedPage<TimelineRow>, TimelineServiceError> {
     instrument(|| query_timeline_for_case(case_conn, case_root, case_id, offset, limit))
 }
 
@@ -31,7 +29,7 @@ pub fn query_timeline_instrumented(
     conn: &Connection,
     offset: u64,
     limit: u32,
-) -> Result<InstrumentedPage<TimelineEventDto>, TimelineServiceError> {
+) -> Result<InstrumentedPage<TimelineRow>, TimelineServiceError> {
     instrument(|| query_timeline(conn, offset, limit))
 }
 
@@ -42,7 +40,7 @@ pub fn query_timeline_filtered_instrumented(
     time_start: Option<&str>,
     time_end: Option<&str>,
     event_type: Option<&str>,
-) -> Result<InstrumentedPage<TimelineEventDto>, TimelineServiceError> {
+) -> Result<InstrumentedPage<TimelineRow>, TimelineServiceError> {
     instrument(|| query_timeline_filtered(conn, offset, limit, time_start, time_end, event_type))
 }
 
@@ -51,13 +49,13 @@ pub fn query_timeline_filtered_for_case_instrumented(
     case_root: &Path,
     case_id: &domain::CaseId,
     query: TimelineQuery<'_>,
-) -> Result<InstrumentedPage<TimelineEventDto>, TimelineServiceError> {
+) -> Result<InstrumentedPage<TimelineRow>, TimelineServiceError> {
     instrument(|| query_timeline_filtered_for_case(case_conn, case_root, case_id, query))
 }
 
-fn instrument<F>(operation: F) -> Result<InstrumentedPage<TimelineEventDto>, TimelineServiceError>
+fn instrument<F>(operation: F) -> Result<InstrumentedPage<TimelineRow>, TimelineServiceError>
 where
-    F: FnOnce() -> Result<PageResponse<TimelineEventDto>, TimelineServiceError>,
+    F: FnOnce() -> Result<PageResponse<TimelineRow>, TimelineServiceError>,
 {
     let (page, sample) = measure_rows(0, operation);
     let page = page?;
@@ -101,8 +99,8 @@ fn timeline_query_report(sample: PerfSample, total: u64) -> PerformanceReportDto
     )
 }
 
-pub(super) fn timeline_event_to_dto(event: domain::TimelineEvent) -> TimelineEventDto {
-    TimelineEventDto {
+pub(super) fn timeline_event_to_row(event: domain::TimelineEvent) -> TimelineRow {
+    TimelineRow {
         id: event.id.0,
         data_source_id: None,
         source_object_id: event.source_object_id,
@@ -115,18 +113,21 @@ pub(super) fn timeline_event_to_dto(event: domain::TimelineEvent) -> TimelineEve
         confidence: event.confidence,
         source_attribution: event.source_attribution,
         attrs: event.attrs,
+        evidence_ref: None,
+        origin: None,
+        source_ref: None,
     }
 }
 
-pub(super) fn timeline_event_to_source_dto(
+pub(super) fn timeline_event_to_source_row(
     event: domain::TimelineEvent,
     data_source_id: &domain::DataSourceId,
-) -> TimelineEventDto {
-    let mut dto = timeline_event_to_dto(event);
-    dto.id = encode_source_scoped_id(data_source_id, &dto.id);
-    dto.data_source_id = Some(data_source_id.0.clone());
-    if !dto.source_object_id.is_empty() {
-        dto.source_object_id = encode_source_scoped_id(data_source_id, &dto.source_object_id);
+) -> TimelineRow {
+    let mut row = timeline_event_to_row(event);
+    row.id = encode_source_scoped_id(data_source_id, &row.id);
+    row.data_source_id = Some(data_source_id.0.clone());
+    if !row.source_object_id.is_empty() {
+        row.source_object_id = encode_source_scoped_id(data_source_id, &row.source_object_id);
     }
-    dto
+    row
 }

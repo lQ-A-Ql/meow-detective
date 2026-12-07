@@ -2,15 +2,12 @@ use persistence_sqlite::repositories::notebook_repo::{
     InvestigationStep, NotebookRepo, StepFilters,
 };
 use rusqlite::Connection;
-use transport::dto::InvestigationStepDto;
 use uuid::Uuid;
 
-use super::dto_conversion::step_to_dto;
-use super::NotebookError;
+use super::{paging, NotebookError, NotebookPage};
 
 /// Record an investigation step for audit/replay purposes.
 ///
-/// Returns the recorded step as a DTO.
 #[allow(clippy::too_many_arguments)]
 pub fn record_step(
     conn: &Connection,
@@ -22,7 +19,7 @@ pub fn record_step(
     success: bool,
     error_code: Option<&str>,
     case_state_hash: Option<&str>,
-) -> Result<InvestigationStepDto, NotebookError> {
+) -> Result<InvestigationStep, NotebookError> {
     let step = InvestigationStep {
         id: Uuid::new_v4().to_string(),
         case_id: case_id.to_string(),
@@ -37,7 +34,7 @@ pub fn record_step(
 
     NotebookRepo::new(conn).record_step(&step)?;
 
-    Ok(step_to_dto(&step))
+    Ok(step)
 }
 
 /// List investigation steps for a case, with optional filters.
@@ -45,7 +42,27 @@ pub fn list_steps(
     conn: &Connection,
     case_id: &str,
     filters: &StepFilters,
-) -> Result<Vec<InvestigationStepDto>, NotebookError> {
-    let steps = NotebookRepo::new(conn).list_steps(case_id, filters)?;
-    Ok(steps.iter().map(step_to_dto).collect())
+    cursor: Option<&str>,
+) -> Result<NotebookPage<InvestigationStep>, NotebookError> {
+    let limit = paging::limit(filters.limit)?;
+    let transaction = conn.unchecked_transaction()?;
+    let repo = NotebookRepo::new(&transaction);
+    let state = paging::begin(
+        &repo,
+        case_id,
+        paging::Collection::Steps,
+        &(&filters.step_kind, filters.success, limit),
+        cursor,
+    )?;
+    let mut bounded = filters.clone();
+    bounded.limit = Some(limit + 1);
+    bounded.after = state.after().cloned();
+    let steps = repo.list_steps(case_id, &bounded)?;
+    transaction.commit()?;
+    state.finish(steps, limit, |step| {
+        persistence_sqlite::repositories::notebook_repo::NotebookPageKey {
+            timestamp: step.timestamp.clone(),
+            id: step.id.clone(),
+        }
+    })
 }

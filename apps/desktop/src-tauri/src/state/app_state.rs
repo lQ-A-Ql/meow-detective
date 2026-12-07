@@ -48,6 +48,7 @@ pub struct AppState {
     pub structure_run_controls: Arc<StructureRunControlService>,
     pub structure_run_capabilities: Arc<StructureRunCapabilityPort>,
     pub evidence_lineage: Arc<EvidenceLineageService>,
+    pub ledger: Arc<app_services::ledger_service::LedgerService>,
     /// Verified BitLocker cipher state. Credentials are never stored here.
     pub bitlocker_runtime: Arc<BitLockerUnlockRegistry>,
     /// OS-protected persistence for verified FVEK/tweak packages.
@@ -100,6 +101,7 @@ impl Default for AppState {
             )),
             structure_run_capabilities,
             evidence_lineage: Arc::new(EvidenceLineageService::new()),
+            ledger: Arc::new(app_services::ledger_service::LedgerService::default()),
             bitlocker_runtime,
             bitlocker_key_store: crate::bitlocker_key_store::platform_bitlocker_key_store(),
             bitlocker_dictionary_attacks: Arc::new(BitLockerDictionaryAttackRegistry::default()),

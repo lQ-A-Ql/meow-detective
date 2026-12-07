@@ -1,21 +1,22 @@
+use domain::source_query::DataSourceSummary;
 use serde_json::{json, Value};
-use transport::dto::{DataSourceSummaryDto, PluginModuleDto};
+use transport::dto::PluginModuleDto;
 
-pub(super) fn source_summary(source: DataSourceSummaryDto) -> Value {
-    json!({
-        "id": source.id, "name": source.name, "kind": source.kind,
-        "platform": source.platform, "importedAt": source.imported_at,
-        "importState": source.import_state, "fileCount": source.file_count,
-        "evidenceSize": source.evidence_size, "hashStatus": source.hash_status,
-        "sourceHash": source.source_hash, "readerKind": source.reader_kind,
-        "provenanceStatus": source.provenance_status,
-        "structureRun": source.structure_run,
-        "partitions": source.partitions.into_iter().map(|partition| json!({
-            "index":partition.index, "name":partition.name, "kindLabel":partition.kind_label,
-            "status":partition.status, "filesystem":partition.filesystem,
-            "offset":partition.offset, "length":partition.length,
-        })).collect::<Vec<_>>()
-    })
+pub(super) fn source_summary(
+    source: DataSourceSummary,
+) -> Result<Value, super::McpHostServiceError> {
+    let mut message = transport::sources::source_summary(source);
+    message.source_path.clear();
+    message.canonical_path = None;
+    message.source_db_rel_path = None;
+    message.index_rel_path = None;
+    message.staging_rel_path = None;
+    message.last_error = None;
+    message.warnings.clear();
+    Ok(transport::proto_json::to_value(
+        "meow.sources.v1.DataSourceSummary",
+        &message,
+    )?)
 }
 
 pub(super) fn plugin_summary(module: PluginModuleDto) -> Value {

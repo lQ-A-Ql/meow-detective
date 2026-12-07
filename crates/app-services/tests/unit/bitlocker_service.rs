@@ -60,9 +60,36 @@ fn identity_with_password_and_recovery() -> VolumeIdentity {
 }
 
 #[test]
+fn an_unmatched_metadata_identity_cannot_select_a_different_volume_copy() {
+    let identity = identity_with_password_and_recovery();
+    let expected = MetadataFingerprint::from_metadata(&identity.metadata);
+    let mut changed = identity.clone();
+    changed.metadata.volume_guid[0] ^= 1;
+    assert!(status::matching_identity(&[changed], &expected).is_err());
+    let identities = [identity];
+    assert!(status::matching_identity(&identities, &expected).is_ok());
+}
+
+#[test]
 fn status_reports_non_secret_unlock_capabilities() {
     let identity = identity_with_password_and_recovery();
-    let status = status::build_status("source-1", 2, &identity, 3, false, false, None);
+    let source = domain::structure::SourceRevisionRef {
+        case_id: "case".into(),
+        source_id: "source-1".into(),
+        revision: 1,
+    };
+    let binding = domain::structure::SourceBinding::new(
+        domain::structure::SourceCaptureRef::new(
+            source.clone(),
+            domain::structure::AcquisitionId("capture".into()),
+        )
+        .unwrap(),
+        "ab".repeat(32),
+        "physical",
+        vec![source],
+    )
+    .unwrap();
+    let status = status::build_status(binding, 2, &identity, 3, false, false, None);
 
     assert!(!status.unlocked);
     assert!(status.supports_password);

@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Artifacts } from '@/app/pages/Artifacts';
+import { artifactReference, fileReference, resultOrigin } from '../../lib/result-reference-fixtures';
 
 const mocks = vi.hoisted(() => ({
   artifactFamilies: vi.fn(),
@@ -14,9 +15,9 @@ const mocks = vi.hoisted(() => ({
     selectedArtifactFamily: 'LNK',
     selectedArtifactId: undefined as string | undefined,
     setSelectedArtifactFamily: vi.fn(),
-    setSelectedArtifactId: vi.fn(),
+    selectArtifact: vi.fn(),
     setSelectedFileId: vi.fn(),
-    setSelectedTimelineId: vi.fn(),
+    selectTimeline: vi.fn(),
   },
 }));
 
@@ -67,6 +68,9 @@ const emptyRows: unknown[] = [];
 const populatedRows = [
   {
     id: 'lnk-1',
+    evidenceRef: artifactReference('lnk-1'),
+    sourceRef: fileReference('file-10'),
+    origin: resultOrigin(),
     artifactType: 'LNK',
     title: 'C:\\Users\\admin\\Desktop\\secret.lnk',
     summary: '目标路径: D:\\Documents\\classified.pdf',
@@ -81,6 +85,9 @@ const populatedRows = [
   },
   {
     id: 'lnk-2',
+    evidenceRef: artifactReference('lnk-2'),
+    sourceRef: fileReference('file-20'),
+    origin: resultOrigin(),
     artifactType: 'LNK',
     title: 'C:\\Users\\admin\\Recent\\report.lnk',
     summary: '目标路径: E:\\Work\\report.xlsx',
@@ -101,6 +108,7 @@ describe('Artifacts page', () => {
     Object.assign(mocks.selectionState, {
       selectedArtifactFamily: 'LNK',
       selectedArtifactId: undefined,
+      selectedArtifactReference: undefined,
     });
     mocks.artifactFamilies.mockReturnValue(queryState({ data: ['LNK', 'Prefetch', 'JumpList'] }));
     mocks.artifactFamilyCounts.mockReturnValue(
@@ -150,12 +158,16 @@ describe('Artifacts page', () => {
     Object.assign(mocks.selectionState, {
       selectedArtifactFamily: 'LNK',
       selectedArtifactId: 'prefetch-1',
+      selectedArtifactReference: artifactReference('prefetch-1'),
     });
     mocks.infiniteArtifactRows.mockReturnValue(infiniteQueryState(populatedRows));
     mocks.artifactById.mockReturnValue(
       queryState({
         data: {
           id: 'prefetch-1',
+          evidenceRef: artifactReference('prefetch-1'),
+          sourceRef: fileReference('file-cmd-exe'),
+          origin: resultOrigin(),
           artifactType: 'Prefetch',
           title: 'CMD.EXE-12345678.pf',
           summary: '目标路径: C:\\Windows\\System32\\cmd.exe',

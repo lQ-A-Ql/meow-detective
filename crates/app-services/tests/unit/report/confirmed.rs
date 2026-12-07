@@ -32,6 +32,7 @@ fn process(
     active: &source_kernel::active_case::ActiveCase,
     connection: &rusqlite::Connection,
     source: &DataSourceId,
+    selection: NativeProcessingSelection,
 ) -> Result<RunState, StructureRunServiceError> {
     let job = JobRepo::new(connection)
         .create(&active.meta.id.0, "Report analysis confirmation")
@@ -43,7 +44,7 @@ fn process(
         source_id: source,
         job_id: &job,
         request_key: &job.0,
-        selection: NativeProcessingSelection::All,
+        selection,
         max_analysis_workers: Some(1),
     })
     .unwrap();
@@ -112,6 +113,194 @@ fn default_and_explicit_report_inputs_share_the_confirmed_receipt_and_generation
     assert_eq!(
         capability.result_sha256.as_deref(),
         Some(source.result_sha256.as_str())
+    );
+}
+
+#[test]
+fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payloads() {
+    let (_root, active) = imported_case();
+    let mut connection = active.connection().unwrap();
+    let source_id = DataSourceRepo::new(&connection)
+        .find_by_case(&active.meta.id)
+        .unwrap()
+        .remove(0)
+        .id;
+    assert_eq!(
+        process(
+            &active,
+            &connection,
+            &source_id,
+            NativeProcessingSelection::Artifacts,
+        )
+        .unwrap(),
+        RunState::Succeeded
+    );
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = Arc::clone(&reads);
+    connection
+        .authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
+            if matches!(
+                context.action,
+                rusqlite::hooks::AuthAction::Read {
+                    table_name: "structure_view_inputs",
+                    ..
+                }
+            ) {
+                observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            rusqlite::hooks::Authorization::Allow
+        }))
+        .unwrap();
+    let baseline = persistence_source::analysis_results::analysis_result_read_work();
+    let first = crate::artifact_service::get_artifact_rows_page_with_cursor_for_case(
+        &connection,
+        &active.case_root,
+        &active.meta.id,
+        None,
+        0,
+        1,
+        None,
+    )
+    .unwrap();
+    let first_reads = reads.load(std::sync::atomic::Ordering::Relaxed);
+    let before_second = persistence_source::analysis_results::analysis_result_read_work();
+    let second = crate::artifact_service::get_artifact_rows_page_with_cursor_for_case(
+        &connection,
+        &active.case_root,
+        &active.meta.id,
+        None,
+        0,
+        500,
+        first.next_cursor.as_deref(),
+    )
+    .unwrap();
+    let second_reads = reads.load(std::sync::atomic::Ordering::Relaxed) - first_reads;
+    assert!(!first.items.is_empty());
+    assert!(!second.items.is_empty());
+    assert!(first_reads > 0);
+    assert_eq!(first_reads, second_reads);
+    assert_eq!(baseline, before_second);
+    assert_eq!(
+        baseline,
+        persistence_source::analysis_results::analysis_result_read_work()
+    );
+    assert!(first.items.iter().chain(&second.items).all(|row| {
+        row.origin.as_ref().unwrap().publication == domain::query_page::ResultPublication::Confirmed
+    }));
+    let source = first.items[0]
+        .evidence_ref
+        .as_ref()
+        .unwrap()
+        .source()
+        .unwrap();
+    let native = crate::artifact_service::result_identity::native_from_connection(
+        &source_kernel::source_db::open_registered_source_db_read_only(
+            &connection,
+            &active.case_root,
+            &DataSourceId(source.source_id.clone()),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let revision = native.artifact_cursor_revision(&native.snapshot()).unwrap();
+    let identity = crate::artifact_service::result_identity::ResultReadIdentity::from_source(
+        &connection,
+        source.clone(),
+        native,
+        revision,
+        "artifacts",
+    )
+    .unwrap();
+    let external = persistence_sqlite::open_existing(&active.db_path()).unwrap();
+    external
+        .execute(
+            "UPDATE cases SET notes='external-query-change' WHERE id=?1",
+            [&active.meta.id.0],
+        )
+        .unwrap();
+    let before_refresh = reads.load(std::sync::atomic::Ordering::Relaxed);
+    identity
+        .require_current(&connection, &identity.origin.storage_generation, revision)
+        .unwrap();
+    let after_refresh = reads.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(after_refresh > before_refresh);
+    identity
+        .require_current(&connection, &identity.origin.storage_generation, revision)
+        .unwrap();
+    assert_eq!(
+        reads.load(std::sync::atomic::Ordering::Relaxed),
+        after_refresh
+    );
+    let repository = SourceCapabilityRepo::new(&connection);
+    let mut row = repository
+        .get(&source.case_id, &source.source_id, "artifacts")
+        .unwrap()
+        .unwrap();
+    row.state = "failed".into();
+    repository.upsert(&row).unwrap();
+    assert!(identity
+        .require_current(&connection, &identity.origin.storage_generation, revision)
+        .is_err());
+}
+
+#[test]
+fn timeline_generation_copy_keeps_artifacts_unconfirmed_without_reading_analysis_payloads() {
+    let (_root, active) = imported_case();
+    let connection = active.connection().unwrap();
+    let baseline = persistence_source::analysis_results::analysis_result_read_work();
+    let page = crate::artifact_service::get_artifact_rows_page_with_cursor_for_case(
+        &connection,
+        &active.case_root,
+        &active.meta.id,
+        None,
+        0,
+        500,
+        None,
+    )
+    .unwrap();
+    assert!(!page.items.is_empty());
+    let source = page.items[0]
+        .evidence_ref
+        .as_ref()
+        .unwrap()
+        .source()
+        .unwrap();
+    let repository = SourceCapabilityRepo::new(&connection);
+    let artifacts = repository
+        .get(&source.case_id, &source.source_id, "artifacts")
+        .unwrap()
+        .unwrap();
+    let timeline = repository
+        .get(&source.case_id, &source.source_id, "timeline")
+        .unwrap()
+        .unwrap();
+    let origin = page.items[0].origin.as_ref().unwrap();
+    assert_eq!(
+        repository.published_record_revision(&artifacts).unwrap(),
+        Some(origin.record_revision)
+    );
+    assert_ne!(
+        artifacts.result_generation_name.as_deref(),
+        Some(origin.storage_generation.as_str())
+    );
+    assert_eq!(
+        timeline.result_generation_name.as_deref(),
+        Some(origin.storage_generation.as_str())
+    );
+    assert!(StructureReceiptRepo::new(&connection)
+        .confirmed_snapshot(
+            &source.case_id,
+            artifacts.result_receipt_id.as_deref().unwrap(),
+        )
+        .unwrap()
+        .is_some());
+    assert!(page.items.iter().all(|row| {
+        row.origin.as_ref().unwrap().publication
+            == domain::query_page::ResultPublication::Unconfirmed
+    }));
+    assert_eq!(
+        baseline,
+        persistence_source::analysis_results::analysis_result_read_work()
     );
 }
 
@@ -186,7 +375,12 @@ fn a_failed_confirmation_cannot_publish_its_stored_analysis_result_to_reports() 
         )
         .unwrap();
     assert!(!matches!(
-        process(&active, &connection, &source),
+        process(
+            &active,
+            &connection,
+            &source,
+            NativeProcessingSelection::All,
+        ),
         Ok(RunState::Succeeded)
     ));
     connection
@@ -333,7 +527,13 @@ fn generation_gc_preserves_the_confirmed_report_generation_until_replacement() {
     )
     .unwrap();
     assert_eq!(
-        process(&active, &connection, &source).unwrap(),
+        process(
+            &active,
+            &connection,
+            &source,
+            NativeProcessingSelection::All,
+        )
+        .unwrap(),
         RunState::Succeeded
     );
     assert!(!SourceCapabilityRepo::new(&connection)

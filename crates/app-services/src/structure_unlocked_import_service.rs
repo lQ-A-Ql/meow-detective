@@ -5,19 +5,20 @@ use std::{
     time::Duration,
 };
 
+use domain::bitlocker::BitLockerCatalogImport;
 use domain::{
     structure::{
         ReadPriority, RunOwner, RunState, StructureGoal, StructureRequest, StructureResourcePolicy,
         StructureSubmission, VersionSelection,
     },
-    CaseId, DataSourceId, JobId,
+    CaseId, JobId,
 };
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use structure_runtime::structure_runtime::native_unlocked_catalog::UNLOCKED_CATALOG_ADAPTER;
 use structure_runtime::{
     structure_run_control_service, structure_run_service::submit_structure_run,
 };
-use transport::{dto::BitLockerCatalogImportDto, CommandError};
+use transport::CommandError;
 
 use crate::{
     bitlocker_service::{self, BitLockerRuntimeContext},
@@ -27,8 +28,7 @@ use crate::{
 pub struct UnlockedCatalogImport<'a> {
     pub connection: &'a rusqlite::Connection,
     pub root: &'a Path,
-    pub case_id: &'a CaseId,
-    pub source_id: &'a DataSourceId,
+    pub source_revision: &'a domain::structure::SourceRevisionRef,
     pub partition_index: u32,
     pub readers: BitLockerRuntimeContext<'a>,
     pub capabilities: Arc<StructureRunCapabilityPort>,
@@ -45,12 +45,12 @@ pub struct ScheduledUnlockedCatalogImport {
 pub fn schedule_unlocked_catalog(
     request: UnlockedCatalogImport<'_>,
 ) -> Result<ScheduledUnlockedCatalogImport, CommandError> {
+    let case_id = &CaseId(request.source_revision.case_id.clone());
     let cancel = Arc::new(AtomicBool::new(false));
     let prepared = bitlocker_service::prepare_unlocked_bitlocker_catalog(
         request.connection,
         request.root,
-        request.case_id,
-        request.source_id,
+        request.source_revision,
         request.partition_index,
         request.readers,
         &cancel,
@@ -61,7 +61,7 @@ pub fn schedule_unlocked_catalog(
         .request_hint()
         .map_err(CommandError::from_service_error)?;
     let submission = StructureSubmission::from_registered(&StructureRequest {
-        case_id: request.case_id.0.clone(),
+        case_id: case_id.0.clone(),
         source_scope: vec![prepared.identity.capture.clone()],
         targets: vec![],
         version_selection: VersionSelection::Current,
@@ -76,11 +76,11 @@ pub fn schedule_unlocked_catalog(
     })
     .map_err(CommandError::from_service_error)?;
     let job = JobRepo::new(request.connection)
-        .create(&request.case_id.0, "Import unlocked volume")
+        .create(&case_id.0, "Import unlocked volume")
         .map_err(source_kernel::connection::command_error_from_db)?;
     let creation = submit_structure_run(
         request.connection,
-        request.case_id,
+        case_id,
         &submission,
         &format!("unlocked-catalog:{}", job.0),
         Some(job.0.clone()),
@@ -98,7 +98,7 @@ pub fn schedule_unlocked_catalog(
     structure_run_control_service::schedule_owned_run(
         request.connection,
         request.root,
-        request.case_id,
+        case_id,
         &owner,
         &job,
         request.tasks,
@@ -116,7 +116,7 @@ pub fn schedule_unlocked_catalog(
 pub fn finish_unlocked_catalog(
     request: ScheduledUnlockedCatalogImport,
     tasks: &source_kernel::task_runtime::TaskManager,
-) -> Result<BitLockerCatalogImportDto, CommandError> {
+) -> Result<BitLockerCatalogImport, CommandError> {
     loop {
         match tasks.wait_task(&request.job.0, Duration::from_secs(30)) {
             Some(_) => break,

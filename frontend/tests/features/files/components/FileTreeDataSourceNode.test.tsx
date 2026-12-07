@@ -21,6 +21,9 @@ const dsLogical: DataSourceSummary = {
   sourcePath: 'C:\\Cases\\win10',
   importedAt: '2026-06-01T10:00:00Z',
   platform: 'windows',
+  warnings: [],
+  partitions: [],
+  linuxRootMounts: [],
 };
 
 describe('FileTreeDataSourceNode', () => {

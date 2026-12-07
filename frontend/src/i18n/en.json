@@ -1,4 +1,8 @@
 {
+  "resultPublication": {
+    "confirmed": "Confirmed result",
+    "unconfirmed": "Unconfirmed"
+  },
   "taskProgress": {
     "work": {
       "timelineIdentity": "Validate file catalog",

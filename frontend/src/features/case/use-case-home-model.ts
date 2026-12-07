@@ -121,7 +121,7 @@ export function useCaseHomeModel() {
     [renameDataSourceMutation],
   );
   const importDataSource = useCallback(
-    (request: ImportDataSourceRequest) => {
+    (request: Omit<ImportDataSourceRequest, 'caseId'>) => {
       importMutation.mutate(request, {
         onSuccess: () => {
           setImportDialogOpen(false);

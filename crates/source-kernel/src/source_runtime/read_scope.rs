@@ -18,7 +18,7 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use super::lease::SourceReadLease;
 
 pub use binding::binding_for_scope;
-pub use binding::{require_generation, require_match, BindingError};
+pub use binding::{catalog_generation, require_generation, require_match, BindingError};
 pub use reader::ScopedEvidenceReader;
 
 /// Query native metadata without reading contents. Metadata equality is not

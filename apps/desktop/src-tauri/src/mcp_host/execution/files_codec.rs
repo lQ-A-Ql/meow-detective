@@ -90,7 +90,7 @@ pub(super) fn extraction_request(
     .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
     let file_ref = request.file_ref.ok_or(McpHostServiceError::InvalidInput)?;
     Ok(app_services::mcp_host_service::McpFileExtractionRequest {
-        file_ref: transport::evidence_reference::from_proto(&file_ref)
+        file_ref: transport::evidence_reference::file_from_proto(&file_ref)
             .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?,
         destination_path: request.destination_path.map(Into::into),
         relative_path: request.relative_path,
@@ -119,7 +119,7 @@ fn read_file(
             .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
     let target = match request.target {
         Some(wire::read_file_request::Target::FileRef(file_ref)) => McpFileReadTarget::FileRef(
-            transport::evidence_reference::from_proto(&file_ref)
+            transport::evidence_reference::file_from_proto(&file_ref)
                 .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?,
         ),
         Some(wire::read_file_request::Target::HandleId(handle_id)) => {

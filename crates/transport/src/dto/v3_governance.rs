@@ -3,20 +3,19 @@
 //! V3 extends V2 governance with graph statistics, platform coverage,
 //! batch job status, and notebook metadata.
 
+use domain::artifact_query::FamilyCount;
 use serde::{Deserialize, Serialize};
 
-use super::{
-    CorrelationFamilyCoverageDto, DataSourceSummaryDto, FamilyCountDto, V2GovernanceSnapshotDto,
-};
+use super::{CorrelationFamilyCoverageDto, V2GovernanceSnapshotDto};
 
 /// Purpose-built snapshot for the investigator overview screen.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaseOverviewSnapshotDto {
     pub generated_at: String,
-    pub data_sources: Vec<DataSourceSummaryDto>,
+    pub data_sources: Vec<domain::source_query::DataSourceSummary>,
     pub timeline_event_count: u64,
-    pub artifact_family_counts: Vec<FamilyCountDto>,
+    pub artifact_family_counts: Vec<FamilyCount>,
     pub correlation_statistics: CorrelationOverviewDto,
     pub platform_coverage: PlatformCoverageDto,
     pub batch_status: BatchStatusDto,

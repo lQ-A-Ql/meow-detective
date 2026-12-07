@@ -17,6 +17,8 @@ const windowsSource: DataSourceSummary = {
   importedAt: '2026-06-01T10:00:00Z',
   platform: 'windows',
   partitions: [],
+  warnings: [],
+  linuxRootMounts: [],
 };
 
 const linuxSource: DataSourceSummary = {
@@ -27,6 +29,8 @@ const linuxSource: DataSourceSummary = {
   importedAt: '2026-06-02T10:00:00Z',
   platform: 'linux',
   partitions: [],
+  warnings: [],
+  linuxRootMounts: [],
 };
 
 const androidSource: DataSourceSummary = {
@@ -37,6 +41,8 @@ const androidSource: DataSourceSummary = {
   importedAt: '2026-06-03T10:00:00Z',
   platform: 'android',
   partitions: [],
+  warnings: [],
+  linuxRootMounts: [],
 };
 
 function pluginModule(overrides: Partial<PluginModule> = {}): PluginModule {

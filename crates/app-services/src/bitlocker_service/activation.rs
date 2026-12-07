@@ -22,6 +22,7 @@ pub(crate) fn activate_verified(
     registry: &std::sync::Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
     verified: VerifiedUnlock,
 ) -> Result<ActivatedUnlock, BitLockerServiceError> {
+    source.validate()?;
     let identity = verified.identity().clone();
     let fingerprint = MetadataFingerprint::from_metadata(&identity.metadata);
     registry.register_verified(
@@ -30,7 +31,7 @@ pub(crate) fn activate_verified(
         partition_index as usize,
         verified,
     )?;
-    if let Err(error) = preview_runtime.invalidate_source(&case_id.0, &source.source.id.0) {
+    if let Err(error) = preview_runtime.refresh_source(&case_id.0, &source.source.id.0) {
         registry.invalidate_partition(&case_id.0, &source.source.id.0, partition_index as usize)?;
         return Err(error.into());
     }

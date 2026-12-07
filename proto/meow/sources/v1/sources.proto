@@ -1,0 +1,150 @@
+syntax = "proto3";
+
+package meow.sources.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
+import "meow/evidence/v1/reference.proto";
+
+message RunReference {
+  string run_id = 1;
+  string attempt_id = 2;
+  string state = 3;
+}
+
+message DataSourceSummary {
+  string id = 1;
+  string name = 2;
+  string kind = 3;
+  string source_path = 4;
+  string imported_at = 5;
+  optional uint64 file_count = 6;
+  optional string storage_model = 7;
+  optional string source_db_rel_path = 8;
+  optional string index_rel_path = 9;
+  optional string staging_rel_path = 10;
+  string platform = 11;
+  optional string profile = 12;
+  optional string import_state = 13;
+  optional string schema_version = 14;
+  optional string last_error = 15;
+  RunReference structure_run = 16;
+  optional string catalog_version = 17;
+  optional string source_hash = 18;
+  optional string hash_status = 19;
+  optional string original_disk_sha256 = 20;
+  optional string original_disk_hash_status = 21;
+  optional string canonical_path = 22;
+  optional uint64 evidence_size = 23;
+  optional string reader_kind = 24;
+  optional string provenance_status = 25;
+  repeated string warnings = 26;
+  repeated DataSourcePartition partitions = 27;
+  optional string gpt_disk_guid = 28;
+  repeated LinuxRootMount linux_root_mounts = 29;
+  DataSourceDerivation derivation = 30;
+  meow.common.v1.SourceCaptureRef capture = 31;
+  optional string catalog_generation = 32;
+}
+
+message DataSourcePartition {
+  uint32 index = 1;
+  string name = 2;
+  string kind_label = 3;
+  string status = 4;
+  uint64 offset = 5;
+  uint64 length = 6;
+  optional string type_guid = 7;
+  optional string gpt_partition_uuid = 8;
+  optional string filesystem_uuid = 9;
+  optional string filesystem = 10;
+  optional string unlock_hint = 11;
+}
+
+message LinuxRootMount {
+  uint32 fstab_partition_index = 1;
+  string source_spec = 2;
+  string evidence_path = 3;
+  uint32 evidence_line = 4;
+  string status = 5;
+  optional uint32 resolved_partition_index = 6;
+  optional string filesystem_uuid = 7;
+  optional string gpt_partition_uuid = 8;
+}
+
+message DataSourceDerivationParent {
+  string data_source_id = 1;
+  string name = 2;
+  string kind = 3;
+  uint64 revision = 4;
+}
+
+message DataSourceDerivationLocator {
+  string parent_data_source_id = 1;
+  optional string parent_file_id = 2;
+  string nested_file_path = 3;
+  uint64 offset = 4;
+  uint64 length = 5;
+  string probe_kind = 6;
+}
+
+message DataSourceDerivation {
+  string relation_kind = 1;
+  repeated DataSourceDerivationParent parents = 2;
+  DataSourceDerivationLocator locator = 3;
+}
+
+message CaseMetrics {
+  uint64 data_source_count = 1;
+  uint64 indexed_file_count = 2;
+  uint64 timeline_event_count = 3;
+  uint64 artifact_count = 4;
+}
+
+message RecentObject {
+  string id = 1;
+  string title = 2;
+  string detail = 3;
+  string time = 4;
+  string kind = 5;
+  meow.evidence.v1.EvidenceRef file_ref = 6;
+}
+
+message GetDataSourcesRequest { string case_id = 1; }
+message DataSources { repeated DataSourceSummary items = 1; }
+message GetDataSourcesResponse {
+  oneof result {
+    DataSources value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetCaseMetricsRequest { string case_id = 1; }
+message GetCaseMetricsResponse {
+  oneof result {
+    CaseMetrics value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message GetRecentObjectsRequest { string case_id = 1; }
+message RecentObjects { repeated RecentObject items = 1; }
+message GetRecentObjectsResponse {
+  oneof result {
+    RecentObjects value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message RenameDataSourceRequest {
+  string data_source_id = 1;
+  string name = 2;
+  string case_id = 3;
+}
+message RenameDataSourceResult {}
+message RenameDataSourceResponse {
+  oneof result {
+    RenameDataSourceResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

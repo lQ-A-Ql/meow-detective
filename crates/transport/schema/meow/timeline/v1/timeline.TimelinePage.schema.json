@@ -1,0 +1,682 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.timeline.v1.TimelinePage",
+  "$defs": {
+    ".meow.common.v1.AttributeList": {
+      "properties": {
+        "values": {
+          "$ref": "#/$defs/.meow.common.v1.AttributeList.values"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.common.v1.AttributeList.values": {
+      "items": {
+        "$ref": "#/$defs/.meow.common.v1.AttributeValue"
+      },
+      "type": "array"
+    },
+    ".meow.common.v1.AttributeNull": {
+      "properties": {},
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.common.v1.AttributeObject": {
+      "properties": {
+        "fields": {
+          "$ref": "#/$defs/.meow.common.v1.AttributeObject.fields"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.common.v1.AttributeObject.fields": {
+      "additionalProperties": {
+        "$ref": "#/$defs/.meow.common.v1.AttributeValue"
+      },
+      "type": "object"
+    },
+    ".meow.common.v1.AttributeValue": {
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "nullValue"
+              ]
+            },
+            {
+              "required": [
+                "text"
+              ]
+            },
+            {
+              "required": [
+                "boolean"
+              ]
+            },
+            {
+              "required": [
+                "unsignedInteger"
+              ]
+            },
+            {
+              "required": [
+                "signedInteger"
+              ]
+            },
+            {
+              "required": [
+                "real"
+              ]
+            },
+            {
+              "required": [
+                "list"
+              ]
+            },
+            {
+              "required": [
+                "object"
+              ]
+            },
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "nullValue"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "text"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "boolean"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "unsignedInteger"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "signedInteger"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "real"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "list"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "object"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "nullValue": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.common.v1.AttributeValue.null_value"
+            }
+          ]
+        },
+        "text": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.common.v1.AttributeValue.text"
+            }
+          ]
+        },
+        "boolean": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.common.v1.AttributeValue.boolean"
+            }
+          ]
+        },
+        "unsignedInteger": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.common.v1.AttributeValue.unsigned_integer"
+            }
+          ]
+        },
+        "signedInteger": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.common.v1.AttributeValue.signed_integer"
+            }
+          ]
+        },
+        "real": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.common.v1.AttributeValue.real"
+            }
+          ]
+        },
+        "list": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.common.v1.AttributeValue.list"
+            }
+          ]
+        },
+        "object": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.common.v1.AttributeValue.object"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.common.v1.AttributeValue.boolean": {
+      "type": "boolean"
+    },
+    ".meow.common.v1.AttributeValue.list": {
+      "$ref": "#/$defs/.meow.common.v1.AttributeList"
+    },
+    ".meow.common.v1.AttributeValue.null_value": {
+      "$ref": "#/$defs/.meow.common.v1.AttributeNull"
+    },
+    ".meow.common.v1.AttributeValue.object": {
+      "$ref": "#/$defs/.meow.common.v1.AttributeObject"
+    },
+    ".meow.common.v1.AttributeValue.real": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    ".meow.common.v1.AttributeValue.signed_integer": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.AttributeValue.text": {
+      "type": "string"
+    },
+    ".meow.common.v1.AttributeValue.unsigned_integer": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.ResultOrigin": {
+      "properties": {
+        "storageGeneration": {
+          "$ref": "#/$defs/.meow.common.v1.ResultOrigin.storage_generation"
+        },
+        "recordRevision": {
+          "$ref": "#/$defs/.meow.common.v1.ResultOrigin.record_revision"
+        },
+        "publication": {
+          "$ref": "#/$defs/.meow.common.v1.ResultOrigin.publication"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.common.v1.ResultOrigin.publication": {
+      "$ref": "#/$defs/.meow.common.v1.ResultPublicationState"
+    },
+    ".meow.common.v1.ResultOrigin.record_revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.ResultOrigin.storage_generation": {
+      "type": "string"
+    },
+    ".meow.common.v1.ResultPublicationState": {
+      "type": "string",
+      "enum": [
+        "RESULT_PUBLICATION_STATE_UNSPECIFIED",
+        "RESULT_PUBLICATION_STATE_UNCONFIRMED",
+        "RESULT_PUBLICATION_STATE_CONFIRMED"
+      ]
+    },
+    ".meow.common.v1.SourceRevisionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.case_id"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.source_id"
+        },
+        "revision": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.revision"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Case-scoped source revision. This is the wire form of domain SourceRevisionRef."
+    },
+    ".meow.common.v1.SourceRevisionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceRevisionRef.revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.SourceRevisionRef.source_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ArtifactEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.ArtifactEvidenceRef.generation"
+        },
+        "artifactId": {
+          "$ref": "#/$defs/.meow.evidence.v1.ArtifactEvidenceRef.artifact_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.ArtifactEvidenceRef.artifact_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ArtifactEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.EvidenceRef": {
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "file"
+              ]
+            },
+            {
+              "required": [
+                "artifact"
+              ]
+            },
+            {
+              "required": [
+                "timeline"
+              ]
+            },
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "file"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "artifact"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "timeline"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "file": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.file"
+            }
+          ]
+        },
+        "artifact": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.artifact"
+            }
+          ]
+        },
+        "timeline": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.timeline"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.EvidenceRef.artifact": {
+      "$ref": "#/$defs/.meow.evidence.v1.ArtifactEvidenceRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.file": {
+      "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.timeline": {
+      "$ref": "#/$defs/.meow.evidence.v1.TimelineEvidenceRef"
+    },
+    ".meow.evidence.v1.FileEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.generation"
+        },
+        "fileEntryId": {
+          "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef.file_entry_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.file_entry_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.FileEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.GenerationRef": {
+      "properties": {
+        "sourceRevision": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.source_revision"
+        },
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.GenerationRef.generation"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.GenerationRef.generation": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.GenerationRef.source_revision": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.evidence.v1.TimelineEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.TimelineEvidenceRef.generation"
+        },
+        "timelineEventId": {
+          "$ref": "#/$defs/.meow.evidence.v1.TimelineEvidenceRef.timeline_event_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.TimelineEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.TimelineEvidenceRef.timeline_event_id": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.id"
+        },
+        "dataSourceId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.data_source_id"
+            }
+          ]
+        },
+        "sourceObjectId": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.source_object_id"
+        },
+        "eventType": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.event_type"
+        },
+        "ts": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.ts"
+        },
+        "title": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.title"
+        },
+        "description": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.description"
+        },
+        "parserId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.parser_id"
+            }
+          ]
+        },
+        "parserVersion": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.parser_version"
+            }
+          ]
+        },
+        "confidence": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.confidence"
+            }
+          ]
+        },
+        "sourceAttribution": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.source_attribution"
+            }
+          ]
+        },
+        "attrs": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.attrs"
+        },
+        "evidenceRef": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.evidence_ref"
+        },
+        "origin": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.origin"
+        },
+        "sourceRef": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent.source_ref"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.timeline.v1.TimelineEvent.attrs": {
+      "additionalProperties": {
+        "$ref": "#/$defs/.meow.common.v1.AttributeValue"
+      },
+      "type": "object"
+    },
+    ".meow.timeline.v1.TimelineEvent.confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    ".meow.timeline.v1.TimelineEvent.data_source_id": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent.description": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent.event_type": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent.evidence_ref": {
+      "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef"
+    },
+    ".meow.timeline.v1.TimelineEvent.id": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent.origin": {
+      "$ref": "#/$defs/.meow.common.v1.ResultOrigin"
+    },
+    ".meow.timeline.v1.TimelineEvent.parser_id": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent.parser_version": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent.source_attribution": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent.source_object_id": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent.source_ref": {
+      "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef"
+    },
+    ".meow.timeline.v1.TimelineEvent.title": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelineEvent.ts": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelinePage": {
+      "properties": {
+        "total": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelinePage.total"
+        },
+        "items": {
+          "$ref": "#/$defs/.meow.timeline.v1.TimelinePage.items"
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.timeline.v1.TimelinePage.next_cursor"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.timeline.v1.TimelinePage.items": {
+      "items": {
+        "$ref": "#/$defs/.meow.timeline.v1.TimelineEvent"
+      },
+      "type": "array"
+    },
+    ".meow.timeline.v1.TimelinePage.next_cursor": {
+      "type": "string"
+    },
+    ".meow.timeline.v1.TimelinePage.total": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    }
+  }
+}

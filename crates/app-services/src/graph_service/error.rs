@@ -4,6 +4,8 @@ use thiserror::Error;
 pub enum GraphServiceError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
+    #[error(transparent)]
+    Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
@@ -46,7 +48,10 @@ impl From<source_kernel::source_db::ReadySourceError> for GraphServiceError {
 impl transport::ServiceErrorCategory for GraphServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
-            Self::Db(_) => transport::ErrorCategory::Io,
+            Self::Storage(persistence_source::runtime::StorageRuntimeError::SourceNotReady(_)) => {
+                transport::ErrorCategory::Validation
+            }
+            Self::Db(_) | Self::Storage(_) => transport::ErrorCategory::Io,
             Self::Json(_) | Self::Provenance(_) => transport::ErrorCategory::Parser,
             Self::NotFound(_) | Self::InvalidInput(_) => transport::ErrorCategory::Validation,
             Self::Unsupported(_) => transport::ErrorCategory::Unsupported,

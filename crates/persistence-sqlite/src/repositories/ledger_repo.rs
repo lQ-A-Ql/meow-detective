@@ -4,6 +4,9 @@ use domain::{ForensicLedgerEvent, LedgerScope, MerkleProof, LEDGER_GENESIS_HASH}
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use uuid::Uuid;
 
+mod page;
+pub use page::{LedgerHead, LedgerPage};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LedgerEntry {
     pub id: String,

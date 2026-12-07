@@ -10,6 +10,7 @@ use crate::state::AppState;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ActiveCaseIdentity {
     pub(super) case_id: String,
+    pub(super) session_id: String,
     pub(super) case_root: PathBuf,
 }
 
@@ -27,6 +28,17 @@ pub(super) fn active_case_identity(
         .lock()
         .map_err(|error| CommandError::from_lock_error("Case", error))?;
     Ok(guard.as_ref().map(identity_for))
+}
+
+pub(super) fn require_case_identity(
+    state: &AppState,
+    case_id: &str,
+) -> Result<ActiveCaseIdentity, CommandError> {
+    let identity = active_case_identity(state)?.ok_or_else(CommandError::no_active_case)?;
+    if identity.case_id != case_id {
+        return Err(CommandError::conflict("Case context changed"));
+    }
+    Ok(identity)
 }
 
 pub(super) fn begin_active_case_transition(
@@ -170,6 +182,7 @@ fn reactivate_previous_case(state: &AppState, identity: Option<&ActiveCaseIdenti
 fn identity_for(active: &ActiveCase) -> ActiveCaseIdentity {
     ActiveCaseIdentity {
         case_id: active.meta.id.0.clone(),
+        session_id: active.session_id.clone(),
         case_root: active.case_root.clone(),
     }
 }
@@ -179,6 +192,7 @@ fn matches_identity(active: Option<&ActiveCase>, expected: Option<&ActiveCaseIde
         (None, None) => true,
         (Some(active), Some(expected)) => {
             active.meta.id.0 == expected.case_id
+                && active.session_id == expected.session_id
                 && same_path(&active.case_root, &expected.case_root)
         }
         _ => false,

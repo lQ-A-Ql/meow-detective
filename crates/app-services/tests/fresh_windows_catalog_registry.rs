@@ -149,7 +149,7 @@ fn run_fresh(build_timeline: bool) {
         .unwrap();
         assert_eq!(
             timeline.state,
-            transport::dto::TimelineProjectionStateDto::Complete
+            domain::timeline::query::TimelineProjectionState::Complete
         );
     }
     drop(active);

@@ -20,6 +20,7 @@ use transport::{
 };
 mod files_codec;
 mod report_codec;
+mod timeline_codec;
 mod tasks;
 
 use tasks::{cancel_job, start_content_index, start_report_export};
@@ -352,6 +353,14 @@ fn dispatch_tool(
 ) -> Result<serde_json::Value, app_services::mcp_host_service::McpHostServiceError> {
     if request.name == "forensics.get_analysis_report" {
         return report_codec::execute(&context, &request.arguments);
+    }
+    if matches!(
+        request.name.as_str(),
+        "forensics.get_timeline_events"
+            | "forensics.get_timeline_event"
+            | "forensics.get_timeline_facets"
+    ) {
+        return timeline_codec::execute(&context, &request.name, &request.arguments);
     }
     if matches!(
         request.name.as_str(),

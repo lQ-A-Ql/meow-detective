@@ -3,13 +3,14 @@ use super::{
     basename, dedup_rule_matches, extract_file_name_candidates, extract_linux_path_candidates,
     extract_path_candidates, find_best_file_by_name, find_best_file_by_path, FileLookup,
 };
-use transport::dto::{ArtifactRowDto, CorrelationConfidenceDto, CorrelationEdgeKindDto};
+use domain::artifact_query::ArtifactRow;
+use transport::dto::{CorrelationConfidenceDto, CorrelationEdgeKindDto};
 
 // ── Rule match builders ──
 
 pub(crate) fn build_artifact_rule_matches(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
 ) -> Vec<CorrelationRuleMatch> {
     match artifact.artifact_type.as_str() {
         "LNK" => build_single_path_rule(
@@ -84,7 +85,7 @@ pub(crate) fn build_artifact_rule_matches(
 
 fn build_linux_rule_matches(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
 ) -> Vec<CorrelationRuleMatch> {
     match artifact.artifact_type.as_str() {
         "LinuxJournal" => build_single_path_rule(
@@ -141,7 +142,7 @@ fn build_linux_rule_matches(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_single_path_rule(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
     path: Option<String>,
     summary: &str,
     kind: CorrelationEdgeKindDto,
@@ -170,7 +171,7 @@ pub(crate) fn build_single_path_rule(
 /// name lead.
 fn build_command_rules(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
     label: &str,
     caveat: &str,
 ) -> Vec<CorrelationRuleMatch> {
@@ -204,7 +205,7 @@ fn build_command_rules(
 
 fn build_multi_path_rules(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
     keys: &[&str],
     summary: &str,
     confidence: CorrelationConfidenceDto,
@@ -231,7 +232,7 @@ fn build_multi_path_rules(
 
 fn build_linux_message_path_rules(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
 ) -> Vec<CorrelationRuleMatch> {
     let Some(message) = first_string_attr(&artifact.attrs, &["message"]) else {
         return Vec::new();
@@ -256,7 +257,7 @@ fn build_linux_message_path_rules(
 
 pub(crate) fn build_registry_rules(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
 ) -> Vec<CorrelationRuleMatch> {
     let mut matches = Vec::new();
     let Some(data) = first_string_attr(&artifact.attrs, &["data"]) else {
@@ -295,7 +296,7 @@ pub(crate) fn build_registry_rules(
 
 pub(crate) fn build_browser_history_rules(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
 ) -> Vec<CorrelationRuleMatch> {
     let mut names = Vec::new();
     if let Some(title) = first_string_attr(&artifact.attrs, &["title"]) {
@@ -317,7 +318,7 @@ pub(crate) fn build_browser_history_rules(
 
 pub(crate) fn build_name_rules(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
     names: Vec<String>,
     summary: &str,
     confidence: CorrelationConfidenceDto,
@@ -343,7 +344,7 @@ pub(crate) fn build_name_rules(
 
 pub(crate) fn build_email_subject_rules(
     lookup: &FileLookup<'_>,
-    artifact: &ArtifactRowDto,
+    artifact: &ArtifactRow,
 ) -> Vec<CorrelationRuleMatch> {
     let Some(subject) = first_string_attr(&artifact.attrs, &["subject"]) else {
         return Vec::new();

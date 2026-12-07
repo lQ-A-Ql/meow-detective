@@ -1,13 +1,11 @@
 //! Project source-local partition identities into the public summary contract.
 use crate::partition_query_service::PartitionRecord;
-use transport::dto::DataSourcePartitionDto;
+use domain::source_query::DataSourcePartition;
 
-pub(super) fn summaries(
-    records: &[PartitionRecord],
-) -> (Vec<DataSourcePartitionDto>, Option<String>) {
+pub(super) fn summaries(records: &[PartitionRecord]) -> (Vec<DataSourcePartition>, Option<String>) {
     let partitions = records
         .iter()
-        .map(|item| DataSourcePartitionDto {
+        .map(|item| DataSourcePartition {
             index: item.partition_index,
             name: item.name.clone(),
             kind_label: item.kind_label.clone(),

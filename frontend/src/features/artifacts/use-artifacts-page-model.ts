@@ -2,35 +2,35 @@ import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { useSelectionStore } from '@/stores/selection-store';
 import type { ArtifactRow } from '@/types/models';
+import { useFileNavigationStore } from '@/stores/file-navigation-store';
+import { fileReferenceIdentity } from '@/lib/evidence-reference';
 
 export function useArtifactsSelectionModel() {
   const navigate = useNavigate();
   const selectedArtifactFamily = useSelectionStore((state) => state.selectedArtifactFamily);
   const setSelectedArtifactFamily = useSelectionStore((state) => state.setSelectedArtifactFamily);
   const selectedArtifactId = useSelectionStore((state) => state.selectedArtifactId);
-  const setSelectedArtifactId = useSelectionStore((state) => state.setSelectedArtifactId);
-  const setSelectedFileId = useSelectionStore((state) => state.setSelectedFileId);
-  const setSelectedTimelineId = useSelectionStore((state) => state.setSelectedTimelineId);
+  const selectedArtifactReference = useSelectionStore((state) => state.selectedArtifactReference);
+  const selectArtifact = useSelectionStore((state) => state.selectArtifact);
+  const selectTimeline = useSelectionStore((state) => state.selectTimeline);
 
   const openArtifactSource = useCallback(
     (artifact?: ArtifactRow) => {
-      const sourceObjectId = artifact?.sourceObjectId;
-      if (!sourceObjectId) return;
-
-      setSelectedFileId(sourceObjectId);
+      const reference = artifact?.sourceRef;
+      if (!reference) return;
+      useFileNavigationStore.getState().begin(fileReferenceIdentity(reference)[0], reference, 'external');
       navigate('/files');
     },
-    [navigate, setSelectedFileId],
+    [navigate],
   );
 
   const openArtifactTimeline = useCallback(
     (artifact?: ArtifactRow) => {
-      if (!artifact) return;
-
-      setSelectedTimelineId(`artifact:${artifact.id}`);
+      if (!artifact?.sourceRef) return;
+      selectTimeline(artifact.sourceRef);
       navigate('/timeline');
     },
-    [navigate, setSelectedTimelineId],
+    [navigate, selectTimeline],
   );
 
   return {
@@ -38,7 +38,8 @@ export function useArtifactsSelectionModel() {
     openArtifactTimeline,
     selectedArtifactFamily,
     selectedArtifactId,
+    selectedArtifactReference,
     setSelectedArtifactFamily,
-    setSelectedArtifactId,
+    selectArtifact,
   };
 }

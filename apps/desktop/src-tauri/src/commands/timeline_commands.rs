@@ -1,167 +1,188 @@
-use tauri::{AppHandle, State};
+mod rebuild;
+
+use tauri::{
+    ipc::{Request, Response},
+    AppHandle, State,
+};
 use transport::{
-    commands::{
-        GetTimelineEventByIdRequest, GetTimelineFacetsRequest, GetTimelineRequest,
-        RebuildTimelineProjectionRequest,
+    proto::meow::timeline::{
+        facets::v1 as facets_wire, projection::v1 as projection_wire, v1 as wire,
     },
-    dto::{
-        TimelineEventDto, TimelineFacetsDto, TimelineProjectionStateDto,
-        TimelineProjectionStatusDto,
-    },
-    paging::PageResponse,
     CommandError,
 };
 
-use super::command_support::{get_case_read_connection, require_active_case, snapshot_active_case};
-use crate::events::event_bridge;
-use crate::state::AppState;
-mod rebuild;
+use super::{
+    command_support::{require_case, run_bound_case_read_command},
+    protobuf::decode_body,
+};
+use crate::{events::event_bridge, state::AppState};
 
-/// Get timeline events with optional filtering.
-#[tauri::command]
-pub async fn get_timeline_events(
+#[tauri::command(async)]
+pub fn get_timeline_events(
     state: State<'_, AppState>,
     app: AppHandle,
-    request: Option<GetTimelineRequest>,
-) -> Result<PageResponse<TimelineEventDto>, CommandError> {
-    let app_state = state.inner().clone();
-    let mut req = request.unwrap_or_default();
-    req.validate().map_err(CommandError::invalid_input)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        if snapshot_active_case(&app_state)?.is_none() {
-            return Ok(PageResponse {
-                total: 0,
-                items: vec![],
-                next_cursor: None,
-            });
-        }
-        let active = require_active_case(&app_state)?;
-        let conn = get_case_read_connection(&app_state)?;
-
-        let query = app_services::timeline_service::TimelineQuery {
-            offset: req.offset,
-            limit: req.limit,
-            time_start: req.time_start.as_deref(),
-            time_end: req.time_end.as_deref(),
-            event_type: req.event_type.as_deref(),
-            cursor: req.cursor.as_deref(),
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded =
+        decode_body::<wire::GetTimelineEventsRequest>(request.body()).and_then(|request| {
+            Ok((
+                require_case(state.inner(), &request.case_id)?,
+                transport::timeline::rows_request(request)?,
+            ))
+        });
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok((active, request)) => {
+                run_bound_case_read_command(state, active, move |connection, active| {
+                    let result =
+                    app_services::timeline_service::query_timeline_filtered_for_case_instrumented(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        app_services::timeline_service::TimelineQuery {
+                            offset: request.offset,
+                            limit: request.limit,
+                            time_start: request.time_start.as_deref(),
+                            time_end: request.time_end.as_deref(),
+                            event_type: request.event_type.as_deref(),
+                            cursor: request.cursor.as_deref(),
+                        },
+                    )
+                    .map_err(CommandError::from_typed_service_error)?;
+                    event_bridge::emit_performance_report_ready(&app, &result.performance_report);
+                    Ok(result.page)
+                })
+                .await
+            }
+            Err(error) => Err(error),
         };
-        let result = app_services::timeline_service::query_timeline_filtered_for_case_instrumented(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-            query,
-        )
-        .map_err(CommandError::from_typed_service_error)?;
-        event_bridge::emit_performance_report_ready(&app, &result.performance_report);
-        Ok(result.page)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+        Response::new(transport::timeline::rows_response(result))
+    }
 }
 
-/// Return server-side timeline totals, distributions, and histogram buckets.
-#[tauri::command]
-pub async fn get_timeline_facets(
+#[tauri::command(async)]
+pub fn get_timeline_facets(
     state: State<'_, AppState>,
-    request: Option<GetTimelineFacetsRequest>,
-) -> Result<TimelineFacetsDto, CommandError> {
-    let app_state = state.inner().clone();
-    let mut req = request.unwrap_or(GetTimelineFacetsRequest {
-        time_start: None,
-        time_end: None,
-        event_type: None,
-        bucket_count: 60,
-    });
-    req.validate().map_err(CommandError::invalid_input)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        if snapshot_active_case(&app_state)?.is_none() {
-            return Ok(TimelineFacetsDto {
-                total_events: 0,
-                start_ts: None,
-                end_ts: None,
-                event_types: Vec::new(),
-                data_sources: Vec::new(),
-                histogram: Vec::new(),
-            });
-        }
-        let active = require_active_case(&app_state)?;
-        let conn = get_case_read_connection(&app_state)?;
-        app_services::timeline_service::get_timeline_facets_for_case(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-            req.time_start.as_deref(),
-            req.time_end.as_deref(),
-            req.event_type.as_deref(),
-            req.bucket_count,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded =
+        decode_body::<facets_wire::GetTimelineFacetsRequest>(request.body()).and_then(|request| {
+            Ok((
+                require_case(state.inner(), &request.case_id)?,
+                transport::timeline::facets_request(request)?,
+            ))
+        });
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok((active, request)) => {
+                run_bound_case_read_command(state, active, move |connection, active| {
+                    app_services::timeline_service::get_timeline_facets_for_case(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        request.time_start.as_deref(),
+                        request.time_end.as_deref(),
+                        request.event_type.as_deref(),
+                        request.bucket_count,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::timeline::facets_response(result))
+    }
 }
 
-/// Resolve a single timeline event by id.
-#[tauri::command]
-pub async fn get_timeline_event_by_id(
+#[tauri::command(async)]
+pub fn get_timeline_event_by_id(
     state: State<'_, AppState>,
-    request: GetTimelineEventByIdRequest,
-) -> Result<TimelineEventDto, CommandError> {
-    request.validate().map_err(CommandError::invalid_input)?;
-    let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if snapshot_active_case(&app_state)?.is_none() {
-            return Err(CommandError::no_active_case());
-        }
-        let active = require_active_case(&app_state)?;
-        let conn = get_case_read_connection(&app_state)?;
-        app_services::timeline_service::get_timeline_event_by_id_for_case(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-            &request.event_id,
-        )
-        .map_err(CommandError::from_typed_service_error)?
-        .ok_or_else(|| CommandError::not_found("Timeline event"))
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = decode_body::<wire::GetTimelineEventByIdRequest>(request.body())
+        .and_then(transport::timeline::event_request)
+        .and_then(|reference| Ok((require_case(state.inner(), reference.case_id())?, reference)));
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok((active, event_ref)) => {
+                run_bound_case_read_command(state, active, move |connection, active| {
+                    app_services::timeline_service::get_timeline_event_by_id_for_case(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &event_ref,
+                    )
+                    .map_err(CommandError::from_typed_service_error)?
+                    .ok_or_else(|| CommandError::not_found("Timeline event"))
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::timeline::row_response(result))
+    }
 }
 
-/// Read case-wide timeline projection readiness status.
-#[tauri::command]
-pub async fn get_timeline_projection_status(
+#[tauri::command(async)]
+pub fn get_timeline_projection_status(
     state: State<'_, AppState>,
-) -> Result<TimelineProjectionStatusDto, CommandError> {
-    let app_state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if snapshot_active_case(&app_state)?.is_none() {
-            return Ok(TimelineProjectionStatusDto {
-                state: TimelineProjectionStateDto::Complete,
-                sources: Vec::new(),
-            });
-        }
-        let active = require_active_case(&app_state)?;
-        let conn = get_case_read_connection(&app_state)?;
-        app_services::timeline_service::get_timeline_projection_status(
-            &conn,
-            &active.case_root,
-            &active.meta.id,
-        )
-        .map_err(CommandError::from_typed_service_error)
-    })
-    .await
-    .map_err(CommandError::from_join_error)?
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded =
+        decode_body::<projection_wire::GetTimelineProjectionStatusRequest>(request.body())
+            .and_then(|request| require_case(state.inner(), &request.case_id));
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok(active) => {
+                run_bound_case_read_command(state, active, |connection, active| {
+                    app_services::timeline_service::get_timeline_projection_status(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        Response::new(transport::timeline::projection_response(result))
+    }
 }
 
-/// Rebuild the timeline projection for one source or all not-ready sources.
-#[tauri::command]
-pub async fn rebuild_timeline_projection(
+#[tauri::command(async)]
+pub fn rebuild_timeline_projection(
     state: State<'_, AppState>,
     app: AppHandle,
-    request: Option<RebuildTimelineProjectionRequest>,
-) -> Result<TimelineProjectionStatusDto, CommandError> {
-    let data_source_id = request.and_then(|req| req.data_source_id);
-    rebuild::run(state.inner().clone(), app, data_source_id).await
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = decode_body::<projection_wire::RebuildTimelineProjectionRequest>(request.body())
+        .and_then(|request| {
+            if request
+                .data_source_id
+                .as_ref()
+                .is_some_and(|value| value.trim().is_empty())
+            {
+                return Err(CommandError::invalid_input(
+                    "dataSourceId must not be empty",
+                ));
+            }
+            Ok((
+                require_case(state.inner(), &request.case_id)?,
+                request.data_source_id,
+            ))
+        });
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok((active, source)) => rebuild::run(state, active, app, source).await,
+            Err(error) => Err(error),
+        };
+        Response::new(transport::timeline::rebuild_response(result))
+    }
 }

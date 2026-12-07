@@ -51,6 +51,26 @@
     ".meow.common.v1.SourceRevisionRef.source_id": {
       "type": "string"
     },
+    ".meow.evidence.v1.ArtifactEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.ArtifactEvidenceRef.generation"
+        },
+        "artifactId": {
+          "$ref": "#/$defs/.meow.evidence.v1.ArtifactEvidenceRef.artifact_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.ArtifactEvidenceRef.artifact_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.ArtifactEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
     ".meow.evidence.v1.EvidenceBinding": {
       "properties": {
         "capture": {
@@ -92,6 +112,48 @@
       "description": "Raw SHA-256 of the scope fingerprint, not its 64-character hex text."
     },
     ".meow.evidence.v1.EvidenceRef": {
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "file"
+              ]
+            },
+            {
+              "required": [
+                "artifact"
+              ]
+            },
+            {
+              "required": [
+                "timeline"
+              ]
+            },
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "file"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "artifact"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "timeline"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
       "properties": {
         "file": {
           "oneOf": [
@@ -102,6 +164,26 @@
               "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.file"
             }
           ]
+        },
+        "artifact": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.artifact"
+            }
+          ]
+        },
+        "timeline": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef.timeline"
+            }
+          ]
         }
       },
       "additionalProperties": {
@@ -109,8 +191,14 @@
       },
       "type": "object"
     },
+    ".meow.evidence.v1.EvidenceRef.artifact": {
+      "$ref": "#/$defs/.meow.evidence.v1.ArtifactEvidenceRef"
+    },
     ".meow.evidence.v1.EvidenceRef.file": {
       "$ref": "#/$defs/.meow.evidence.v1.FileEvidenceRef"
+    },
+    ".meow.evidence.v1.EvidenceRef.timeline": {
+      "$ref": "#/$defs/.meow.evidence.v1.TimelineEvidenceRef"
     },
     ".meow.evidence.v1.FileEvidenceRef": {
       "properties": {
@@ -151,6 +239,26 @@
     },
     ".meow.evidence.v1.GenerationRef.source_revision": {
       "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.evidence.v1.TimelineEvidenceRef": {
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/.meow.evidence.v1.TimelineEvidenceRef.generation"
+        },
+        "timelineEventId": {
+          "$ref": "#/$defs/.meow.evidence.v1.TimelineEvidenceRef.timeline_event_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.evidence.v1.TimelineEvidenceRef.generation": {
+      "$ref": "#/$defs/.meow.evidence.v1.GenerationRef"
+    },
+    ".meow.evidence.v1.TimelineEvidenceRef.timeline_event_id": {
+      "type": "string"
     },
     ".meow.mcp.v1.FileEncoding": {
       "type": "string",

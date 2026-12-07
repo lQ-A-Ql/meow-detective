@@ -4,8 +4,8 @@ use super::super::{
 };
 use super::unlock_audit::audit_unlock;
 use super::{UnlockContext, UnlockMethod};
+use domain::bitlocker::{BitLockerVolumeStatus, RecoveryPasswordReconstruction};
 use persistence_sqlite::repositories::bitlocker_restore_intent_repo::BitLockerRestoreIntentRepo;
-use transport::dto::BitLockerVolumeStatusDto;
 use volume_bitlocker::{MetadataFingerprint, VerifiedUnlock};
 #[allow(clippy::too_many_arguments)]
 pub(in crate::bitlocker_service) fn complete_verified_unlock(
@@ -14,8 +14,10 @@ pub(in crate::bitlocker_service) fn complete_verified_unlock(
     identities: &[volume_bitlocker::VolumeIdentity],
     verified: VerifiedUnlock,
     method: UnlockMethod,
-    recovery_reveal: Option<transport::dto::RecoveryPasswordReconstructionDto>,
-) -> Result<BitLockerVolumeStatusDto, BitLockerServiceError> {
+    recovery_reveal: Option<RecoveryPasswordReconstruction>,
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    source.validate()?;
+    let _fence = source.scope.fence_connection(context.case_conn);
     let fingerprint = MetadataFingerprint::from_metadata(&verified.identity().metadata);
     let persisted_blob = verified.persisted_key_blob();
     let activated = match activate_verified(
@@ -85,7 +87,7 @@ pub(in crate::bitlocker_service) fn complete_verified_unlock(
         None,
     );
     let mut status = build_status(
-        &context.data_source_id.0,
+        source.binding(),
         context.partition_index,
         &activated.identity,
         identities.len(),
@@ -94,5 +96,6 @@ pub(in crate::bitlocker_service) fn complete_verified_unlock(
         activated.plaintext_filesystem,
     );
     status.recovery_password_reconstruction = recovery_reveal;
+    source.validate()?;
     Ok(status)
 }

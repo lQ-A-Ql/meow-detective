@@ -1,6 +1,6 @@
-use transport::{
-    commands::{GetArtifactRowsRequest, GetTimelineRequest},
-    paging::{validate_page_offset, OffsetLimitError, MAX_PAGE_OFFSET},
+use transport::paging::{validate_page_offset, OffsetLimitError, MAX_PAGE_OFFSET};
+use transport::proto::meow::{
+    artifacts::v1::GetArtifactRowsRequest, timeline::v1::GetTimelineEventsRequest,
 };
 
 #[test]
@@ -19,38 +19,48 @@ fn item_offset_bounds_are_inclusive_and_report_typed_errors() {
 #[test]
 fn artifact_and_timeline_requests_share_item_offset_bounds() {
     for offset in [0, 9_999, 10_000, 10_001, u64::MAX] {
-        let mut artifact: GetArtifactRowsRequest =
-            serde_json::from_value(serde_json::json!({"offset":offset,"limit":1})).unwrap();
-        let mut timeline: GetTimelineRequest =
-            serde_json::from_value(serde_json::json!({"offset":offset,"limit":1})).unwrap();
-        let artifact_result = artifact.validate();
-        let timeline_result = timeline.validate();
+        let artifact = GetArtifactRowsRequest {
+            offset,
+            limit: Some(1),
+            ..Default::default()
+        };
+        let timeline = GetTimelineEventsRequest {
+            offset,
+            limit: Some(1),
+            ..Default::default()
+        };
+        let artifact_result = transport::artifacts::rows_request(artifact);
+        let timeline_result = transport::timeline::rows_request(timeline);
         assert_eq!(artifact_result.is_ok(), offset <= MAX_PAGE_OFFSET);
-        assert_eq!(timeline_result, artifact_result);
+        assert_eq!(timeline_result.is_ok(), artifact_result.is_ok());
     }
 }
 
 #[test]
 fn item_cursors_require_zero_offset() {
     let cursor = transport::paging::encode_opaque_cursor(&serde_json::json!({"page":1})).unwrap();
-    let mut artifact = GetArtifactRowsRequest {
+    let artifact = GetArtifactRowsRequest {
         offset: 1,
-        limit: 1,
+        limit: Some(1),
         cursor: Some(cursor.clone()),
         ..Default::default()
     };
-    let mut timeline = GetTimelineRequest {
+    let timeline = GetTimelineEventsRequest {
         offset: 1,
-        limit: 1,
+        limit: Some(1),
         cursor: Some(cursor),
         ..Default::default()
     };
     assert_eq!(
-        artifact.validate().unwrap_err(),
+        transport::artifacts::rows_request(artifact)
+            .unwrap_err()
+            .message,
         "offset must be zero when cursor is provided"
     );
     assert_eq!(
-        timeline.validate().unwrap_err(),
+        transport::timeline::rows_request(timeline)
+            .unwrap_err()
+            .message,
         "offset must be zero when cursor is provided"
     );
 }

@@ -6,6 +6,7 @@ use import_core::import_pipeline::{
 crate::native_source_test_support!();
 use crate::{case_service, import_analysis, import_precheck, search_service};
 use chrono::{DateTime, TimeZone, Utc};
+use domain::source_query::DataSourceSummary;
 use persistence_source::fjall::{FileEntryRecord, ScanDirection};
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
 use persistence_sqlite::repositories::job_repo::JobRepo;
@@ -19,8 +20,7 @@ use structure_runtime::{
 };
 use tempfile::TempDir;
 use transport::dto::{
-    DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
+    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 fn import_config_for_path(path: &std::path::Path) -> import_precheck::ImportSourceConfig {
@@ -157,12 +157,7 @@ impl ImportEventSink for RecordingImportEventSink {
         self.record("partition");
     }
 
-    fn data_source_imported(
-        &self,
-        case_id: &str,
-        data_source: &DataSourceSummaryDto,
-        job_id: &str,
-    ) {
+    fn data_source_imported(&self, case_id: &str, data_source: &DataSourceSummary, job_id: &str) {
         self.record(format!("data-source:{case_id}:{}:{job_id}", data_source.id));
     }
 

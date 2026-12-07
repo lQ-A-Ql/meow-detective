@@ -1,25 +1,26 @@
-use domain::{EntryStatus, NotebookEntry};
+use domain::NotebookEntry;
 use persistence_sqlite::repositories::notebook_repo::{NotebookEntryFilters, NotebookRepo};
 use rusqlite::Connection;
-use transport::dto::{NotebookEntryDto, NotebookEntryStatusDto, NotebookEntryTypeDto};
 use uuid::Uuid;
 
-use super::dto_conversion::{entry_to_dto, entry_type_from_dto, status_from_dto};
-use super::NotebookError;
+use super::{paging, NotebookError, NotebookPage};
 
-/// Create a new notebook entry and return its DTO.
+/// Create a new notebook entry.
 #[allow(clippy::too_many_arguments)]
 pub fn create_entry(
     conn: &Connection,
     case_id: &str,
     author: &str,
-    entry_type: &NotebookEntryTypeDto,
+    entry_type: &domain::NotebookEntryType,
     title: &str,
     body_markdown: &str,
     tags: &[String],
-    status: &NotebookEntryStatusDto,
+    status: &domain::EntryStatus,
     parent_id: Option<&str>,
-) -> Result<NotebookEntryDto, NotebookError> {
+) -> Result<NotebookEntry, NotebookError> {
+    if let Some(parent_id) = parent_id {
+        require_entry(conn, case_id, parent_id)?;
+    }
     let now = chrono::Utc::now().to_rfc3339();
     let id = Uuid::new_v4().to_string();
 
@@ -28,11 +29,11 @@ pub fn create_entry(
         case_id: case_id.to_string(),
         parent_id: parent_id.map(str::to_string),
         author: author.to_string(),
-        entry_type: entry_type_from_dto(entry_type),
+        entry_type: *entry_type,
         title: title.to_string(),
         body_markdown: body_markdown.to_string(),
         tags: tags.to_vec(),
-        status: status_from_dto(status),
+        status: *status,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -40,23 +41,25 @@ pub fn create_entry(
     let repo = NotebookRepo::new(conn);
     repo.create_entry(&entry)?;
 
-    Ok(entry_to_dto(&entry))
+    Ok(entry)
 }
 
-/// Update an existing notebook entry (partial update) and return its DTO.
+/// Update an existing notebook entry.
 ///
 /// Only the provided fields are updated; others are left unchanged.
 pub fn update_entry(
     conn: &Connection,
+    case_id: &str,
     entry_id: &str,
     title: Option<&str>,
     body_markdown: Option<&str>,
     tags: Option<&[String]>,
-    status: Option<&NotebookEntryStatusDto>,
-) -> Result<NotebookEntryDto, NotebookError> {
+    status: Option<&domain::EntryStatus>,
+) -> Result<NotebookEntry, NotebookError> {
+    require_entry(conn, case_id, entry_id)?;
     let now = chrono::Utc::now().to_rfc3339();
     let repo = NotebookRepo::new(conn);
-    let domain_status: Option<EntryStatus> = status.map(status_from_dto);
+    let domain_status = status.copied();
 
     repo.update_entry(
         entry_id,
@@ -71,7 +74,7 @@ pub fn update_entry(
         .get_entry(entry_id)?
         .ok_or_else(|| NotebookError::NotFound(format!("entry not found: {entry_id}")))?;
 
-    Ok(entry_to_dto(&updated))
+    Ok(updated)
 }
 
 /// List notebook entries for a case, with optional filters.
@@ -79,26 +82,81 @@ pub fn list_entries(
     conn: &Connection,
     case_id: &str,
     filters: &NotebookEntryFilters,
-) -> Result<Vec<NotebookEntryDto>, NotebookError> {
-    let repo = NotebookRepo::new(conn);
-    let entries = repo.list_entries(case_id, filters)?;
-    Ok(entries.iter().map(entry_to_dto).collect())
+    cursor: Option<&str>,
+) -> Result<NotebookPage<NotebookEntry>, NotebookError> {
+    let limit = paging::limit(filters.limit)?;
+    let transaction = conn.unchecked_transaction()?;
+    let repo = NotebookRepo::new(&transaction);
+    let state = paging::begin(
+        &repo,
+        case_id,
+        paging::Collection::Entries,
+        &(
+            &filters.entry_type,
+            &filters.status,
+            &filters.tags,
+            &filters.search,
+            limit,
+        ),
+        cursor,
+    )?;
+    let mut bounded = filters.clone();
+    bounded.limit = Some(limit + 1);
+    bounded.after = state.after().cloned();
+    let entries = repo.list_entries(case_id, &bounded)?;
+    transaction.commit()?;
+    state.finish(entries, limit, |entry| {
+        persistence_sqlite::repositories::notebook_repo::NotebookPageKey {
+            timestamp: entry.created_at.clone(),
+            id: entry.id.clone(),
+        }
+    })
 }
 
-/// Retrieve the full conversation thread for a notebook entry.
-///
-/// Resolves the root and fetches the entire thread in one repository query.
+/// Read a bounded conversation page in parent-before-child order.
 pub fn get_thread(
     conn: &Connection,
+    case_id: &str,
     entry_id: &str,
-) -> Result<Vec<NotebookEntryDto>, NotebookError> {
-    let repo = NotebookRepo::new(conn);
-    let entries = repo.get_thread(entry_id)?;
-    if entries.is_empty() {
-        return Err(NotebookError::NotFound(format!(
-            "entry not found: {entry_id}"
-        )));
-    }
+    limit: Option<u32>,
+    cursor: Option<&str>,
+) -> Result<NotebookPage<NotebookEntry>, NotebookError> {
+    let limit = paging::limit(limit)?;
+    let transaction = conn.unchecked_transaction()?;
+    require_entry(&transaction, case_id, entry_id)?;
+    let repository = NotebookRepo::new(&transaction);
+    let state = paging::begin(
+        &repository,
+        case_id,
+        paging::Collection::Thread,
+        &(entry_id, limit),
+        cursor,
+    )?;
+    let entries = repository.get_thread_page(case_id, entry_id, state.after(), limit + 1)?;
+    transaction.commit()?;
+    let page = state.finish(entries, limit, |(entry, depth)| {
+        persistence_sqlite::repositories::notebook_repo::NotebookThreadKey {
+            depth: *depth,
+            timestamp: entry.created_at.clone(),
+            id: entry.id.clone(),
+        }
+    })?;
+    Ok(NotebookPage {
+        items: page.items.into_iter().map(|(entry, _)| entry).collect(),
+        next_cursor: page.next_cursor,
+    })
+}
 
-    Ok(entries.iter().map(entry_to_dto).collect())
+pub(super) fn require_entry(
+    conn: &Connection,
+    case_id: &str,
+    entry_id: &str,
+) -> Result<NotebookEntry, NotebookError> {
+    let entry = NotebookRepo::new(conn)
+        .get_entry(entry_id)?
+        .ok_or_else(|| NotebookError::NotFound("notebook entry".into()))?;
+    if entry.case_id != case_id {
+        return Err(NotebookError::WrongCase);
+    }
+    Ok(entry)
 }

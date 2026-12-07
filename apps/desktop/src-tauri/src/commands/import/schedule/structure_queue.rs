@@ -2,6 +2,7 @@ use super::super::events::TauriImportEventSink;
 use crate::state::TaskManager;
 use app_services::import::ImportTask;
 use app_services::import_job_coordinator::ImportSubmissionEvents;
+use domain::source_query::RunReference;
 use source_kernel::{
     active_case::ActiveCase,
     task_runtime::{TaskRegistrationError, TaskScope},
@@ -9,7 +10,7 @@ use source_kernel::{
 use std::sync::{atomic::AtomicBool, Arc};
 use structure_runtime::structure_run_control_service::registration_failed;
 use tauri::AppHandle;
-use transport::{dto::StructureRunSubmissionResultDto, CommandError};
+use transport::CommandError;
 
 pub(super) struct StructureImportSchedule<'a> {
     pub task: ImportTask,
@@ -19,17 +20,14 @@ pub(super) struct StructureImportSchedule<'a> {
     pub capabilities: Arc<app_services::structure_run_capabilities::StructureRunCapabilityPort>,
 }
 
-pub(super) fn schedule(
-    request: StructureImportSchedule<'_>,
-) -> Result<StructureRunSubmissionResultDto, CommandError> {
+pub(super) fn schedule(request: StructureImportSchedule<'_>) -> Result<RunReference, CommandError> {
     let state = request.task.state;
     let owner = request.task.owner;
     let job_id = request.task.job_id;
-    let response = StructureRunSubmissionResultDto {
+    let response = RunReference {
         run_id: owner.key.run_id.clone(),
         attempt_id: owner.attempt_id.clone(),
-        state: serde_json::from_value(serde_json::json!(state.as_str()))
-            .map_err(CommandError::from_service_error)?,
+        state,
     };
     let events = request
         .app

@@ -213,7 +213,7 @@ fn case_state_hash_rejects_unavailable_ready_source() {
 }
 
 #[test]
-fn record_step_returns_dto_with_hash() {
+fn record_step_returns_persisted_step_with_hash() {
     let case = setup("case-step");
     let dto = record_step(
         &case.conn,
@@ -232,8 +232,8 @@ fn record_step_returns_dto_with_hash() {
     assert_eq!(dto.case_id, "case-step");
     assert_eq!(dto.step_kind, "search");
     assert_eq!(dto.params_json, r#"{"query":"test"}"#);
-    assert_eq!(dto.duration_ms, 150);
-    assert!(dto.success);
+    assert_eq!(dto.duration_ms, Some(150));
+    assert_eq!(dto.success, Some(true));
     assert!(dto.error_code.is_none());
     assert!(dto.case_state_hash.is_some());
     assert_eq!(dto.case_state_hash.as_deref().unwrap().len(), 64);
@@ -258,7 +258,7 @@ fn record_step_failure_captures_error_code() {
     )
     .unwrap();
 
-    assert!(!dto.success);
+    assert_eq!(dto.success, Some(false));
     assert_eq!(dto.error_code.as_deref(), Some("E_IMPORT_FAILED"));
     assert!(dto.case_state_hash.is_some());
 }

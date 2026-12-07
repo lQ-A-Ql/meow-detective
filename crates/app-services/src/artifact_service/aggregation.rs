@@ -1,8 +1,7 @@
 use std::path::Path;
 
-use domain::CaseId;
+use domain::{artifact_query::ArtifactRow, CaseId};
 use rusqlite::Connection;
-use transport::dto::ArtifactRowDto;
 
 use super::ArtifactServiceError;
 
@@ -19,7 +18,7 @@ pub fn get_artifact_rows_for_case(
     case_root: &Path,
     case_id: &CaseId,
     family: Option<&str>,
-) -> Result<Vec<ArtifactRowDto>, ArtifactServiceError> {
+) -> Result<Vec<ArtifactRow>, ArtifactServiceError> {
     Ok(get_artifact_rows_page_for_case(
         case_conn,
         case_root,

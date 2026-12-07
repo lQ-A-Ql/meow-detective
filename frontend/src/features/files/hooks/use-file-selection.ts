@@ -5,13 +5,13 @@ export function useFileSelection() {
   const setSelectedDirectoryId = useSelectionStore((s) => s.setSelectedDirectoryId);
   const selectedFileId = useSelectionStore((s) => s.selectedFileId);
   const setSelectedFileId = useSelectionStore((s) => s.setSelectedFileId);
-  const setSelectedTimelineId = useSelectionStore((s) => s.setSelectedTimelineId);
+  const selectTimeline = useSelectionStore((s) => s.selectTimeline);
 
   return {
     selectedDirectoryId,
     setSelectedDirectoryId,
     selectedFileId,
     setSelectedFileId,
-    setSelectedTimelineId,
+    selectTimeline,
   };
 }

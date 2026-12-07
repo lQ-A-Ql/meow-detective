@@ -1,0 +1,161 @@
+syntax = "proto3";
+
+package meow.bitlocker.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
+import "meow/evidence/v1/binding.proto";
+
+message VolumeRequest {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  uint32 partition_index = 2;
+}
+
+message CredentialRequest {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  uint32 partition_index = 2;
+  string credential = 3;
+}
+
+message MemoryUnlockRequest {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  uint32 partition_index = 2;
+  string memory_image_path = 3;
+}
+
+message Protector {
+  uint32 code = 1;
+  string kind = 2;
+  string label = 3;
+  bool unlockable = 4;
+}
+
+message RecoveryPasswordReconstruction {
+  string status = 1;
+  optional string password = 2;
+  optional string volume_guid = 3;
+  optional string protector_guid = 4;
+  optional string reverse_datum_fingerprint = 5;
+  optional string reason = 6;
+}
+
+message VolumeStatus {
+  meow.evidence.v1.EvidenceBinding binding = 16;
+  string data_source_id = 1;
+  uint32 partition_index = 2;
+  bool unlocked = 3;
+  string encryption_method = 4;
+  uint32 encryption_method_code = 5;
+  bool decryptable = 6;
+  uint32 bytes_per_sector = 7;
+  string metadata_fingerprint = 8;
+  uint32 metadata_copy_count = 9;
+  repeated Protector protectors = 10;
+  bool supports_password = 11;
+  bool supports_recovery_password = 12;
+  bool stored_key_available = 13;
+  optional string plaintext_filesystem = 14;
+  optional RecoveryPasswordReconstruction recovery_password_reconstruction = 15;
+}
+
+message CatalogImport {
+  VolumeStatus volume = 1;
+  bool imported = 2;
+  optional uint64 file_count = 3;
+  optional uint64 directory_count = 4;
+  optional uint64 total_size = 5;
+  repeated string warnings = 6;
+}
+
+message VolumeResponse {
+  oneof result {
+    VolumeStatus value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message CatalogImportResponse {
+  oneof result {
+    CatalogImport value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+enum DictionaryBackend {
+  DICTIONARY_BACKEND_UNSPECIFIED = 0;
+  DICTIONARY_BACKEND_CPU = 1;
+  DICTIONARY_BACKEND_GPU = 2;
+}
+
+enum DictionaryPhase {
+  DICTIONARY_PHASE_UNSPECIFIED = 0;
+  DICTIONARY_PHASE_QUEUED = 1;
+  DICTIONARY_PHASE_RUNNING = 2;
+  DICTIONARY_PHASE_CANCELLING = 3;
+  DICTIONARY_PHASE_FOUND = 4;
+  DICTIONARY_PHASE_EXHAUSTED = 5;
+  DICTIONARY_PHASE_CANCELLED = 6;
+  DICTIONARY_PHASE_FAILED = 7;
+}
+
+message DictionaryStartRequest {
+  meow.common.v1.SourceRevisionRef source_revision = 1;
+  uint32 partition_index = 2;
+  DictionaryBackend backend = 3;
+  string dictionary_path = 4;
+}
+
+message DictionaryTaskRequest {
+  string task_id = 1;
+  meow.common.v1.SourceRevisionRef source_revision = 2;
+}
+
+message DictionaryAttack {
+  meow.evidence.v1.EvidenceBinding binding = 8;
+  uint32 partition_index = 9;
+  string task_id = 1;
+  DictionaryPhase phase = 2;
+  DictionaryBackend backend = 3;
+  uint64 tested_candidates = 4;
+  uint64 bytes_processed = 5;
+  uint64 total_bytes = 6;
+  optional string error = 7;
+}
+
+message DictionaryResponse {
+  oneof result {
+    DictionaryAttack value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message DictionaryOptional {
+  optional DictionaryAttack value = 1;
+}
+
+message DictionaryOptionalResponse {
+  oneof result {
+    DictionaryOptional value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message DictionaryCancelResult {
+  bool cancelled = 1;
+}
+
+message DictionaryCancelResponse {
+  oneof result {
+    DictionaryCancelResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message EmptyResult {}
+
+message EmptyResponse {
+  oneof result {
+    EmptyResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

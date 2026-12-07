@@ -31,6 +31,9 @@ pub enum ArtifactServiceError {
 impl transport::ServiceErrorCategory for ArtifactServiceError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                transport::ErrorCategory::Validation
+            }
             Self::Binding(error) => error.category(),
             Self::Session(_) => transport::ErrorCategory::Validation,
             Self::Bolt(error) => error.category(),
@@ -45,6 +48,9 @@ impl transport::ServiceErrorCategory for ArtifactServiceError {
 
     fn code(&self) -> Option<&'static str> {
         match self {
+            Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                Some("EVIDENCE_BINDING_CHANGED")
+            }
             Self::Binding(error) => error.code(),
             Self::Session(error) => error.code(),
             _ => None,

@@ -9,9 +9,8 @@ use std::io::BufReader;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use domain::{CaseId, DataSourceId};
+use domain::bitlocker::BitLockerDictionaryBackend;
 use rusqlite::Connection;
-use transport::dto::BitLockerDictionaryBackendDto;
 use volume_bitlocker::{read_volume_identities, BitLockerError, ProtectorKind};
 
 mod dictionary_audit;
@@ -25,7 +24,7 @@ use super::{
     dictionary_backend::DictionaryBackend,
     dictionary_identity::{open_and_fingerprint, DictionaryIdentity},
     error::BitLockerServiceError,
-    source::{open_partition_window, open_source_read_only},
+    source::{open_partition_window, BitLockerSource},
     use_cases::{complete_verified_unlock, UnlockContext, UnlockMethod},
 };
 
@@ -48,12 +47,9 @@ pub struct DictionaryAttackProgress {
 
 pub struct DictionaryAttackRequest<'a> {
     pub case_conn: &'a Connection,
-    pub case_root: &'a Path,
-    pub case_id: &'a CaseId,
-    pub data_source_id: &'a DataSourceId,
-    pub partition_index: u32,
+    pub source: &'a BitLockerSource,
     pub dictionary_path: &'a Path,
-    pub backend: BitLockerDictionaryBackendDto,
+    pub backend: BitLockerDictionaryBackend,
     pub runtimes: BitLockerRuntimeContext<'a>,
     pub cancel_token: &'a AtomicBool,
 }
@@ -91,16 +87,25 @@ pub fn try_password_dictionary(
     let _read_lease = request
         .runtimes
         .preview_runtime
-        .begin_session(request.case_id, request.data_source_id)?;
+        .begin_session(&request.source.case_id, &request.source.source.id)?;
+    request.source.validate()?;
     let mut identity = None;
     let mut tested_candidates = 0;
+    let mut volume_fingerprint = None;
     let result = try_password_dictionary_inner(
         &request,
         &mut identity,
         &mut tested_candidates,
+        &mut volume_fingerprint,
         &mut on_progress,
     );
-    record_dictionary_outcome(&request, &result, identity.as_ref(), tested_candidates);
+    record_dictionary_outcome(
+        &request,
+        &result,
+        identity.as_ref(),
+        tested_candidates,
+        volume_fingerprint.as_deref(),
+    );
     result
 }
 
@@ -108,6 +113,7 @@ fn try_password_dictionary_inner(
     request: &DictionaryAttackRequest<'_>,
     identity: &mut Option<DictionaryIdentity>,
     tested_candidates: &mut u64,
+    volume_fingerprint: &mut Option<String>,
     on_progress: &mut impl FnMut(DictionaryAttackProgress),
 ) -> Result<DictionaryAttackOutcome, BitLockerServiceError> {
     let Some((file, dictionary_identity)) =
@@ -123,15 +129,14 @@ fn try_password_dictionary_inner(
     };
     let dictionary_size = dictionary_identity.size;
     *identity = Some(dictionary_identity);
-    let source = open_source_read_only(
-        request.case_conn,
-        request.case_root,
-        request.case_id,
-        request.data_source_id,
-        request.partition_index,
-    )?;
-    let mut window = open_partition_window(&source)?;
+    let source = request.source;
+    let mut window = open_partition_window(source)?;
     let identities = read_volume_identities(&mut window)?;
+    *volume_fingerprint = identities.first().map(|identity| {
+        volume_bitlocker::MetadataFingerprint::from_metadata(&identity.metadata)
+            .as_str()
+            .to_owned()
+    });
     if !identities.iter().any(|identity| {
         identity
             .metadata
@@ -153,6 +158,7 @@ fn try_password_dictionary_inner(
         total_bytes: dictionary_size,
     };
     loop {
+        source.validate()?;
         let candidates = match read_candidate_batch(
             &mut reader,
             request.cancel_token,
@@ -177,17 +183,10 @@ fn try_password_dictionary_inner(
                 if request.cancel_token.load(Ordering::Acquire) {
                     return Ok(DictionaryAttackOutcome::Cancelled { progress });
                 }
-                let context = UnlockContext {
-                    case_conn: request.case_conn,
-                    case_root: request.case_root,
-                    case_id: request.case_id,
-                    data_source_id: request.data_source_id,
-                    partition_index: request.partition_index,
-                    runtimes: request.runtimes,
-                };
+                let context = UnlockContext::new(request.case_conn, source, request.runtimes);
                 complete_verified_unlock(
                     &context,
-                    &source,
+                    source,
                     &identities,
                     verified,
                     UnlockMethod::Password,

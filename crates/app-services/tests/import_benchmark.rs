@@ -19,6 +19,7 @@ use app_services::{
     case_service, import_analysis::ImportAnalysisMode, import_precheck,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
+use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
 use evidence_access::file_service;
 use import_core::import_pipeline::ImportEventSink;
@@ -35,8 +36,7 @@ use transport::dto::import_benchmark::{
     ImportBenchmarkPhaseDto as Phase, ImportBenchmarkReportDto,
 };
 use transport::dto::{
-    DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
+    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 // Correctness comparisons must not compete with another test's import for the
@@ -75,7 +75,7 @@ impl ImportEventSink for BenchmarkPhaseSink {
     fn data_source_imported(
         &self,
         _case_id: &str,
-        _data_source: &DataSourceSummaryDto,
+        _data_source: &DataSourceSummary,
         _job_id: &str,
     ) {
     }

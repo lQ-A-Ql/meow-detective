@@ -48,7 +48,7 @@ export interface EmulationSourceView {
   kind: string;
   platform: string;
   partitionCount: number;
-  evidenceSize?: number;
+  evidenceSize?: bigint;
 }
 
 export interface EmulationSessionView extends EmulationSessionStatus {

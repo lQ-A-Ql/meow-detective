@@ -290,7 +290,7 @@ fn assert_case_data_sources(
 }
 
 fn assert_partition_family(
-    source: &transport::dto::DataSourceSummaryDto,
+    source: &domain::source_query::DataSourceSummary,
     required: &[&str],
     forbidden: &[&str],
 ) {
@@ -378,11 +378,18 @@ fn assert_preview_smoke(
             .0;
         let service = app_services::evidence::EvidenceService::new(
             std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default()),
-            std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+            std::sync::Arc::new(
+                app_services::bitlocker_runtime::BitLockerUnlockRegistry::default(),
+            ),
         );
         let reference = evidence_access::file_service::get_file_metadata_for_case(
-            case_conn, case_root, case_id, &global_file_id,
-        ).expect("file metadata").evidence_ref;
+            case_conn,
+            case_root,
+            case_id,
+            &global_file_id,
+        )
+        .expect("file metadata")
+        .evidence_ref;
         let handle = match service.open(case_conn, case_root, case_id, &reference, None) {
             Ok(handle) => handle,
             Err(error) => {
@@ -493,8 +500,8 @@ fn assert_source_scoped_analysis_ids(
         "timeline source-object references must remain within their owning data source"
     );
 
-    let windows = source_analysis_baseline(case_conn, case_root, windows_ds);
-    let linux = source_analysis_baseline(case_conn, case_root, linux_ds);
+    let windows = source_analysis_baseline(case_conn, case_root, case_id, windows_ds);
+    let linux = source_analysis_baseline(case_conn, case_root, case_id, linux_ds);
     assert_source_contributes_analysis("Windows", &windows);
     assert_source_contributes_analysis("Linux", &linux);
     assert_source_analysis_is_visible(case_conn, case_root, case_id, windows_ds, &windows);
@@ -528,11 +535,14 @@ struct SourceAnalysisBaseline {
     timeline_types: BTreeSet<String>,
     timeline_local_id: String,
     timeline_type: String,
+    artifact_ref: domain::evidence_lineage::EvidenceRef,
+    timeline_ref: domain::evidence_lineage::EvidenceRef,
 }
 
 fn source_analysis_baseline(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
+    case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> SourceAnalysisBaseline {
     let source_conn = source_db::open_registered_source_db(case_conn, case_root, data_source_id)
@@ -558,6 +568,25 @@ fn source_analysis_baseline(
         .into_iter()
         .next()
         .expect("real-sample baseline must contain a timeline event");
+    let artifact_ref = app_services::artifact_service::get_artifact_rows_for_case(
+        case_conn, case_root, case_id, None,
+    )
+    .unwrap()
+    .into_iter()
+    .find(|row| row.id == source_db::encode_source_scoped_id(data_source_id, &artifact.id.0))
+    .unwrap()
+    .evidence_ref
+    .unwrap();
+    let timeline_ref = app_services::timeline_service::query_timeline_for_case(
+        case_conn, case_root, case_id, 0, 1000,
+    )
+    .unwrap()
+    .items
+    .into_iter()
+    .find(|row| row.id == source_db::encode_source_scoped_id(data_source_id, &timeline_event.id.0))
+    .unwrap()
+    .evidence_ref
+    .unwrap();
 
     SourceAnalysisBaseline {
         artifact_families,
@@ -566,6 +595,8 @@ fn source_analysis_baseline(
         timeline_types,
         timeline_local_id: timeline_event.id.0,
         timeline_type: timeline_event.event_type,
+        artifact_ref,
+        timeline_ref,
     }
 }
 
@@ -608,7 +639,7 @@ fn assert_source_analysis_is_visible(
         case_conn,
         case_root,
         case_id,
-        &artifact_id,
+        &baseline.artifact_ref,
     )
     .expect("route source-scoped artifact detail")
     .expect("source-scoped artifact must be investigator-visible");
@@ -625,7 +656,7 @@ fn assert_source_analysis_is_visible(
         case_conn,
         case_root,
         case_id,
-        &timeline_id,
+        &baseline.timeline_ref,
     )
     .expect("route source-scoped timeline detail")
     .expect("source-scoped timeline event must be investigator-visible");

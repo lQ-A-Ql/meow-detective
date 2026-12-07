@@ -7,22 +7,22 @@ use crate::correlation::rules::{
     timeline_text_candidates,
 };
 use chrono::Utc;
+use domain::timeline::query::TimelineRow;
 use std::collections::BTreeSet;
-use transport::dto::TimelineEventDto;
 
 pub(super) struct TimelineContext<'a> {
     entries: Vec<TimelineContextEntry<'a>>,
 }
 
 struct TimelineContextEntry<'a> {
-    timeline: &'a TimelineEventDto,
+    timeline: &'a TimelineRow,
     timestamp: i64,
     path_keys: Vec<String>,
     texts: Vec<String>,
 }
 
 impl<'a> TimelineContext<'a> {
-    pub(super) fn new(timelines: &'a [TimelineEventDto]) -> Self {
+    pub(super) fn new(timelines: &'a [TimelineRow]) -> Self {
         let entries = timelines
             .iter()
             .filter_map(|timeline| {

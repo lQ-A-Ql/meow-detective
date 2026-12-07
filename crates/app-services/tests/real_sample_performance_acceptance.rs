@@ -4,6 +4,7 @@ use app_services::{
     import_precheck,
     structure_run_capabilities::{NativeProcessingProgress, StructureRunCapabilityPort},
 };
+use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
@@ -22,8 +23,7 @@ use std::{
     time::{Duration, Instant, UNIX_EPOCH},
 };
 use transport::dto::{
-    DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
+    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 #[path = "support/real_sample_analysis_diagnostic.rs"]
@@ -409,7 +409,7 @@ impl ImportEventSink for ProgressSink {
         );
     }
 
-    fn data_source_imported(&self, _: &str, _: &DataSourceSummaryDto, _: &str) {
+    fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {
         self.emit(json!({"phase":"sourceReady"}));
     }
 

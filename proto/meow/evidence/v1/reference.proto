@@ -28,8 +28,20 @@ message FileEvidenceRef {
   string file_entry_id = 2;
 }
 
+message ArtifactEvidenceRef {
+  GenerationRef generation = 1;
+  string artifact_id = 2;
+}
+
+message TimelineEvidenceRef {
+  GenerationRef generation = 1;
+  string timeline_event_id = 2;
+}
+
 message EvidenceRef {
   oneof target {
     FileEvidenceRef file = 1;
+    ArtifactEvidenceRef artifact = 2;
+    TimelineEvidenceRef timeline = 3;
   }
 }

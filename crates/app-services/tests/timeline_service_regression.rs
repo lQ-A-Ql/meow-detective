@@ -12,6 +12,8 @@ use domain::{
 use persistence_source::repositories::{file_repo::FileRepo, timeline_repo::TimelineRepo};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use transport::dto::PerformanceReportDto;
+#[path = "support/query_identity.rs"]
+mod query_identity;
 #[path = "support/source_generation.rs"]
 mod source_generation;
 
@@ -64,6 +66,7 @@ fn in_memory_case_db_with_source() -> rusqlite::Connection {
         .unwrap();
     conn.execute_batch("UPDATE data_sources SET import_state='ready', platform='linux'")
         .unwrap();
+    query_identity::register(&conn, &case_id, &source.id).unwrap();
     conn
 }
 
@@ -139,6 +142,7 @@ fn register_ready_source(
     let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(case_id, &source, &storage)?;
+    query_identity::register(case_conn, case_id, &source.id)?;
     let source_conn = source_kernel::source_db::open_source_db(case_root, &source.id)?;
     DataSourceRepo::new(&source_conn).upsert_source_local_metadata(case_id, &source)?;
     mark_source_projection_complete(&source_conn, source_id)?;
@@ -307,10 +311,14 @@ fn timeline_source_database_query_wraps_event_and_source_object_ids() {
     assert_eq!(page.items[0].id, "ds:ds-1:event-1");
     assert_eq!(page.items[0].source_object_id, "ds:ds-1:file-1");
 
-    let event =
-        get_timeline_event_by_id_for_case(&case_conn, tmp.path(), &case_id, "ds:ds-1:event-1")
-            .unwrap()
-            .unwrap();
+    let event = get_timeline_event_by_id_for_case(
+        &case_conn,
+        tmp.path(),
+        &case_id,
+        page.items[0].evidence_ref.as_ref().unwrap(),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(event.event_type, "FILE_CREATED");
 }
 
@@ -451,18 +459,32 @@ fn timeline_facets_limit_buckets_to_short_epoch_ranges() {
 }
 
 #[test]
-fn timeline_source_database_query_rejects_unscoped_event_ids() {
+fn timeline_source_database_query_rejects_a_file_reference_before_opening_storage() {
     let tmp = tempfile::TempDir::new().unwrap();
     let case_conn = in_memory_case_db_with_source();
     let error = get_timeline_event_by_id_for_case(
         &case_conn,
         tmp.path(),
         &domain::CaseId("case-1".to_string()),
-        "event-1",
+        &domain::evidence_lineage::EvidenceRef::file(
+            domain::evidence_lineage::GenerationRef::new(
+                domain::structure::SourceRevisionRef {
+                    case_id: "case-1".into(),
+                    source_id: "ds-1".into(),
+                    revision: 1,
+                },
+                "generation",
+            )
+            .unwrap(),
+            domain::FileEntryId("file-1".into()),
+        )
+        .unwrap(),
     )
     .unwrap_err();
     assert!(matches!(error, TimelineServiceError::InvalidInput(_)));
-    assert!(error.to_string().contains("ds:<dataSourceId>:<localId>"));
+    assert!(error
+        .to_string()
+        .contains("eventRef must identify a timeline event"));
 }
 
 #[test]

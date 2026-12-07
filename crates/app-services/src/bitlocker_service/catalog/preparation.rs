@@ -15,21 +15,27 @@ use super::super::{
 
 pub struct PreparedBitLockerCatalog {
     pub identity: BitLockerCatalogIdentity,
-    pub volume: transport::dto::BitLockerVolumeStatusDto,
+    pub volume: domain::bitlocker::BitLockerVolumeStatus,
     pub(super) previous_receipt: Option<String>,
 }
 
 pub fn prepare_unlocked_bitlocker_catalog(
     connection: &Connection,
     root: &Path,
-    case: &CaseId,
-    source: &DataSourceId,
+    expected: &domain::structure::SourceRevisionRef,
     partition: u32,
     runtimes: BitLockerRuntimeContext<'_>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<PreparedBitLockerCatalog, BitLockerServiceError> {
+    let case = &CaseId(expected.case_id.clone());
+    let source = &DataSourceId(expected.source_id.clone());
     let _lease = runtimes.preview_runtime.begin_session(case, source)?;
     let (capture, content) = SourceRevisionRepo::new(connection).current(&case.0, &source.0)?;
+    if &capture != expected {
+        return Err(BitLockerServiceError::EvidenceBinding(
+            std::io::Error::other(source_kernel::source_runtime::SourceInvalidated),
+        ));
+    }
     let capture = SourceCaptureRef::new(capture, content.acquisition_id)
         .map_err(|_| BitLockerServiceError::CatalogState("source capture differs".into()))?;
     let input = super::input::open(
@@ -40,9 +46,9 @@ pub fn prepare_unlocked_bitlocker_catalog(
         runtimes.bitlocker_runtime,
     )?;
     let volume = build_status(
-        &source.0,
+        input.source.binding(),
         partition,
-        matching_identity(&input.identities, &input.fingerprint),
+        matching_identity(&input.identities, &input.fingerprint)?,
         input.identities.len(),
         true,
         runtimes.key_store.contains(&input.fingerprint)?,

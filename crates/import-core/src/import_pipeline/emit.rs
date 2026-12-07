@@ -1,6 +1,6 @@
+use domain::source_query::DataSourceSummary;
 use transport::dto::{
-    DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
+    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 /// UI/event bridge used by the import pipeline.
@@ -19,7 +19,7 @@ pub trait ImportEventSink: Sync {
         partition_pct: u32,
     );
 
-    fn data_source_imported(&self, case_id: &str, data_source: &DataSourceSummaryDto, job_id: &str);
+    fn data_source_imported(&self, case_id: &str, data_source: &DataSourceSummary, job_id: &str);
 
     fn import_phase_progress(&self, progress: &ImportPhaseProgressDto);
 
@@ -49,7 +49,7 @@ impl ImportEventSink for NoopImportEventSink {
     fn data_source_imported(
         &self,
         _case_id: &str,
-        _data_source: &DataSourceSummaryDto,
+        _data_source: &DataSourceSummary,
         _job_id: &str,
     ) {
     }
@@ -90,7 +90,7 @@ pub(crate) fn emit_partition_progress(
 pub(crate) fn emit_data_source_imported(
     sink: Option<&dyn ImportEventSink>,
     case_id: &str,
-    data_source: &DataSourceSummaryDto,
+    data_source: &DataSourceSummary,
     job_id: &str,
 ) {
     if let Some(sink) = sink {

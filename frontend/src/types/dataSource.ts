@@ -1,70 +1,31 @@
 import type { StructureRunSubmissionResult } from './structureRun';
+import type {
+  DataSourceSummary as ProtoSource,
+  DataSourcePartition as ProtoPartition,
+  DataSourceDerivation as ProtoDerivation,
+  DataSourceDerivationParent as ProtoParent,
+  DataSourceDerivationLocator as ProtoLocator,
+  LinuxRootMount as ProtoRoot,
+} from '@/gen/proto/meow/sources/v1/sources_pb';
 
-export interface DataSourceSummary {
-  id: string;
-  name: string;
-  kind: 'e01' | 'raw' | 'local_disk' | 'logical_directory' | 'logical_archive' | 'android_sparse' | string;
-  sourcePath: string;
-  importedAt: string;
-  fileCount?: number;
-  storageModel?: string;
-  sourceDbRelPath?: string;
-  indexRelPath?: string;
-  stagingRelPath?: string;
+export type DataSourceSummary = Omit<
+  ProtoSource,
+  '$typeName' | 'platform' | 'structureRun' | 'partitions' | 'linuxRootMounts' | 'derivation'
+> & {
   platform: 'windows' | 'linux' | 'android';
-  profile?: string;
-  importState?: 'pending' | 'importing' | 'ready' | 'ready_metadata' | 'failed' | string;
-  schemaVersion?: string;
-  lastError?: string;
   structureRun?: StructureRunSubmissionResult;
-  catalogVersion?: string;
-  sourceHash?: string;
-  hashStatus?: string;
-  originalDiskSha256?: string;
-  originalDiskHashStatus?: string;
-  canonicalPath?: string;
-  evidenceSize?: number;
-  readerKind?: string;
-  provenanceStatus?: string;
-  warnings?: string[];
-  gptDiskGuid?: string;
-  partitions?: DataSourcePartition[];
-  linuxRootMounts?: LinuxRootMount[];
+  partitions: DataSourcePartition[];
+  linuxRootMounts: LinuxRootMount[];
   derivation?: DataSourceDerivation;
-}
-
-export interface DataSourceDerivationParent {
-  dataSourceId: string;
-  name: string;
-  kind: string;
-  revision: number;
-}
-
-export interface DataSourceDerivationLocator {
-  parentDataSourceId: string;
-  parentFileId?: string;
-  nestedFilePath: string;
-  offset: number;
-  length: number;
-  probeKind: string;
-}
-
-export interface DataSourceDerivation {
-  relationKind: string;
+};
+export type DataSourceDerivationParent = Omit<ProtoParent, '$typeName'>;
+export type DataSourceDerivationLocator = Omit<ProtoLocator, '$typeName'>;
+export type DataSourceDerivation = Omit<ProtoDerivation, '$typeName' | 'parents' | 'locator'> & {
   parents: DataSourceDerivationParent[];
   locator?: DataSourceDerivationLocator;
-}
-
-export interface LinuxRootMount {
-  fstabPartitionIndex: number;
-  sourceSpec: string;
-  evidencePath: string;
-  evidenceLine: number;
-  status: 'confirmed' | 'ambiguous' | 'unresolved' | string;
-  resolvedPartitionIndex?: number;
-  filesystemUuid?: string;
-  gptPartitionUuid?: string;
-}
+};
+export type LinuxRootMount = Omit<ProtoRoot, '$typeName'>;
+export type DataSourcePartition = Omit<ProtoPartition, '$typeName'>;
 
 export interface NestedEvidenceLineage {
   parentFileId?: string;
@@ -83,21 +44,6 @@ export interface NestedEvidenceMaterialized {
   importJobId?: string;
 }
 
-export interface DataSourcePartition {
-  index: number;
-  name: string;
-  kindLabel: string;
-  status: string;
-  offset: number;
-  length: number;
-  typeGuid?: string;
-  /** GPT unique partition GUID (Linux PARTUUID), distinct from filesystem UUID. */
-  gptPartitionUuid?: string;
-  filesystemUuid?: string;
-  filesystem?: string;
-  unlockHint?: string;
-}
-
 export interface BitLockerProtector {
   code: number;
   kind: 'clearKey' | 'recoveryPassword' | 'password' | 'tpm' | 'startupKey' | 'unknown';
@@ -105,23 +51,13 @@ export interface BitLockerProtector {
   unlockable: boolean;
 }
 
-export interface BitLockerVolumeStatus {
-  dataSourceId: string;
-  partitionIndex: number;
-  unlocked: boolean;
-  encryptionMethod: string;
-  encryptionMethodCode: number;
-  decryptable: boolean;
-  bytesPerSector: number;
-  metadataFingerprint: string;
-  metadataCopyCount: number;
+export type BitLockerVolumeStatus = Omit<
+  import('@/gen/proto/meow/bitlocker/v1/bitlocker_pb').VolumeStatus,
+  '$typeName' | 'protectors' | 'recoveryPasswordReconstruction'
+> & {
   protectors: BitLockerProtector[];
-  supportsPassword: boolean;
-  supportsRecoveryPassword: boolean;
-  storedKeyAvailable: boolean;
-  plaintextFilesystem?: string;
   recoveryPasswordReconstruction?: RecoveryPasswordReconstruction;
-}
+};
 
 /**
  * Transient reveal carried only by memory-image unlock responses. The
@@ -137,11 +73,9 @@ export interface RecoveryPasswordReconstruction {
   reason?: string;
 }
 
-export interface BitLockerCatalogImport {
+export type BitLockerCatalogImport = Omit<
+  import('@/gen/proto/meow/bitlocker/v1/bitlocker_pb').CatalogImport,
+  '$typeName' | 'volume'
+> & {
   volume: BitLockerVolumeStatus;
-  imported: boolean;
-  fileCount?: number;
-  directoryCount?: number;
-  totalSize?: number;
-  warnings?: string[];
-}
+};

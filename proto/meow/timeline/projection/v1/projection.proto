@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package meow.timeline.projection.v1;
+
+import "meow/common/v1/error.proto";
+
+enum ProjectionState {
+  PROJECTION_STATE_UNSPECIFIED = 0;
+  PROJECTION_STATE_COMPLETE = 1;
+  PROJECTION_STATE_BUILDING = 2;
+  PROJECTION_STATE_DEFERRED = 3;
+}
+
+message SourceProjectionStatus {
+  string data_source_id = 1;
+  ProjectionState state = 2;
+  optional string identity = 3;
+  uint64 inserted_events = 4;
+  optional uint64 required_bytes = 5;
+  optional uint64 available_bytes = 6;
+  optional string reason = 7;
+  optional string updated_at = 8;
+}
+
+message TimelineProjectionStatus {
+  ProjectionState state = 1;
+  repeated SourceProjectionStatus sources = 2;
+}
+
+message GetTimelineProjectionStatusRequest {
+  string case_id = 1;
+}
+
+message RebuildTimelineProjectionRequest {
+  optional string data_source_id = 1;
+  string case_id = 2;
+}
+
+message GetTimelineProjectionStatusResponse {
+  oneof result {
+    TimelineProjectionStatus value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message RebuildTimelineProjectionResponse {
+  oneof result {
+    TimelineProjectionStatus value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

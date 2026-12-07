@@ -3,32 +3,22 @@ use super::super::{audit, BitLockerRuntimeContext};
 use super::{inspect_bitlocker_volume, BitLockerServiceError};
 use std::time::Duration;
 const LOCK_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
+use domain::bitlocker::BitLockerVolumeStatus;
 use domain::{CaseId, DataSourceId};
 use rusqlite::Connection;
-use std::path::Path;
-use transport::dto::BitLockerVolumeStatusDto;
 
 pub fn lock_bitlocker_volume(
     case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    partition_index: u32,
+    source: &super::super::source::BitLockerSource,
     runtimes: BitLockerRuntimeContext<'_>,
-) -> Result<BitLockerVolumeStatusDto, BitLockerServiceError> {
-    let before = inspect_bitlocker_volume(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        partition_index,
-        runtimes,
-    )?;
-    let drained = runtimes.preview_runtime.retire_source_and_drain(
-        &case_id.0,
-        &data_source_id.0,
-        LOCK_DRAIN_TIMEOUT,
-    )?;
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    let case_id = &source.case_id;
+    let data_source_id = &source.source.id;
+    let partition_index = source.partition_index();
+    let before = inspect_bitlocker_volume(source, runtimes)?;
+    let drained = runtimes
+        .preview_runtime
+        .retire_source_preview_only_and_drain(&case_id.0, &data_source_id.0, LOCK_DRAIN_TIMEOUT)?;
     if !drained {
         let _ = runtimes
             .preview_runtime
@@ -43,11 +33,12 @@ pub fn lock_bitlocker_volume(
         );
         return Err(BitLockerServiceError::DrainTimeout);
     }
-    let invalidated = runtimes.bitlocker_runtime.invalidate_partition(
-        &case_id.0,
-        &data_source_id.0,
-        partition_index as usize,
-    );
+    let invalidated = source.validate().and_then(|()| {
+        runtimes
+            .bitlocker_runtime
+            .invalidate_partition(&case_id.0, &data_source_id.0, partition_index as usize)
+            .map_err(Into::into)
+    });
     let reactivated = runtimes
         .preview_runtime
         .reactivate_source(&case_id.0, &data_source_id.0);
@@ -61,7 +52,7 @@ pub fn lock_bitlocker_volume(
         &before,
         "success",
     );
-    Ok(BitLockerVolumeStatusDto {
+    Ok(BitLockerVolumeStatus {
         unlocked: false,
         plaintext_filesystem: None,
         ..before
@@ -73,7 +64,7 @@ fn audit_lock(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
     partition_index: u32,
-    status: &BitLockerVolumeStatusDto,
+    status: &BitLockerVolumeStatus,
     outcome: &str,
 ) {
     audit::record(

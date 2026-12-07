@@ -142,7 +142,7 @@ fn endpoint_slice_targets_its_own_namespace_and_preserves_the_file_reference() {
         edge.target_id,
         key("cluster", "kubernetes_service", "default/web")
     );
-    assert_eq!(edge.evidence[0].file_id.as_deref(), Some("network"));
+    assert_eq!(edge.evidence[0].evidence_ref.as_ref().and_then(|value| value.local_id()), Some("network"));
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn cni_networks_keep_config_file_identity_and_attach_configured_subnets() {
         .iter()
         .find(|node| node.name == "pod-network")
         .unwrap();
-    assert_eq!(pod.evidence[0].file_id.as_deref(), Some("network"));
+    assert_eq!(pod.evidence[0].evidence_ref.as_ref().and_then(|value| value.local_id()), Some("network"));
     assert!(graph.edges.iter().any(|edge| {
         edge.source_id == pod.id
             && graph.nodes[&edge.target_id].name == "10.42.0.0/16"

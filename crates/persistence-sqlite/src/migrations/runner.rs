@@ -262,6 +262,10 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0094_network_fact_evidence_reference",
         include_str!("scripts/0094_network_fact_evidence_reference.sql"),
     ),
+    (
+        "0095_notebook_protocol",
+        include_str!("scripts/0095_notebook_protocol.sql"),
+    ),
 ];
 
 pub use super::case_graph::{

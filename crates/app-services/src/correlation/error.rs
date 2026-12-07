@@ -23,12 +23,24 @@ impl From<rusqlite::Error> for CorrelationError {
 impl transport::ServiceErrorCategory for CorrelationError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                transport::ErrorCategory::Validation
+            }
             Self::Db(_) => transport::ErrorCategory::Io,
             Self::Json(_) => transport::ErrorCategory::Parser,
             Self::InvalidInput(_) => transport::ErrorCategory::Validation,
             Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
             Self::Cancelled => transport::ErrorCategory::Cancelled,
             Self::Other(_) => transport::ErrorCategory::Internal,
+        }
+    }
+
+    fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                Some("EVIDENCE_BINDING_CHANGED")
+            }
+            _ => None,
         }
     }
 }

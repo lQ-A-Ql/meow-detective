@@ -8,6 +8,22 @@ pub enum NotebookError {
     #[error("not found: {0}")]
     NotFound(String),
     #[error("{0}")]
+    Invalid(&'static str),
+    #[error("notebook query changed; refresh the first page")]
+    StaleCursor,
+    #[error("notebook object belongs to another case")]
+    WrongCase,
+    #[error("citation evidence version changed")]
+    EvidenceChanged,
+    #[error(transparent)]
+    File(#[from] evidence_access::file_service::FileServiceError),
+    #[error(transparent)]
+    Artifact(#[from] crate::artifact_service::ArtifactServiceError),
+    #[error(transparent)]
+    Timeline(#[from] crate::timeline_service::TimelineServiceError),
+    #[error(transparent)]
+    Graph(#[from] crate::graph_service::GraphServiceError),
+    #[error("{0}")]
     Other(String),
 }
 
@@ -22,9 +38,36 @@ impl From<import_core::step_recorder::StepRecorderError> for NotebookError {
 impl transport::ServiceErrorCategory for NotebookError {
     fn category(&self) -> transport::ErrorCategory {
         match self {
+            Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                transport::ErrorCategory::Validation
+            }
             Self::Db(_) | Self::Sqlite(_) => transport::ErrorCategory::Io,
-            Self::NotFound(_) => transport::ErrorCategory::Validation,
+            Self::NotFound(_)
+            | Self::Invalid(_)
+            | Self::StaleCursor
+            | Self::WrongCase
+            | Self::EvidenceChanged => transport::ErrorCategory::Validation,
+            Self::File(error) => transport::ServiceErrorCategory::category(error),
+            Self::Artifact(error) => transport::ServiceErrorCategory::category(error),
+            Self::Timeline(error) => transport::ServiceErrorCategory::category(error),
+            Self::Graph(error) => transport::ServiceErrorCategory::category(error),
             Self::Other(_) => transport::ErrorCategory::Internal,
+        }
+    }
+
+    fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
+                Some("EVIDENCE_BINDING_CHANGED")
+            }
+            Self::StaleCursor => Some("NOTEBOOK_CURSOR_CHANGED"),
+            Self::WrongCase => Some("NOTEBOOK_CASE_CHANGED"),
+            Self::EvidenceChanged => Some("EVIDENCE_BINDING_CHANGED"),
+            Self::File(error) => transport::ServiceErrorCategory::code(error),
+            Self::Artifact(error) => transport::ServiceErrorCategory::code(error),
+            Self::Timeline(error) => transport::ServiceErrorCategory::code(error),
+            Self::Graph(error) => transport::ServiceErrorCategory::code(error),
+            _ => None,
         }
     }
 }

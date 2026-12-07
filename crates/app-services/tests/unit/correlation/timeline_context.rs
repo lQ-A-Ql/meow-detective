@@ -1,16 +1,24 @@
 use super::*;
+use std::collections::BTreeMap;
 
-fn event(id: &str, source: &str, ts: &str, path: &str, text: &str) -> TimelineEventDto {
-    serde_json::from_value(serde_json::json!({
-        "id": id,
-        "sourceObjectId": source,
-        "eventType": id,
-        "ts": ts,
-        "title": text,
-        "description": "",
-        "attrs": {"path": path}
-    }))
-    .unwrap()
+fn event(id: &str, source: &str, ts: &str, path: &str, text: &str) -> TimelineRow {
+    TimelineRow {
+        id: id.into(),
+        data_source_id: None,
+        source_object_id: source.into(),
+        event_type: id.into(),
+        ts: ts.into(),
+        title: text.into(),
+        description: String::new(),
+        parser_id: None,
+        parser_version: None,
+        confidence: None,
+        source_attribution: None,
+        attrs: BTreeMap::from([("path".into(), serde_json::json!(path))]),
+        evidence_ref: None,
+        origin: None,
+        source_ref: None,
+    }
 }
 
 #[test]

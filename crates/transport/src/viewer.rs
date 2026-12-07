@@ -20,7 +20,7 @@ pub fn open_request(
         .file_ref
         .as_ref()
         .ok_or_else(|| invalid_request("fileRef is required"))?;
-    let file_ref = crate::evidence_reference::from_proto(file_ref)
+    let file_ref = crate::evidence_reference::file_from_proto(file_ref)
         .map_err(|error| invalid_request(error.to_string()))?;
     let expected = request
         .expected_session_binding

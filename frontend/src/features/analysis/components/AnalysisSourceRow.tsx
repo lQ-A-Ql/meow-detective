@@ -35,7 +35,7 @@ export function AnalysisSourceRow({ row, model, onSelectOrToggle }: Props) {
         label={sourceName}
         meta={
           source.fileCount !== undefined ? (
-            <span className="font-mono text-[9px] text-forensics-ink-3">{source.fileCount}</span>
+            <span className="font-mono text-[9px] text-forensics-ink-3">{source.fileCount.toLocaleString()}</span>
           ) : null
         }
         className="h-7 text-[11px]"

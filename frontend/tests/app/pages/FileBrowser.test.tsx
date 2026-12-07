@@ -43,9 +43,9 @@ const mocks = vi.hoisted(() => ({
     setSelectedDirectoryId: vi.fn(),
     setSelectedFileId: vi.fn(),
     setSelectedSearchHitId: vi.fn(),
-    setSelectedTimelineId: vi.fn(),
+    selectTimeline: vi.fn(),
     setSelectedArtifactFamily: vi.fn(),
-    setSelectedArtifactId: vi.fn(),
+    selectArtifact: vi.fn(),
   },
   uiState: {
     drawerOpen: false,
@@ -258,16 +258,19 @@ function renderPage() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const sources: DataSourceSummary[] = mocks.dataSources().data;
-  queryClient.setQueryData<CapabilityMatrix>([...CAPABILITY_MATRIX_QUERY_KEY, 'case-1'], create(CapabilityMatrixSchema, {
-    sources: sources.map((source) => ({
-      dataSourceId: source.id,
-      capability: CapabilityKind.CATALOG,
-      state: CapabilityState.READY,
-      revision: 1n,
-      derived: false,
-      updatedAt: source.importedAt,
-    })),
-  }));
+  queryClient.setQueryData<CapabilityMatrix>(
+    [...CAPABILITY_MATRIX_QUERY_KEY, 'case-1'],
+    create(CapabilityMatrixSchema, {
+      sources: sources.map((source) => ({
+        dataSourceId: source.id,
+        capability: CapabilityKind.CATALOG,
+        state: CapabilityState.READY,
+        revision: 1n,
+        derived: false,
+        updatedAt: source.importedAt,
+      })),
+    }),
+  );
   return render(
     <QueryClientProvider client={queryClient}>
       <FileBrowser />

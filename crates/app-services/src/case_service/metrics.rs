@@ -1,6 +1,6 @@
 use super::Result;
-use domain::CaseId;
-use persistence_sqlite::repositories::{case_repo::CaseMetrics, datasource_repo::DataSourceRepo};
+use domain::{source_query::CaseMetrics, CaseId};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::DbError;
 use rusqlite::Connection;
 use std::path::Path;

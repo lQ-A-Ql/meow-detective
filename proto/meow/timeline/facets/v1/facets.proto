@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package meow.timeline.facets.v1;
+
+import "meow/common/v1/error.proto";
+
+message FacetCount {
+  string value = 1;
+  uint64 count = 2;
+}
+
+message HistogramBucket {
+  string start_ts = 1;
+  string end_ts = 2;
+  uint64 count = 3;
+}
+
+message TimelineFacets {
+  uint64 total_events = 1;
+  optional string start_ts = 2;
+  optional string end_ts = 3;
+  repeated FacetCount event_types = 4;
+  repeated FacetCount data_sources = 5;
+  repeated HistogramBucket histogram = 6;
+}
+
+message GetTimelineFacetsRequest {
+  optional string time_start = 1;
+  optional string time_end = 2;
+  optional string event_type = 3;
+  optional uint32 bucket_count = 4;
+  string case_id = 5;
+}
+
+message GetTimelineFacetsResponse {
+  oneof result {
+    TimelineFacets value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

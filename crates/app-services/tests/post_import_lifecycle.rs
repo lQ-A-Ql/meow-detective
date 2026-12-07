@@ -28,7 +28,7 @@ use source_kernel::{
 use std::collections::BTreeSet;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 use std::time::Duration;
-use transport::dto::TimelineProjectionStateDto;
+use domain::timeline::query::TimelineProjectionState;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
@@ -262,7 +262,7 @@ fn unified_import_completes_catalog_and_all_requested_processing() {
     let status =
         get_timeline_projection_status(&conn, &fixture.case.case_root, &fixture.case.meta.id)
             .unwrap();
-    assert_eq!(status.state, TimelineProjectionStateDto::Complete);
+    assert_eq!(status.state, TimelineProjectionState::Complete);
     let activities =
         persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&conn)
             .list_activities(
@@ -714,7 +714,7 @@ fn requested_rebuild_uses_the_same_capability_executor_and_read_model() {
             Some(&fixture.source.0),
         )
         .unwrap();
-        assert_eq!(status.state, TimelineProjectionStateDto::Complete);
+        assert_eq!(status.state, TimelineProjectionState::Complete);
         assert_eq!(
             state(&fixture, CapabilityKindDto::Timeline),
             CapabilityStateDto::Ready
@@ -1244,7 +1244,7 @@ fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
         get_timeline_projection_status(&conn, &fixture.case.case_root, &fixture.case.meta.id)
             .unwrap()
             .state,
-        TimelineProjectionStateDto::Deferred
+        TimelineProjectionState::Deferred
     );
     source
         .execute_batch("DROP TRIGGER reject_timeline_graph")
@@ -1258,7 +1258,7 @@ fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
         &cancel,
     )
     .unwrap();
-    assert_eq!(status.state, TimelineProjectionStateDto::Complete);
+    assert_eq!(status.state, TimelineProjectionState::Complete);
     assert!(status
         .sources
         .iter()

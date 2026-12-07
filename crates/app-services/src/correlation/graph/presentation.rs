@@ -10,12 +10,14 @@ pub(crate) fn build_lead_jumps(group: &CorrelationSourceGroup) -> Vec<Correlatio
         route: "/files".to_string(),
         target_id: group.source_object_id.clone(),
         label: "查看文件".to_string(),
+        evidence_ref: None,
     }];
     if let Some(artifact) = group.artifacts.first() {
         jumps.push(CorrelationJumpTargetDto {
             route: "/artifacts".to_string(),
             target_id: artifact.id.clone(),
             label: "查看痕迹".to_string(),
+            evidence_ref: artifact.evidence_ref.clone(),
         });
     }
     if let Some(timeline) = group.timelines.first() {
@@ -23,6 +25,7 @@ pub(crate) fn build_lead_jumps(group: &CorrelationSourceGroup) -> Vec<Correlatio
             route: "/timeline".to_string(),
             target_id: timeline.id.clone(),
             label: "查看时间线".to_string(),
+            evidence_ref: timeline.evidence_ref.clone(),
         });
     }
     jumps

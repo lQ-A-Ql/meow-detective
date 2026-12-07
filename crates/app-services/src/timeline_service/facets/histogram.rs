@@ -1,4 +1,4 @@
-use transport::dto::TimelineHistogramBucketDto;
+use domain::timeline::query::TimelineHistogramBucket;
 
 use super::format_epoch;
 use crate::timeline_service::TimelineServiceError;
@@ -50,13 +50,13 @@ impl Histogram {
         Ok(())
     }
 
-    pub(super) fn finish(self) -> Result<Vec<TimelineHistogramBucketDto>, TimelineServiceError> {
+    pub(super) fn finish(self) -> Result<Vec<TimelineHistogramBucket>, TimelineServiceError> {
         let windows = self.windows();
         self.counts
             .into_iter()
             .zip(windows)
             .map(|(value, (start, end))| {
-                Ok(TimelineHistogramBucketDto {
+                Ok(TimelineHistogramBucket {
                     start_ts: format_epoch(start)?,
                     end_ts: format_epoch(end)?,
                     count: value,

@@ -1,11 +1,12 @@
+use domain::source_query::DataSourceSummary;
 use import_core::import_pipeline::ImportEventSink;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Mutex, time::Instant};
 use transport::dto::{
-    AnalysisExtractionProgressDto, DataSourceSummaryDto, ImportPhaseProgressDto,
-    IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
+    AnalysisExtractionProgressDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
+    PartialResultDto,
 };
 
 #[derive(Default)]
@@ -39,7 +40,7 @@ impl ImportEventSink for ProgressSink {
     fn partition_progress(&self, _: &str, partition: &str, _: u32, _: u32, percent: u32) {
         self.emit(&format!("{partition} {percent}%"));
     }
-    fn data_source_imported(&self, _: &str, _: &DataSourceSummaryDto, _: &str) {}
+    fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {}
     fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {
         self.emit(&progress.detail);
     }

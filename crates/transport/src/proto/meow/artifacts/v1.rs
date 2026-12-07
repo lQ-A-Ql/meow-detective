@@ -27,6 +27,12 @@ pub struct ArtifactRow {
         ::prost::alloc::string::String,
         super::super::common::v1::AttributeValue,
     >,
+    #[prost(message, optional, tag = "12")]
+    pub evidence_ref: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
+    #[prost(message, optional, tag = "13")]
+    pub origin: ::core::option::Option<super::super::common::v1::ResultOrigin>,
+    #[prost(message, optional, tag = "14")]
+    pub source_ref: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -60,7 +66,10 @@ pub struct ArtifactPage {
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GetArtifactFamiliesRequest {}
+pub struct GetArtifactFamiliesRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetArtifactRowsRequest {
@@ -72,16 +81,21 @@ pub struct GetArtifactRowsRequest {
     pub limit: ::core::option::Option<u32>,
     #[prost(string, optional, tag = "4")]
     pub cursor: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "5")]
+    pub case_id: ::prost::alloc::string::String,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetArtifactByIdRequest {
-    #[prost(string, tag = "1")]
-    pub artifact_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub artifact_ref: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GetArtifactFamilyCountsRequest {}
+pub struct GetArtifactFamilyCountsRequest {
+    #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetArtifactFamiliesResponse {

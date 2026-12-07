@@ -1,10 +1,10 @@
 //! Desktop adapter for import pipeline events.
 
 use app_services::import::ImportEventSink;
+use domain::source_query::DataSourceSummary;
 use tauri::AppHandle;
 use transport::dto::{
-    DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
+    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 use crate::events::event_bridge;
@@ -58,12 +58,7 @@ impl ImportEventSink for TauriImportEventSink {
         );
     }
 
-    fn data_source_imported(
-        &self,
-        case_id: &str,
-        data_source: &DataSourceSummaryDto,
-        job_id: &str,
-    ) {
+    fn data_source_imported(&self, case_id: &str, data_source: &DataSourceSummary, job_id: &str) {
         event_bridge::emit_data_source_imported(&self.app, case_id, data_source, job_id);
     }
 

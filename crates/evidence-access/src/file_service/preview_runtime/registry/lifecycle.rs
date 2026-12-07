@@ -37,8 +37,16 @@ impl PreviewRuntimeRegistry {
         case_id: &str,
         data_source_id: &str,
     ) -> Result<(), FileServiceError> {
-        crate::e01_reader_cache::evict_e01_plans_for_case(case_id);
         crate::source_runtime::invalidate_source(case_id, data_source_id);
+        self.refresh_source(case_id, data_source_id)
+    }
+
+    pub fn refresh_source(
+        &self,
+        case_id: &str,
+        data_source_id: &str,
+    ) -> Result<(), FileServiceError> {
+        crate::e01_reader_cache::evict_e01_plans_for_case(case_id);
         let mut state = self.lock_state()?;
         let key = runtime_key(case_id, data_source_id);
         invalidate_scope_locked(&mut state, &key);

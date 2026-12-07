@@ -2,6 +2,7 @@
 #[allow(dead_code)]
 mod fixture;
 use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
+use domain::source_query::DataSourceSummary;
 use import_core::import_pipeline::ImportEventSink;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use source_kernel::source_runtime;
@@ -16,8 +17,7 @@ use structure_runtime::{
     structure_run_service::{execute_structure_run, StructureRunExecution},
 };
 use transport::dto::{
-    DataSourceSummaryDto, ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto,
-    PartialResultDto,
+    ImportPhaseProgressDto, IndexCacheStatusDto, JobCancellationDto, PartialResultDto,
 };
 
 struct RetireAt {
@@ -51,7 +51,7 @@ impl ImportEventSink for RetireAt {
         }
     }
     fn partition_progress(&self, _: &str, _: &str, _: u32, _: u32, _: u32) {}
-    fn data_source_imported(&self, _: &str, _: &DataSourceSummaryDto, _: &str) {
+    fn data_source_imported(&self, _: &str, _: &DataSourceSummary, _: &str) {
         self.ready.store(true, Ordering::Release);
     }
     fn import_phase_progress(&self, progress: &ImportPhaseProgressDto) {

@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package meow.ledger.v1;
+
+import "meow/common/v1/error.proto";
+
+message SnapshotRequest {
+  optional uint32 limit = 1;
+  reserved 2;
+  reserved "offset";
+  string case_id = 3;
+  optional string cursor = 4;
+}
+
+message ProofRequest {
+  string batch_id = 1;
+  uint64 sequence = 2;
+  string case_id = 3;
+}
+
+message SealRequest {
+  string case_id = 1;
+}
+
+message Entry {
+  string id = 1;
+  string scope_key = 2;
+  optional string case_id = 3;
+  string audit_id = 4;
+  uint64 sequence = 5;
+  string actor_id = 6;
+  string action = 7;
+  string resource_type = 8;
+  optional string resource_id = 9;
+  string details = 10;
+  string previous_hash = 11;
+  string entry_hash = 12;
+  string created_at = 13;
+}
+
+message Batch {
+  string id = 1;
+  string scope_key = 2;
+  optional string case_id = 3;
+  uint64 start_sequence = 4;
+  uint64 end_sequence = 5;
+  uint64 entry_count = 6;
+  string merkle_root = 7;
+  string head_hash = 8;
+  string created_at = 9;
+}
+
+message BatchVerification {
+  bool valid = 1;
+  uint64 batch_count = 2;
+  optional string first_error = 3;
+}
+
+message Verification {
+  bool valid = 1;
+  uint64 entry_count = 2;
+  optional string head_hash = 3;
+  optional string first_error = 4;
+  BatchVerification batches = 5;
+}
+
+message Snapshot {
+  repeated Entry entries = 1;
+  repeated Batch batches = 2;
+  Verification verification = 3;
+  string case_id = 4;
+  string snapshot_id = 5;
+  uint64 head_sequence = 6;
+  optional string head_hash = 7;
+  optional string next_cursor = 8;
+}
+
+message ProofStep {
+  string sibling_hash = 1;
+  bool sibling_on_left = 2;
+}
+
+message Proof {
+  Batch batch = 1;
+  uint64 sequence = 2;
+  string entry_hash = 3;
+  uint64 leaf_index = 4;
+  uint64 leaf_count = 5;
+  repeated ProofStep steps = 6;
+  string merkle_root = 7;
+}
+
+message SnapshotResponse {
+  oneof result {
+    Snapshot value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message SealResponse {
+  oneof result {
+    SealedBatch value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message SealedBatch {
+  optional Batch value = 1;
+}
+
+message ProofResponse {
+  oneof result {
+    Proof value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

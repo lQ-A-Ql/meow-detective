@@ -118,3 +118,57 @@ plugins:
       - output_file_suffix=.ReportDocument.schema.json
       - protojson_mode=Canonical
       - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=GetTimelineEventsRequest
+      - output_file_suffix=.GetTimelineEventsRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=GetTimelineEventByIdRequest
+      - output_file_suffix=.GetTimelineEventByIdRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=GetTimelineFacetsRequest
+      - output_file_suffix=.GetTimelineFacetsRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=TimelinePage
+      - output_file_suffix=.TimelinePage.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=TimelineEvent
+      - output_file_suffix=.TimelineEvent.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=TimelineFacets
+      - output_file_suffix=.TimelineFacets.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse

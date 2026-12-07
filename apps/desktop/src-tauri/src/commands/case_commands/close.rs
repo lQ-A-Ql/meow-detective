@@ -1,7 +1,10 @@
 use app_services::case_service;
 use std::time::Duration;
-use tauri::{AppHandle, State};
-use transport::CommandError;
+use tauri::{
+    ipc::{Request, Response},
+    AppHandle, State,
+};
+use transport::{proto::meow::cases::v1 as wire, CommandError};
 
 use super::transition::{active_case_identity, clear_active_case_if_matches};
 use crate::{events::event_bridge, state::AppState};
@@ -63,14 +66,35 @@ fn log_degraded_close(drain: &app_services::case_service::DrainResult, timeout: 
     }
 }
 
-#[tauri::command]
-pub async fn close_case(state: State<'_, AppState>, app: AppHandle) -> Result<(), CommandError> {
-    let app_state = state.inner().clone();
+#[tauri::command(async)]
+pub fn close_case(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let input = super::super::protobuf::decode::<wire::CloseCaseRequest>(&request)
+        .and_then(|input| super::transition::require_case_identity(state.inner(), &input.case_id));
+    let state = state.inner().clone();
+    async move {
+        let result = match input {
+            Ok(expected) => execute(state, app, expected).await,
+            Err(error) => Err(error),
+        };
+        Response::new(transport::cases::close_response(result))
+    }
+}
+
+async fn execute(
+    app_state: AppState,
+    app: AppHandle,
+    expected: super::transition::ActiveCaseIdentity,
+) -> Result<(), CommandError> {
     let _lifecycle = app_state.case_transition().await?;
     let timeout = ACTIVE_CASE_DRAIN_TIMEOUT;
-    let Some(identity) = active_case_identity(&app_state)? else {
-        return Ok(());
-    };
+    let identity = active_case_identity(&app_state)?.ok_or_else(CommandError::no_active_case)?;
+    if identity != expected {
+        return Err(CommandError::conflict("Case context changed"));
+    }
     drain_active_case_jobs(&app_state, &identity.case_id, timeout)?;
     let drained = app_state
         .retire_preview_case(&identity.case_id, timeout)

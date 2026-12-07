@@ -9,8 +9,8 @@ const partition: DataSourcePartition = {
   name: 'Partition 2',
   kindLabel: 'BitLocker',
   status: 'EncryptedBitLocker',
-  offset: 0,
-  length: 4096,
+  offset: 0n,
+  length: 4096n,
   filesystem: 'BitLocker',
 };
 
@@ -109,11 +109,12 @@ describe('BitLockerVolumePanel', () => {
           cancelDictionaryAttack,
           dictionaryAttack: {
             taskId: 'task-1',
+            partitionIndex: 2,
             phase: 'running',
             backend: 'cpu',
-            testedCandidates: 12,
-            bytesProcessed: 120,
-            totalBytes: 240,
+            testedCandidates: 12n,
+            bytesProcessed: 120n,
+            totalBytes: 240n,
           },
           dictionaryAttacking: true,
         })}
@@ -149,11 +150,12 @@ describe('BitLockerVolumePanel', () => {
         model={model({
           dictionaryAttack: {
             taskId: 'gpu-task',
+            partitionIndex: 2,
             phase: 'failed',
             backend: 'gpu',
-            testedCandidates: 0,
-            bytesProcessed: 0,
-            totalBytes: 100,
+            testedCandidates: 0n,
+            bytesProcessed: 0n,
+            totalBytes: 100n,
             error: 'BITLOCKER_GPU_UNAVAILABLE',
           },
         })}

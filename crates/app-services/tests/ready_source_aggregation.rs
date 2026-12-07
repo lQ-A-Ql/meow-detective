@@ -16,6 +16,8 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 use source_kernel::source_db;
 use transport::{ErrorCategory, ServiceErrorCategory};
 
+#[path = "support/query_identity.rs"]
+mod query_identity;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
@@ -237,26 +239,48 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
                 &active.meta.id.0,
             )?;
 
-            let file_id = "ds:importing:file-1";
-            let file_error = evidence_access::file_service::open_file_handle_for_case(
+            let file_ref = domain::evidence_lineage::EvidenceRef::file(
+                domain::evidence_lineage::GenerationRef::new(
+                    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+                        .current(&active.meta.id.0, &source_id.0)?.0,
+                    "unavailable-projection",
+                ).unwrap(), domain::FileEntryId("file-1".into()),
+            ).unwrap();
+            let file_error = app_services::evidence::EvidenceService::new(
+                std::sync::Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
+                std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+            ).open(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                file_id,
+                &file_ref,
+                None,
             )
             .expect_err("file preview must reject importing source");
             let artifact_error = artifact_service::get_artifact_row_by_id_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                "ds:importing:artifact-1",
+                &domain::evidence_lineage::EvidenceRef::artifact(
+                    domain::evidence_lineage::GenerationRef::new(
+                        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+                            .current(&active.meta.id.0, &source_id.0)?.0,
+                        "unavailable-projection",
+                    ).unwrap(), domain::ArtifactId("artifact-1".into()),
+                ).unwrap(),
             )
             .expect_err("artifact detail must reject importing source");
             let timeline_error = timeline_service::get_timeline_event_by_id_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
-                "ds:importing:event-1",
+                &domain::evidence_lineage::EvidenceRef::timeline(
+                    domain::evidence_lineage::GenerationRef::new(
+                        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+                            .current(&active.meta.id.0, &source_id.0)?.0,
+                        "unavailable-projection",
+                    ).unwrap(), domain::TimelineEventId("event-1".into()),
+                ).unwrap(),
             )
             .expect_err("timeline detail must reject importing source");
 
@@ -592,6 +616,7 @@ fn register_source(
     let mut storage = DataSourceStorage::source_db(id, Some(platform), None);
     storage.import_state = import_state.to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(&active.meta.id, &source, &storage)?;
+    query_identity::register(case_conn, &active.meta.id, &source.id)?;
 
     if create_database {
         let source_conn = source_db::open_source_db(&active.case_root, &source.id)?;

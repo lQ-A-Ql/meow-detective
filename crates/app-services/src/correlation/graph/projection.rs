@@ -376,6 +376,7 @@ fn file_jump(group: &CorrelationRuleGroup) -> CorrelationJumpTargetDto {
         route: "/files".to_string(),
         target_id: group.file.id.0.clone(),
         label: "查看文件".to_string(),
+        evidence_ref: None,
     }
 }
 
@@ -384,5 +385,6 @@ fn artifact_jump(artifact_id: &str) -> CorrelationJumpTargetDto {
         route: "/artifacts".to_string(),
         target_id: artifact_id.to_string(),
         label: "查看痕迹".to_string(),
+        evidence_ref: None,
     }
 }

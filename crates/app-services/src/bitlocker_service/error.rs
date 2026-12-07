@@ -3,6 +3,8 @@ use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[derive(Debug, thiserror::Error)]
 pub enum BitLockerServiceError {
+    #[error("BitLocker evidence binding changed: {0}")]
+    EvidenceBinding(#[source] std::io::Error),
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
@@ -61,6 +63,7 @@ pub enum BitLockerServiceError {
 impl ServiceErrorCategory for BitLockerServiceError {
     fn category(&self) -> ErrorCategory {
         match self {
+            Self::EvidenceBinding(_) => ErrorCategory::Validation,
             Self::PartitionNotFound { .. }
             | Self::NotBitLocker { .. }
             | Self::PersistedKeyFingerprintMismatch => ErrorCategory::Validation,
@@ -110,6 +113,7 @@ impl ServiceErrorCategory for BitLockerServiceError {
 
     fn code(&self) -> Option<&'static str> {
         match self {
+            Self::EvidenceBinding(_) => Some("EVIDENCE_BINDING_CHANGED"),
             Self::PartitionNotFound { .. } => Some("BITLOCKER_PARTITION_NOT_FOUND"),
             Self::NotBitLocker { .. } => Some("BITLOCKER_NOT_A_VOLUME"),
             Self::UnsupportedSourceKind { .. } => Some("BITLOCKER_SOURCE_UNSUPPORTED"),

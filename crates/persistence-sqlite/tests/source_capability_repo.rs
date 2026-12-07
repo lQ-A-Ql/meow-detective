@@ -154,3 +154,38 @@ fn result_generation_is_persisted_and_queried_within_its_case_and_source() {
         vec!["source.fjall.build.analysis-first"]
     );
 }
+
+#[test]
+fn published_record_revision_stays_bound_to_the_same_receipt_and_generation() {
+    let connection = setup_case_db();
+    let repository = SourceCapabilityRepo::new(&connection);
+    let mut published = row(CASE_ID, SOURCE_ID, "artifacts", "ready", 0);
+    published.result_receipt_id = Some("receipt-one".into());
+    published.result_generation_name = Some("source.fjall.build.one".into());
+    published.result_sha256 = Some("a".repeat(64));
+    repository.upsert(&published).unwrap();
+    repository.bind_record_revision(&published, 42).unwrap();
+    assert_eq!(
+        repository.published_record_revision(&published).unwrap(),
+        Some(42)
+    );
+    published.progress_done = 42;
+    repository.upsert(&published).unwrap();
+    assert_eq!(
+        repository.published_record_revision(&published).unwrap(),
+        Some(42)
+    );
+    published.result_generation_name = Some("source.fjall.build.two".into());
+    repository.upsert(&published).unwrap();
+    assert_eq!(
+        repository.published_record_revision(&published).unwrap(),
+        None
+    );
+    repository.bind_record_revision(&published, 0).unwrap();
+    assert_eq!(
+        repository.published_record_revision(&published).unwrap(),
+        Some(0)
+    );
+    published.result_receipt_id = Some("receipt-two".into());
+    assert!(repository.bind_record_revision(&published, 7).is_err());
+}

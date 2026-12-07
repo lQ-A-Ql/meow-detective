@@ -18,11 +18,11 @@ use crate::{
 
 pub const HEX_SCAN_CHUNK_BYTES: usize = 1024 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HexScanProgress {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HexScanProgress<'a> {
     pub scanned_bytes: u64,
     pub total_bytes: u64,
-    pub matches: Vec<u64>,
+    pub matches: &'a [u64],
     pub truncated: bool,
 }
 
@@ -42,12 +42,12 @@ pub struct HexScanSessionRequest<'a> {
     pub case_conn: &'a rusqlite::Connection,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
-    pub file_id: &'a str,
+    pub file_ref: &'a domain::evidence_lineage::EvidenceRef,
 }
 
 /// Scan one independently opened preview session for every match of `pattern`.
 ///
-/// The session is owned by the scan: it is opened from `file_id`, leased for the
+/// The session is owned by the scan: it is opened from `file_ref`, leased for the
 /// duration, and closed on every exit path. The caller's preview handles are
 /// unrelated and may be closed while the scan runs.
 pub fn scan_preview_session_bytes(
@@ -55,7 +55,7 @@ pub fn scan_preview_session_bytes(
     pattern: &[u8],
     max_matches: usize,
     cancel: &AtomicBool,
-    on_progress: &mut dyn FnMut(HexScanProgress),
+    on_progress: &mut dyn FnMut(HexScanProgress<'_>),
 ) -> Result<HexScanOutcome, FileServiceError> {
     let HexScanSessionRequest {
         bitlocker_runtime,
@@ -63,23 +63,20 @@ pub fn scan_preview_session_bytes(
         case_conn,
         case_root,
         case_id,
-        file_id,
+        file_ref,
     } = request;
     if pattern.is_empty() {
         return Err(FileServiceError::invalid_input(
             "Search pattern must not be empty",
         ));
     }
-    let file_ref =
-        crate::file_service::get_file_metadata_for_case(case_conn, case_root, case_id, file_id)?
-            .evidence_ref;
     let handle = open_preview_session_for_case_with_bitlocker(
         bitlocker_runtime,
         registry,
         case_conn,
         case_root,
         case_id,
-        &file_ref,
+        file_ref,
     )?;
     let _close_guard = SessionCloseGuard {
         registry,
@@ -128,7 +125,7 @@ pub fn scan_chunks<F>(
     pattern: &[u8],
     max_matches: usize,
     cancel: &AtomicBool,
-    on_progress: &mut dyn FnMut(HexScanProgress),
+    on_progress: &mut dyn FnMut(HexScanProgress<'_>),
 ) -> Result<HexScanOutcome, FileServiceError>
 where
     F: FnMut(u64, usize) -> Result<Vec<u8>, FileServiceError>,
@@ -160,7 +157,7 @@ where
         on_progress(HexScanProgress {
             scanned_bytes,
             total_bytes,
-            matches: matches.clone(),
+            matches: &matches,
             truncated,
         });
         if truncated {

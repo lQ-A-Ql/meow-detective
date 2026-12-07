@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The classification of a notebook entry, indicating the nature of the investigative note.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum EntryType {
     Observation,
     Hypothesis,
@@ -17,7 +17,7 @@ pub enum EntryType {
 }
 
 /// The review status of a notebook entry, tracking its maturity in the investigative workflow.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum EntryStatus {
     Draft,
     Reviewed,
@@ -53,17 +53,14 @@ pub struct NotebookEntry {
     pub updated_at: String,
 }
 
-/// A citation linking a notebook entry to a specific graph node as supporting evidence.
+/// A citation linking a notebook entry to fixed evidence or a case-owned investigative target.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct EvidenceCitation {
     /// Unique identifier for this citation.
     pub id: String,
     /// The notebook entry that this citation belongs to.
     pub entry_id: String,
-    /// The type of graph node being cited.
-    pub target_node_type: crate::graph::NodeType,
-    /// The id of the graph node being cited.
-    pub target_node_id: String,
+    pub target: CitationTarget,
     /// Human-readable label for the citation link.
     pub display_label: String,
     /// Optional quoted snippet from the source that supports the citation.
@@ -71,4 +68,13 @@ pub struct EvidenceCitation {
     pub snippet: Option<String>,
     /// ISO 8601 timestamp when this citation was created.
     pub cited_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", content = "reference", rename_all = "snake_case")]
+pub enum CitationTarget {
+    Evidence(crate::evidence_lineage::EvidenceRef),
+    Entity(String),
+    Lead(String),
+    NotebookEntry(String),
 }

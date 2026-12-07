@@ -1,187 +1,154 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::bitlocker_service::DictionaryAttackProgress;
-use tauri::State;
-use transport::{
-    dto::{BitLockerDictionaryAttackDto, BitLockerDictionaryBackendDto},
-    CommandError,
+use domain::bitlocker::{
+    BitLockerDictionaryAttack, BitLockerDictionaryBackend, BitLockerDictionaryPhase,
+    BitLockerVolumeTarget,
 };
+use tauri::{
+    ipc::{Request, Response},
+    State,
+};
+use transport::{proto::meow::bitlocker::v1 as wire, CommandError};
 
 use crate::commands::command_support::require_active_case;
-use crate::state::{AppState, TaskRegistrationError, TaskScope};
+use crate::state::{AppState, TaskScope};
 
 mod dictionary_worker;
-use dictionary_worker::{run_dictionary_attack, set_failure, state_dto};
+use dictionary_worker::{run_dictionary_attack, DictionaryJob};
 
-const TASK_PREFIX: &str = "bitlocker-dictionary";
-
-#[tauri::command]
-pub async fn start_bitlocker_dictionary_attack(
+#[tauri::command(async)]
+pub fn start_bitlocker_dictionary_attack(
     state: State<'_, AppState>,
-    data_source_id: String,
-    partition_index: u32,
-    dictionary_path: String,
-    backend: BitLockerDictionaryBackendDto,
-) -> Result<BitLockerDictionaryAttackDto, CommandError> {
-    let app_state = state.inner().clone();
-    let active = require_active_case(&app_state)?;
-    let case_id = active.case_id.clone();
-    let task_id = task_id(&case_id, &data_source_id, partition_index);
-    let existing_key = registry_key(&case_id, &data_source_id, partition_index);
-    if app_state.task_manager.is_running(&task_id) {
-        return Err(CommandError::conflict(
-            "BitLocker dictionary attack is already running",
-        ));
+    request: Request<'_>,
+) -> impl std::future::Future<Output = Response> + Send + 'static {
+    let decoded = crate::commands::protobuf::decode::<wire::DictionaryStartRequest>(&request)
+        .and_then(|input| {
+            Ok((
+                BitLockerVolumeTarget {
+                    source_revision: transport::bitlocker::source_revision(input.source_revision)?,
+                    partition_index: input.partition_index,
+                },
+                transport::bitlocker::dictionary::backend(input.backend)?,
+                PathBuf::from(input.dictionary_path),
+            ))
+        });
+    let state = state.inner().clone();
+    async move {
+        let result = match decoded {
+            Ok((target, backend, path)) => start(state, target, backend, path).await,
+            Err(error) => Err(error),
+        };
+        Response::new(transport::bitlocker::dictionary::response(result))
     }
-    reconcile_previous_attack(&app_state, &existing_key);
-    let total_bytes = app_services::bitlocker_service::validate_dictionary_path(
-        std::path::Path::new(&dictionary_path),
-    )
-    .map_err(CommandError::from_typed_service_error)?;
-    let registry_key = registry_key(&case_id, &data_source_id, partition_index);
-    let queued = state_dto(
-        task_id.clone(),
-        "queued",
-        DictionaryAttackProgress {
-            tested_candidates: 0,
-            bytes_processed: 0,
+}
+
+async fn start(
+    state: AppState,
+    target: BitLockerVolumeTarget,
+    backend: BitLockerDictionaryBackend,
+    dictionary_path: PathBuf,
+) -> Result<BitLockerDictionaryAttack, CommandError> {
+    let path = dictionary_path.clone();
+    let (case_root, source, total_bytes) =
+        super::super::support::run_read_case_command(state.clone(), move |connection, active| {
+            let source = super::support::resolve(connection, active, &target)?;
+            let total = app_services::bitlocker_service::validate_dictionary_path(&path)
+                .map_err(CommandError::from_typed_service_error)?;
+            Ok((active.case_root.clone(), source, total))
+        })
+        .await?;
+    let registry = &state.bitlocker_dictionary_attacks;
+    let queued = registry
+        .admit(
+            source.binding(),
+            source.partition_index(),
+            backend,
             total_bytes,
-        },
-        None,
-        backend,
-    );
-    app_state
-        .bitlocker_dictionary_attacks
-        .set(registry_key.clone(), queued.clone());
+        )
+        .ok_or_else(|| CommandError::conflict("BitLocker dictionary attack is already running"))?;
+    let revision = &queued.binding.capture().source;
+    let task_id = queued.task_id.clone();
+    let scope = TaskScope::data_source(&revision.case_id, &revision.source_id, &task_id);
     let cancel_token = Arc::new(AtomicBool::new(false));
-    let worker_cancel = Arc::clone(&cancel_token);
-    let worker_state = app_state.clone();
-    let worker_case_root = active.case_root.clone();
-    let worker_case_id = case_id.clone();
-    let worker_source_id = data_source_id.clone();
-    let worker_registry_key = registry_key.clone();
-    let worker_task_id = task_id.clone();
-    let failure_task_id = task_id.clone();
-    let worker_dictionary_path = PathBuf::from(dictionary_path);
-    let scope = TaskScope::data_source(&case_id, &data_source_id, &task_id);
-    let registration =
-        app_state
+    let job = DictionaryJob {
+        case_root,
+        source,
+        dictionary_path,
+        backend,
+        task_id: task_id.clone(),
+        cancel_token: cancel_token.clone(),
+    };
+    let worker_state = state.clone();
+    if let Err(error) =
+        state
             .task_manager
-            .spawn_scoped(task_id, scope, cancel_token, move || {
-                run_dictionary_attack(
-                    worker_state,
-                    worker_registry_key,
-                    worker_task_id,
-                    worker_case_root,
-                    worker_case_id,
-                    worker_source_id,
-                    partition_index,
-                    worker_dictionary_path,
-                    backend,
-                    worker_cancel,
-                )
-            });
-    if let Err(error) = registration {
-        if matches!(error, TaskRegistrationError::DuplicateTaskId(_)) {
-            return Err(CommandError::conflict(
-                "BitLocker dictionary attack is already running",
-            ));
-        }
-        set_failure(
-            &app_state,
-            &registry_key,
-            failure_task_id,
-            "BITLOCKER_DICTIONARY_TASK_START_FAILED",
+            .spawn_scoped(task_id.clone(), scope, cancel_token, move || {
+                run_dictionary_attack(worker_state, job)
+            })
+    {
+        registry.finish(
+            &task_id,
+            BitLockerDictionaryPhase::Failed,
+            None,
+            Some("BITLOCKER_DICTIONARY_TASK_START_FAILED".into()),
         );
-        tracing::warn!(error = %error, "BitLocker dictionary task failed to start");
-        return Err(CommandError::internal(
-            "BitLocker dictionary task failed to start",
-        ));
+        return Err(CommandError::from_service_error(error));
+    }
+    if registry.registered(&task_id) {
+        state.task_manager.cancel(&task_id);
     }
     Ok(queued)
 }
 
-fn reconcile_previous_attack(app_state: &AppState, key: &str) {
-    let Some(existing) = app_state.bitlocker_dictionary_attacks.get(key) else {
-        return;
-    };
-    match existing.phase.as_str() {
-        "cancelling" => app_state.bitlocker_dictionary_attacks.set(
-            key,
-            BitLockerDictionaryAttackDto {
-                phase: "cancelled".to_string(),
-                ..existing
-            },
-        ),
-        "queued" | "running" => set_failure(
-            app_state,
-            key,
-            existing.task_id,
-            "BITLOCKER_DICTIONARY_TASK_FAILED",
-        ),
-        _ => {}
+fn task_request(
+    state: &AppState,
+    request: &Request<'_>,
+) -> Result<(String, domain::structure::SourceRevisionRef), CommandError> {
+    let input = crate::commands::protobuf::decode::<wire::DictionaryTaskRequest>(request)?;
+    let revision = transport::bitlocker::source_revision(input.source_revision)?;
+    if revision.case_id != require_active_case(state)?.case_id || input.task_id.trim().is_empty() {
+        return Err(CommandError::invalid_input(
+            "dictionary task does not identify the active case",
+        ));
     }
+    Ok((input.task_id, revision))
 }
 
 #[tauri::command]
 pub fn get_bitlocker_dictionary_attack_status(
     state: State<'_, AppState>,
-    data_source_id: String,
-    partition_index: u32,
-) -> Result<Option<BitLockerDictionaryAttackDto>, CommandError> {
-    let active = require_active_case(state.inner())?;
-    let key = registry_key(&active.case_id, &data_source_id, partition_index);
-    let status = state.inner().bitlocker_dictionary_attacks.get(&key);
-    if let Some(mut current) = status {
-        if matches!(current.phase.as_str(), "queued" | "running" | "cancelling")
-            && !state.inner().task_manager.is_running(&current.task_id)
-        {
-            if current.phase == "cancelling" {
-                current.phase = "cancelled".to_string();
-            } else {
-                current.phase = "failed".to_string();
-                current.error = Some("BITLOCKER_DICTIONARY_TASK_FAILED".to_string());
-            }
-            state
-                .inner()
-                .bitlocker_dictionary_attacks
-                .set(key, current.clone());
+    request: Request<'_>,
+) -> Response {
+    let result = super::support::volume_request(&request).and_then(|target| {
+        if target.source_revision.case_id != require_active_case(state.inner())?.case_id {
+            return Err(CommandError::invalid_input(
+                "sourceRevision belongs to a different case",
+            ));
         }
-        return Ok(Some(current));
-    }
-    Ok(None)
+        Ok(state.bitlocker_dictionary_attacks.reconcile_volume(
+            &target.source_revision,
+            target.partition_index,
+            |task| state.task_manager.is_running(task),
+        ))
+    });
+    Response::new(transport::bitlocker::dictionary::optional_response(result))
 }
 
 #[tauri::command]
 pub fn cancel_bitlocker_dictionary_attack(
     state: State<'_, AppState>,
-    data_source_id: String,
-    partition_index: u32,
-) -> Result<bool, CommandError> {
-    let active = require_active_case(state.inner())?;
-    let task = task_id(&active.case_id, &data_source_id, partition_index);
-    let requested = state.inner().task_manager.cancel(&task);
-    if requested {
-        let key = registry_key(&active.case_id, &data_source_id, partition_index);
-        if let Some(previous) = state.inner().bitlocker_dictionary_attacks.get(&key) {
-            state.inner().bitlocker_dictionary_attacks.set(
-                key,
-                BitLockerDictionaryAttackDto {
-                    phase: "cancelling".to_string(),
-                    ..previous
-                },
-            );
+    request: Request<'_>,
+) -> Response {
+    let result = task_request(state.inner(), &request).map(|(task_id, revision)| {
+        if !state
+            .bitlocker_dictionary_attacks
+            .request_cancel(&task_id, &revision)
+        {
+            return false;
         }
-    }
-    Ok(requested)
-}
-
-fn registry_key(case_id: &str, data_source_id: &str, partition_index: u32) -> String {
-    crate::state::BitLockerDictionaryAttackRegistry::key(case_id, data_source_id, partition_index)
-}
-
-fn task_id(case_id: &str, data_source_id: &str, partition_index: u32) -> String {
-    format!("{TASK_PREFIX}:{case_id}:{data_source_id}:{partition_index}")
+        state.task_manager.cancel(&task_id);
+        true
+    });
+    Response::new(transport::bitlocker::dictionary::cancel_response(result))
 }

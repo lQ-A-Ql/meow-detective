@@ -1,19 +1,16 @@
 use std::path::Path;
 
-use domain::CaseId;
-use transport::dto::CaseSummaryDto;
-
 use crate::state::AppState;
 
 pub(super) async fn restore_enabled_bitlocker_volumes(
     state: &AppState,
     case_root: &Path,
-    case: &CaseSummaryDto,
+    case: &domain::CaseMeta,
     access: std::sync::Arc<tokio::sync::OwnedRwLockWriteGuard<()>>,
 ) {
     let state = state.clone();
     let case_root = case_root.to_path_buf();
-    let case_id = CaseId(case.id.clone());
+    let case_id = case.id.clone();
     let restore = tauri::async_runtime::spawn_blocking(move || {
         let _access = access;
         let connection = state
@@ -34,7 +31,7 @@ pub(super) async fn restore_enabled_bitlocker_volumes(
     });
     match restore.await {
         Ok(Ok(summary)) if summary.attempted > 0 => tracing::info!(
-            case_id = case.id,
+            case_id = case.id.0,
             attempted = summary.attempted,
             restored = summary.restored,
             failed = summary.failed,
@@ -43,10 +40,10 @@ pub(super) async fn restore_enabled_bitlocker_volumes(
         ),
         Ok(Ok(_)) => {}
         Ok(Err(error)) => {
-            tracing::warn!(case_id = case.id, %error, "BitLocker volume restoration could not start")
+            tracing::warn!(case_id = case.id.0, %error, "BitLocker volume restoration could not start")
         }
         Err(error) => {
-            tracing::warn!(case_id = case.id, %error, "BitLocker volume restoration worker failed")
+            tracing::warn!(case_id = case.id.0, %error, "BitLocker volume restoration worker failed")
         }
     }
 }

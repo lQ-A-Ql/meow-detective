@@ -65,6 +65,9 @@ describe('FileTreePanel', () => {
               sourcePath: 'E:/images/test.E01',
               importedAt: '2026-08-01T00:00:00Z',
               platform: 'windows',
+              warnings: [],
+              partitions: [],
+              linuxRootMounts: [],
             },
           ],
         })}

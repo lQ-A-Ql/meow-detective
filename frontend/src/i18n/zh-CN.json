@@ -1,4 +1,8 @@
 {
+  "resultPublication": {
+    "confirmed": "已确认结果",
+    "unconfirmed": "尚未确认"
+  },
   "taskProgress": {
     "work": {
       "timelineIdentity": "校验文件目录",

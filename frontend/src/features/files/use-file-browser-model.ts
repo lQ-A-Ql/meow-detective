@@ -48,7 +48,7 @@ export function useFileBrowserModel() {
   const setViewerTab = useUiStore((s) => s.setViewerTab);
   const [showHidden, setShowHiddenState] = useState(true);
 
-  const { selectedDirectoryId, selectedFileId, setSelectedTimelineId } = useFileSelection();
+  const { selectedDirectoryId, selectedFileId, selectTimeline } = useFileSelection();
 
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const browsableDataSources = useMemo(
@@ -124,17 +124,17 @@ export function useFileBrowserModel() {
     }
     const source = dataSources?.find((item) => item.id === node.dataSourceId);
     const partition = source?.partitions?.find((item) => item.index === partitionIndex);
-    return source && partition ? { dataSourceId: source.id, partition } : undefined;
+    return source && partition ? { sourceRevision: source.capture?.source, partition } : undefined;
   }, [dataSources, tree.activeDirectoryId, tree.treeNodes]);
 
   const activePartition = activePartitionContext?.partition;
 
   const bitLockerTarget = useMemo<BitLockerTarget | undefined>(() => {
-    if (!activePartitionContext || !isBitLockerPartition(activePartitionContext.partition)) {
+    if (!activePartitionContext?.sourceRevision || !isBitLockerPartition(activePartitionContext.partition)) {
       return undefined;
     }
     return {
-      dataSourceId: activePartitionContext.dataSourceId,
+      sourceRevision: activePartitionContext.sourceRevision,
       partitionIndex: activePartitionContext.partition.index,
     };
   }, [activePartitionContext]);
@@ -170,14 +170,14 @@ export function useFileBrowserModel() {
     (source) =>
       source.id ===
       (parseSourceScopedFileId(selectedFile?.id)?.sourceId ??
-        activePartitionContext?.dataSourceId ??
+        activePartitionContext?.sourceRevision?.sourceId ??
         tree.activeRootNode?.dataSourceId),
   );
   const evidenceDigest = useEvidenceDigestModel(currentCase?.id, selectedFile, digestSource, activePartition?.index);
 
   const onViewTimeline = () => {
     if (!selectedFile) return;
-    setSelectedTimelineId(selectedFile.id);
+    selectTimeline(selectedFile.evidenceRef);
     navigate('/timeline');
   };
 

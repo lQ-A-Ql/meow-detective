@@ -3,10 +3,10 @@ mod native;
 mod source;
 
 use chrono::{DateTime, Utc};
+use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
 use domain::DataSourceId;
 use rusqlite::Connection;
 use std::{collections::BTreeMap, path::Path};
-use transport::dto::{TimelineFacetCountDto, TimelineFacetsDto};
 
 use super::TimelineServiceError;
 use source_kernel::source_db;
@@ -19,7 +19,7 @@ pub fn get_timeline_facets_for_case(
     time_end: Option<&str>,
     event_type: Option<&str>,
     bucket_count: u32,
-) -> Result<TimelineFacetsDto, TimelineServiceError> {
+) -> Result<TimelineFacets, TimelineServiceError> {
     let time_start = parse_boundary("timeStart", time_start)?;
     let time_end = parse_boundary("timeEnd", time_end)?;
     if let (Some(start), Some(end)) = (time_start, time_end) {
@@ -83,8 +83,8 @@ fn format_epoch(epoch: i64) -> Result<String, TimelineServiceError> {
         })
 }
 
-fn empty_facets(event_types: BTreeMap<String, u64>) -> TimelineFacetsDto {
-    TimelineFacetsDto {
+fn empty_facets(event_types: BTreeMap<String, u64>) -> TimelineFacets {
+    TimelineFacets {
         total_events: 0,
         start_ts: None,
         end_ts: None,
@@ -94,9 +94,9 @@ fn empty_facets(event_types: BTreeMap<String, u64>) -> TimelineFacetsDto {
     }
 }
 
-fn facet_counts(event_types: BTreeMap<String, u64>) -> Vec<TimelineFacetCountDto> {
+fn facet_counts(event_types: BTreeMap<String, u64>) -> Vec<TimelineFacetCount> {
     event_types
         .into_iter()
-        .map(|(value, count)| TimelineFacetCountDto { value, count })
+        .map(|(value, count)| TimelineFacetCount { value, count })
         .collect()
 }

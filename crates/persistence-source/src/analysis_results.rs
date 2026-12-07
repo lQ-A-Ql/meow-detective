@@ -1,6 +1,8 @@
 mod pages;
+mod read_work;
 mod source;
 mod storage;
+pub use read_work::{analysis_result_read_work, AnalysisResultReadWork};
 
 pub use pages::{ReadOnlySourcePageStorage, SourcePageStorage};
 

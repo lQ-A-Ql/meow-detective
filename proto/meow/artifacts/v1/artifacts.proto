@@ -4,6 +4,8 @@ package meow.artifacts.v1;
 
 import "meow/common/v1/attributes.proto";
 import "meow/common/v1/error.proto";
+import "meow/common/v1/result.proto";
+import "meow/evidence/v1/reference.proto";
 
 message ArtifactRow {
   string id = 1;
@@ -17,6 +19,9 @@ message ArtifactRow {
   optional string source_attribution = 9;
   string created_at = 10;
   map<string, meow.common.v1.AttributeValue> attrs = 11;
+  meow.evidence.v1.EvidenceRef evidence_ref = 12;
+  meow.common.v1.ResultOrigin origin = 13;
+  meow.evidence.v1.EvidenceRef source_ref = 14;
 }
 
 message FamilyCount {
@@ -38,20 +43,27 @@ message ArtifactPage {
   optional string next_cursor = 3;
 }
 
-message GetArtifactFamiliesRequest {}
+message GetArtifactFamiliesRequest {
+  string case_id = 1;
+}
 
 message GetArtifactRowsRequest {
   optional string family = 1;
   uint64 offset = 2;
   optional uint32 limit = 3;
   optional string cursor = 4;
+  string case_id = 5;
 }
 
 message GetArtifactByIdRequest {
-  string artifact_id = 1;
+  reserved 1;
+  reserved "artifact_id";
+  meow.evidence.v1.EvidenceRef artifact_ref = 2;
 }
 
-message GetArtifactFamilyCountsRequest {}
+message GetArtifactFamilyCountsRequest {
+  string case_id = 1;
+}
 
 message GetArtifactFamiliesResponse {
   oneof result {

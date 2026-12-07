@@ -81,6 +81,7 @@ pub(super) fn read(
             &key(RECORD_KIND, receipt_id)?,
         )?
         .ok_or(AnalysisResultError::EnvelopeMismatch)?;
+    super::read_work::record_payload(result.payload.len());
     let manifest = store
         .read_envelope(
             &snapshot,

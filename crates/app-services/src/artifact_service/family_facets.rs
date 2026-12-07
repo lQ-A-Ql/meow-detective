@@ -1,9 +1,8 @@
 use std::{collections::BTreeMap, path::Path};
 
-use domain::{CaseId, DataSourceId, DataSourcePlatform};
+use domain::{artifact_query::FamilyCount, CaseId, DataSourceId, DataSourcePlatform};
 use persistence_source::runtime::StorageRuntimeError;
 use rusqlite::Connection;
-use transport::dto::FamilyCountDto;
 
 use source_kernel::source_db;
 
@@ -34,7 +33,7 @@ pub fn get_artifact_family_counts_for_case(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
-) -> Result<Vec<FamilyCountDto>, ArtifactServiceError> {
+) -> Result<Vec<FamilyCount>, ArtifactServiceError> {
     let mut counts = BTreeMap::<String, u64>::new();
     for source_count in
         get_source_attributed_artifact_family_counts_for_case(case_conn, case_root, case_id)?
@@ -46,7 +45,7 @@ pub fn get_artifact_family_counts_for_case(
     }
     Ok(counts
         .into_iter()
-        .map(|(family, count)| FamilyCountDto { family, count })
+        .map(|(family, count)| FamilyCount { family, count })
         .collect())
 }
 

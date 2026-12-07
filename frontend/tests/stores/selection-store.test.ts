@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useSelectionStore } from '@/stores/selection-store';
+import { artifactReference, timelineReference } from '../lib/result-reference-fixtures';
 
 describe('selection-store', () => {
   beforeEach(() => {
@@ -10,6 +11,8 @@ describe('selection-store', () => {
       selectedTimelineId: undefined,
       selectedArtifactFamily: 'LNK',
       selectedArtifactId: undefined,
+      selectedArtifactReference: undefined,
+      selectedTimelineReference: undefined,
     });
   });
 
@@ -42,14 +45,16 @@ describe('selection-store', () => {
 
     store.setSelectedDirectoryId('dir-1');
     store.setSelectedSearchHitId('hit-1');
-    store.setSelectedTimelineId('event-1');
-    store.setSelectedArtifactId('artifact-1');
+    store.selectTimeline(timelineReference());
+    store.selectArtifact(artifactReference());
 
     expect(useSelectionStore.getState()).toMatchObject({
       selectedDirectoryId: 'dir-1',
       selectedSearchHitId: 'hit-1',
-      selectedTimelineId: 'event-1',
-      selectedArtifactId: 'artifact-1',
+      selectedTimelineId: 'ds:source:event-1',
+      selectedArtifactId: 'ds:source:artifact-1',
+      selectedTimelineReference: timelineReference(),
+      selectedArtifactReference: artifactReference(),
     });
   });
 
@@ -58,14 +63,14 @@ describe('selection-store', () => {
     store.setSelectedDirectoryId('dir-1');
     store.setSelectedFileId('file-1');
     store.setSelectedSearchHitId('hit-1');
-    store.setSelectedTimelineId('event-1');
-    store.setSelectedArtifactId('artifact-1');
+    store.selectTimeline(timelineReference());
+    store.selectArtifact(artifactReference());
 
     store.setSelectedDirectoryId(undefined);
     store.setSelectedFileId(undefined);
     store.setSelectedSearchHitId(undefined);
-    store.setSelectedTimelineId(undefined);
-    store.setSelectedArtifactId(undefined);
+    store.selectTimeline(undefined);
+    store.selectArtifact(undefined);
 
     expect(useSelectionStore.getState()).toMatchObject({
       selectedDirectoryId: undefined,
@@ -73,6 +78,8 @@ describe('selection-store', () => {
       selectedSearchHitId: undefined,
       selectedTimelineId: undefined,
       selectedArtifactId: undefined,
+      selectedArtifactReference: undefined,
+      selectedTimelineReference: undefined,
     });
   });
 });

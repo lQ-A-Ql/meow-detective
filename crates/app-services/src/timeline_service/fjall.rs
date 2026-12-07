@@ -1,17 +1,21 @@
-use super::{export::timeline_event_to_source_dto, gate, TimelineQuery, TimelineServiceError};
+use super::{export::timeline_event_to_source_row, gate, TimelineQuery, TimelineServiceError};
+use crate::artifact_service::result_identity::{generation_digest, ResultReadIdentity};
 use chrono::{DateTime, Utc};
-use domain::{CaseId, DataSourceId, TimelineEvent, TimelineEventId};
+use domain::evidence_lineage::EvidenceRef;
+use domain::timeline::query::TimelineRow;
+use domain::{CaseId, DataSourceId, TimelineEventId};
 use persistence_source::fjall::{ScanDirection, SourceReadSnapshot, TimelineRecord};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use source_kernel::source_db;
 use source_kernel::storage_runtime::ReadOnlySourceStorageHandle;
-use transport::{
-    dto::TimelineEventDto,
-    paging::{decode_opaque_cursor, encode_opaque_cursor, PageResponse},
-};
+use transport::paging::{decode_opaque_cursor, encode_opaque_cursor, PageResponse};
+mod context;
+mod identity;
+pub(crate) use context::timeline_record_to_domain;
+use context::{context_from_query, matches_context, parse_time_bound};
 
-const CURSOR_VERSION: u8 = 4;
+const CURSOR_VERSION: u8 = 5;
 const CURSOR_KIND: &str = "timeline-fjall";
 const FETCH_LIMIT: usize = 1;
 
@@ -43,6 +47,7 @@ struct FjallCursor {
     context: FjallContext,
     total: u64,
     sources: Vec<FjallSourceCursor>,
+    generation_digest: String,
 }
 
 struct FjallSourcePage {
@@ -55,6 +60,7 @@ struct FjallSourcePage {
     /// scan, and this key only advances the position once the head is taken.
     head_after: Option<Vec<u8>>,
     exhausted: bool,
+    identity: ResultReadIdentity,
 }
 
 pub(super) fn query(
@@ -62,7 +68,7 @@ pub(super) fn query(
     case_root: &std::path::Path,
     case_id: &CaseId,
     query: TimelineQuery<'_>,
-) -> Result<PageResponse<TimelineEventDto>, TimelineServiceError> {
+) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
     let ready = source_db::ready_data_sources(case_conn, case_id)?;
     if ready.is_empty() {
         return Ok(PageResponse {
@@ -84,14 +90,18 @@ pub(super) fn query(
     }
     sources.sort_by(|left, right| left.0 .0.cmp(&right.0 .0));
     let context = context_from_query(query)?;
-    let (state, pages) = match query.cursor {
-        Some(cursor) => resume_cursor(case_id, &context, cursor, sources)?,
-        None => capture_cursor(case_id, &context, sources)?,
+    let (mut state, mut pages) = match query.cursor {
+        Some(cursor) => resume_cursor(case_conn, case_id, &context, cursor, sources)?,
+        None => capture_cursor(case_conn, case_id, &context, sources)?,
     };
-    paginate(state, pages, query.offset, query.limit)
+    identity::validate_pages(case_conn, case_root, &pages)?;
+    let result = paginate(&mut state, &mut pages, query.offset, query.limit)?;
+    identity::validate_pages(case_conn, case_root, &pages)?;
+    Ok(result)
 }
 
 fn capture_cursor(
+    case_conn: &Connection,
     case_id: &CaseId,
     context: &FjallContext,
     sources: Vec<(DataSourceId, ReadOnlySourceStorageHandle)>,
@@ -101,6 +111,14 @@ fn capture_cursor(
     for (source_id, source) in sources {
         let snapshot = source.snapshot();
         let revision = source.timeline_cursor_revision(&snapshot)?;
+        let identity = ResultReadIdentity::capture(
+            case_conn,
+            case_id,
+            &source_id,
+            source.clone(),
+            revision,
+            "timeline",
+        )?;
         let count = count_source(&source, &snapshot, &source_id.0, context)?;
         let snapshot_upper_bound = source_upper_bound(&source, &snapshot, &source_id.0, context)?;
         total = total.saturating_add(count);
@@ -111,6 +129,7 @@ fn capture_cursor(
             revision,
             count,
             snapshot_upper_bound,
+            identity,
         ));
     }
     let state = FjallCursor {
@@ -120,11 +139,13 @@ fn capture_cursor(
         context: context.clone(),
         total,
         sources: pages.iter().map(|page| page.state.clone()).collect(),
+        generation_digest: generation_digest(pages.iter().map(|page| &page.identity))?,
     };
     Ok((state, pages))
 }
 
 fn resume_cursor(
+    case_conn: &Connection,
     case_id: &CaseId,
     context: &FjallContext,
     encoded: &str,
@@ -170,37 +191,58 @@ fn resume_cursor(
                 source_id.0
             )));
         }
-        let page = FjallSourcePage::from_state(source, snapshot, source_state.clone());
+        let identity = ResultReadIdentity::capture(
+            case_conn,
+            case_id,
+            &source_id,
+            source.clone(),
+            revision,
+            "timeline",
+        )?;
+        let page = FjallSourcePage::from_state(source, snapshot, source_state.clone(), identity);
         pages.push(page);
+    }
+    if generation_digest(pages.iter().map(|page| &page.identity))? != state.generation_digest {
+        return Err(invalid_cursor("timeline source generation changed"));
     }
     Ok((state, pages))
 }
 
 fn paginate(
-    mut state: FjallCursor,
-    mut pages: Vec<FjallSourcePage>,
+    state: &mut FjallCursor,
+    pages: &mut [FjallSourcePage],
     offset: u64,
     limit: u32,
-) -> Result<PageResponse<TimelineEventDto>, TimelineServiceError> {
+) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
     for _ in 0..offset {
-        if take_next(&mut pages, &state.context)?.is_none() {
+        if take_next(pages, &state.context)?.is_none() {
             break;
         }
     }
     let mut items = Vec::with_capacity(limit as usize);
     while items.len() < limit as usize {
-        let Some((source_index, record)) = take_next(&mut pages, &state.context)? else {
+        let Some((source_index, record)) = take_next(pages, &state.context)? else {
             break;
         };
-        items.push(timeline_event_to_source_dto(
+        let local_id = record.id.clone();
+        let source_object = record.source_object_id.clone();
+        let mut row = timeline_event_to_source_row(
             timeline_record_to_domain(record),
             &DataSourceId(pages[source_index].state.source_id.clone()),
-        ));
+        );
+        let identity = &pages[source_index].identity;
+        row.evidence_ref = Some(
+            EvidenceRef::timeline(identity.generation.clone(), TimelineEventId(local_id))
+                .map_err(|error| TimelineServiceError::Other(error.to_string()))?,
+        );
+        row.origin = Some(identity.origin.clone());
+        row.source_ref = identity.source_reference(&source_object)?;
+        items.push(row);
     }
-    let has_more = has_more(&mut pages, &state.context)?;
+    let has_more = has_more(pages, &state.context)?;
     state.sources = pages.iter().map(|page| page.state.clone()).collect();
     let next_cursor = has_more
-        .then(|| encode_opaque_cursor(&state))
+        .then(|| encode_opaque_cursor(&*state))
         .transpose()
         .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
     Ok(PageResponse {
@@ -265,6 +307,7 @@ impl FjallSourcePage {
         revision: u64,
         count: u64,
         snapshot_upper_bound: Option<DateTime<Utc>>,
+        identity: ResultReadIdentity,
     ) -> Self {
         Self {
             state: FjallSourceCursor {
@@ -280,6 +323,7 @@ impl FjallSourcePage {
             head: None,
             head_after: None,
             exhausted: count == 0,
+            identity,
         }
     }
 
@@ -287,6 +331,7 @@ impl FjallSourcePage {
         source: ReadOnlySourceStorageHandle,
         snapshot: SourceReadSnapshot,
         state: FjallSourceCursor,
+        identity: ResultReadIdentity,
     ) -> Self {
         Self {
             exhausted: state.consumed >= state.count,
@@ -295,6 +340,7 @@ impl FjallSourcePage {
             snapshot,
             head: None,
             head_after: None,
+            identity,
         }
     }
 
@@ -394,53 +440,6 @@ fn source_upper_bound(
         source.timeline_list_by_time(snapshot, source_id, None, ScanDirection::Forward, 1)?
     };
     Ok(page.records.first().map(|record| record.timestamp))
-}
-
-fn matches_context(
-    record: &TimelineRecord,
-    context: &FjallContext,
-) -> Result<bool, TimelineServiceError> {
-    let start = parse_time_bound(context.time_start.as_deref())?;
-    let end = parse_time_bound(context.time_end.as_deref())?;
-    Ok(start.is_none_or(|value| record.timestamp >= value)
-        && end.is_none_or(|value| record.timestamp <= value))
-}
-
-fn parse_time_bound(value: Option<&str>) -> Result<Option<DateTime<Utc>>, TimelineServiceError> {
-    value
-        .map(|value| {
-            DateTime::parse_from_rfc3339(value)
-                .map(|value| value.with_timezone(&Utc))
-                .map_err(|error| TimelineServiceError::InvalidInput(error.to_string()))
-        })
-        .transpose()
-}
-
-fn context_from_query(query: TimelineQuery<'_>) -> Result<FjallContext, TimelineServiceError> {
-    let context = FjallContext {
-        time_start: query.time_start.map(str::to_owned),
-        time_end: query.time_end.map(str::to_owned),
-        event_type: query.event_type.map(str::to_owned),
-    };
-    parse_time_bound(context.time_start.as_deref())?;
-    parse_time_bound(context.time_end.as_deref())?;
-    Ok(context)
-}
-
-pub(crate) fn timeline_record_to_domain(record: TimelineRecord) -> TimelineEvent {
-    TimelineEvent {
-        id: TimelineEventId(record.id),
-        source_object_id: record.source_object_id,
-        event_type: record.event_type,
-        timestamp: record.timestamp,
-        title: record.title,
-        description: record.description,
-        parser_id: record.parser_id,
-        parser_version: record.parser_version,
-        confidence: record.confidence,
-        source_attribution: record.source_attribution,
-        attrs: record.attrs,
-    }
 }
 
 fn invalid_cursor(reason: impl AsRef<str>) -> TimelineServiceError {

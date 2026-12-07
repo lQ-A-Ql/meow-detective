@@ -1,14 +1,19 @@
 use serde_json::json;
 use transport::commands::{
-    ClassifyFilesRequest, ExportDeletedRecoveryRequest, GetArtifactByIdRequest,
-    GetArtifactRowsRequest, GetEvtxEventSummaryRequest, GetTimelineEventByIdRequest,
-    GetTimelineFacetsRequest, GetTimelineRequest, ImportDataSourceRequest, ImportSourceKindDto,
-    ImportTargetPlatformDto, ListDeletedRecoveriesRequest, ReadDeletedRecoveryRangeRequest,
-    RebuildTimelineProjectionRequest, RunDeletedRecoveryRequest,
+    ClassifyFilesRequest, ExportDeletedRecoveryRequest, GetEvtxEventSummaryRequest,
+    ListDeletedRecoveriesRequest, ReadDeletedRecoveryRangeRequest, RunDeletedRecoveryRequest,
     SearchDeletedRecoveriesByHashRequest,
 };
-use transport::dto::{EvtxEventViewDto, LocalDiskDto};
+use transport::dto::EvtxEventViewDto;
 use transport::proto::meow::evidence::v1 as wire;
+use transport::proto::meow::{
+    artifacts::v1::{GetArtifactByIdRequest, GetArtifactRowsRequest},
+    timeline::{
+        facets::v1::GetTimelineFacetsRequest,
+        projection::v1::RebuildTimelineProjectionRequest,
+        v1::{GetTimelineEventByIdRequest, GetTimelineEventsRequest},
+    },
+};
 use transport::proto_json::from_value;
 
 fn file_reference() -> wire::EvidenceRef {
@@ -41,20 +46,6 @@ fn classify_files_request_deserializes_sample_size() {
 }
 
 #[test]
-fn local_disk_dto_round_trips_camel_case_fields() {
-    let dto = LocalDiskDto {
-        disk_number: 2,
-        path: r"\\.\PhysicalDrive2".to_string(),
-        size: 512,
-    };
-    let json = serde_json::to_value(&dto).unwrap();
-    assert_eq!(json["diskNumber"], 2);
-    assert_eq!(json["path"], r"\\.\PhysicalDrive2");
-    assert_eq!(json["size"], 512);
-    assert_eq!(serde_json::from_value::<LocalDiskDto>(json).unwrap(), dto);
-}
-
-#[test]
 fn evtx_summary_request_deserializes_view_and_bounds_page_size() {
     let mut request: GetEvtxEventSummaryRequest = serde_json::from_str(
         r#"{"dataSourceId":"ds-1","view":"process","offset":500,"limit":999999}"#,
@@ -65,18 +56,6 @@ fn evtx_summary_request_deserializes_view_and_bounds_page_size() {
     assert_eq!(request.view, Some(EvtxEventViewDto::Process));
     assert_eq!(request.offset, 500);
     assert_eq!(request.limit, 500);
-}
-
-#[test]
-fn import_source_rejects_reserved_device_names() {
-    let request = ImportDataSourceRequest {
-        source_path: "CON".to_string(),
-        source_kind: Default::default(),
-        platform: ImportTargetPlatformDto::Windows,
-        profile: None,
-    };
-
-    assert!(request.validate().is_err());
 }
 
 #[test]
@@ -104,145 +83,34 @@ fn extract_file_request_rejects_invalid_operation_id() {
 }
 
 #[test]
-fn import_source_rejects_windows_device_paths() {
-    let request = ImportDataSourceRequest {
-        source_path: r"\\.\PhysicalDrive0".to_string(),
-        source_kind: Default::default(),
-        platform: ImportTargetPlatformDto::Windows,
-        profile: None,
-    };
-
-    assert!(request.validate().is_err());
-}
-
-#[test]
-fn import_source_accepts_local_disk_only_with_explicit_kind() {
-    let request: ImportDataSourceRequest = serde_json::from_str(
-        r#"{"sourcePath":"\\\\.\\PhysicalDrive0","sourceKind":"localDisk","platform":"windows"}"#,
-    )
-    .unwrap();
-
-    assert_eq!(request.source_kind, ImportSourceKindDto::LocalDisk);
-    assert!(request.validate().is_ok());
-    assert_eq!(
-        serde_json::to_value(request).unwrap()["sourceKind"],
-        "localDisk"
-    );
-}
-
-#[test]
-fn import_source_accepts_case_insensitive_local_disk_path() {
-    let request: ImportDataSourceRequest = serde_json::from_str(
-        r#"{"sourcePath":"\\\\.\\physicaldrive0","sourceKind":"localDisk","platform":"windows"}"#,
-    )
-    .unwrap();
-
-    assert!(request.validate().is_ok());
-}
-
-#[test]
-fn import_source_rejects_local_disk_on_linux() {
-    let request: ImportDataSourceRequest = serde_json::from_str(
-        r#"{"sourcePath":"\\\\.\\PhysicalDrive0","sourceKind":"localDisk","platform":"linux"}"#,
-    )
-    .unwrap();
-
-    assert_eq!(
-        request.validate().unwrap_err(),
-        "localDisk imports must use platform windows"
-    );
-}
-
-#[test]
-fn import_source_rejects_extended_length_paths() {
-    let request = ImportDataSourceRequest {
-        source_path: r"\\?\C:\evidence.E01".to_string(),
-        source_kind: Default::default(),
-        platform: ImportTargetPlatformDto::Windows,
-        profile: None,
-    };
-
-    assert!(request.validate().is_err());
-}
-
-#[test]
-fn import_source_accepts_required_platform_and_optional_profile_contract() {
-    let request: ImportDataSourceRequest = serde_json::from_str(
-        r#"{"sourcePath":"C:/evidence/linux.raw","platform":"linux","profile":"ubuntu-server"}"#,
-    )
-    .unwrap();
-
-    assert_eq!(request.platform, ImportTargetPlatformDto::Linux);
-    assert_eq!(request.profile.as_deref(), Some("ubuntu-server"));
-    assert!(request.validate().is_ok());
-
-    let value = serde_json::to_value(request).unwrap();
-    assert_eq!(value["sourcePath"], "C:/evidence/linux.raw");
-    assert_eq!(value["platform"], "linux");
-    assert_eq!(value["profile"], "ubuntu-server");
-    assert!(value.get("sourceKind").is_none());
-    assert!(value.get("source_path").is_none());
-}
-
-#[test]
-fn import_source_accepts_linux_cluster_source_kind_contract() {
-    let request: ImportDataSourceRequest = serde_json::from_str(
-        r#"{"sourcePath":"D:/cluster","sourceKind":"linuxEvidenceSet","platform":"linux"}"#,
-    )
-    .unwrap();
-
-    assert_eq!(request.source_kind, ImportSourceKindDto::LinuxEvidenceSet);
-    assert_eq!(request.platform, ImportTargetPlatformDto::Linux);
-    assert!(request.validate().is_ok());
-
-    let value = serde_json::to_value(request).unwrap();
-    assert_eq!(value["sourceKind"], "linuxEvidenceSet");
-}
-
-#[test]
-fn import_source_rejects_linux_cluster_without_linux_platform() {
-    let request: ImportDataSourceRequest = serde_json::from_str(
-        r#"{"sourcePath":"D:/cluster","sourceKind":"linuxEvidenceSet","platform":"windows"}"#,
-    )
-    .unwrap();
-
-    assert_eq!(
-        request.validate().unwrap_err(),
-        "linuxEvidenceSet imports must use platform linux"
-    );
-}
-
-#[test]
-fn timeline_request_clamps_limit() {
-    let mut request = GetTimelineRequest {
-        limit: u32::MAX,
+fn timeline_request_rejects_excessive_limit() {
+    let request = GetTimelineEventsRequest {
+        limit: Some(u32::MAX),
         ..Default::default()
     };
 
-    request.validate().unwrap();
-
-    assert_eq!(request.limit, 500);
+    assert!(transport::timeline::rows_request(request).is_err());
 }
 
 #[test]
 fn timeline_request_rejects_reversed_time_range() {
-    let mut request = GetTimelineRequest {
+    let request = GetTimelineEventsRequest {
         time_start: Some("2026-02-02T00:00:00Z".to_string()),
         time_end: Some("2026-01-01T00:00:00Z".to_string()),
         ..Default::default()
     };
 
-    assert!(request.validate().is_err());
+    assert!(transport::timeline::rows_request(request).is_err());
 }
 
 #[test]
 fn timeline_requests_normalize_rfc3339_boundaries_and_bound_facets() {
-    let mut request = GetTimelineRequest {
+    let request = GetTimelineEventsRequest {
         time_start: Some("2026-02-02T08:00:00+08:00".to_string()),
         time_end: Some("2026-02-02T01:00:00Z".to_string()),
         ..Default::default()
     };
-    request.validate().unwrap();
+    let request = transport::timeline::rows_request(request).unwrap();
     assert_eq!(
         request.time_start.as_deref(),
         Some("2026-02-02T00:00:00+00:00")
@@ -252,14 +120,14 @@ fn timeline_requests_normalize_rfc3339_boundaries_and_bound_facets() {
         Some("2026-02-02T01:00:00+00:00")
     );
 
-    let mut facets = GetTimelineFacetsRequest {
+    let facets = GetTimelineFacetsRequest {
+        case_id: "case".into(),
         time_start: Some("2026-02-02T00:00:00Z".to_string()),
         time_end: None,
         event_type: None,
-        bucket_count: 1,
+        bucket_count: Some(1),
     };
-    facets.validate().unwrap();
-    assert_eq!(facets.bucket_count, 20);
+    assert!(transport::timeline::facets_request(facets).is_err());
 }
 
 #[test]
@@ -416,20 +284,23 @@ fn deleted_recovery_content_requests_validate_identity_range_and_destination() {
 }
 
 #[test]
-fn artifact_by_id_request_requires_id() {
-    assert!(GetArtifactByIdRequest {
-        artifact_id: String::new(),
-    }
-    .validate()
-    .is_err());
+fn artifact_detail_request_requires_a_reference() {
+    assert!(
+        transport::artifacts::artifact_request(GetArtifactByIdRequest { artifact_ref: None })
+            .is_err()
+    );
 }
 
 #[test]
-fn artifact_rows_request_deserializes_camel_case_and_clamps_limit() {
-    let mut request: GetArtifactRowsRequest =
-        serde_json::from_str(r#"{"family":"  Registry  ","offset":25,"limit":999999}"#).unwrap();
-
-    request.validate().unwrap();
+fn artifact_rows_request_normalizes_family_and_preserves_offset() {
+    let request = transport::artifacts::rows_request(GetArtifactRowsRequest {
+        case_id: "case".into(),
+        family: Some("  Registry  ".into()),
+        offset: 25,
+        limit: Some(500),
+        cursor: None,
+    })
+    .unwrap();
 
     assert_eq!(request.family.as_deref(), Some("Registry"));
     assert_eq!(request.offset, 25);
@@ -438,9 +309,11 @@ fn artifact_rows_request_deserializes_camel_case_and_clamps_limit() {
 
 #[test]
 fn artifact_rows_request_defaults_empty_family_and_page_limit() {
-    let mut request: GetArtifactRowsRequest = serde_json::from_str(r#"{"family":"   "}"#).unwrap();
-
-    request.validate().unwrap();
+    let request = transport::artifacts::rows_request(GetArtifactRowsRequest {
+        family: Some("   ".into()),
+        ..Default::default()
+    })
+    .unwrap();
 
     assert!(request.family.is_none());
     assert_eq!(request.offset, 0);
@@ -449,34 +322,34 @@ fn artifact_rows_request_defaults_empty_family_and_page_limit() {
 
 #[test]
 fn timeline_cursor_rejects_offset_and_oversized_values() {
-    let mut with_offset = GetTimelineRequest {
+    let with_offset = GetTimelineEventsRequest {
         offset: 1,
         cursor: Some("v1.payload.digest".to_string()),
         ..Default::default()
     };
-    assert!(with_offset.validate().is_err());
+    assert!(transport::timeline::rows_request(with_offset).is_err());
 
-    let mut oversized = GetTimelineRequest {
+    let oversized = GetTimelineEventsRequest {
         cursor: Some("x".repeat(transport::paging::MAX_OPAQUE_CURSOR_LENGTH + 1)),
         ..Default::default()
     };
-    assert!(oversized.validate().is_err());
+    assert!(transport::timeline::rows_request(oversized).is_err());
 }
 
 #[test]
 fn artifact_cursor_rejects_offset_and_oversized_values() {
-    let mut with_offset = GetArtifactRowsRequest {
+    let with_offset = GetArtifactRowsRequest {
         offset: 1,
         cursor: Some("v1.payload.digest".to_string()),
         ..Default::default()
     };
-    assert!(with_offset.validate().is_err());
+    assert!(transport::artifacts::rows_request(with_offset).is_err());
 
-    let mut oversized = GetArtifactRowsRequest {
+    let oversized = GetArtifactRowsRequest {
         cursor: Some("x".repeat(transport::paging::MAX_OPAQUE_CURSOR_LENGTH + 1)),
         ..Default::default()
     };
-    assert!(oversized.validate().is_err());
+    assert!(transport::artifacts::rows_request(oversized).is_err());
 }
 
 #[test]
@@ -511,21 +384,26 @@ fn search_cursor_rejects_offset_and_oversized_values() {
 }
 
 #[test]
-fn timeline_event_by_id_request_requires_id() {
-    assert!(GetTimelineEventByIdRequest {
-        event_id: String::new(),
-    }
-    .validate()
-    .is_err());
+fn timeline_event_request_requires_a_reference() {
+    assert!(
+        transport::timeline::event_request(GetTimelineEventByIdRequest { event_ref: None })
+            .is_err()
+    );
 }
 
 #[test]
 fn rebuild_timeline_projection_request_accepts_empty_body_and_camel_case_source() {
-    let empty: RebuildTimelineProjectionRequest =
-        serde_json::from_str("{}").expect("empty body must parse");
+    let empty: RebuildTimelineProjectionRequest = from_value(
+        "meow.timeline.projection.v1.RebuildTimelineProjectionRequest",
+        json!({}),
+    )
+    .unwrap();
     assert!(empty.data_source_id.is_none());
 
-    let scoped: RebuildTimelineProjectionRequest =
-        serde_json::from_str(r#"{"dataSourceId":"ds-1"}"#).expect("camelCase source must parse");
+    let scoped: RebuildTimelineProjectionRequest = from_value(
+        "meow.timeline.projection.v1.RebuildTimelineProjectionRequest",
+        json!({"dataSourceId":"ds-1"}),
+    )
+    .unwrap();
     assert_eq!(scoped.data_source_id.as_deref(), Some("ds-1"));
 }

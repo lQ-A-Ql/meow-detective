@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react';
+import { selectedResultPublication } from '@/lib/result-publication';
+import { sameEvidenceReference } from '@/lib/evidence-reference';
 import {
   useArtifactById,
   useArtifactFamilies,
@@ -19,9 +21,9 @@ export function useArtifactsWorkspaceModel() {
     openArtifactSource,
     openArtifactTimeline,
     selectedArtifactFamily,
-    selectedArtifactId,
     setSelectedArtifactFamily,
-    setSelectedArtifactId,
+    selectedArtifactReference,
+    selectArtifact,
   } = useArtifactsSelectionModel();
   const artifactFamilies = useArtifactFamilies();
   const artifactFamilyCounts = useArtifactFamilyCounts();
@@ -31,7 +33,7 @@ export function useArtifactsWorkspaceModel() {
     [artifactRowsQuery.data],
   );
   const totalRows = artifactRowsQuery.data?.pages[0]?.total ?? 0;
-  const selectedArtifactQuery = useArtifactById(selectedArtifactId);
+  const selectedArtifactQuery = useArtifactById(selectedArtifactReference);
   const { data: dataSources } = useDataSources();
 
   useEffect(() => {
@@ -42,13 +44,18 @@ export function useArtifactsWorkspaceModel() {
   }, [selectedArtifactFamily, selectedArtifactQuery.data, setSelectedArtifactFamily]);
 
   const tableRows = useMemo(() => {
-    if (!selectedArtifactQuery.data || rows.some((row) => row.id === selectedArtifactQuery.data?.id)) {
+    if (
+      !selectedArtifactQuery.data ||
+      rows.some((row) => sameEvidenceReference(row.evidenceRef, selectedArtifactQuery.data!.evidenceRef))
+    ) {
       return rows;
     }
     return [selectedArtifactQuery.data, ...rows];
   }, [rows, selectedArtifactQuery.data]);
-  const selectedArtifact =
-    selectedArtifactQuery.data ?? tableRows.find((row) => row?.id === selectedArtifactId) ?? tableRows[0];
+  const selectedArtifact = selectedArtifactReference
+    ? (selectedArtifactQuery.data ??
+      tableRows.find((row) => sameEvidenceReference(row.evidenceRef, selectedArtifactReference)))
+    : tableRows[0];
   const { data: capabilityMatrix } = useCapabilityMatrix();
   const capabilityRetry = useRetrySourceCapability();
   const artifactsCapabilities = useMemo(
@@ -87,8 +94,8 @@ export function useArtifactsWorkspaceModel() {
     }));
   }, [artifactFamilies.data, artifactFamilyCounts.data, tableRows.length]);
   const onArtifactRowClick = useCallback(
-    (artifact: ArtifactRow) => setSelectedArtifactId(artifact.id),
-    [setSelectedArtifactId],
+    (artifact: ArtifactRow) => selectArtifact(artifact.evidenceRef),
+    [selectArtifact],
   );
   const loadNextPage = useCallback(() => {
     void artifactRowsQuery.fetchNextPage();
@@ -111,6 +118,7 @@ export function useArtifactsWorkspaceModel() {
     openArtifactTimeline,
     retry,
     selectedArtifact,
+    selectedResultPublication: selectedResultPublication(selectedArtifact?.origin),
     selectedArtifactFamily,
     selectArtifactFamily: setSelectedArtifactFamily,
     tableRows,

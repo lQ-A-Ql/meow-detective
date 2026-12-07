@@ -1,5 +1,4 @@
 pub(super) const MAX_PAGE_LIMIT: u32 = 500;
-pub(super) const DEFAULT_PAGE_LIMIT: u32 = 100;
 
 pub(super) fn validate_required_data_source_id(data_source_id: &str) -> Result<(), String> {
     if data_source_id.trim().is_empty() {
@@ -8,7 +7,7 @@ pub(super) fn validate_required_data_source_id(data_source_id: &str) -> Result<(
     Ok(())
 }
 
-pub(super) fn validate_import_source_path(path: &str) -> Result<(), String> {
+pub(crate) fn validate_import_source_path(path: &str) -> Result<(), String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
         return Err("sourcePath is required".to_string());
@@ -48,7 +47,7 @@ pub(super) fn validate_import_source_path(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn validate_local_disk_source_path(path: &str) -> Result<(), String> {
+pub(crate) fn validate_local_disk_source_path(path: &str) -> Result<(), String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
         return Err("sourcePath is required".to_string());

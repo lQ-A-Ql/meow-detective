@@ -17,6 +17,10 @@ fn active_case_snapshot_and_pool_connection_stay_in_sync() {
     state.init_db_pragmas().unwrap();
 
     let snapshot = require_active_case(&state).unwrap();
+    assert!(require_case(&state, "another-case").is_err());
+    let bound = require_case(&state, &snapshot.case_id).unwrap();
+    assert_eq!(bound.session_id, snapshot.session_id);
+    drop(bound);
     assert_eq!(snapshot.case_root.parent(), Some(root.as_path()));
     get_case_connection(&state).unwrap();
     drop(snapshot);

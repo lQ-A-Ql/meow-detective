@@ -6,14 +6,14 @@ use std::sync::{
     mpsc, Arc,
 };
 use std::time::Duration;
-use transport::dto::{TimelineProjectionStateDto, TimelineProjectionStatusDto};
+use domain::timeline::query::{TimelineProjectionState, TimelineProjectionStatus};
 
 pub fn rebuild_timeline(
     runtime: &PostImportRuntime,
     case: &CaseId,
     root: &Path,
     target: Option<&str>,
-) -> Result<TimelineProjectionStatusDto, PostImportError> {
+) -> Result<TimelineProjectionStatus, PostImportError> {
     let worker_runtime = runtime.clone();
     let worker_case = case.clone();
     let worker_root = root.to_owned();
@@ -65,7 +65,7 @@ fn rebuild_sources(
     root: &Path,
     target: Option<&str>,
     cancel: &AtomicBool,
-) -> Result<TimelineProjectionStatusDto, PostImportError> {
+) -> Result<TimelineProjectionStatus, PostImportError> {
     let conn = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
     let status = projection_status(&conn, root, case)?;
     let sources = match target {
@@ -73,7 +73,7 @@ fn rebuild_sources(
         None => status
             .sources
             .into_iter()
-            .filter(|source| source.state != TimelineProjectionStateDto::Complete)
+            .filter(|source| source.state != TimelineProjectionState::Complete)
             .map(|source| source.data_source_id)
             .collect(),
     };
@@ -97,7 +97,7 @@ fn projection_status(
     conn: &rusqlite::Connection,
     root: &Path,
     case: &CaseId,
-) -> Result<TimelineProjectionStatusDto, PostImportError> {
+) -> Result<TimelineProjectionStatus, PostImportError> {
     crate::timeline_service::get_timeline_projection_status(conn, root, case)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()).into())
 }

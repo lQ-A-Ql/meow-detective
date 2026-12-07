@@ -26,6 +26,23 @@ where
     .map_err(CommandError::from_join_error)?
 }
 
+pub(crate) async fn run_bound_case_read_command<T, F>(
+    app_state: AppState,
+    active: ActiveCaseSnapshot,
+    operation: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(&CaseReadConnection, &ActiveCaseSnapshot) -> Result<T, CommandError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let connection = get_case_read_connection(&app_state)?;
+        operation(&connection, &active)
+    })
+    .await
+    .map_err(CommandError::from_join_error)?
+}
+
 pub(crate) async fn run_optional_case_read_command<T, F>(
     app_state: AppState,
     empty: T,

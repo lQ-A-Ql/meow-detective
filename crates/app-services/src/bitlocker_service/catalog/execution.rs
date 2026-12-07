@@ -136,8 +136,7 @@ pub(super) fn restore(
     let source = open_source_read_only(
         context.connection,
         context.case_root,
-        &case,
-        &id,
+        &capture.source,
         parameters.selection.partition_index,
     )
     .map_err(service_error)?;

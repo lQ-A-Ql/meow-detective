@@ -232,7 +232,7 @@ impl<'a> LedgerRepo<'a> {
     }
 }
 
-fn row_to_batch(row: &Row<'_>) -> rusqlite::Result<LedgerBatch> {
+pub(crate) fn row_to_batch(row: &Row<'_>) -> rusqlite::Result<LedgerBatch> {
     let start_sequence = row.get::<_, i64>(3)?;
     let end_sequence = row.get::<_, i64>(4)?;
     let entry_count = row.get::<_, i64>(5)?;

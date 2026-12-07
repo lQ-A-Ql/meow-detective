@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package meow.imports.v1;
+
+import "meow/common/v1/error.proto";
+import "meow/sources/v1/sources.proto";
+
+enum SourceKind {
+  SOURCE_KIND_UNSPECIFIED = 0;
+  SOURCE_KIND_AUTO = 1;
+  SOURCE_KIND_LINUX_EVIDENCE_SET = 2;
+  SOURCE_KIND_LOCAL_DISK = 3;
+}
+
+enum TargetPlatform {
+  TARGET_PLATFORM_UNSPECIFIED = 0;
+  TARGET_PLATFORM_WINDOWS = 1;
+  TARGET_PLATFORM_LINUX = 2;
+  TARGET_PLATFORM_ANDROID = 3;
+}
+
+message ImportDataSourceRequest {
+  string client_request_key = 1;
+  string source_path = 2;
+  SourceKind source_kind = 3;
+  TargetPlatform platform = 4;
+  optional string profile = 5;
+  string case_id = 6;
+}
+
+message ImportDataSourceResponse {
+  oneof result {
+    meow.sources.v1.RunReference value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message CancelImportRequest { string job_id = 1; }
+message CancelImportResult { bool requested = 1; }
+message CancelImportResponse {
+  oneof result {
+    CancelImportResult value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}
+
+message LocalDisk {
+  uint32 disk_number = 1;
+  string path = 2;
+  uint64 size = 3;
+}
+message LocalDisks { repeated LocalDisk items = 1; }
+message ListLocalDisksRequest {}
+message ListLocalDisksResponse {
+  oneof result {
+    LocalDisks value = 1;
+    meow.common.v1.RpcError error = 2;
+  }
+}

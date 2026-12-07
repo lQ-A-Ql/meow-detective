@@ -13,6 +13,9 @@ function source(id: string, overrides: Partial<DataSourceSummary> = {}): DataSou
     importedAt: '2026-11-19T00:00:00Z',
     platform: 'windows',
     importState: 'ready',
+    warnings: [],
+    partitions: [],
+    linuxRootMounts: [],
     ...overrides,
   };
 }

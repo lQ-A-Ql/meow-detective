@@ -59,6 +59,15 @@ function mediaHandle(handleId: string): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 }
 
+export function hexSearchStatus(value: import('@/gen/proto/meow/preview/hex/v1/hex_pb').SearchStatus): import('@/types/models').HexSearchStatus {
+  const labels = {
+    1: 'queued', 2: 'running', 3: 'cancelling', 4: 'completed', 5: 'cancelled', 6: 'failed',
+  } as const;
+  const phase = labels[value.phase as keyof typeof labels];
+  if (!phase || !value.fileRef) throw new Error('Hex search status is invalid');
+  return { ...value, phase };
+}
+
 export function imageMetadata(value: WireImageMetadata): ImageMetadata {
   requirePreviewBinding(value);
   const statuses = {

@@ -1,6 +1,6 @@
 //! Import cancellation command and shared cancellation state helpers.
 
-use tauri::{AppHandle, State};
+use tauri::AppHandle;
 use transport::{dto::CancellationStateDto, dto::JobCancellationDto, CommandError};
 
 use crate::events::event_bridge;
@@ -8,11 +8,10 @@ use crate::state::AppState;
 
 /// Tauri command: Cancel an in-progress import job.
 pub async fn cancel_import(
-    state: State<'_, AppState>,
+    app_state: AppState,
     app: AppHandle,
     job_id: String,
-) -> Result<String, CommandError> {
-    let app_state = state.inner().clone();
+) -> Result<bool, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let active = crate::commands::command_support::require_active_case(&app_state)?;
         let conn =
@@ -27,7 +26,7 @@ pub async fn cancel_import(
             &domain::JobId(job_id.clone()),
         )?;
         if !changed {
-            return Ok("Job already settled".into());
+            return Ok(false);
         }
         app_state.task_manager.cancel(&job_id);
         event_bridge::emit_job_cancellation(
@@ -39,7 +38,7 @@ pub async fn cancel_import(
                 "Cancel requested by user",
             ),
         );
-        Ok("Cancel requested".to_string())
+        Ok(true)
     })
     .await
     .map_err(CommandError::from_join_error)?

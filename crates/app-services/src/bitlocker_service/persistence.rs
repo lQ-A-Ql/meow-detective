@@ -1,11 +1,9 @@
-use std::path::Path;
-
+use domain::bitlocker::BitLockerVolumeStatus;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::bitlocker_restore_intent_repo::{
     BitLockerRestoreIntentRepo, BitLockerRestoreStatus,
 };
 use rusqlite::Connection;
-use transport::dto::BitLockerVolumeStatusDto;
 use volume_bitlocker::{
     read_volume_identities, restore_volume_from_persisted_key, MetadataFingerprint, VerifiedUnlock,
     VolumeIdentity,
@@ -15,28 +13,22 @@ use super::{
     activation::activate_verified,
     audit::{self, BitLockerAudit},
     inspect_bitlocker_volume,
-    source::{open_partition_window, open_source_read_only},
+    source::{open_partition_window, BitLockerSource},
     status::build_status,
     BitLockerRuntimeContext, BitLockerServiceError,
 };
 
 pub fn restore_persisted_bitlocker_key(
     case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    partition_index: u32,
+    source: &BitLockerSource,
     runtimes: BitLockerRuntimeContext<'_>,
-) -> Result<BitLockerVolumeStatusDto, BitLockerServiceError> {
-    let status = restore_persisted_bitlocker_key_for_fingerprint(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        partition_index,
-        None,
-        runtimes,
-    )?;
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    let status =
+        restore_persisted_bitlocker_key_for_fingerprint(case_conn, source, None, runtimes)?;
+    source.validate()?;
+    let _fence = source.scope.fence_connection(case_conn);
+    let data_source_id = &source.source.id;
+    let partition_index = source.partition_index();
     let repo = BitLockerRestoreIntentRepo::new(case_conn);
     repo.upsert_enabled(
         data_source_id,
@@ -54,24 +46,17 @@ pub fn restore_persisted_bitlocker_key(
 
 pub(crate) fn restore_persisted_bitlocker_key_for_fingerprint(
     case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    partition_index: u32,
+    source: &BitLockerSource,
     expected_fingerprint: Option<&str>,
     runtimes: BitLockerRuntimeContext<'_>,
-) -> Result<BitLockerVolumeStatusDto, BitLockerServiceError> {
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    let case_id = &source.case_id;
+    let data_source_id = &source.source.id;
+    let partition_index = source.partition_index();
     let _read_lease = runtimes
         .preview_runtime
         .begin_session(case_id, data_source_id)?;
-    let source = open_source_read_only(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        partition_index,
-    )?;
-    let mut window = open_partition_window(&source)?;
+    let mut window = open_partition_window(source)?;
     let identities = read_volume_identities(&mut window)?;
     let (identity, fingerprint, verified) =
         load_verified_unlock(&identities, expected_fingerprint, runtimes.key_store).inspect_err(
@@ -89,7 +74,7 @@ pub(crate) fn restore_persisted_bitlocker_key_for_fingerprint(
             },
         )?;
     let activated = activate_verified(
-        &source,
+        source,
         case_id,
         partition_index,
         runtimes.preview_runtime,
@@ -119,8 +104,9 @@ pub(crate) fn restore_persisted_bitlocker_key_for_fingerprint(
         None,
     );
     debug_assert_eq!(fingerprint, activated.fingerprint);
+    source.validate()?;
     Ok(build_status(
-        &data_source_id.0,
+        source.binding(),
         partition_index,
         &activated.identity,
         identities.len(),
@@ -132,24 +118,19 @@ pub(crate) fn restore_persisted_bitlocker_key_for_fingerprint(
 
 pub fn forget_persisted_bitlocker_key(
     case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    partition_index: u32,
+    source: &BitLockerSource,
     runtimes: BitLockerRuntimeContext<'_>,
-) -> Result<BitLockerVolumeStatusDto, BitLockerServiceError> {
+) -> Result<BitLockerVolumeStatus, BitLockerServiceError> {
+    let case_id = &source.case_id;
+    let data_source_id = &source.source.id;
+    let partition_index = source.partition_index();
+    source.validate()?;
+    let _fence = source.scope.fence_connection(case_conn);
     let identity = {
         let _read_lease = runtimes
             .preview_runtime
             .begin_session(case_id, data_source_id)?;
-        let source = open_source_read_only(
-            case_conn,
-            case_root,
-            case_id,
-            data_source_id,
-            partition_index,
-        )?;
-        let mut window = open_partition_window(&source)?;
+        let mut window = open_partition_window(source)?;
         let identities = read_volume_identities(&mut window)?;
         for candidate in &identities {
             let fingerprint = MetadataFingerprint::from_metadata(&candidate.metadata);
@@ -168,14 +149,7 @@ pub fn forget_persisted_bitlocker_key(
         "success",
         None,
     );
-    inspect_bitlocker_volume(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        partition_index,
-        runtimes,
-    )
+    inspect_bitlocker_volume(source, runtimes)
 }
 
 fn load_verified_unlock(

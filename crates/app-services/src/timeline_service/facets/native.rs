@@ -1,6 +1,6 @@
+use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
 use domain::DataSourceId;
 use std::{collections::BTreeMap, path::Path};
-use transport::dto::{TimelineFacetCountDto, TimelineFacetsDto};
 
 use super::histogram::Histogram;
 use super::source::{FacetFilter, NativeFacetSource};
@@ -14,7 +14,7 @@ pub(super) fn get(
     time_end: Option<i64>,
     event_type: Option<&str>,
     bucket_count: u32,
-) -> Result<TimelineFacetsDto, TimelineServiceError> {
+) -> Result<TimelineFacets, TimelineServiceError> {
     let filter = FacetFilter {
         start: time_start,
         end: time_end,
@@ -44,7 +44,7 @@ pub(super) fn get(
         total_events = total_events.checked_add(count).ok_or_else(|| {
             TimelineServiceError::Other("timeline facet total overflow".to_owned())
         })?;
-        data_sources.push(TimelineFacetCountDto {
+        data_sources.push(TimelineFacetCount {
             value: source.id.0.clone(),
             count,
         });
@@ -52,7 +52,7 @@ pub(super) fn get(
     let Some((min_epoch, max_epoch)) = min_epoch.zip(max_epoch) else {
         return Ok(empty_facets(event_types));
     };
-    Ok(TimelineFacetsDto {
+    Ok(TimelineFacets {
         total_events,
         start_ts: Some(format_epoch(min_epoch)?),
         end_ts: Some(format_epoch(max_epoch)?),

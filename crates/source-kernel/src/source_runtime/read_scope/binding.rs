@@ -83,3 +83,14 @@ pub fn require_generation(
     }
     Ok(())
 }
+
+pub fn catalog_generation(
+    source: &domain::structure::SourceRevisionRef,
+    native: &persistence_source::runtime::ReadOnlySourceStorageHandle,
+) -> std::io::Result<domain::evidence_lineage::GenerationRef> {
+    domain::evidence_lineage::GenerationRef::new(
+        source.clone(),
+        super::snapshot::manifest_identity(native, &source.source_id)?,
+    )
+    .map_err(std::io::Error::other)
+}

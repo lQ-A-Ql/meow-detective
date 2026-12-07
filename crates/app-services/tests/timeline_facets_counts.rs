@@ -8,7 +8,7 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use source_kernel::active_case::ActiveCase;
 use std::collections::BTreeMap;
-use transport::dto::{TimelineFacetCountDto, TimelineFacetsDto};
+use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
 
 const SOURCE: &str = "source-a";
 const DAY_SECONDS: i64 = 86_400;
@@ -182,7 +182,7 @@ fn prepare_case(
     active
 }
 
-fn facets(active: &ActiveCase, filter: &FacetFilter) -> TimelineFacetsDto {
+fn facets(active: &ActiveCase, filter: &FacetFilter) -> TimelineFacets {
     active
         .with_conn(|case_conn| {
             get_timeline_facets_for_case(
@@ -199,14 +199,14 @@ fn facets(active: &ActiveCase, filter: &FacetFilter) -> TimelineFacetsDto {
         .unwrap()
 }
 
-fn count_pairs(items: &[TimelineFacetCountDto]) -> Vec<(String, u64)> {
+fn count_pairs(items: &[TimelineFacetCount]) -> Vec<(String, u64)> {
     items
         .iter()
         .map(|item| (item.value.clone(), item.count))
         .collect()
 }
 
-fn assert_same_facets(left: &TimelineFacetsDto, right: &TimelineFacetsDto, label: &str) {
+fn assert_same_facets(left: &TimelineFacets, right: &TimelineFacets, label: &str) {
     assert_eq!(left.total_events, right.total_events, "{label} total");
     assert_eq!(left.start_ts, right.start_ts, "{label} start");
     assert_eq!(left.end_ts, right.end_ts, "{label} end");
@@ -649,7 +649,7 @@ fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
 }
 
 fn assert_record_oracle(
-    result: &TimelineFacetsDto,
+    result: &TimelineFacets,
     records: &[TimelineRecord],
     filter: &FacetFilter,
 ) {

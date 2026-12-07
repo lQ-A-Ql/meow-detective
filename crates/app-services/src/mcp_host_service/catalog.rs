@@ -1,10 +1,12 @@
 use super::McpHostServiceError;
 use std::sync::LazyLock;
 mod schema;
+mod timeline;
+use timeline::timeline_tools;
 
 use schema::{
     identifier, job_snapshot_schema, metrics_schema, non_negative_integer, output_schema,
-    page_limit, page_offset, source_id, timestamp,
+    page_limit, source_id,
 };
 use serde_json::{json, Value};
 use transport::dto::mcp_host::{McpHostSettingsDto, McpHostToolDto, MCP_FILE_PAGE_LIMIT};
@@ -388,34 +390,6 @@ fn case_analysis_tools() -> Vec<McpHostToolDto> {
     .collect()
 }
 
-fn timeline_tools() -> Vec<McpHostToolDto> {
-    [
-        (
-            "forensics.get_timeline_events",
-            "分页读取当前案件时间线；offset 最大为 10000，继续分页使用返回的 nextCursor 作为 cursor，并将 offset 设为 0；支持 RFC3339 时间范围和 eventType 过滤。",
-            json!({"offset":page_offset(), "limit":page_limit(500, 100), "timeStart":timestamp(), "timeEnd":timestamp(), "eventType":identifier(), "cursor":{"type":"string","minLength":1,"maxLength":16384}}),
-            vec![],
-        ),
-        (
-            "forensics.get_timeline_event",
-            "按 id 读取一条时间线事件。",
-            json!({"eventId":identifier()}),
-            vec!["eventId"],
-        ),
-        (
-            "forensics.get_timeline_facets",
-            "读取时间线总数、事件类型、数据源和直方图分布。",
-            json!({"timeStart":timestamp(), "timeEnd":timestamp(), "eventType":identifier(), "bucketCount":{"type":"integer","minimum":20,"maximum":180,"default":60}}),
-            vec![],
-        ),
-    ]
-    .into_iter()
-    .map(|(name, description, properties, required)| {
-        tool(name, description, properties, required)
-    })
-    .collect()
-}
-
 fn index_tools() -> Vec<McpHostToolDto> {
     let mut search = tool(
         "forensics.search_files",
@@ -456,6 +430,9 @@ fn tool_with_access(
             "forensics.close_file" => close_request_schema(),
             "forensics.extract_file" => extraction_request_schema(),
             "forensics.get_analysis_report" => transport::report::analysis_request_schema(),
+            "forensics.get_timeline_events" => transport::timeline::events_request_schema(),
+            "forensics.get_timeline_event" => transport::timeline::event_request_schema(),
+            "forensics.get_timeline_facets" => transport::timeline::facets_request_schema(),
             _ => json!({
                 "type":"object",
                 "properties":properties,
@@ -476,6 +453,9 @@ fn tool_with_access(
             "forensics.get_file_metadata" => metadata_response_schema(),
             "forensics.extract_file" => extraction_response_schema(),
             "forensics.get_analysis_report" => transport::report::document_schema(),
+            "forensics.get_timeline_events" => transport::timeline::page_schema(),
+            "forensics.get_timeline_event" => transport::timeline::event_schema(),
+            "forensics.get_timeline_facets" => transport::timeline::facets_schema(),
             _ => output_schema(),
         },
         read_only,

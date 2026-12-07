@@ -25,6 +25,27 @@ use std::sync::atomic::AtomicBool;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
+#[path = "support/query_identity.rs"]
+mod query_identity;
+
+fn rejected_reference(
+    case: &source_kernel::active_case::ActiveCase,
+    source: &str,
+    local: &str,
+) -> domain::evidence_lineage::EvidenceRef {
+    let connection = case.connection().unwrap();
+    let (revision, _) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &connection,
+        )
+        .current(&case.meta.id.0, source)
+        .unwrap();
+    domain::evidence_lineage::EvidenceRef::timeline(
+        domain::evidence_lineage::GenerationRef::new(revision, "unavailable-projection").unwrap(),
+        domain::TimelineEventId(local.into()),
+    )
+    .unwrap()
+}
 
 fn record(source_id: &str, id: &str, when: chrono::DateTime<Utc>) -> TimelineRecord {
     TimelineRecord {
@@ -62,7 +83,8 @@ fn publish_source(
     case.with_conn(|connection| {
         let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
         storage.import_state = "ready".to_owned();
-        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)
+        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
+        query_identity::register(connection, &case.meta.id, &source.id).map(|_| ())
     })
     .unwrap();
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();
@@ -156,7 +178,7 @@ fn missing_marker_blocks_explicit_reads_and_is_skipped_by_case_queries() {
                 conn,
                 &case.case_root,
                 &case.meta.id,
-                "ds:legacy:e1",
+                &rejected_reference(&case, "legacy", "e1"),
             )
             .is_err())
         })
@@ -172,7 +194,7 @@ fn missing_marker_blocks_explicit_reads_and_is_skipped_by_case_queries() {
     });
     assert_eq!(
         status.state,
-        transport::dto::TimelineProjectionStateDto::Deferred
+        domain::timeline::query::TimelineProjectionState::Deferred
     );
     assert_eq!(status.sources.len(), 1);
     assert_eq!(status.sources[0].data_source_id, "legacy");
@@ -238,7 +260,7 @@ fn building_source_is_skipped_by_cross_source_readers_but_blocks_explicit_querie
         &connection,
         &case.case_root,
         &case.meta.id,
-        "ds:building:b1",
+        &rejected_reference(&case, "building", "b1"),
     );
     let Err(TimelineServiceError::ProjectionNotReady { status, .. }) = by_id else {
         panic!("explicit get-by-id on a building source must return ProjectionNotReady");
@@ -315,7 +337,7 @@ fn explicit_queries_return_typed_not_ready_error() {
         &connection,
         &case.case_root,
         &case.meta.id,
-        "ds:building:b1",
+        &rejected_reference(&case, "building", "b1"),
     );
     let Err(TimelineServiceError::ProjectionNotReady {
         source_id, status, ..
@@ -374,7 +396,7 @@ fn status_lists_skipped_sources_and_takes_worst_state() {
     });
     assert_eq!(
         status.state,
-        transport::dto::TimelineProjectionStateDto::Deferred,
+        domain::timeline::query::TimelineProjectionState::Deferred,
         "deferred must win over building and complete"
     );
     let by_id: BTreeMap<String, _> = status
@@ -384,15 +406,15 @@ fn status_lists_skipped_sources_and_takes_worst_state() {
         .collect();
     assert_eq!(
         by_id.get("ready"),
-        Some(&transport::dto::TimelineProjectionStateDto::Complete)
+        Some(&domain::timeline::query::TimelineProjectionState::Complete)
     );
     assert_eq!(
         by_id.get("building"),
-        Some(&transport::dto::TimelineProjectionStateDto::Building)
+        Some(&domain::timeline::query::TimelineProjectionState::Building)
     );
     assert_eq!(
         by_id.get("deferred"),
-        Some(&transport::dto::TimelineProjectionStateDto::Deferred)
+        Some(&domain::timeline::query::TimelineProjectionState::Deferred)
     );
     let deferred = status
         .sources
@@ -475,6 +497,6 @@ fn rebuild_moves_fixture_source_back_to_complete() {
         .expect("rebuild status must list the target source");
     assert_eq!(
         row.state,
-        transport::dto::TimelineProjectionStateDto::Complete
+        domain::timeline::query::TimelineProjectionState::Complete
     );
 }

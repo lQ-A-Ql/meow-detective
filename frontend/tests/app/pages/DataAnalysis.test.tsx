@@ -50,16 +50,19 @@ function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  queryClient.setQueryData<CapabilityMatrix>([...CAPABILITY_MATRIX_QUERY_KEY, 'case-1'], create(CapabilityMatrixSchema, {
-    sources: [windowsDataSource, linuxDataSource].map((source) => ({
-      dataSourceId: source.id,
-      capability: CapabilityKind.CATALOG,
-      state: CapabilityState.READY,
-      revision: 1n,
-      derived: false,
-      updatedAt: source.importedAt,
-    })),
-  }));
+  queryClient.setQueryData<CapabilityMatrix>(
+    [...CAPABILITY_MATRIX_QUERY_KEY, 'case-1'],
+    create(CapabilityMatrixSchema, {
+      sources: [windowsDataSource, linuxDataSource].map((source) => ({
+        dataSourceId: source.id,
+        capability: CapabilityKind.CATALOG,
+        state: CapabilityState.READY,
+        revision: 1n,
+        derived: false,
+        updatedAt: source.importedAt,
+      })),
+    }),
+  );
   return render(createElement(QueryClientProvider, { client: queryClient }, createElement(DataAnalysis)));
 }
 
@@ -82,14 +85,16 @@ const windowsDataSource: DataSourceSummary = {
   importedAt: '2026-06-01T10:00:00Z',
   platform: 'windows',
   importState: 'ready',
+  warnings: [],
+  linuxRootMounts: [],
   partitions: [
     {
       index: 0,
       name: 'C:',
       kindLabel: 'Basic data partition',
       status: 'supported',
-      offset: 0,
-      length: 1024,
+      offset: 0n,
+      length: 1024n,
       filesystem: 'NTFS',
     },
   ],
@@ -103,14 +108,16 @@ const linuxDataSource: DataSourceSummary = {
   importedAt: '2026-06-02T10:00:00Z',
   platform: 'linux',
   importState: 'ready',
+  warnings: [],
+  linuxRootMounts: [],
   partitions: [
     {
       index: 1,
       name: 'root',
       kindLabel: 'Linux LVM root',
       status: 'supported',
-      offset: 0,
-      length: 2048,
+      offset: 0n,
+      length: 2048n,
       filesystem: 'XFS',
     },
   ],
