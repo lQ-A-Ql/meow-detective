@@ -74,6 +74,7 @@ AGENTS.md
 # reports, real-sample runs, benchmark outputs, walkthroughs, and editor state
 # remain workstation-local.
 /docs/**
+!/docs/case-lifecycle-dataflow-protocol.md
 !/docs/benchmark-baseline.md
 !/docs/bitlocker-dependency-decision.md
 !/docs/dependency-advisory-policy.md
