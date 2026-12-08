@@ -89,6 +89,197 @@ fn catalog_reference_opens_and_extracts_the_browsed_file() {
 }
 
 #[test]
+fn identical_local_ids_in_two_sources_read_and_extract_their_own_real_bytes() {
+    let case = fixture::EvidenceCase::new();
+    let connection = case.active.connection().unwrap();
+    let (service, registry) = service();
+    let mut references = Vec::new();
+    for (source_id, expected) in [("source-a", b"evidence-a"), ("source-b", b"evidence-b")] {
+        let directory = case.temp.path().join(source_id);
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("report.txt"), expected).unwrap();
+        let source = case.source(
+            &connection,
+            source_id,
+            &directory,
+            DataSourceKind::LogicalDirectory,
+        );
+        fixture::entry(
+            &source,
+            source_id,
+            "42",
+            "report.txt",
+            expected.len() as u64,
+        );
+        let page = file_service::list_file_entries_page_for_case(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &DataSourceId(source_id.into()),
+            None,
+            0,
+            10,
+        )
+        .unwrap();
+        assert_eq!(page.total_count, 1);
+        assert_eq!(page.rows.len(), 1);
+        let reference = &page.rows[0].evidence_ref;
+        assert_eq!(reference.local_id(), Some("42"));
+        assert_eq!(reference.source().unwrap().source_id, source_id);
+        let opened = service
+            .open(
+                &connection,
+                &case.active.case_root,
+                &case.active.meta.id,
+                reference,
+                None,
+            )
+            .unwrap();
+        let range = service
+            .read(
+                &case.active.meta.id,
+                &FileRangeRequest {
+                    handle_id: opened.info.handle_id.clone(),
+                    offset: 0,
+                    length: expected.len() as u32,
+                },
+            )
+            .unwrap();
+        assert_eq!(&range.source_revision, reference.source().unwrap());
+        assert_eq!(range.range.raw_bytes, expected);
+        assert!(service
+            .close(&case.active.meta.id, &opened.info.handle_id)
+            .unwrap());
+        let destination = case.temp.path().join(format!("{source_id}-export.txt"));
+        let extracted = service
+            .extract(
+                &connection,
+                &case.active.case_root,
+                &case.active.meta.id,
+                reference,
+                &destination,
+                false,
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(extracted.bytes_written, expected.len() as u64);
+        assert_eq!(std::fs::read(destination).unwrap(), expected);
+        assert_eq!(
+            std::fs::read(directory.join("report.txt")).unwrap(),
+            expected
+        );
+        references.push(reference.clone());
+    }
+    assert_ne!(references[0], references[1]);
+    assert_eq!(registry.stats().unwrap().session_count, 0);
+}
+
+#[test]
+fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refresh() {
+    let case = fixture::EvidenceCase::new();
+    let directory = case.temp.path().join("evidence");
+    std::fs::create_dir(&directory).unwrap();
+    let path = directory.join("report.txt");
+    std::fs::write(&path, b"first version").unwrap();
+    let connection = case.active.connection().unwrap();
+    let source = case.source(
+        &connection,
+        "source",
+        &directory,
+        DataSourceKind::LogicalDirectory,
+    );
+    fixture::entry(&source, "source", "42", "report.txt", 13);
+    let old = case.file_reference(&connection, "ds:source:42");
+    let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+        &connection,
+    );
+    let (prior_revision, mut content) =
+        revisions.current(&case.active.meta.id.0, "source").unwrap();
+    assert_eq!(old.source(), Some(&prior_revision));
+    std::fs::write(&path, b"newer version").unwrap();
+    content.acquisition_id =
+        domain::structure::AcquisitionId::new("replacement-acquisition").unwrap();
+    let replaced = revisions
+        .bind(&case.active.meta.id.0, "source", &content, true)
+        .unwrap();
+    assert_eq!(replaced.revision, prior_revision.revision + 1);
+    let (service, registry) = service();
+    let error = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &old,
+            None,
+        )
+        .unwrap_err();
+    assert_eq!(
+        transport::ServiceErrorCategory::code(&error),
+        Some("EVIDENCE_BINDING_CHANGED")
+    );
+    assert_eq!(registry.stats().unwrap().session_count, 0);
+    let rejected = case.temp.path().join("rejected.txt");
+    let error = service
+        .extract(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &old,
+            &rejected,
+            false,
+            &mut |_| {},
+        )
+        .unwrap_err();
+    assert_eq!(error.code, "EVIDENCE_BINDING_CHANGED");
+    assert!(!rejected.exists());
+    let current = case.file_reference(&connection, "ds:source:42");
+    assert_eq!(current.source(), Some(&replaced));
+    assert_eq!(
+        current.generation().unwrap().generation(),
+        old.generation().unwrap().generation()
+    );
+    let opened = service
+        .open(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &current,
+            None,
+        )
+        .unwrap();
+    let range = service
+        .read(
+            &case.active.meta.id,
+            &FileRangeRequest {
+                handle_id: opened.info.handle_id.clone(),
+                offset: 0,
+                length: 13,
+            },
+        )
+        .unwrap();
+    assert_eq!(range.source_revision, replaced);
+    assert_eq!(range.range.raw_bytes, b"newer version");
+    assert!(service
+        .close(&case.active.meta.id, &opened.info.handle_id)
+        .unwrap());
+    let destination = case.temp.path().join("current.txt");
+    let extracted = service
+        .extract(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &current,
+            &destination,
+            false,
+            &mut |_| {},
+        )
+        .unwrap();
+    assert_eq!(extracted.bytes_written, 13);
+    assert_eq!(std::fs::read(destination).unwrap(), b"newer version");
+    assert_eq!(registry.stats().unwrap().session_count, 0);
+}
+
+#[test]
 fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
     let case = fixture::EvidenceCase::new();
     let directory = case.temp.path().join("evidence");
