@@ -150,3 +150,7 @@ pub(crate) fn cancel(
     }
     evidence_tasks::get(&connection, case, id)
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/evidence_task_jobs/mod.rs"]
+mod tests;

@@ -8,10 +8,30 @@ use domain::{
 use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use serde_json::json;
+use serde_json::{json, Value};
 use source_kernel::source_db::{self, GlobalFileId};
 use tokio_util::sync::CancellationToken;
-use transport::ServiceErrorCategory;
+use transport::{
+    proto::meow::{evidence::v1 as evidence_wire, mcp::v1 as wire},
+    ServiceErrorCategory,
+};
+
+fn extraction_arguments(
+    file_ref: &evidence_wire::EvidenceRef,
+    destination: Option<&std::path::Path>,
+    relative: Option<&str>,
+) -> Value {
+    transport::proto_json::to_value(
+        "meow.mcp.v1.ExtractEvidenceFileRequest",
+        &wire::ExtractEvidenceFileRequest {
+            file_ref: Some(file_ref.clone()),
+            destination_path: destination.map(|path| path.to_str().unwrap().to_owned()),
+            relative_path: relative.map(str::to_owned),
+            overwrite: false,
+        },
+    )
+    .unwrap()
+}
 
 fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {
     let evidence = temporary.path().join("evidence");
@@ -69,17 +89,38 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     )
     .await;
     assert_eq!(children["structuredContent"]["rows"][0]["id"], file_id);
+    let children: evidence_wire::FileRowsPage = transport::proto_json::from_value(
+        "meow.evidence.v1.FileRowsPage",
+        children["structuredContent"].clone(),
+    )
+    .unwrap();
+    let file_ref = children.rows[0].evidence_ref.clone().unwrap();
+    let file_ref_json =
+        transport::proto_json::to_value("meow.evidence.v1.EvidenceRef", &file_ref).unwrap();
     let metadata = call(
         &endpoint,
         "forensics.get_file_metadata",
         json!({"fileId":file_id}),
     )
     .await;
-    assert_eq!(metadata["structuredContent"]["size"], 14);
+    assert_eq!(metadata["structuredContent"]["size"], "14");
+    let metadata: evidence_wire::FileEntryRow = transport::proto_json::from_value(
+        "meow.evidence.v1.FileEntryRow",
+        metadata["structuredContent"].clone(),
+    )
+    .unwrap();
+    assert_eq!(metadata.size, Some(14));
+    assert_eq!(metadata.evidence_ref.as_ref(), Some(&file_ref));
+    let read_request = wire::ReadFileRequest {
+        target: Some(wire::read_file_request::Target::FileRef(file_ref.clone())),
+        length: Some(4),
+        encoding: Some(wire::FileEncoding::Utf8 as i32),
+        ..Default::default()
+    };
     let content = call(
         &endpoint,
         "forensics.read_file",
-        json!({"fileId":file_id,"length":4,"encoding":"FILE_ENCODING_UTF8"}),
+        transport::proto_json::to_value("meow.mcp.v1.ReadFileRequest", &read_request).unwrap(),
     )
     .await;
     assert_eq!(content["isError"], false);
@@ -92,14 +133,23 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     .unwrap();
     assert!(!chunk.eof);
     assert_eq!(chunk.offset, 0);
+    assert_eq!(chunk.size, 14);
+    assert!(chunk.binding.is_some());
     assert_eq!(content["structuredContent"]["size"], "14");
     assert!(content["structuredContent"]["sourceRevision"]["revision"].is_string());
     assert_eq!(state.preview_runtime.stats().unwrap().session_count, 1);
-    let handle_id = content["structuredContent"]["handleId"].as_str().unwrap();
+    let handle_id = chunk.handle_id.clone();
+    let continue_request = wire::ReadFileRequest {
+        target: Some(wire::read_file_request::Target::HandleId(handle_id.clone())),
+        offset: 4,
+        length: Some(10),
+        encoding: Some(wire::FileEncoding::Utf8 as i32),
+        ..Default::default()
+    };
     let continuation = call(
         &endpoint,
         "forensics.read_file",
-        json!({"handleId":handle_id,"offset":"4","length":10,"encoding":"FILE_ENCODING_UTF8"}),
+        transport::proto_json::to_value("meow.mcp.v1.ReadFileRequest", &continue_request).unwrap(),
     )
     .await;
     assert_eq!(continuation["isError"], false);
@@ -109,7 +159,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     let multiple_targets = call(
         &endpoint,
         "forensics.read_file",
-        json!({"fileId":file_id,"handleId":handle_id}),
+        json!({"fileRef":file_ref_json,"handleId":handle_id}),
     )
     .await;
     assert_eq!(multiple_targets["isError"], true);
@@ -142,22 +192,41 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
         closed_read["structuredContent"]["error"]["code"],
         "EVIDENCE_SESSION_CLOSED"
     );
+    let original_reference = transport::evidence_reference::file_from_proto(&file_ref).unwrap();
+    let mut foreign_reference = original_reference.source().unwrap().clone();
+    foreign_reference.source_id = "other-source".into();
+    let foreign_reference = domain::evidence_lineage::EvidenceRef::file(
+        domain::evidence_lineage::GenerationRef::new(
+            foreign_reference,
+            original_reference.generation().unwrap().generation(),
+        )
+        .unwrap(),
+        domain::FileEntryId("file-1".into()),
+    )
+    .unwrap();
     let wrong_source = call(
         &endpoint,
         "forensics.read_file",
-        json!({"fileId":"ds:other-source:file-1"}),
+        transport::proto_json::to_value(
+            "meow.mcp.v1.ReadFileRequest",
+            &wire::ReadFileRequest {
+                target: Some(wire::read_file_request::Target::FileRef(
+                    transport::evidence_reference::to_proto(&foreign_reference).unwrap(),
+                )),
+                ..Default::default()
+            },
+        )
+        .unwrap(),
     )
     .await;
     assert_eq!(wrong_source["isError"], true);
-    assert_eq!(
-        wrong_source["structuredContent"]["error"]["category"],
-        "validation"
-    );
+    assert_eq!(wrong_source["structuredContent"]["error"]["category"], "io");
+    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
     let extracted_path = temporary.path().join("desktop-extracted.txt");
     let rejected = call(
         &endpoint,
         "forensics.extract_file",
-        json!({"fileId":file_id,"destinationPath":extracted_path}),
+        extraction_arguments(&file_ref, Some(&extracted_path), None),
     )
     .await;
     assert_eq!(rejected["isError"], true);
@@ -166,17 +235,21 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
         state.clone(),
         domain::mcp::ToolCallRequest {
             name: "forensics.extract_file".into(),
-            arguments: json!({"fileId":file_id,"destinationPath":extracted_path}),
+            arguments: extraction_arguments(&file_ref, Some(&extracted_path), None),
         },
     )
     .await
     .unwrap();
     assert!(desktop.is_object());
+    let desktop_result: evidence_wire::FileExtractionResult =
+        transport::proto_json::from_value("meow.evidence.v1.FileExtractionResult", desktop)
+            .unwrap();
+    assert_eq!(desktop_result.bytes_written, 14);
     assert_eq!(std::fs::read(&extracted_path).unwrap(), b"MCP byte proof");
     let bad = call(
         &endpoint,
         "forensics.read_file",
-        json!({"fileId":file_id,"path":"C:\\private.txt"}),
+        json!({"fileRef":file_ref_json,"path":"C:\\private.txt"}),
     )
     .await;
     assert_eq!(bad["isError"], true);
@@ -192,7 +265,12 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
         )
         .await
         .unwrap();
-    let blocked = call(&endpoint, "forensics.read_file", json!({"fileId":file_id})).await;
+    let blocked = call(
+        &endpoint,
+        "forensics.read_file",
+        transport::proto_json::to_value("meow.mcp.v1.ReadFileRequest", &read_request).unwrap(),
+    )
+    .await;
     assert_eq!(
         blocked["structuredContent"]["error"]["code"],
         "MCP_TOOL_DISABLED"
@@ -215,8 +293,15 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     *state.active_case.lock().unwrap() = Some(
         case_service::create_case(&temporary.path().join("cases"), "Other Case", None).unwrap(),
     );
-    let stale = call(&endpoint, "forensics.read_file", json!({"fileId":file_id})).await;
+    let stale = call(
+        &endpoint,
+        "forensics.read_file",
+        transport::proto_json::to_value("meow.mcp.v1.ReadFileRequest", &read_request).unwrap(),
+    )
+    .await;
     assert_eq!(stale["isError"], true);
+    assert_eq!(stale["structuredContent"]["error"]["category"], "security");
+    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
     assert_eq!(
         std::fs::read(temporary.path().join("evidence/proof.txt")).unwrap(),
         b"MCP byte proof"
@@ -384,9 +469,35 @@ async fn published_file_sessions_survive_invocation_drop_until_closed() {
 async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrite() {
     let (state, endpoint, temporary) = server().await;
     let file_id = attach_evidence(&state, &temporary);
-    let arguments = json!({"fileId":file_id,"relativePath":"nested/proof.txt"});
+    let roots = call(
+        &endpoint,
+        "forensics.list_files",
+        json!({"dataSourceId":"mcp-http-files"}),
+    )
+    .await;
+    let directory = roots["structuredContent"]["rows"][0]["id"].clone();
+    let children = call(
+        &endpoint,
+        "forensics.list_files",
+        json!({"dataSourceId":"mcp-http-files","parentId":directory}),
+    )
+    .await;
+    assert_eq!(children["structuredContent"]["rows"][0]["id"], file_id);
+    let children: evidence_wire::FileRowsPage = transport::proto_json::from_value(
+        "meow.evidence.v1.FileRowsPage",
+        children["structuredContent"].clone(),
+    )
+    .unwrap();
+    let file_ref = children.rows[0].evidence_ref.clone().unwrap();
+    let arguments = extraction_arguments(&file_ref, None, Some("nested/proof.txt"));
     let extraction = call(&endpoint, "forensics.extract_file", arguments.clone()).await;
     assert_eq!(extraction["isError"], false, "{extraction}");
+    let result: evidence_wire::FileExtractionResult = transport::proto_json::from_value(
+        "meow.evidence.v1.FileExtractionResult",
+        extraction["structuredContent"].clone(),
+    )
+    .unwrap();
+    assert_eq!(result.bytes_written, 14);
     let case_root = state
         .active_case
         .lock()
@@ -411,13 +522,15 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
             call(
                 &endpoint,
                 "forensics.extract_file",
-                json!({"fileId":file_id,"relativePath":relative})
+                extraction_arguments(&file_ref, None, Some(relative))
             )
             .await["isError"],
             true
         );
     }
-    let invalid = request(&endpoint, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"forensics.extract_file","arguments":{"fileId":file_id,"relativePath":42}}})).await;
+    let mut invalid_arguments = extraction_arguments(&file_ref, None, None);
+    invalid_arguments["relativePath"] = json!(42);
+    let invalid = request(&endpoint, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"forensics.extract_file","arguments":invalid_arguments}})).await;
     let invalid: serde_json::Value = invalid.json().await.unwrap();
     assert_eq!(invalid["result"]["isError"], true);
     assert_eq!(
@@ -451,7 +564,7 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
     let protected = call(
         &endpoint,
         "forensics.extract_file",
-        json!({"fileId":file_id,"relativePath":"protected/new-directory/proof.txt"}),
+        extraction_arguments(&file_ref, None, Some("protected/new-directory/proof.txt")),
     )
     .await;
     assert_eq!(protected["isError"], true);

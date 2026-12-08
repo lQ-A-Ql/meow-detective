@@ -1,5 +1,6 @@
 use super::{call, request, server};
 use serde_json::{json, Value};
+use transport::proto::meow::{jobs::v1 as jobs_wire, mcp::v1 as wire};
 
 #[tokio::test]
 async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding() {
@@ -8,7 +9,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
         app_services::case_service::create_case(temporary.path(), "Report recovery", None).unwrap();
     let case_root = active.case_root.clone();
     let connection = active.connection().unwrap();
-    let input = transport::proto::meow::mcp::v1::StartReportExportRequest {
+    let input = wire::StartReportExportRequest {
         template_id: "report-summary".into(),
         format: "json".into(),
         idempotency_key: Some("pending-report".into()),
@@ -42,8 +43,13 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
         transport::proto_json::to_value("meow.mcp.v1.StartReportExportRequest", &input).unwrap();
     let replay = call(&endpoint, "forensics.start_report_export", arguments).await;
     assert_eq!(replay["isError"], false, "{replay}");
-    assert_eq!(replay["structuredContent"]["id"], admitted.job_id.0);
-    assert_eq!(replay["structuredContent"]["status"], "completed");
+    let replay_job: jobs_wire::JobSnapshot = transport::proto_json::from_value(
+        "meow.jobs.v1.JobSnapshot",
+        replay["structuredContent"].clone(),
+    )
+    .unwrap();
+    assert_eq!(replay_job.id, admitted.job_id.0);
+    assert_eq!(replay_job.status, jobs_wire::JobStatus::Completed as i32);
     let connection = source_kernel::connection::open_existing_case_db(&snapshot.db_path()).unwrap();
     assert_eq!(
         persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
@@ -67,8 +73,13 @@ async fn report_requests_share_idempotency_across_connections() {
     *state.active_case.lock().unwrap() = Some(
         app_services::case_service::create_case(temporary.path(), "Report requests", None).unwrap(),
     );
+    let input = wire::StartReportExportRequest {
+        template_id: "report-summary".into(),
+        format: "json".into(),
+        idempotency_key: Some("report-1".into()),
+    };
     let arguments =
-        json!({"templateId":"report-summary","format":"json","idempotencyKey":"report-1"});
+        transport::proto_json::to_value("meow.mcp.v1.StartReportExportRequest", &input).unwrap();
     let first = call(
         &endpoint,
         "forensics.start_report_export",
@@ -79,21 +90,56 @@ async fn report_requests_share_idempotency_across_connections() {
     let job_id = first["structuredContent"]["jobId"].as_str().unwrap();
     let second = call(&endpoint, "forensics.start_report_export", arguments).await;
     assert_eq!(second["isError"], false, "{second}");
-    assert_eq!(second["structuredContent"]["id"], job_id);
+    let second_job: jobs_wire::JobSnapshot = transport::proto_json::from_value(
+        "meow.jobs.v1.JobSnapshot",
+        second["structuredContent"].clone(),
+    )
+    .unwrap();
+    assert_eq!(second_job.id, job_id);
     let conflict = call(
         &endpoint,
         "forensics.start_report_export",
-        json!({"templateId":"report-summary","format":"html","idempotencyKey":"report-1"}),
+        transport::proto_json::to_value(
+            "meow.mcp.v1.StartReportExportRequest",
+            &wire::StartReportExportRequest {
+                format: "html".into(),
+                ..input
+            },
+        )
+        .unwrap(),
     )
     .await;
     assert_eq!(conflict["structuredContent"]["error"]["code"], "CONFLICT");
+    let job_request = transport::proto_json::to_value(
+        "meow.mcp.v1.HostJobRequest",
+        &wire::HostJobRequest {
+            job_id: job_id.into(),
+        },
+    )
+    .unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
-            let result = call(&endpoint, "forensics.get_job", json!({"jobId":job_id})).await;
-            match result["structuredContent"]["status"].as_str().unwrap() {
-                "completed" => break,
-                "failed" | "cancelled" => panic!("{result}"),
-                _ => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+            let result = call(&endpoint, "forensics.get_job", job_request.clone()).await;
+            assert_eq!(result["isError"], false, "{result}");
+            let job: jobs_wire::JobSnapshot = transport::proto_json::from_value(
+                "meow.jobs.v1.JobSnapshot",
+                result["structuredContent"].clone(),
+            )
+            .unwrap();
+            assert_eq!(job.id, job_id);
+            match jobs_wire::JobStatus::try_from(job.status).unwrap() {
+                jobs_wire::JobStatus::Completed => break,
+                jobs_wire::JobStatus::Failed
+                | jobs_wire::JobStatus::Cancelled
+                | jobs_wire::JobStatus::Warning => {
+                    panic!("{result}")
+                }
+                jobs_wire::JobStatus::Unspecified => panic!("job status is unspecified"),
+                jobs_wire::JobStatus::Pending
+                | jobs_wire::JobStatus::Running
+                | jobs_wire::JobStatus::Cancelling => {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await
+                }
             }
         }
     })
@@ -116,12 +162,21 @@ async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session
             "extensions":{"io.modelcontextprotocol/tasks":{}}
         }
     });
+    let arguments = transport::proto_json::to_value(
+        "meow.mcp.v1.StartReportExportRequest",
+        &wire::StartReportExportRequest {
+            template_id: "report-summary".into(),
+            format: "json".into(),
+            idempotency_key: None,
+        },
+    )
+    .unwrap();
     let started: Value = request(
         &endpoint,
         json!({
             "jsonrpc":"2.0","id":1,"method":"tools/call","params":{
                 "name":"forensics.start_report_export",
-                "arguments":{"templateId":"report-summary","format":"json"},
+                "arguments":arguments,
                 "_meta":metadata.clone()
             }
         }),

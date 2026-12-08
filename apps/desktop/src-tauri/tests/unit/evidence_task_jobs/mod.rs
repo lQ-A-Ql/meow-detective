@@ -1,0 +1,158 @@
+#![cfg(windows)]
+
+mod fixture;
+
+use std::time::Duration;
+
+use app_services::{evidence_tasks, registry_browser_service};
+use domain::{
+    evidence_task::{EvidenceTaskResult, EvidenceTaskState},
+    registry_browser::RegistryHiveCloseRequest,
+};
+use persistence_sqlite::repositories::job_repo::JobRepo;
+
+use super::{cancel, launch};
+use fixture::Fixture;
+
+#[test]
+fn registry_task_reads_the_live_hive_and_publishes_the_actual_search_result() {
+    let fixture = Fixture::new();
+    let session = fixture.open_session();
+    let (active, plan) = fixture.plan(&session, "ProductName");
+    let task = launch(
+        fixture.state.clone(),
+        fixture.app.handle().clone(),
+        active,
+        plan,
+    )
+    .unwrap();
+    assert_eq!(
+        fixture
+            .state
+            .task_manager
+            .wait_task(&task.task_id, Duration::from_secs(10)),
+        Some(Ok(()))
+    );
+    let connection = fixture.connection();
+    let stored = evidence_tasks::get(&connection, &fixture.case, &task.task_id).unwrap();
+    assert_eq!(stored.state, EvidenceTaskState::Completed);
+    let Some(EvidenceTaskResult::RegistrySearch(result)) = stored.result else {
+        panic!("Registry task must publish its search result");
+    };
+    assert!(result.complete);
+    assert!(result.total_matches > 0);
+    assert!(result.hits.iter().any(|hit| hit.name == "ProductName"));
+    assert_eq!(
+        JobRepo::new(&connection)
+            .find_by_id(&domain::JobId(task.task_id))
+            .unwrap()
+            .unwrap()
+            .status,
+        "completed"
+    );
+    assert!(fixture.state.case_lifecycle.try_write().is_ok());
+    assert_eq!(std::fs::read(&fixture.evidence).unwrap(), fixture.original);
+}
+
+#[test]
+fn waiting_registry_task_retains_case_access_and_rejects_a_closed_hive_session() {
+    let fixture = Fixture::new();
+    let session = fixture.open_session();
+    let (active, plan) = fixture.plan(&session, "ProductName");
+    let connection = fixture.connection();
+    let writer =
+        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+    let task = launch(
+        fixture.state.clone(),
+        fixture.app.handle().clone(),
+        active,
+        plan,
+    )
+    .unwrap();
+    assert_eq!(
+        evidence_tasks::get(&connection, &fixture.case, &task.task_id)
+            .unwrap()
+            .state,
+        EvidenceTaskState::Queued
+    );
+    assert!(fixture.state.case_lifecycle.try_write().is_err());
+    registry_browser_service::close_hive(
+        &fixture.state.registry_browser,
+        &fixture.case.0,
+        RegistryHiveCloseRequest {
+            session_id: session,
+        },
+    )
+    .unwrap();
+    writer.commit().unwrap();
+    assert_eq!(
+        fixture
+            .state
+            .task_manager
+            .wait_task(&task.task_id, Duration::from_secs(10)),
+        Some(Ok(()))
+    );
+    let stored = evidence_tasks::get(&connection, &fixture.case, &task.task_id).unwrap();
+    assert_eq!(stored.state, EvidenceTaskState::Failed);
+    assert_eq!(stored.error_code.as_deref(), Some("expiredSession"));
+    assert!(stored.result.is_none());
+    assert_eq!(
+        JobRepo::new(&connection)
+            .find_by_id(&domain::JobId(task.task_id))
+            .unwrap()
+            .unwrap()
+            .status,
+        "failed"
+    );
+    assert!(fixture.state.case_lifecycle.try_write().is_ok());
+    assert_eq!(std::fs::read(&fixture.evidence).unwrap(), fixture.original);
+}
+
+#[test]
+fn cancelled_registry_task_finishes_cancelled_without_publishing_search_results() {
+    let fixture = Fixture::new();
+    let session = fixture.open_session();
+    let (active, plan) = fixture.plan(&session, "ProductName");
+    let task_id = plan.task.task_id.clone();
+    let cancelling = cancel(&fixture.state, active.clone(), &task_id).unwrap();
+    assert_eq!(cancelling.state, EvidenceTaskState::Cancelling);
+    launch(
+        fixture.state.clone(),
+        fixture.app.handle().clone(),
+        active,
+        plan,
+    )
+    .unwrap();
+    assert_eq!(
+        fixture
+            .state
+            .task_manager
+            .wait_task(&task_id, Duration::from_secs(10)),
+        Some(Ok(()))
+    );
+    let connection = fixture.connection();
+    let stored = evidence_tasks::get(&connection, &fixture.case, &task_id).unwrap();
+    assert_eq!(stored.state, EvidenceTaskState::Cancelled);
+    assert_eq!(stored.error_code.as_deref(), Some("CANCELLED"));
+    assert!(stored.result.is_none());
+    assert_eq!(
+        JobRepo::new(&connection)
+            .find_by_id(&domain::JobId(task_id))
+            .unwrap()
+            .unwrap()
+            .status,
+        "cancelled"
+    );
+    assert_eq!(
+        fixture
+            .state
+            .registry_browser
+            .stats()
+            .unwrap()
+            .session_count,
+        1
+    );
+    assert!(fixture.state.case_lifecycle.try_write().is_ok());
+    assert_eq!(std::fs::read(&fixture.evidence).unwrap(), fixture.original);
+}

@@ -163,3 +163,44 @@ fn current_marker_corruption_is_reported_by_the_publication_reader() {
         })
         .unwrap();
 }
+
+#[test]
+fn previous_marker_version_is_rejected_without_rewriting_the_stored_input() {
+    let case = setup();
+    let legacy = VersionedEnvelope::from_serializable(
+        "search_projection_generation",
+        1,
+        "search:source",
+        "source",
+        1,
+        &marker(&case),
+    )
+    .unwrap();
+    write_envelope(&case, legacy.clone());
+    case.active
+        .with_conn(|connection| {
+            assert!(publication::resolve(
+                connection,
+                &case.active.case_root,
+                &DataSourceId("source".into()),
+            )
+            .unwrap()
+            .is_none());
+            let source = persistence_source::runtime::open_source_read_only(
+                &case.active.case_root,
+                "source",
+            )
+            .unwrap();
+            let stored = source
+                .read_envelope(
+                    &source.snapshot(),
+                    KeyspaceName::Meta,
+                    &encode_key("search", &[KeyPart::Text("source".into())]).unwrap(),
+                )
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored, legacy);
+            Ok(())
+        })
+        .unwrap();
+}
