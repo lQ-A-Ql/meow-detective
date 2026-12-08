@@ -22,6 +22,13 @@ struct MutableLocatorFilesystem {
 }
 
 impl FileSystemReader for MutableLocatorFilesystem {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::Unavailable,
+            seek: evidence_core::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(evidence_core::filesystem::root_node())
     }
@@ -87,7 +94,8 @@ fn source_connection() -> rusqlite::Connection {
 fn candidate() -> PreviewPartitionCandidate {
     PreviewPartitionCandidate {
         partition_index: 2,
-        filesystem_kind: "XFS".to_string(),
+        filesystem_kind: crate::datasource_service::ImageFilesystemKind::Xfs,
+        length: None,
         offset: 4096,
         lvm_identity: None,
     }

@@ -23,9 +23,13 @@ fn context<'a>(
     case_id: &'a CaseId,
     data_source_id: &'a DataSourceId,
     bitlocker_runtime: &Arc<BitLockerUnlockRegistry>,
-) -> SourceReadContext<'a> {
-    SourceReadContext::new(source_conn, case_conn, case_root, case_id, data_source_id)
-        .with_bitlocker_runtime(bitlocker_runtime.clone())
+) -> Result<SourceReadContext<'a>, FileServiceError> {
+    let scope =
+        super::source_routing::catalog_scope(case_conn, case_root, case_id, data_source_id)?;
+    Ok(
+        SourceReadContext::new_bound(source_conn, case_conn, case_root, scope)?
+            .with_bitlocker_runtime(bitlocker_runtime.clone()),
+    )
 }
 
 pub fn image_metadata_for_source_case_with_bitlocker(
@@ -44,7 +48,7 @@ pub fn image_metadata_for_source_case_with_bitlocker(
             case_id,
             &global_id.data_source_id,
             bitlocker_runtime,
-        ),
+        )?,
         &global_id.local_id.0,
     )
 }
@@ -65,7 +69,7 @@ pub fn image_steg_for_source_case_with_bitlocker(
             case_id,
             &global_id.data_source_id,
             bitlocker_runtime,
-        ),
+        )?,
         &global_id.local_id.0,
     )
 }
@@ -89,7 +93,7 @@ pub fn read_file_range_for_source_case_with_bitlocker(
             case_id,
             &global_id.data_source_id,
             bitlocker_runtime,
-        ),
+        )?,
         &local_request,
     )
 }
@@ -111,7 +115,7 @@ pub fn text_preview_for_source_case_with_bitlocker(
             case_id,
             &global_id.data_source_id,
             bitlocker_runtime,
-        ),
+        )?,
         &global_id.local_id.0,
         max_bytes,
     )
@@ -133,7 +137,7 @@ pub fn image_preview_for_source_case_with_bitlocker(
             case_id,
             &global_id.data_source_id,
             bitlocker_runtime,
-        ),
+        )?,
         &global_id.local_id.0,
     )
 }
@@ -154,7 +158,7 @@ pub fn document_preview_for_source_case_with_bitlocker(
             case_id,
             &global_id.data_source_id,
             bitlocker_runtime,
-        ),
+        )?,
         &global_id.local_id.0,
     )
 }
@@ -175,7 +179,7 @@ pub fn media_preview_plan_for_source_case_with_bitlocker(
             case_id,
             &global_id.data_source_id,
             bitlocker_runtime,
-        ),
+        )?,
         &global_id.local_id.0,
     )
 }

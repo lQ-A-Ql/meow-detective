@@ -4,11 +4,11 @@ use app_services::{
         self, get_linux_evidence_set_summary, write_mdraid_descriptor, ClusterServiceError,
         LinuxImportPhaseInput, MdRaidArrayPlan, MdRaidMemberPlan,
     },
-    datasource_service::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource},
 };
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, DataSourceProvenanceStatus,
 };
+use evidence_access::datasource_service::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
 use fs_lvm::mdraid::MdRaidSuperblock;
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},

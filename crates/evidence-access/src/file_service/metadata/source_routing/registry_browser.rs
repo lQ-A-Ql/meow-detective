@@ -29,15 +29,8 @@ pub fn browse_registry_key_for_case(
         case_id,
         &global.data_source_id,
     )?;
-    let mut context = SourceReadContext::new(
-        &source_conn,
-        case_conn,
-        case_root,
-        case_id,
-        &global.data_source_id,
-    )
-    .with_bitlocker_runtime(bitlocker_runtime.clone())
-    .with_read_scope(scope)?;
+    let mut context = SourceReadContext::new_bound(&source_conn, case_conn, case_root, scope)?
+        .with_bitlocker_runtime(bitlocker_runtime.clone());
     browse_registry_for_context(&mut context, &global.local_id.0, key_path)
 }
 

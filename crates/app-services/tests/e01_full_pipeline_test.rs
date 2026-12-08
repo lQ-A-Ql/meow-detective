@@ -1,4 +1,5 @@
-use app_services::{case_service, datasource_service, timeline_service};
+use app_services::{case_service, timeline_service};
+use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;

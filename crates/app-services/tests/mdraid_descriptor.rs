@@ -1,8 +1,8 @@
 use app_services::cluster_service::{
     mdraid_descriptor_path, write_mdraid_descriptor, MdRaidArrayPlan, MdRaidMemberPlan,
 };
-use app_services::datasource_service::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
 use domain::DataSourceKind;
+use evidence_access::datasource_service::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
 use fs_lvm::mdraid::MdRaidSuperblock;
 
 fn plan() -> MdRaidArrayPlan {

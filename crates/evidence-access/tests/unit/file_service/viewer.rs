@@ -16,6 +16,9 @@ use domain::{
 };
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use source_kernel::partition_probe::{
+    ImageFilesystemKind, LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource,
+};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -23,6 +26,8 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use test_support::NativeSourceFixture;
 
+#[path = "viewer/btrfs.rs"]
+mod btrfs;
 #[path = "viewer/header_capacity.rs"]
 mod header_capacity;
 #[path = "preview.rs"]
@@ -804,12 +809,19 @@ impl PreviewReadContext for BitLockerNtfsRangeContext<'_> {
         &mut self,
         _descriptor: &PreviewDescriptor,
         _candidate: &PreviewPartitionCandidate,
-    ) -> Result<(Box<dyn evidence_core::EvidenceReader>, u64, String), FileServiceError> {
+    ) -> Result<
+        (
+            Box<dyn evidence_core::EvidenceReader>,
+            u64,
+            ImageFilesystemKind,
+        ),
+        FileServiceError,
+    > {
         self.open_calls += 1;
         Ok((
             Box::new(evidence_core::RawImageReader::open(&self.source_path)?),
             0,
-            "NTFS".to_string(),
+            ImageFilesystemKind::Ntfs,
         ))
     }
 }
@@ -1490,7 +1502,8 @@ fn raw_ntfs_mid_file_range_uses_ntfs_range_reader_without_materialize() {
         data_source_id: "ds-raw-ntfs-range".to_string(),
         partition_candidates: vec![PreviewPartitionCandidate {
             partition_index: 1,
-            filesystem_kind: "NTFS".to_string(),
+            filesystem_kind: ImageFilesystemKind::Ntfs,
+            length: None,
             offset: 0,
             lvm_identity: None,
         }],
@@ -1525,7 +1538,8 @@ fn ntfs_record_range_rejects_unreadable_inode_even_when_another_path_exists() {
         data_source_id: "source".into(),
         partition_candidates: vec![PreviewPartitionCandidate {
             partition_index: 1,
-            filesystem_kind: "NTFS".into(),
+            filesystem_kind: ImageFilesystemKind::Ntfs,
+            length: None,
             offset: 0,
             lvm_identity: None,
         }],
@@ -1533,6 +1547,62 @@ fn ntfs_record_range_rejects_unreadable_inode_even_when_another_path_exists() {
         ceph_fs: None,
     };
     assert!(read_file_bytes_for_descriptor(&descriptor, 0, 6).is_err());
+}
+
+#[test]
+fn ntfs_descriptor_stream_enforces_the_declared_partition_window() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/ntfs-partition-window");
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = tempfile::tempdir_in(root).unwrap();
+    let path = directory.path().join("partition.raw");
+    let marker = b"PARTITION-WINDOW";
+    write_large_ntfs_raw_fixture(&path, marker, 0).unwrap();
+    let image = std::fs::read(&path).unwrap();
+    let mut disk = vec![0xa5; 4096];
+    disk.extend_from_slice(&image);
+    disk.extend_from_slice(&[0x5a; 4096]);
+    std::fs::write(&path, &disk).unwrap();
+    let mut descriptor = PreviewDescriptor {
+        case_id: "ntfs-partition-window".into(),
+        file_id: "mft:1:6".into(),
+        source_kind: "raw".into(),
+        source_path: path.display().to_string(),
+        partition_index: Some(1),
+        filesystem_kind: Some("NTFS".into()),
+        path: "[P1]/large.bin".into(),
+        mime: None,
+        size: marker.len() as u64,
+        data_source_id: "ntfs-source".into(),
+        partition_candidates: vec![PreviewPartitionCandidate {
+            partition_index: 1,
+            filesystem_kind: ImageFilesystemKind::Ntfs,
+            offset: 4096,
+            length: Some(image.len() as u64),
+            lvm_identity: None,
+        }],
+        entry_size: marker.len() as u64,
+        entry_modified_at: None,
+        ceph_fs: None,
+    };
+    let open = |descriptor: &PreviewDescriptor| {
+        image_open::open_descriptor_image_file(descriptor, |path, _| {
+            evidence_core::RawImageReader::open(path)
+                .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
+        })
+    };
+    let RangeContentReader::Seekable(mut reader) = open(&descriptor).unwrap() else {
+        panic!("NTFS inode stream must provide a native cursor");
+    };
+    let mut bytes = vec![0u8; marker.len()];
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, marker);
+    descriptor.partition_candidates[0].length = Some(32 * 512);
+    let RangeContentReader::Seekable(mut reader) = open(&descriptor).unwrap() else {
+        panic!("NTFS inode stream must provide a native cursor");
+    };
+    assert!(reader.read_exact(&mut bytes).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), disk);
 }
 
 #[test]
@@ -1562,7 +1632,8 @@ fn bitlocker_ntfs_range_uses_inode_without_materializing_large_file() {
         data_source_id: "ds-bitlocker-ntfs-range".to_string(),
         partition_candidates: vec![PreviewPartitionCandidate {
             partition_index: 5,
-            filesystem_kind: "BitLocker".to_string(),
+            filesystem_kind: ImageFilesystemKind::BitLocker,
+            length: None,
             offset: 0,
             lvm_identity: None,
         }],
@@ -1734,7 +1805,8 @@ fn ceph_rbd_xfs_mid_file_range_uses_context_reader_without_materialize() {
         data_source_id: "ds-ceph-rbd-xfs-range".to_string(),
         partition_candidates: vec![PreviewPartitionCandidate {
             partition_index: 0,
-            filesystem_kind: "XFS".to_string(),
+            filesystem_kind: ImageFilesystemKind::Xfs,
+            length: None,
             offset: 0,
             lvm_identity: None,
         }],
@@ -1780,13 +1852,15 @@ fn ceph_rbd_preview_rejects_multiple_partition_candidates_before_reader_open() {
         partition_candidates: vec![
             PreviewPartitionCandidate {
                 partition_index: 0,
-                filesystem_kind: "XFS".to_string(),
+                filesystem_kind: ImageFilesystemKind::Xfs,
+                length: None,
                 offset: 0,
                 lvm_identity: None,
             },
             PreviewPartitionCandidate {
                 partition_index: 1,
-                filesystem_kind: "XFS".to_string(),
+                filesystem_kind: ImageFilesystemKind::Xfs,
+                length: None,
                 offset: 1_048_576,
                 lvm_identity: None,
             },
@@ -1830,7 +1904,8 @@ fn raw_ext4_mid_file_range_uses_linux_range_reader_without_materialize() {
         data_source_id: "ds-raw-ext4-range".to_string(),
         partition_candidates: vec![PreviewPartitionCandidate {
             partition_index: 0,
-            filesystem_kind: "Ext4".to_string(),
+            filesystem_kind: ImageFilesystemKind::Ext4,
+            length: None,
             offset: 0,
             lvm_identity: None,
         }],
@@ -1850,25 +1925,26 @@ fn linux_lvm_candidate_reopens_one_reader_per_physical_volume() {
     let source_path = dir.path().join("lvm.raw");
     let candidate = PreviewPartitionCandidate {
         partition_index: 4,
-        filesystem_kind: "XFS".to_string(),
+        filesystem_kind: ImageFilesystemKind::Xfs,
+        length: None,
         offset: 1_048_576,
-        lvm_identity: Some(PreviewLvmIdentity {
+        lvm_identity: Some(LvmLogicalVolumeIdentity {
             vg_uuid: "vg-uuid".to_string(),
             vg_name: "vg".to_string(),
             lv_uuid: "lv-uuid".to_string(),
             lv_name: "root".to_string(),
             pv_offsets: vec![1_048_576, 2_097_152],
             pv_sources: vec![
-                PreviewLvmPhysicalVolumeSource {
+                LvmPhysicalVolumeSource {
                     source_path: source_path.display().to_string(),
-                    source_kind: String::new(),
+                    source_kind: Some(DataSourceKind::Raw),
                     offset: 1_048_576,
                     pv_uuid: String::new(),
                     pv_name: Some("pv0".to_string()),
                 },
-                PreviewLvmPhysicalVolumeSource {
+                LvmPhysicalVolumeSource {
                     source_path: source_path.display().to_string(),
-                    source_kind: String::new(),
+                    source_kind: Some(DataSourceKind::Raw),
                     offset: 2_097_152,
                     pv_uuid: String::new(),
                     pv_name: Some("pv1".to_string()),
@@ -1878,42 +1954,55 @@ fn linux_lvm_candidate_reopens_one_reader_per_physical_volume() {
     };
 
     let open_reader_calls = AtomicUsize::new(0);
-    let result =
-        image_open::lvm::open_candidate_block_reader(&source_path, &candidate, &mut |path| {
+    let result = crate::file_service::open_candidate_block_reader(
+        &source_path,
+        &candidate,
+        &mut |path, _| {
             open_reader_calls.fetch_add(1, Ordering::Relaxed);
             Ok(Box::new(ZeroEvidenceReader::new(path.to_path_buf()))
                 as Box<dyn evidence_core::EvidenceReader>)
-        });
+        },
+    );
 
     assert!(result.is_err());
     assert_eq!(open_reader_calls.load(Ordering::Relaxed), 2);
 }
 
 #[test]
-fn multi_pv_lvm_candidate_without_sources_fails_closed() {
+fn lvm_candidate_rejects_a_member_without_its_source_kind() {
     let dir = tempfile::TempDir::new().unwrap();
     let source_path = dir.path().join("lvm.raw");
     let candidate = PreviewPartitionCandidate {
         partition_index: 4,
-        filesystem_kind: "XFS".to_string(),
+        filesystem_kind: ImageFilesystemKind::Xfs,
+        length: None,
         offset: 1_048_576,
-        lvm_identity: Some(PreviewLvmIdentity {
+        lvm_identity: Some(LvmLogicalVolumeIdentity {
             vg_uuid: "vg-uuid".to_string(),
             vg_name: "vg".to_string(),
             lv_uuid: "lv-uuid".to_string(),
             lv_name: "root".to_string(),
-            pv_offsets: vec![1_048_576, 2_097_152],
-            pv_sources: Vec::new(),
+            pv_offsets: vec![1_048_576],
+            pv_sources: vec![LvmPhysicalVolumeSource {
+                source_path: source_path.display().to_string(),
+                source_kind: None,
+                offset: 1_048_576,
+                pv_uuid: "abcdef1234567890abcdef1234567890".into(),
+                pv_name: Some("pv0".into()),
+            }],
         }),
     };
 
     let open_reader_calls = AtomicUsize::new(0);
-    let result =
-        image_open::lvm::open_candidate_block_reader(&source_path, &candidate, &mut |path| {
+    let result = crate::file_service::open_candidate_block_reader(
+        &source_path,
+        &candidate,
+        &mut |path, _| {
             open_reader_calls.fetch_add(1, Ordering::Relaxed);
             Ok(Box::new(ZeroEvidenceReader::new(path.to_path_buf()))
                 as Box<dyn evidence_core::EvidenceReader>)
-        });
+        },
+    );
 
     assert!(result.is_err());
     assert_eq!(open_reader_calls.load(Ordering::Relaxed), 0);
@@ -1926,9 +2015,10 @@ fn lvm_request_cache_reuses_pool_for_same_volume_group() {
     let disk = build_synthetic_lvm_disk();
     let candidate = PreviewPartitionCandidate {
         partition_index: 4,
-        filesystem_kind: "XFS".to_string(),
+        filesystem_kind: ImageFilesystemKind::Xfs,
+        length: None,
         offset: 1_048_576,
-        lvm_identity: Some(PreviewLvmIdentity {
+        lvm_identity: Some(LvmLogicalVolumeIdentity {
             vg_uuid: "vg-1234".to_string(),
             vg_name: "test_vg".to_string(),
             lv_uuid: "lv-root-uuid".to_string(),
@@ -1938,14 +2028,14 @@ fn lvm_request_cache_reuses_pool_for_same_volume_group() {
         }),
     };
 
-    let mut lvm_cache = image_open::LvmPoolRequestCache::new();
+    let mut lvm_cache = crate::lvm::LvmPoolRequestCache::new();
     let open_reader_calls = AtomicUsize::new(0);
 
     for _ in 0..2 {
-        let result = image_open::open_candidate_block_reader_with_lvm_cache(
+        let result = crate::file_service::open_candidate_block_reader_with_lvm_cache(
             &source_path,
             &candidate,
-            &mut |path| {
+            &mut |path, _| {
                 open_reader_calls.fetch_add(1, Ordering::Relaxed);
                 Ok(
                     Box::new(VecEvidenceReader::new(path.to_path_buf(), disk.clone()))
@@ -1969,25 +2059,26 @@ fn linux_lvm_candidate_uses_pv_source_paths_when_present() {
     let disk = build_synthetic_lvm_disk();
     let candidate = PreviewPartitionCandidate {
         partition_index: 4,
-        filesystem_kind: "XFS".to_string(),
+        filesystem_kind: ImageFilesystemKind::Xfs,
+        length: None,
         offset: 0,
-        lvm_identity: Some(PreviewLvmIdentity {
+        lvm_identity: Some(LvmLogicalVolumeIdentity {
             vg_uuid: "vg-1234".to_string(),
             vg_name: "test_vg".to_string(),
             lv_uuid: "lv-root-uuid".to_string(),
             lv_name: "root".to_string(),
             pv_offsets: vec![0, 0],
             pv_sources: vec![
-                PreviewLvmPhysicalVolumeSource {
+                LvmPhysicalVolumeSource {
                     source_path: pv0_path.display().to_string(),
-                    source_kind: String::new(),
+                    source_kind: Some(DataSourceKind::Raw),
                     offset: 0,
                     pv_uuid: "abcdef1234567890abcdef1234567890".to_string(),
                     pv_name: Some("pv0".to_string()),
                 },
-                PreviewLvmPhysicalVolumeSource {
+                LvmPhysicalVolumeSource {
                     source_path: pv1_path.display().to_string(),
-                    source_kind: String::new(),
+                    source_kind: Some(DataSourceKind::Raw),
                     offset: 0,
                     pv_uuid: "abcdef1234567890abcdef1234567890".to_string(),
                     pv_name: Some("pv0".to_string()),
@@ -1997,14 +2088,17 @@ fn linux_lvm_candidate_uses_pv_source_paths_when_present() {
     };
 
     let mut opened_paths = Vec::new();
-    let result =
-        image_open::lvm::open_candidate_block_reader(&source_path, &candidate, &mut |path| {
+    let result = crate::file_service::open_candidate_block_reader(
+        &source_path,
+        &candidate,
+        &mut |path, _| {
             opened_paths.push(path.to_path_buf());
             Ok(
                 Box::new(VecEvidenceReader::new(path.to_path_buf(), disk.clone()))
                     as Box<dyn evidence_core::EvidenceReader>,
             )
-        });
+        },
+    );
 
     assert!(result.is_ok());
     assert_eq!(opened_paths, vec![pv0_path, pv1_path]);
@@ -2019,17 +2113,18 @@ fn linux_lvm_candidate_rejects_pv_source_uuid_mismatch() {
     replace_synthetic_lvm_pv_uuid(&mut disk, "ffffffffffffffffffffffffffffffff");
     let candidate = PreviewPartitionCandidate {
         partition_index: 4,
-        filesystem_kind: "XFS".to_string(),
+        filesystem_kind: ImageFilesystemKind::Xfs,
+        length: None,
         offset: 0,
-        lvm_identity: Some(PreviewLvmIdentity {
+        lvm_identity: Some(LvmLogicalVolumeIdentity {
             vg_uuid: "vg-1234".to_string(),
             vg_name: "test_vg".to_string(),
             lv_uuid: "lv-root-uuid".to_string(),
             lv_name: "root".to_string(),
             pv_offsets: vec![0],
-            pv_sources: vec![PreviewLvmPhysicalVolumeSource {
+            pv_sources: vec![LvmPhysicalVolumeSource {
                 source_path: pv_path.display().to_string(),
-                source_kind: String::new(),
+                source_kind: Some(DataSourceKind::Raw),
                 offset: 0,
                 pv_uuid: "abcdef1234567890abcdef1234567890".to_string(),
                 pv_name: Some("pv0".to_string()),
@@ -2037,13 +2132,16 @@ fn linux_lvm_candidate_rejects_pv_source_uuid_mismatch() {
         }),
     };
 
-    let result =
-        image_open::lvm::open_candidate_block_reader(&source_path, &candidate, &mut |path| {
+    let result = crate::file_service::open_candidate_block_reader(
+        &source_path,
+        &candidate,
+        &mut |path, _| {
             Ok(
                 Box::new(VecEvidenceReader::new(path.to_path_buf(), disk.clone()))
                     as Box<dyn evidence_core::EvidenceReader>,
             )
-        });
+        },
+    );
 
     let error = match result {
         Ok(_) => panic!("PV UUID mismatch must fail closed"),
@@ -2154,7 +2252,8 @@ fn raw_fat_mid_file_range_uses_fat_range_reader_without_materialize() {
         data_source_id: "ds-raw-fat-range".to_string(),
         partition_candidates: vec![PreviewPartitionCandidate {
             partition_index: 0,
-            filesystem_kind: "FAT".to_string(),
+            filesystem_kind: ImageFilesystemKind::Fat,
+            length: None,
             offset: 0,
             lvm_identity: None,
         }],
@@ -2236,6 +2335,39 @@ fn raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize() {
     )
     .unwrap_err();
     assert!(matches!(error, FileServiceError::Unsupported(_)));
+}
+
+#[test]
+fn typed_exfat_construction_and_preview_use_bounded_file_access() {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/typed-exfat");
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = tempfile::tempdir_in(root).unwrap();
+    let path = directory.path().join("exfat.raw");
+    write_exfat_raw_fixture(&path).unwrap();
+    let open = |kind| {
+        crate::file_service::open_block_filesystem(
+            kind,
+            Box::new(evidence_core::RawImageReader::open(&path).unwrap()),
+            0,
+            Some(std::fs::metadata(&path).unwrap().len()),
+        )
+    };
+    assert!(open(ImageFilesystemKind::Fat).is_err());
+    let filesystem = open(ImageFilesystemKind::Exfat).unwrap();
+    assert_eq!(
+        filesystem.read_capabilities().seek,
+        evidence_core::FileSeekMode::WholeFileBuffer
+    );
+    let reader =
+        io::open_first_image_path_seekable(filesystem, &["LARGE.BIN".to_owned()], 1536).unwrap();
+    let RangeContentReader::Seekable(mut reader) = reader else {
+        panic!("bounded range access must provide a seekable preview");
+    };
+    reader.seek(SeekFrom::Start(512 + 7)).unwrap();
+    let mut bytes = [0u8; 9];
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, [b'B'; 9]);
 }
 
 #[test]

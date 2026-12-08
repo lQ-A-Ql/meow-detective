@@ -191,13 +191,23 @@ fn cached_cephfs_file_reader_rejects_a_changed_parent_after_its_first_success() 
         &source.data_source.id,
     )
     .unwrap();
-    let mut context = evidence_access::file_service::SourceReadContext::new(
+    let reference = SourceRevisionRepo::new(&fixture.case_conn)
+        .current(&fixture.case_id.0, &source.data_source.id.0)
+        .unwrap()
+        .0;
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &fixture.case_conn,
+        fixture.root.path(),
+        &reference,
+    )
+    .unwrap();
+    let mut context = evidence_access::file_service::SourceReadContext::new_bound(
         &control,
         &fixture.case_conn,
         fixture.root.path(),
-        &fixture.case_id,
-        &source.data_source.id,
-    );
+        scope,
+    )
+    .unwrap();
     let file_id = domain::FileEntryId(FILE_ENTRY_ID.into());
     let reference = SourceRevisionRepo::new(&fixture.case_conn)
         .current(&fixture.case_id.0, &source.data_source.id.0)

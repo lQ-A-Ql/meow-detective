@@ -29,7 +29,7 @@ impl SourceReadContext<'_> {
             ));
         }
         let candidate = exact_partition_candidate(descriptor)?;
-        if !is_linux_filesystem_kind(&candidate.filesystem_kind) {
+        if !is_linux_filesystem_kind(candidate.filesystem_kind) {
             return Ok(None);
         }
         let key = serde_json::to_string(&(descriptor.source_path.as_str(), candidate))
@@ -86,15 +86,10 @@ impl SourceReadContext<'_> {
         }
         let key = format!("btrfs:{}", self.data_source_id.0);
         if !self.state.native_filesystems.contains_key(&key) {
-            let (reference, _) =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    self.case_conn,
-                )
-                .current(&self.case_id.0, &self.data_source_id.0)?;
             let (filesystem, _) = crate::btrfs_pool::open_registered_filesystem(
                 self.case_conn,
                 self.case_root,
-                &reference,
+                self.read_scope.source(),
             )
             .map_err(|error| FileServiceError::Io(std::io::Error::other(error)))?;
             self.state

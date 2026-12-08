@@ -8,6 +8,13 @@ use evidence_core::filesystem::{
 use crate::{F2fsError, F2fsReader};
 
 impl FileSystemReader for F2fsReader {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::BoundedRandom,
+            seek: evidence_core::FileSeekMode::Native,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(root_node())
     }

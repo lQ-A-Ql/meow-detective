@@ -1,6 +1,6 @@
 //! Opt-in, read-only EVTX chunk and NTFS extent diagnosis for private images.
 
-use app_services::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
+use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
 use evidence_core::FileSystemReader;
 use fs_ntfs::NtfsReader;
 use image_e01::E01Reader;

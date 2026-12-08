@@ -5,8 +5,9 @@
 //!   $env:FORENSICS_LIUYANG_E01_FIXTURE='<path-to-private-liuyang-sample.E01>'
 //!   cargo test -p app-services --test e01_preview_debug_test -- --ignored --nocapture
 
-use app_services::{case_service, datasource_service};
+use app_services::case_service;
 use domain::DataSourceKind;
+use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
@@ -72,7 +73,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
             let partition_storage =
                 source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &ds.id.0)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            app_services::partition_storage_service::replace_from_probe(
+            evidence_access::partition_storage_service::replace_from_probe(
                 &partition_storage,
                 &ds.id,
                 &probe.partitions,

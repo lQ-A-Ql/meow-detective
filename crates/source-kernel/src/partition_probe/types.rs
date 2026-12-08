@@ -12,6 +12,8 @@ pub enum DataSourceError {
     Evidence(String),
     #[error("Unsupported data source platform: {0}")]
     UnsupportedPlatform(String),
+    #[error("Unsupported filesystem type: {0}")]
+    UnsupportedFilesystem(String),
     #[error("Ceph BlueStore OSD block device requires the metadata-only import workflow")]
     UnsupportedCephBlueStore,
     #[error("Ceph BlueStore metadata import requires exactly one OSD logical volume; found {volume_count}")]
@@ -24,6 +26,7 @@ impl domain::error::ServiceErrorCategory for DataSourceError {
             Self::Io(_) | Self::Db(_) => domain::error::ErrorCategory::Io,
             Self::Evidence(_) => domain::error::ErrorCategory::Validation,
             Self::UnsupportedPlatform(_)
+            | Self::UnsupportedFilesystem(_)
             | Self::UnsupportedCephBlueStore
             | Self::UnsupportedCephBlueStoreLayout { .. } => {
                 domain::error::ErrorCategory::Unsupported
@@ -100,6 +103,7 @@ pub type Result<T> = std::result::Result<T, DataSourceError>;
 pub enum ImageFilesystemKind {
     Ntfs,
     Fat,
+    Exfat,
     Iso9660,
     BitLocker,
     Ext4,
@@ -108,6 +112,51 @@ pub enum ImageFilesystemKind {
     Xfs,
     Btrfs,
     LvmPool,
+}
+
+impl ImageFilesystemKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ntfs => "NTFS",
+            Self::Fat => "FAT",
+            Self::Exfat => "EXFAT",
+            Self::Iso9660 => "ISO9660",
+            Self::BitLocker => "BitLocker",
+            Self::Ext4 => "Ext4",
+            Self::F2fs => "F2FS",
+            Self::Erofs => "EROFS",
+            Self::Xfs => "XFS",
+            Self::Btrfs => "Btrfs",
+            Self::LvmPool => "LVM",
+        }
+    }
+}
+
+impl std::fmt::Display for ImageFilesystemKind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for ImageFilesystemKind {
+    type Err = DataSourceError;
+
+    fn from_str(value: &str) -> Result<Self> {
+        match value.to_ascii_uppercase().as_str() {
+            "NTFS" => Ok(Self::Ntfs),
+            "FAT" | "FAT12" | "FAT16" | "FAT32" => Ok(Self::Fat),
+            "EXFAT" => Ok(Self::Exfat),
+            "ISO9660" => Ok(Self::Iso9660),
+            "BITLOCKER" => Ok(Self::BitLocker),
+            "EXT4" => Ok(Self::Ext4),
+            "F2FS" => Ok(Self::F2fs),
+            "EROFS" => Ok(Self::Erofs),
+            "XFS" => Ok(Self::Xfs),
+            "BTRFS" => Ok(Self::Btrfs),
+            "LVM" => Ok(Self::LvmPool),
+            _ => Err(DataSourceError::UnsupportedFilesystem(value.into())),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

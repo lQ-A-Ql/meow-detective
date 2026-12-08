@@ -11,6 +11,13 @@ struct LargeRootFs {
 }
 
 impl FileSystemReader for LargeRootFs {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::Unavailable,
+            seek: evidence_core::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(root_node())
     }

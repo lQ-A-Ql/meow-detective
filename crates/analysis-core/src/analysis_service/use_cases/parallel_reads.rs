@@ -4,13 +4,11 @@ use crate::analysis_service::{
     extraction::{AnalysisExtractionExecution, CandidateSource},
     AnalysisServiceError,
 };
-use domain::{CaseId, DataSourceId, DataSourceKind};
+use domain::{DataSourceId, DataSourceKind};
 use evidence_access::file_service::{
     FileServiceError, RangeContentReader, SourceReadContext, SourceReadSession,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_kernel::{
     resource_budget::{ResourcePermit, Resources, MIB},
     source_runtime::read_scope::SourceReadScope,
@@ -39,8 +37,6 @@ struct Metrics {
 #[derive(Clone)]
 pub(super) struct ParallelArtifactReads {
     root: PathBuf,
-    case: CaseId,
-    source: DataSourceId,
     runtime: AnalysisSourceReadRuntime,
     scope: SourceReadScope,
     cancel: Arc<AtomicBool>,
@@ -62,17 +58,17 @@ impl ParallelArtifactReads {
     pub(super) fn new(
         conn: &rusqlite::Connection,
         root: &Path,
-        case: &CaseId,
-        source: &DataSourceId,
         runtime: &AnalysisSourceReadRuntime,
         cancel: Arc<AtomicBool>,
+        scope: SourceReadScope,
     ) -> Result<Self, AnalysisServiceError> {
-        let reference = SourceRevisionRepo::new(conn).current(&case.0, &source.0)?.0;
+        scope.validate_cached()?;
+        let source = DataSourceId(scope.source().source_id.clone());
         let sources = DataSourceRepo::new(conn);
-        let kind = sources.source_kind(source)?;
+        let kind = sources.source_kind(&source)?;
         let prepared_lvm = (kind == DataSourceKind::LvmLogicalVolume)
             .then(|| -> Result<_, AnalysisServiceError> {
-                let path = sources.source_path(source)?;
+                let path = sources.source_path(&source)?;
                 evidence_access::lvm::PreparedLvmFilesystem::open(Path::new(&path), &cancel)
                     .map(Arc::new)
                     .map_err(|error| AnalysisServiceError::Other(error.to_string()))
@@ -80,23 +76,26 @@ impl ParallelArtifactReads {
             .transpose()?;
         let prepared_rbd = (kind == DataSourceKind::CephRbd)
             .then(|| {
-                ceph_reconstruction::ceph_reconstruction::build_derived_rbd_runtime(
-                    conn, root, case, source,
+                ceph_reconstruction::ceph_reconstruction::build_derived_rbd_runtime_bound(
+                    conn,
+                    root,
+                    scope.clone(),
                 )
                 .map(Arc::new)
                 .map_err(|error| AnalysisServiceError::Other(error.to_string()))
             })
             .transpose()?;
-        let scope = match &prepared_rbd {
-            Some(runtime) => runtime.read_scope().clone(),
-            None => evidence_access::source_runtime::content::acquire_catalog_scope(
-                conn, root, &reference,
-            )?,
-        };
+        if let Some(runtime) = &prepared_rbd {
+            if source_kernel::source_runtime::read_scope::binding_for_scope(runtime.read_scope())
+                != source_kernel::source_runtime::read_scope::binding_for_scope(&scope)
+            {
+                return Err(AnalysisServiceError::InvalidInput(
+                    "prepared RBD runtime does not match the bound analysis scope".into(),
+                ));
+            }
+        }
         Ok(Self {
             root: root.into(),
-            case: case.clone(),
-            source: source.clone(),
             runtime: runtime.clone(),
             scope,
             cancel,
@@ -112,10 +111,10 @@ impl ParallelArtifactReads {
         &self,
         context: SourceReadContext<'a>,
     ) -> Result<SourceReadContext<'a>, FileServiceError> {
+        context.require_read_scope(&self.scope)?;
         if let Some(runtime) = &self.prepared_rbd {
             return context.with_derived_rbd_runtime(runtime.clone());
         }
-        let context = context.with_read_scope(self.scope.clone())?;
         if let Some(filesystem) = &self.prepared_lvm {
             return Ok(context.with_prepared_lvm(filesystem.clone()));
         }
@@ -251,13 +250,12 @@ impl ParallelArtifactReads {
                     Some(runtime) => runtime.read_scope().clone(),
                     None => self.scope.fork()?,
                 };
-                let session = SourceReadSession::open(&self.root, &self.case, &self.source)?
-                    .configured(|context| {
+                let session =
+                    SourceReadSession::open_bound(&self.root, scope)?.configured(|context| {
                         let context = self.runtime.bind(context);
                         if let Some(runtime) = rbd {
                             return context.with_derived_rbd_runtime(runtime);
                         }
-                        let context = context.with_read_scope(scope)?;
                         Ok(match &self.prepared_lvm {
                             Some(filesystem) => context.with_prepared_lvm(filesystem.clone()),
                             None => context,

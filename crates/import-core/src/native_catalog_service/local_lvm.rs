@@ -5,8 +5,8 @@ use std::{
 };
 
 use evidence_access::{
-    datasource_service::ImageFilesystemCandidate,
-    file_service::{preview_lvm_identity_from_datasource, LvmPoolRequestCache, PreviewLvmIdentity},
+    datasource_service::{ImageFilesystemCandidate, LvmLogicalVolumeIdentity},
+    lvm::LvmPoolRequestCache,
 };
 use evidence_core::{
     EvidenceReader, EvidenceReaderFactory, ReaderCapabilities, SharedReaderFactory,
@@ -17,7 +17,7 @@ use evidence_core::{
 pub(crate) struct SourceLocalLvmFactory {
     source_path: PathBuf,
     source: SharedReaderFactory,
-    identity: PreviewLvmIdentity,
+    identity: LvmLogicalVolumeIdentity,
     logical_size: u64,
 }
 
@@ -30,12 +30,10 @@ impl SourceLocalLvmFactory {
         Ok(Self {
             source_path: source_path.to_owned(),
             source,
-            identity: preview_lvm_identity_from_datasource(
-                candidate
-                    .lvm_identity
-                    .as_ref()
-                    .ok_or_else(|| io::Error::other("LVM candidate identity is missing"))?,
-            ),
+            identity: candidate
+                .lvm_identity
+                .clone()
+                .ok_or_else(|| io::Error::other("LVM candidate identity is missing"))?,
             logical_size: candidate
                 .length
                 .ok_or_else(|| io::Error::other("LVM candidate size is missing"))?,

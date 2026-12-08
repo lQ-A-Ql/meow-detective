@@ -39,16 +39,14 @@ pub fn open_hive(
     }?;
     let fingerprint = ctx.fingerprint(&read_scope)?;
     let mut state = registry.lock()?;
-    let mut context = evidence_access::file_service::SourceReadContext::new(
+    let mut context = evidence_access::file_service::SourceReadContext::new_bound(
         &conn,
         ctx.case_conn,
         ctx.case_root,
-        ctx.case_id,
-        &global.data_source_id,
+        read_scope.clone(),
     )
-    .with_bitlocker_runtime(ctx.bitlocker.clone())
-    .with_read_scope(read_scope.clone())
-    .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
+    .map_err(|_| RegistryBrowserError::SourceUnavailable)?
+    .with_bitlocker_runtime(ctx.bitlocker.clone());
     let handle =
         evidence_access::file_service::open_file_handle_real(&mut context, &global.local_id.0)
             .map_err(|_| RegistryBrowserError::SourceUnavailable)?;

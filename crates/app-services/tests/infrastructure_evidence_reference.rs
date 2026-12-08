@@ -270,7 +270,7 @@ fn equal_size_catalog_replacement_rejects_old_search_and_graph_references_before
             let service = app_services::evidence::EvidenceService::new(
                 std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default()),
                 std::sync::Arc::new(
-                    app_services::bitlocker_runtime::BitLockerUnlockRegistry::default(),
+                    evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default(),
                 ),
             );
             for reference in [&search_ref, &graph_ref] {

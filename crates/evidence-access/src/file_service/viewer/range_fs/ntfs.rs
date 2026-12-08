@@ -4,10 +4,7 @@ use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
 
 use crate::file_service::{
-    viewer::{
-        image_open::LvmPoolRequestCache, mft_file_locator_from_entry_id, PreviewDescriptor,
-        PreviewPartitionCandidate,
-    },
+    viewer::{mft_file_locator_from_entry_id, PreviewDescriptor, PreviewPartitionCandidate},
     FileServiceError,
 };
 
@@ -41,45 +38,20 @@ fn read_candidates(
     open_reader: &mut ReaderFactory<'_>,
     reasons: &mut Vec<String>,
 ) -> Result<Option<Vec<u8>>, FileServiceError> {
-    let mut lvm_cache = LvmPoolRequestCache::new();
+    let mut lvm_cache = crate::lvm::LvmPoolRequestCache::new();
     for candidate in candidates {
-        if candidate.filesystem_kind != "NTFS" {
+        if candidate.filesystem_kind != crate::datasource_service::ImageFilesystemKind::Ntfs {
             continue;
         }
-        let (reader, fs_offset) =
-            match crate::file_service::viewer::image_open::open_candidate_block_reader_with_lvm_cache(
-                source_path,
-                candidate,
-                open_reader,
-                &mut lvm_cache,
-            ) {
-                Ok(reader) => reader,
-                Err(error) => {
-                    record_failure(
-                        reasons,
-                        format!(
-                            "NTFS partition {} @{} reader open failed: {}",
-                            candidate.partition_index, candidate.offset, error
-                        ),
-                        "Descriptor NTFS range reader open failed",
-                    );
-                    continue;
-                }
-            };
-        let fs = match fs_ntfs::NtfsReader::open(reader, fs_offset) {
-            Ok(fs) => fs,
-            Err(error) => {
-                record_failure(
-                    reasons,
-                    format!(
-                        "NTFS partition {} @{} open failed: {}",
-                        candidate.partition_index, fs_offset, error
-                    ),
-                    "Descriptor NTFS range open failed",
-                );
-                continue;
-            }
-        };
+        let (reader, fs_offset) = crate::file_service::open_candidate_block_reader_with_lvm_cache(
+            source_path,
+            candidate,
+            open_reader,
+            &mut lvm_cache,
+        )?;
+        let reader =
+            evidence_core::PartitionWindowReader::new(reader, fs_offset, candidate.length)?;
+        let fs = fs_ntfs::NtfsReader::open(Box::new(reader), 0)?;
         if let Some(bytes) = read_paths(&fs, candidate, paths, offset, length, reasons)? {
             return Ok(Some(bytes));
         }
@@ -112,7 +84,7 @@ fn read_paths(
     for path in paths {
         match fs.read_file_range(path, offset, length) {
             Ok(bytes) => return Ok(Some(bytes)),
-            Err(error) => record_failure(
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => record_failure(
                 reasons,
                 format!(
                     "NTFS partition {} @{} path '{}' range read failed: {}",
@@ -120,6 +92,7 @@ fn read_paths(
                 ),
                 "Descriptor NTFS range read failed for path candidate",
             ),
+            Err(error) => return Err(FileServiceError::Io(error)),
         }
     }
     Ok(None)

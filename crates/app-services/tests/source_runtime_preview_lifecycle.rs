@@ -24,7 +24,7 @@ fn open_preview() -> OpenedPreview {
     let registry = Arc::new(PreviewRuntimeRegistry::default());
     let service = EvidenceService::new(
         registry.clone(),
-        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     let (scope, handle, reference) = case
         .active

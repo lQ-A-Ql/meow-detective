@@ -150,7 +150,7 @@ fn empty_normalized_uuid_and_invalid_native_label_offsets_are_rejected() {
 }
 
 #[test]
-fn cached_reopen_rejects_a_replaced_native_pv_with_unchanged_source_metadata() {
+fn cached_reopen_rejects_changed_pv_with_preserved_size_and_mtime() {
     let _budget = NATIVE_BUDGET.lock().unwrap();
     let fixture = native_fixture();
     let cancel = AtomicBool::new(false);
@@ -170,7 +170,9 @@ fn cached_reopen_rejects_a_replaced_native_pv_with_unchanged_source_metadata() {
         .set_times(std::fs::FileTimes::new().set_modified(before.modified().unwrap()))
         .unwrap();
     drop(changed);
-    fixture.plan.source_snapshot.validate().unwrap();
+    let after = std::fs::metadata(target).unwrap();
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after.modified().unwrap(), before.modified().unwrap());
     assert_reader_rejected(&fixture.plan);
     assert_plan_rejected(&fixture.plan);
     assert_eq!(mapping_discovery_count(), discoveries);

@@ -1,6 +1,7 @@
 use super::*;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::audit_repo::AuditRepo;
+crate::native_source_test_support!();
 
 fn case_connection() -> Connection {
     let connection = persistence_sqlite::open_in_memory().expect("open case database");
@@ -83,15 +84,9 @@ fn empty_plugin_audit_trail_writes_nothing() {
 #[test]
 fn cancellation_during_resource_admission_remains_a_cancelled_error() {
     let runtime = AnalysisSourceReadRuntime::default();
-    let mut progress = |_: ExtractionProgressUpdate| {};
-    let control = AnalysisExecutionControl {
-        cancel_token: Arc::new(AtomicBool::new(true)),
-        source_runtime: &runtime,
-        progress: &mut progress,
-        browser_password: None,
-    };
+    let cancel = Arc::new(AtomicBool::new(true));
     assert!(matches!(
-        runtime.admit_extraction(&control.cancel_token),
+        runtime.admit_extraction(&cancel),
         Err(AnalysisServiceError::Cancelled)
     ));
 }
@@ -188,6 +183,19 @@ fn progress_cancellation_observes_the_callers_live_token() {
     )
     .unwrap();
     drop(store);
+    test_support::mark_source_projection_complete(&connection, &source_id.0);
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case_conn)
+        .bind(
+            &case_id.0,
+            &source_id.0,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId::new("cancel-source").unwrap(),
+                evidence.metadata().unwrap().len(),
+                Some("cancel-input".into()),
+            ),
+            true,
+        )
+        .unwrap();
     drop(connection);
     let runtime = AnalysisSourceReadRuntime::default();
     let cancel = Arc::new(AtomicBool::new(false));

@@ -21,7 +21,8 @@ fn descriptor(path: &Path) -> PreviewDescriptor {
         data_source_id: "source".into(),
         partition_candidates: vec![PreviewPartitionCandidate {
             partition_index: 0,
-            filesystem_kind: "NTFS".into(),
+            filesystem_kind: crate::datasource_service::ImageFilesystemKind::Ntfs,
+            length: None,
             offset: 0,
             lvm_identity: None,
         }],
@@ -54,13 +55,7 @@ fn native_preview_preparation_propagates_invalid_filesystem_and_partition() {
             global_file_id: "ds:source:mft:0:6".into(),
             read_scope: read_scope.clone(),
         };
-        prepare_native_filesystem_file(
-            &fixture.conn,
-            &fixture.conn,
-            fixture.root.path(),
-            &fixture.case_id,
-            &opened,
-        )
+        prepare_native_filesystem_file(&fixture.conn, &fixture.conn, fixture.root.path(), &opened)
     };
     assert!(prepare(&descriptor).is_err());
     descriptor.partition_candidates.clear();

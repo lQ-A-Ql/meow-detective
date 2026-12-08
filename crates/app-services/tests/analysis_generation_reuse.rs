@@ -17,6 +17,21 @@ mod managed_capabilities;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
+fn catalog_scope(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    case: &domain::CaseId,
+    source: &DataSourceId,
+) -> source_kernel::source_runtime::read_scope::SourceReadScope {
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+            .current(&case.0, &source.0)
+            .unwrap()
+            .0;
+    evidence_access::source_runtime::content::acquire_catalog_scope(connection, root, &reference)
+        .unwrap()
+}
+
 fn init_test_tracing() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
@@ -98,6 +113,12 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
             let mut updates = Vec::new();
             let run = analysis_service::run_import_source_extraction(
                 analysis_service::ImportSourceExtractionRequest {
+                    scope: &catalog_scope(
+                        connection,
+                        &active.case_root,
+                        &active.meta.id,
+                        &source_id,
+                    ),
                     case_conn: connection,
                     case_root: &active.case_root,
                     case_id: &active.meta.id,
@@ -219,7 +240,7 @@ fn unanalyzed_source() -> (
             )
             .unwrap();
             let cancel = Arc::new(AtomicBool::new(false));
-            let source = app_services::datasource_service::attach_data_source_with_storage(
+            let source = evidence_access::datasource_service::attach_data_source_with_storage(
                 connection,
                 &active.meta.id,
                 &config.source_name,
@@ -286,6 +307,7 @@ fn cancelled_real_analysis_never_emits_a_buffered_completion() {
         .with_conn(|connection| {
             Ok(analysis_service::run_import_source_extraction(
                 analysis_service::ImportSourceExtractionRequest {
+                    scope: &catalog_scope(connection, &active.case_root, &active.meta.id, &source),
                     case_conn: connection,
                     case_root: &active.case_root,
                     case_id: &active.meta.id,
@@ -332,6 +354,7 @@ fn failed_real_source_read_has_one_failed_terminal_per_category() {
         .with_conn(|connection| {
             Ok(analysis_service::run_import_source_extraction(
                 analysis_service::ImportSourceExtractionRequest {
+                    scope: &catalog_scope(connection, &active.case_root, &active.meta.id, &source),
                     case_conn: connection,
                     case_root: &active.case_root,
                     case_id: &active.meta.id,

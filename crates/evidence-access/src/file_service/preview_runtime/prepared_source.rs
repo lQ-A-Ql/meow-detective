@@ -27,8 +27,13 @@ impl PreparedSourceFile {
         scope: SourceReadScope,
         bitlocker: Option<&Arc<BitLockerUnlockRegistry>>,
     ) -> Result<Self, FileServiceError> {
-        let mut session = SourceReadSession::open(root, case, source)?.configured(|context| {
-            let context = context.with_read_scope(scope)?.for_bounded_read();
+        if scope.source().case_id != case.0 || scope.source().source_id != source.0 {
+            return Err(FileServiceError::security(
+                "prepared file scope belongs to another case or source",
+            ));
+        }
+        let mut session = SourceReadSession::open_bound(root, scope)?.configured(|context| {
+            let context = context.for_bounded_read();
             Ok(match bitlocker {
                 Some(runtime) => context.with_bitlocker_runtime(runtime.clone()),
                 None => context,

@@ -174,6 +174,17 @@ fn calculate_with_scope(
     if read_scope.is_some_and(|scope| scope.source() != &identity.capture.source) {
         return Err(DigestServiceError::EvidenceChanged);
     }
+    let owned_scope =
+        if read_scope.is_none() && matches!(scope, DigestScope::File | DigestScope::Partition) {
+            Some(crate::source_runtime::content::acquire_catalog_scope(
+                case_conn,
+                case_root,
+                &identity.capture.source,
+            )?)
+        } else {
+            None
+        };
+    let read_scope = read_scope.or(owned_scope.as_ref());
     let result = executor::execute_scope(
         case_conn, case_root, case_id, scope, algorithm, &target, execution, read_scope,
     );

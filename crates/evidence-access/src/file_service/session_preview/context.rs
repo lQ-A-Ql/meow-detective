@@ -24,11 +24,9 @@ pub(crate) fn with_session_file<T>(
     let global = GlobalFileId::parse(&domain::FileEntryId(session.global_file_id().to_owned()))?;
     let source = crate::source_db::SourceConnectionManager::new(root.to_owned())
         .open_ready_read_only(connection, case_id, &global.data_source_id)?;
-    let context =
-        SourceReadContext::new(&source, connection, root, case_id, &global.data_source_id)
-            .with_read_scope(scope)?
-            .with_bitlocker_runtime(bitlocker.clone())
-            .for_bounded_read();
+    let context = SourceReadContext::new_bound(&source, connection, root, scope)?
+        .with_bitlocker_runtime(bitlocker.clone())
+        .for_bounded_read();
     let value = read(context, &global)?;
     session.validate_read_scope()?;
     Ok(BoundFilePreview {

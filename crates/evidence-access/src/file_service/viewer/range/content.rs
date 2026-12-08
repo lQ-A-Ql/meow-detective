@@ -8,10 +8,10 @@ use super::{archive, logical};
 use crate::file_service::{
     viewer::{
         exact_partition_candidate, open_descriptor_image_file,
-        open_descriptor_image_file_with_context, open_e01_file, open_e01_reader_cached,
-        open_lvm_volume_file, open_lvm_volume_file_seekable, open_mdraid_file,
-        open_mdraid_file_seekable, resolve_partition_index_for_entry, validate_readable_file_entry,
-        PreviewDescriptor, PreviewReadContext, RangeContentReader,
+        open_descriptor_image_file_with_context, open_e01_file, open_lvm_volume_file,
+        open_lvm_volume_file_seekable, open_mdraid_file, open_mdraid_file_seekable,
+        resolve_partition_index_for_entry, validate_readable_file_entry, PreviewDescriptor,
+        PreviewReadContext, RangeContentReader,
     },
     FileServiceError,
 };
@@ -22,8 +22,7 @@ pub(crate) fn open_file_content_for_descriptor(
     let reader = match descriptor.source_kind.as_str() {
         "logical_directory" => logical::open_descriptor_file(descriptor),
         "logical_archive" => archive::open_descriptor_file(descriptor),
-        "e01" => open_e01_descriptor_file(descriptor),
-        "raw" | "local_disk" | "android_sparse" => open_raw_descriptor_file(descriptor),
+        "e01" | "raw" | "local_disk" | "android_sparse" => open_image_descriptor_file(descriptor),
         "md_raid" => open_mdraid_descriptor_file(descriptor),
         "lvm_logical_volume" => open_lvm_volume_descriptor_file(descriptor),
         "btrfs_pool" => crate::file_service::btrfs_adapter::open_descriptor(descriptor),
@@ -83,8 +82,7 @@ pub(crate) fn open_range_content_for_descriptor(
         "logical_archive" => {
             archive::open_descriptor_seekable(descriptor).map(RangeContentReader::Seekable)
         }
-        "e01" => open_e01_descriptor_file(descriptor),
-        "raw" | "local_disk" | "android_sparse" => open_raw_descriptor_file(descriptor),
+        "e01" | "raw" | "local_disk" | "android_sparse" => open_image_descriptor_file(descriptor),
         "md_raid" => open_mdraid_descriptor_file(descriptor),
         "lvm_logical_volume" => open_lvm_volume_descriptor_file(descriptor),
         "btrfs_pool" => crate::file_service::btrfs_adapter::open_descriptor(descriptor),
@@ -120,29 +118,16 @@ where
     open_descriptor_image_file_with_context(context, descriptor)
 }
 
-fn open_e01_descriptor_file(
+fn open_image_descriptor_file(
     descriptor: &PreviewDescriptor,
 ) -> Result<RangeContentReader, FileServiceError> {
-    let case_id = descriptor.case_id.clone();
-    open_descriptor_image_file(descriptor, move |source_path| {
-        open_e01_reader_cached(source_path, &case_id)
-            .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-    })
-}
-
-fn open_raw_descriptor_file(
-    descriptor: &PreviewDescriptor,
-) -> Result<RangeContentReader, FileServiceError> {
-    open_descriptor_image_file(descriptor, |source_path| {
-        match descriptor.source_kind.as_str() {
-            "local_disk" => evidence_core::LocalDiskReader::open(source_path)
-                .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>),
-            "android_sparse" => image_android::AndroidSparseReader::open(source_path)
-                .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-                .map_err(std::io::Error::other),
-            _ => evidence_core::RawImageReader::open(source_path)
-                .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>),
-        }
+    open_descriptor_image_file(descriptor, |source_path, member| {
+        crate::file_service::viewer::io::open_member_evidence_reader(
+            source_path,
+            member,
+            &descriptor.source_kind,
+            &descriptor.case_id,
+        )
     })
 }
 
@@ -195,15 +180,10 @@ pub(crate) fn open_range_content_for_entry(
         "logical_archive" => {
             archive::open_file_seekable(&source_path, entry).map(RangeContentReader::Seekable)
         }
-        "e01" => {
-            let partition_index = resolve_partition_index_for_entry(repo, entry)?;
-            open_e01_file(conn, &source_path, entry, partition_index)
-                .map(RangeContentReader::Streaming)
-        }
-        "raw" | "local_disk" | "android_sparse" => {
+        "e01" | "raw" | "local_disk" | "android_sparse" => {
             let descriptor =
                 crate::file_service::viewer::preview_descriptor_for_case(conn, "", &entry.id)?;
-            open_raw_descriptor_file(&descriptor)
+            open_image_descriptor_file(&descriptor)
         }
         "md_raid" => open_mdraid_file_seekable(
             &entry.data_source_id.0,

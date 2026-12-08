@@ -7,9 +7,9 @@ pub mod volume;
 
 pub use filesystem::logical_fs::LogicalFsReader;
 pub use filesystem::{
-    archive::ArchiveFsReader, FileSystemDiagnostic, FileSystemDiagnosticKind,
-    FileSystemDirectoryLocator, FileSystemFileLocator, FileSystemReadMetrics, FileSystemReader,
-    FsNode, ReadSeek,
+    archive::ArchiveFsReader, FileRangeMode, FileSeekMode, FileSystemDiagnostic,
+    FileSystemDiagnosticKind, FileSystemDirectoryLocator, FileSystemFileLocator,
+    FileSystemReadCapabilities, FileSystemReadMetrics, FileSystemReader, FsNode, ReadSeek,
 };
 pub use image::iso9660::Iso9660Reader;
 pub use image::local_disk::{list_local_disks, LocalDiskInfo, LocalDiskReader};

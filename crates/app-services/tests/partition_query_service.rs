@@ -1,6 +1,7 @@
-use app_services::{case_service, partition_query_service::PartitionQueryRepo};
+use app_services::case_service;
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use evidence_access::partition_query_service::PartitionQueryRepo;
 use persistence_source::fjall::{
     encode_key, KeyPart, PartitionRecord, PersistMode, VersionedEnvelope,
 };

@@ -72,6 +72,13 @@ fn partition(index: u32, kind: &str) -> crate::partition_query_service::Partitio
 struct CancelAfterRootFs;
 
 impl FileSystemReader for CancelAfterRootFs {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::Unavailable,
+            seek: evidence_core::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(root_node())
     }
@@ -147,6 +154,13 @@ impl PartialDirectoryDiagnosticFs {
 }
 
 impl FileSystemReader for PartialDirectoryDiagnosticFs {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::Unavailable,
+            seek: evidence_core::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(root_node())
     }
@@ -169,6 +183,13 @@ impl FileSystemReader for PartialDirectoryDiagnosticFs {
 }
 
 impl FileSystemReader for TimestampedFs {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::Unavailable,
+            seek: evidence_core::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         let mut root = root_node();
         root.changed_at = Some(self.root_changed_at);

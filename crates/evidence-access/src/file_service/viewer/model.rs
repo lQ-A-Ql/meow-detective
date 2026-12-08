@@ -2,6 +2,7 @@ use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use source_kernel::partition_probe::{ImageFilesystemKind, LvmLogicalVolumeIdentity};
 
 pub(crate) const FILE_HANDLE_PREFIX: &str = "file:";
 
@@ -58,35 +59,12 @@ pub struct PreviewCephFsDescriptor {
 #[serde(rename_all = "camelCase")]
 pub struct PreviewPartitionCandidate {
     pub partition_index: usize,
-    pub filesystem_kind: String,
+    pub filesystem_kind: ImageFilesystemKind,
     pub offset: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lvm_identity: Option<PreviewLvmIdentity>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewLvmIdentity {
-    pub vg_uuid: String,
-    pub vg_name: String,
-    pub lv_uuid: String,
-    pub lv_name: String,
-    pub pv_offsets: Vec<u64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pv_sources: Vec<PreviewLvmPhysicalVolumeSource>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewLvmPhysicalVolumeSource {
-    pub source_path: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub source_kind: String,
-    pub offset: u64,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub pv_uuid: String,
+    pub length: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pv_name: Option<String>,
+    pub lvm_identity: Option<LvmLogicalVolumeIdentity>,
 }
 
 pub trait PreviewReadContext {
@@ -130,24 +108,43 @@ pub trait PreviewReadContext {
         descriptor: &PreviewDescriptor,
         candidate: &PreviewPartitionCandidate,
     ) -> Result<
-        (Box<dyn evidence_core::EvidenceReader>, u64, String),
+        (
+            Box<dyn evidence_core::EvidenceReader>,
+            u64,
+            ImageFilesystemKind,
+        ),
         crate::file_service::FileServiceError,
     > {
         let source_path = Path::new(&descriptor.source_path);
-        let mut lvm_cache = crate::file_service::viewer::LvmPoolRequestCache::new();
-        let mut open_reader = |_: &Path| {
-            self.open_evidence_reader(descriptor)
-                .map_err(|error| std::io::Error::other(error.to_string()))
-        };
+        let mut lvm_cache = crate::lvm::LvmPoolRequestCache::new();
+        let mut open_reader =
+            |path: &Path,
+             member: Option<&source_kernel::partition_probe::LvmPhysicalVolumeSource>| {
+                if path != source_path
+                    || member.is_some_and(|member| {
+                        member
+                            .source_kind
+                            .as_ref()
+                            .is_none_or(|kind| kind.to_string() != descriptor.source_kind)
+                    })
+                {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Unsupported,
+                        "context cannot open an independently registered LVM member",
+                    ));
+                }
+                self.open_evidence_reader(descriptor)
+                    .map_err(|error| std::io::Error::other(error.to_string()))
+            };
         let (reader, filesystem_offset) =
-            crate::file_service::viewer::open_candidate_block_reader_with_lvm_cache(
+            crate::file_service::open_candidate_block_reader_with_lvm_cache(
                 source_path,
                 candidate,
                 &mut open_reader,
                 &mut lvm_cache,
             )
             .map_err(crate::file_service::FileServiceError::Io)?;
-        Ok((reader, filesystem_offset, candidate.filesystem_kind.clone()))
+        Ok((reader, filesystem_offset, candidate.filesystem_kind))
     }
 
     fn is_bitlocker_candidate(
@@ -217,7 +214,11 @@ where
         descriptor: &PreviewDescriptor,
         candidate: &PreviewPartitionCandidate,
     ) -> Result<
-        (Box<dyn evidence_core::EvidenceReader>, u64, String),
+        (
+            Box<dyn evidence_core::EvidenceReader>,
+            u64,
+            ImageFilesystemKind,
+        ),
         crate::file_service::FileServiceError,
     > {
         (**self).open_candidate_block_reader(descriptor, candidate)
@@ -267,38 +268,19 @@ pub fn open_host_evidence_reader(
     source_path: &Path,
     case_id: &str,
 ) -> Result<Box<dyn evidence_core::EvidenceReader>, crate::file_service::FileServiceError> {
-    match source_kind {
-        "e01" => crate::e01_reader_cache::open_e01_reader_cached(source_path, case_id)
-            .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-            .map_err(crate::file_service::FileServiceError::Io),
-        "raw" => evidence_core::RawImageReader::open(source_path)
-            .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-            .map_err(crate::file_service::FileServiceError::Io),
-        "local_disk" => evidence_core::LocalDiskReader::open(source_path)
-            .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-            .map_err(crate::file_service::FileServiceError::Io),
-        "android_sparse" => image_android::AndroidSparseReader::open(source_path)
-            .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-            .map_err(|error| {
-                crate::file_service::FileServiceError::Io(std::io::Error::other(error))
-            }),
-        "md_raid" => crate::mdraid::open_persisted_mdraid_reader(
-            source_path,
-            &std::sync::atomic::AtomicBool::new(false),
-        )
-        .map(|reader| Box::new(reader) as Box<dyn evidence_core::EvidenceReader>)
-        .map_err(|error| crate::file_service::FileServiceError::Io(error.into_io())),
-        "lvm_logical_volume" => {
-            let plan = crate::lvm::read_lvm_descriptor(source_path).map_err(|error| {
-                crate::file_service::FileServiceError::Io(std::io::Error::other(error))
-            })?;
-            crate::lvm::open_lvm_volume_reader(&plan, &std::sync::atomic::AtomicBool::new(false))
-                .map_err(|error| {
-                    crate::file_service::FileServiceError::Io(std::io::Error::other(error))
-                })
+    let kind = match source_kind {
+        "e01" => domain::DataSourceKind::E01,
+        "raw" => domain::DataSourceKind::Raw,
+        "local_disk" => domain::DataSourceKind::LocalDisk,
+        "android_sparse" => domain::DataSourceKind::AndroidSparse,
+        "md_raid" => domain::DataSourceKind::MdRaid,
+        "lvm_logical_volume" => domain::DataSourceKind::LvmLogicalVolume,
+        other => {
+            return Err(crate::file_service::FileServiceError::Unsupported(format!(
+                "Evidence reader is not available for source kind '{other}'",
+            )))
         }
-        other => Err(crate::file_service::FileServiceError::Unsupported(format!(
-            "Evidence reader is not available for source kind '{other}'",
-        ))),
-    }
+    };
+    crate::source_runtime::factory::open_reader_for_case(source_path, &kind, case_id)
+        .map_err(crate::file_service::FileServiceError::Io)
 }

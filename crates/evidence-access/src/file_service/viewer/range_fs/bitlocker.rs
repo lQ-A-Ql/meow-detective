@@ -28,11 +28,13 @@ where
 
     let (reader, filesystem_offset, filesystem_kind) =
         context.open_candidate_block_reader(descriptor, candidate)?;
-    if !filesystem_kind.eq_ignore_ascii_case("NTFS") {
+    if filesystem_kind != crate::datasource_service::ImageFilesystemKind::Ntfs {
         return Ok(None);
     }
 
-    let filesystem = fs_ntfs::NtfsReader::open(reader, filesystem_offset)?;
+    let reader =
+        evidence_core::PartitionWindowReader::new(reader, filesystem_offset, candidate.length)?;
+    let filesystem = fs_ntfs::NtfsReader::open(Box::new(reader), 0)?;
     filesystem
         .read_file_range_by_inode(inode, offset, length)
         .map(Some)

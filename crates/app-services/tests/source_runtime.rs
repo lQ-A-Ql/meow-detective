@@ -1,7 +1,7 @@
-use app_services::datasource_service::{
+use domain::{DataSourceId, DataSourceKind};
+use evidence_access::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource,
 };
-use domain::{DataSourceId, DataSourceKind};
 use evidence_access::source_runtime::{
     open_factory, PartitionReadPlan, SourceIdentity, SourceRuntime,
 };

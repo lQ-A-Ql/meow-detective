@@ -85,7 +85,6 @@ fn open_preview_session_internal(
         &source_conn,
         case_conn,
         case_root,
-        case_id,
         &opened,
     )?;
     let session = build_preview_session(
@@ -127,7 +126,6 @@ fn resolve_opened_preview(
         source_conn,
         case_conn,
         case_root,
-        case_id,
         &global_id,
         &descriptor,
     )?;
@@ -135,7 +133,6 @@ fn resolve_opened_preview(
         source_conn,
         case_conn,
         case_root,
-        case_id,
         &global_id,
         bitlocker_runtime,
         &read_scope,
@@ -162,20 +159,13 @@ fn detect_preview(
     source_conn: &rusqlite::Connection,
     case_conn: &rusqlite::Connection,
     case_root: &Path,
-    case_id: &CaseId,
     global_id: &GlobalFileId,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
     read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<Option<DetectedPreview>, FileServiceError> {
-    let context = SourceReadContext::new(
-        source_conn,
-        case_conn,
-        case_root,
-        case_id,
-        &global_id.data_source_id,
-    )
-    .with_read_scope(read_scope.clone())?
-    .for_bounded_read();
+    let context =
+        SourceReadContext::new_bound(source_conn, case_conn, case_root, read_scope.clone())?
+            .for_bounded_read();
     let mut context = match bitlocker_runtime {
         Some(runtime) => context.with_bitlocker_runtime(runtime.clone()),
         None => context,
@@ -188,20 +178,12 @@ fn build_prepared_file(
     source_conn: &rusqlite::Connection,
     case_conn: &rusqlite::Connection,
     case_root: &Path,
-    case_id: &CaseId,
     opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
     if opened.descriptor.size == 0 {
         return Ok(None);
     }
-    prepare_local_preview_file(
-        bitlocker_runtime,
-        source_conn,
-        case_conn,
-        case_root,
-        case_id,
-        opened,
-    )
+    prepare_local_preview_file(bitlocker_runtime, source_conn, case_conn, case_root, opened)
 }
 
 struct SessionBuildContext<'a, 'registry> {
@@ -346,21 +328,14 @@ fn prepare_local_preview_file(
     source_conn: &rusqlite::Connection,
     case_conn: &rusqlite::Connection,
     case_root: &Path,
-    case_id: &CaseId,
     opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
-    let prepared_bitlocker = prepare_bitlocker_ntfs_file(
-        bitlocker_runtime,
-        source_conn,
-        case_conn,
-        case_root,
-        case_id,
-        opened,
-    )?;
+    let prepared_bitlocker =
+        prepare_bitlocker_ntfs_file(bitlocker_runtime, source_conn, case_conn, case_root, opened)?;
     if prepared_bitlocker.is_some() {
         return Ok(prepared_bitlocker);
     }
-    prepare_native_filesystem_file(source_conn, case_conn, case_root, case_id, opened)
+    prepare_native_filesystem_file(source_conn, case_conn, case_root, opened)
 }
 
 fn prepare_bitlocker_ntfs_file(
@@ -368,10 +343,8 @@ fn prepare_bitlocker_ntfs_file(
     source_conn: &rusqlite::Connection,
     case_conn: &rusqlite::Connection,
     case_root: &Path,
-    case_id: &CaseId,
     opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
-    let data_source_id = &opened.global_id.data_source_id;
     let descriptor = &opened.descriptor;
     let Some(runtime) = runtime else {
         return Ok(None);
@@ -386,28 +359,27 @@ fn prepare_bitlocker_ntfs_file(
         ));
     }
     let mut context =
-        SourceReadContext::new(source_conn, case_conn, case_root, case_id, data_source_id)
-            .with_read_scope(opened.read_scope.clone())?
+        SourceReadContext::new_bound(source_conn, case_conn, case_root, opened.read_scope.clone())?
             .with_bitlocker_runtime(runtime.clone());
     if !context.is_bitlocker_candidate(candidate)? {
         return Ok(None);
     }
     let (reader, filesystem_offset, filesystem_kind) =
         context.open_candidate_for_bounded_read(descriptor, candidate)?;
-    if !filesystem_kind.eq_ignore_ascii_case("NTFS") {
+    if filesystem_kind != crate::datasource_service::ImageFilesystemKind::Ntfs {
         return Ok(None);
     }
-    PreparedFile::open_ntfs(reader, filesystem_offset, inode).map(Some)
+    let reader =
+        evidence_core::PartitionWindowReader::new(reader, filesystem_offset, candidate.length)?;
+    PreparedFile::open_ntfs(Box::new(reader), 0, inode).map(Some)
 }
 
 fn prepare_native_filesystem_file(
     source_conn: &rusqlite::Connection,
     case_conn: &rusqlite::Connection,
     case_root: &Path,
-    case_id: &CaseId,
     opened: &OpenedPreview,
 ) -> Result<Option<PreparedFile>, FileServiceError> {
-    let data_source_id = &opened.global_id.data_source_id;
     let descriptor = &opened.descriptor;
     if !matches!(
         descriptor.source_kind.as_str(),
@@ -417,14 +389,13 @@ fn prepare_native_filesystem_file(
     }
     let candidate = exact_partition_candidate(descriptor)?;
     let mut context =
-        SourceReadContext::new(source_conn, case_conn, case_root, case_id, data_source_id)
-            .with_read_scope(opened.read_scope.clone())?;
+        SourceReadContext::new_bound(source_conn, case_conn, case_root, opened.read_scope.clone())?;
     if context.is_bitlocker_candidate(candidate)? {
         return Ok(None);
     }
     let (reader, filesystem_offset, filesystem_kind) =
         context.open_candidate_for_bounded_read(descriptor, candidate)?;
-    if filesystem_kind.eq_ignore_ascii_case("NTFS") {
+    if filesystem_kind == crate::datasource_service::ImageFilesystemKind::Ntfs {
         if let Some((partition_index, inode)) = mft_file_locator_from_entry_id(&descriptor.file_id)
         {
             if partition_index != candidate.partition_index {
@@ -432,7 +403,12 @@ fn prepare_native_filesystem_file(
                     "MFT file identifier does not match the routed partition",
                 ));
             }
-            return PreparedFile::open_ntfs(reader, filesystem_offset, inode).map(Some);
+            let reader = evidence_core::PartitionWindowReader::new(
+                reader,
+                filesystem_offset,
+                candidate.length,
+            )?;
+            return PreparedFile::open_ntfs(Box::new(reader), 0, inode).map(Some);
         }
     }
     let filesystem = open_filesystem_reader(candidate, reader, filesystem_offset)?;

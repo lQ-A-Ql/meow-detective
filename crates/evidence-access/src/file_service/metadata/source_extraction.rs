@@ -147,18 +147,11 @@ fn extract_routed_file(
         &source_conn,
         request.case_conn,
         request.case_root,
-        request.case_id,
         &global_id,
         &descriptor,
     )?;
-    let mut context = SourceReadContext::new(
-        &source_conn,
-        request.case_conn,
-        request.case_root,
-        request.case_id,
-        &global_id.data_source_id,
-    )
-    .with_read_scope(scope)?;
+    let mut context =
+        SourceReadContext::new_bound(&source_conn, request.case_conn, request.case_root, scope)?;
     if let Some(runtime) = request.bitlocker_runtime {
         context = context.with_bitlocker_runtime(runtime.clone());
     }

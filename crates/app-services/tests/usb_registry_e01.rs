@@ -13,14 +13,14 @@ fn usb_storage_history_survives_extraction_and_summary() {
         PathBuf::from(std::env::var_os("FORENSICS_USB_E01_FIXTURE").expect("explicit fixture"));
     let before = std::fs::metadata(&image).unwrap();
     let mut reader = E01Reader::open(&image).unwrap();
-    let probe = app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap();
+    let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap();
     let fs = probe
         .candidates
         .iter()
         .filter(|c| {
             matches!(
                 c.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .find_map(|candidate| {

@@ -4,11 +4,11 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::datasource_service::{
-    self, ImageCollectionPlan, ImageFilesystemSource, LvmDiscoverySource,
-};
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{DataSourceKind, DataSourcePlatform};
+use evidence_access::datasource_service::{
+    self, ImageCollectionPlan, ImageFilesystemSource, LvmDiscoverySource,
+};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 
 #[path = "support/unified_import_fixture.rs"]
@@ -117,7 +117,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
     let source_connection =
         source_kernel::source_db::open_source_db(&case.case_root, &source.id).unwrap();
     let partitions =
-        app_services::partition_query_service::PartitionQueryRepo::new(&source_connection)
+        evidence_access::partition_query_service::PartitionQueryRepo::new(&source_connection)
             .find_by_data_source(&source.id.0)
             .unwrap();
     assert!(!partitions.is_empty());

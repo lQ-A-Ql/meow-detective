@@ -4,18 +4,7 @@ use std::io::{Read, Seek, SeekFrom};
 pub const SECTOR_SIZE: u64 = 512;
 
 pub fn kind_label(kind: ImageFilesystemKind) -> String {
-    match kind {
-        ImageFilesystemKind::Ntfs => "NTFS".to_string(),
-        ImageFilesystemKind::Fat => "FAT".to_string(),
-        ImageFilesystemKind::Iso9660 => "ISO9660".to_string(),
-        ImageFilesystemKind::BitLocker => "BitLocker".to_string(),
-        ImageFilesystemKind::Ext4 => "Ext4".to_string(),
-        ImageFilesystemKind::F2fs => "F2FS".to_string(),
-        ImageFilesystemKind::Erofs => "EROFS".to_string(),
-        ImageFilesystemKind::Xfs => "XFS".to_string(),
-        ImageFilesystemKind::Btrfs => "Btrfs".to_string(),
-        ImageFilesystemKind::LvmPool => "LVM".to_string(),
-    }
+    kind.as_str().to_string()
 }
 
 pub fn detect_boot_filesystem(sector: &[u8; 512]) -> Option<ImageFilesystemKind> {
@@ -24,7 +13,7 @@ pub fn detect_boot_filesystem(sector: &[u8; 512]) -> Option<ImageFilesystemKind>
     }
 
     if is_exfat_boot_sector(sector) {
-        return Some(ImageFilesystemKind::Fat);
+        return Some(ImageFilesystemKind::Exfat);
     }
 
     if looks_like_bitlocker_boot_sector(sector) {

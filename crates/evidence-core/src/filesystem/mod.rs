@@ -3,6 +3,7 @@ mod archive_cache;
 mod archive_helpers;
 mod archive_index;
 mod archive_readers;
+mod capabilities;
 mod diagnostic;
 mod errors;
 pub mod logical_fs;
@@ -12,6 +13,7 @@ mod read_control;
 
 use std::io::{self, Read, Seek};
 
+pub use capabilities::{FileRangeMode, FileSeekMode, FileSystemReadCapabilities};
 pub use diagnostic::{FileSystemDiagnostic, FileSystemDiagnosticKind};
 pub use errors::{
     file_not_found, fs_out_of_memory, invalid_fs_data, path_is_directory, path_is_not_directory,
@@ -58,11 +60,12 @@ impl FileSystemReadMetrics {
     }
 }
 
-/// Combined read + seek trait used by callers that need O(1) offset jumps.
+/// Combined read + seek trait. FileSystemReadCapabilities describes access costs.
 pub trait ReadSeek: Read + Seek {}
 impl<T> ReadSeek for T where T: Read + Seek {}
 
 pub trait FileSystemReader {
+    fn read_capabilities(&self) -> FileSystemReadCapabilities;
     fn root(&self) -> io::Result<FsNode>;
     fn list_children(&self, path: &str) -> io::Result<Vec<FsNode>>;
     fn open_file(&self, path: &str) -> io::Result<Box<dyn Read>>;
@@ -104,9 +107,7 @@ pub trait FileSystemReader {
         Ok(())
     }
 
-    /// Read a bounded byte range without requiring callers to materialize the
-    /// entire file. Filesystems that cannot provide an efficient range path
-    /// should leave this default and let callers fall back explicitly.
+    /// Read a byte range with the access cost declared by read_capabilities.
     fn read_file_range(&self, _path: &str, _offset: u64, _length: usize) -> io::Result<Vec<u8>> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -114,10 +115,7 @@ pub trait FileSystemReader {
         ))
     }
 
-    /// Open a file with guaranteed seek support. Readers whose underlying
-    /// implementation is not seekable (for example streaming decompressors)
-    /// should leave the default implementation, which returns
-    /// `Unsupported` so callers can fall back to sequential reads.
+    /// Open a file with seek support and the cost declared by read_capabilities.
     fn open_file_seekable(&self, _path: &str) -> io::Result<Box<dyn ReadSeek>> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,

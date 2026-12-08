@@ -46,6 +46,7 @@ infrastructure.workspace = true
 persistence-sqlite.workspace = true
 persistence-source.workspace = true
 evidence-core.workspace = true
+evidence-access.workspace = true
 image-inspection.workspace = true
 volume-bitlocker.workspace = true
 fs-ntfs = { path = "../../../crates/fs-ntfs" }
@@ -73,7 +74,6 @@ windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security", 
 windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
-evidence-access.workspace = true
 flate2.workspace = true
 hex.workspace = true
 sha2.workspace = true

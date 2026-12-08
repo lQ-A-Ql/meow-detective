@@ -28,9 +28,9 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
     let image_size = std::fs::metadata(&image).unwrap().len();
 
     let mut probe_reader = E01Reader::open(&image).unwrap();
-    let mut probe = app_services::datasource_service::detect_image_filesystem(&mut probe_reader)
+    let mut probe = evidence_access::datasource_service::detect_image_filesystem(&mut probe_reader)
         .expect("probe the image filesystems");
-    app_services::datasource_service::expand_lvm_pool_candidates(
+    evidence_access::datasource_service::expand_lvm_pool_candidates(
         &mut probe,
         &image,
         &DataSourceKind::E01,
@@ -46,7 +46,7 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
         .iter()
         .filter(|partition| {
             partition.filesystem
-                == Some(app_services::datasource_service::ImageFilesystemKind::Ext4)
+                == Some(evidence_access::datasource_service::ImageFilesystemKind::Ext4)
         })
         .max_by_key(|partition| partition.lvm_identity.is_some())
         .expect("the image must expose an ext4 partition")
@@ -61,7 +61,7 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
     .unwrap();
     let ds = active
         .with_conn(|case_conn| {
-            app_services::datasource_service::attach_data_source(
+            evidence_access::datasource_service::attach_data_source(
                 case_conn,
                 &active.meta.id,
                 "linux-direct",
@@ -77,7 +77,7 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
     {
         let _source_conn = persistence_sqlite::connection::open_or_create_source(&source_db)
             .expect("create the source database");
-        app_services::partition_storage_service::replace_from_probe(
+        evidence_access::partition_storage_service::replace_from_probe(
             &source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &ds.id.0)
                 .expect("open source Fjall store"),
             &ds.id,

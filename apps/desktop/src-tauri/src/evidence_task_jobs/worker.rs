@@ -20,7 +20,7 @@ pub(super) struct TaskContext {
     pub app: AppHandle,
     pub plan: evidence_tasks::EvidenceTaskPlan,
     pub registry: Arc<app_services::registry_browser_service::RegistryBrowserRegistry>,
-    pub bitlocker: Arc<app_services::bitlocker_runtime::BitLockerUnlockRegistry>,
+    pub bitlocker: Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
     pub preview: Arc<app_services::evidence::PreviewRuntimeRegistry>,
     pub capabilities: Arc<app_services::structure_run_capabilities::StructureRunCapabilityPort>,
 }

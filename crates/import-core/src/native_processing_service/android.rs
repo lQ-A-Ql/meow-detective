@@ -17,6 +17,7 @@ pub(super) fn execute(
         request.case_root,
         &input.case_id,
         &input.source_id,
+        input.scope.clone(),
         &runtime,
         &request.cancel,
     )?;

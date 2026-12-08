@@ -85,13 +85,10 @@ pub fn snapshot_files(
         .collect::<Vec<_>>();
     let entries = FileRepo::new(&source.connection).find_by_ids(&local_ids)?;
     let (base, kind, capture, capture_matches_input) = source_base(conn, case, source_id, false)?;
-    let mut context = crate::file_service::SourceReadContext::new(
-        &source.connection,
-        conn,
-        root,
-        case,
-        source_id,
-    );
+    let scope = crate::source_runtime::content::acquire_catalog_scope(conn, root, &capture.source)
+        .map_err(crate::file_service::FileServiceError::from)?;
+    let mut context =
+        crate::file_service::SourceReadContext::new_bound(&source.connection, conn, root, scope)?;
     let mut identities = BTreeMap::new();
     for file in files {
         let entry = entries

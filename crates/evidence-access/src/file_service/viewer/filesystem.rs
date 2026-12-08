@@ -1,6 +1,5 @@
-use std::io::{Read, Seek, SeekFrom};
-
 use persistence_source::repositories::file_repo::FileRepo;
+use source_kernel::partition_probe::ImageFilesystemKind;
 
 use crate::file_service::FileServiceError;
 
@@ -59,35 +58,13 @@ fn bounded_text(value: &str, max_len: usize) -> String {
     }
 }
 
-pub(crate) fn is_fat_filesystem_kind(kind: &str) -> bool {
-    matches!(kind, "FAT" | "FAT32" | "FAT16" | "FAT12")
-}
-
-pub(crate) fn is_exfat_filesystem_kind(kind: &str) -> bool {
-    kind.eq_ignore_ascii_case("exfat") || kind.to_ascii_uppercase().contains("EXFAT")
-}
-
-pub(crate) fn is_linux_filesystem_kind(kind: &str) -> bool {
-    kind.eq_ignore_ascii_case("ext4")
-        || kind.eq_ignore_ascii_case("f2fs")
-        || kind.eq_ignore_ascii_case("erofs")
-        || kind.eq_ignore_ascii_case("xfs")
-        || kind.eq_ignore_ascii_case("btrfs")
-}
-
-pub(crate) fn is_preview_image_filesystem_kind(kind: &str) -> bool {
-    kind == "NTFS"
-        || is_fat_filesystem_kind(kind)
-        || is_exfat_filesystem_kind(kind)
-        || is_linux_filesystem_kind(kind)
-}
-
-pub(crate) fn looks_like_exfat_boot_sector<R>(reader: &mut R, offset: u64) -> std::io::Result<bool>
-where
-    R: Read + Seek + ?Sized,
-{
-    let mut sector = [0u8; 512];
-    reader.seek(SeekFrom::Start(offset))?;
-    reader.read_exact(&mut sector)?;
-    Ok(crate::datasource_service::is_exfat_boot_sector(&sector))
+pub(crate) fn is_linux_filesystem_kind(kind: ImageFilesystemKind) -> bool {
+    matches!(
+        kind,
+        ImageFilesystemKind::Ext4
+            | ImageFilesystemKind::F2fs
+            | ImageFilesystemKind::Erofs
+            | ImageFilesystemKind::Xfs
+            | ImageFilesystemKind::Btrfs
+    )
 }

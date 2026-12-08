@@ -19,7 +19,7 @@ pub(crate) fn activate_verified(
     case_id: &CaseId,
     partition_index: u32,
     preview_runtime: &evidence_access::file_service::PreviewRuntimeRegistry,
-    registry: &std::sync::Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
+    registry: &std::sync::Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
     verified: VerifiedUnlock,
 ) -> Result<ActivatedUnlock, BitLockerServiceError> {
     source.validate()?;
@@ -56,7 +56,7 @@ pub(crate) fn activate_verified(
 fn probe_registered(
     source: &BitLockerSource,
     case_id: &CaseId,
-    registry: &std::sync::Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
+    registry: &std::sync::Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
 ) -> Result<Option<String>, BitLockerServiceError> {
     let mut plaintext = open_registered_plaintext(source, case_id, registry)?;
     match probe_plaintext_filesystem(plaintext.as_mut()) {

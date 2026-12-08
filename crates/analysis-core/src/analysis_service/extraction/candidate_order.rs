@@ -87,8 +87,11 @@ fn load_derived_xfs_inode_hints(
             if !filesystem_kind.eq_ignore_ascii_case("xfs") {
                 continue;
             }
-            let locator_candidate: evidence_access::file_service::PreviewPartitionCandidate =
-                evidence_access::file_service::preview_partition_candidate_from_record(&partition);
+            let Ok(locator_candidate) =
+                evidence_access::file_service::preview_partition_candidate_from_record(&partition)
+            else {
+                continue;
+            };
             let Ok(locator_scope) =
                 evidence_access::file_service::filesystem_locators::derived_filesystem_locator_scope(
                     &catalog_fingerprint,

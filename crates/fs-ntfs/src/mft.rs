@@ -258,6 +258,13 @@ impl NtfsReader {
 }
 
 impl FileSystemReader for NtfsReader {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::BoundedRandom,
+            seek: evidence_core::FileSeekMode::WholeFileBuffer,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(root_node())
     }

@@ -20,6 +20,7 @@ use std::{
 use evidence_access::structure_access::{
     open_verified_view, plan_registered_access, verify_registered_access, RegisteredAccessRequest,
 };
+use evidence_core::EvidenceReader;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::{
@@ -1176,6 +1177,33 @@ fn worker_read_scopes_preserve_identity_and_share_source_revocation() {
     assert!(original.validate_cached().is_err());
     assert!(worker.validate_cached().is_err());
     assert!(original.fork().is_err());
+}
+
+#[test]
+fn partition_windows_preserve_registered_source_scope_invalidation() {
+    for registration_change in [false, true] {
+        let fixture = Fixture::new();
+        let content = bytes();
+        let source = fixture.source("partition-read-scope", &content, &[]);
+        let scope = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
+        let reader = scope
+            .wrap(support::raw(&fixture.path("partition-read-scope")))
+            .unwrap();
+        let mut window = evidence_core::PartitionWindowReader::new(reader, 37, Some(1031)).unwrap();
+        window.validate_read_scope().unwrap();
+        let mut output = [0; 13];
+        window.read_exact(&mut output).unwrap();
+        assert_eq!(output, content[37..50]);
+
+        if registration_change {
+            fixture.revise(&source);
+        } else {
+            invalidate_source(&source.case_id, &source.source_id);
+        }
+
+        assert!(window.validate_read_scope().is_err());
+        assert!(window.read(&mut output).is_err());
+    }
 }
 
 #[test]

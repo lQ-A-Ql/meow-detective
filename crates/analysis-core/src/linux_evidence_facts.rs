@@ -93,13 +93,28 @@ pub fn collect_linux_evidence_facts(
             return facts;
         }
     };
-    let mut context = SourceReadContext::new(
-        &source_connection,
-        case_connection,
-        case_root,
-        case_id,
-        data_source_id,
-    );
+    let context = (|| {
+        let reference =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                case_connection,
+            )
+            .current(&case_id.0, &data_source_id.0)?
+            .0;
+        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+            case_connection,
+            case_root,
+            &reference,
+        )
+        .map_err(std::io::Error::other)?;
+        SourceReadContext::new_bound(&source_connection, case_connection, case_root, scope)
+    })();
+    let mut context = match context {
+        Ok(context) => context,
+        Err(error) => {
+            facts.diagnostics.push(error.to_string());
+            return facts;
+        }
+    };
     if let Some(entry) = find_entry(&entries, &["etc/hostname"]) {
         facts.hostname = read_entry(entry, &mut context).and_then(|bytes| clean_text(&bytes));
     }

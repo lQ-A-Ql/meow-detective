@@ -14,7 +14,7 @@ fn read_boot_filesystem_detects_ext4_magic_inside_superblock() {
 }
 
 #[test]
-fn detect_image_filesystem_detects_exfat_as_a_fat_family_candidate() {
+fn detect_image_filesystem_detects_exfat_as_a_distinct_candidate() {
     let mut image = vec![0u8; 512];
     image[0..3].copy_from_slice(&[0xEB, 0x76, 0x90]);
     image[3..11].copy_from_slice(b"EXFAT   ");
@@ -22,7 +22,7 @@ fn detect_image_filesystem_detects_exfat_as_a_fat_family_candidate() {
 
     let detected = detect_image_filesystem(&mut std::io::Cursor::new(image)).unwrap();
 
-    assert_eq!(detected.candidates[0].kind, ImageFilesystemKind::Fat);
+    assert_eq!(detected.candidates[0].kind, ImageFilesystemKind::Exfat);
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn read_boot_filesystem_detects_exfat_without_a_second_probe() {
 
     let detected = read_boot_filesystem(&mut std::io::Cursor::new(image), 0).unwrap();
 
-    assert_eq!(detected, Some(ImageFilesystemKind::Fat));
+    assert_eq!(detected, Some(ImageFilesystemKind::Exfat));
 }
 
 #[test]

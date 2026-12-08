@@ -2,6 +2,10 @@ use std::io::{Read, Seek, SeekFrom};
 
 use crate::error::{Result, SparseImageError};
 
+mod mapping;
+
+pub const MAX_SPARSE_METADATA_BYTES: u64 = 95 * 1024 * 1024;
+
 pub const SPARSE_MAGIC: u32 = 0xed26_ff3a;
 pub const SPARSE_RAW_CHUNK: u16 = 0xcac1;
 pub const SPARSE_FILL_CHUNK: u16 = 0xcac2;
@@ -64,13 +68,13 @@ pub struct SparseImage {
 }
 
 impl SparseImage {
-    pub fn parse<R: Read + Seek>(source: &mut R) -> Result<Self> {
+    pub fn parse<R: Read + Seek>(source: &mut R, metadata_limit: u64) -> Result<Self> {
         let source_size = source.seek(SeekFrom::End(0))?;
         source.seek(SeekFrom::Start(0))?;
         let header = parse_header(source, source_size)?;
         let logical_size = header.logical_size()?;
         source.seek(SeekFrom::Start(u64::from(header.file_header_size)))?;
-        let parsed = parse_chunks(source, source_size, &header)?;
+        let parsed = parse_chunks(source, source_size, &header, metadata_limit)?;
 
         if parsed.logical_blocks != u64::from(header.total_blocks) {
             return Err(SparseImageError::InvalidHeader(format!(
@@ -221,6 +225,7 @@ fn parse_chunks<R: Read + Seek>(
     source: &mut R,
     source_size: u64,
     header: &SparseHeader,
+    metadata_limit: u64,
 ) -> Result<ParsedChunks> {
     let mut parsed = ParsedChunks {
         chunks: Vec::new(),
@@ -228,7 +233,14 @@ fn parse_chunks<R: Read + Seek>(
         logical_blocks: 0,
     };
     for index in 0..header.total_chunks {
-        parse_next_chunk(source, source_size, header, index, &mut parsed)?;
+        parse_next_chunk(
+            source,
+            source_size,
+            header,
+            index,
+            &mut parsed,
+            metadata_limit,
+        )?;
     }
     Ok(parsed)
 }
@@ -239,6 +251,7 @@ fn parse_next_chunk<R: Read + Seek>(
     header: &SparseHeader,
     index: u32,
     parsed: &mut ParsedChunks,
+    metadata_limit: u64,
 ) -> Result<()> {
     let chunk_start = source.stream_position()?;
     let (chunk_type, chunk_blocks, total_size) = parse_chunk_header(source, index)?;
@@ -267,18 +280,13 @@ fn parse_next_chunk<R: Read + Seek>(
         payload_offset,
     };
     let entry = parse_chunk_entry(source, header, descriptor)?;
-    match entry {
-        ParsedEntry::Data(chunk) => {
-            add_logical_blocks(
-                &mut parsed.logical_blocks,
-                chunk_blocks,
-                header.total_blocks,
-                index,
-            )?;
-            parsed.chunks.push(chunk);
-        }
-        ParsedEntry::Checksum(checksum) => parsed.checksums.push(checksum),
-    }
+    parsed.push(
+        entry,
+        chunk_blocks,
+        header.total_blocks,
+        index,
+        metadata_limit,
+    )?;
     source.seek(SeekFrom::Start(chunk_end))?;
     Ok(())
 }

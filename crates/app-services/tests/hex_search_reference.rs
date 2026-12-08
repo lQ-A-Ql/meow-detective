@@ -12,7 +12,7 @@ fn search_scans_the_supplied_file_reference_and_closes_its_session() {
     let registry = std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default());
     let service = EvidenceService::new(
         registry.clone(),
-        std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
         .with_conn(|connection| {
@@ -53,7 +53,7 @@ fn search_rejects_another_catalog_generation_before_creating_a_session() {
     let registry = std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default());
     let service = EvidenceService::new(
         registry.clone(),
-        std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
         .with_conn(|connection| {

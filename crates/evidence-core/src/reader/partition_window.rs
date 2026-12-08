@@ -1,6 +1,9 @@
-use std::io::{self, Read, Seek, SeekFrom};
+use std::{
+    io::{self, Read, Seek, SeekFrom},
+    sync::{atomic::AtomicBool, Arc},
+};
 
-use super::{EvidenceReader, ReaderInfo};
+use super::{EvidenceReader, NativeReadTraceSink, ReaderInfo};
 
 /// A bounded, zero-based view over one partition in an evidence reader.
 pub struct PartitionWindowReader {
@@ -54,25 +57,28 @@ impl PartitionWindowReader {
     pub fn source_offset(&self) -> u64 {
         self.start
     }
-}
 
-impl Read for PartitionWindowReader {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+    fn read_window(
+        &mut self,
+        buf: &mut [u8],
+        read: impl FnOnce(&mut dyn EvidenceReader, &mut [u8]) -> io::Result<usize>,
+    ) -> io::Result<usize> {
         if buf.is_empty() || self.position >= self.length {
             return Ok(0);
         }
         let remaining = self.length - self.position;
-        let requested = buf.len().min(remaining as usize);
-        let absolute = self.start.checked_add(self.position).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "partition read offset overflow",
-            )
-        })?;
+        let requested = remaining.min(buf.len() as u64) as usize;
+        let absolute = self.start + self.position;
         self.inner.seek(SeekFrom::Start(absolute))?;
-        let read = self.inner.read(&mut buf[..requested])?;
-        self.position = self.position.saturating_add(read as u64);
+        let read = read(self.inner.as_mut(), &mut buf[..requested])?;
+        self.position += read as u64;
         Ok(read)
+    }
+}
+
+impl Read for PartitionWindowReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.read_window(buf, |reader, output| reader.read(output))
     }
 }
 
@@ -95,11 +101,34 @@ impl Seek for PartitionWindowReader {
 }
 
 impl EvidenceReader for PartitionWindowReader {
+    fn bind_operation_trace(&mut self, sink: Arc<dyn NativeReadTraceSink>) -> io::Result<bool> {
+        self.inner.bind_operation_trace(sink)
+    }
+
+    fn read_with_control(
+        &mut self,
+        output: &mut [u8],
+        cancel: &AtomicBool,
+        deadline_unix_ms: Option<u64>,
+    ) -> io::Result<usize> {
+        super::check_read_control(cancel, deadline_unix_ms)?;
+        self.read_window(output, |reader, output| {
+            reader.read_with_control(output, cancel, deadline_unix_ms)
+        })
+    }
+
+    fn validate_read_scope(&self) -> io::Result<()> {
+        self.inner.validate_read_scope()
+    }
+
     fn read_metrics(&self) -> super::EvidenceReadMetrics {
         self.inner.read_metrics()
     }
     fn configure_content_scan(&mut self) {
         self.inner.configure_content_scan();
+    }
+    fn configure_fresh_read(&mut self) {
+        self.inner.configure_fresh_read();
     }
     fn reserve_work(
         &self,

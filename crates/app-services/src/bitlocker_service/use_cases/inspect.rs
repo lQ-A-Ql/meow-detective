@@ -9,8 +9,8 @@ use super::super::{
 };
 
 use super::super::status::matching_identity;
-use crate::bitlocker_runtime::BitLockerRuntimeError;
 use domain::bitlocker::BitLockerVolumeStatus;
+use evidence_access::bitlocker_runtime::BitLockerRuntimeError;
 use volume_bitlocker::{read_volume_identities, MetadataFingerprint};
 
 pub fn inspect_bitlocker_volume(

@@ -260,14 +260,12 @@ fn index_source(
     summary: &mut ContentIndexSummary,
     after: &mut String,
 ) -> Result<u64, CommandError> {
-    let mut context = evidence_access::file_service::SourceReadContext::new(
+    let mut context = evidence_access::file_service::SourceReadContext::new_bound(
         source,
         publication.connection,
         publication.root,
-        publication.case,
-        publication.source,
+        publication.scope.clone(),
     )
-    .with_read_scope(publication.scope.clone())
     .map_err(CommandError::from_service_error)?;
     let mut writer = index.metadata_writer().map_err(index_error)?;
     index_remaining(&mut context, &mut writer, run, summary, after)?;

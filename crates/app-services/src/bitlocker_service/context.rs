@@ -5,7 +5,7 @@ pub struct BitLockerRuntimeContext<'a> {
     pub(super) preview_runtime:
         &'a std::sync::Arc<evidence_access::file_service::PreviewRuntimeRegistry>,
     pub(super) bitlocker_runtime:
-        &'a std::sync::Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
+        &'a std::sync::Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
     pub(super) key_store: &'a dyn key_store::BitLockerKeyStore,
 }
 
@@ -13,7 +13,9 @@ impl<'a> BitLockerRuntimeContext<'a> {
     #[must_use]
     pub fn new(
         preview_runtime: &'a std::sync::Arc<evidence_access::file_service::PreviewRuntimeRegistry>,
-        bitlocker_runtime: &'a std::sync::Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>,
+        bitlocker_runtime: &'a std::sync::Arc<
+            evidence_access::bitlocker_runtime::BitLockerUnlockRegistry,
+        >,
         key_store: &'a dyn key_store::BitLockerKeyStore,
     ) -> Self {
         Self {

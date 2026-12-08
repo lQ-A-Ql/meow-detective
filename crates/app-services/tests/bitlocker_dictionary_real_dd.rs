@@ -12,12 +12,12 @@ use std::sync::{
 };
 use std::time::Instant;
 
-use app_services::bitlocker_runtime::BitLockerUnlockRegistry;
 use app_services::bitlocker_service::{
     BitLockerKeyStore, BitLockerKeyStoreError, BitLockerRuntimeContext, DictionaryAttackOutcome,
     DictionaryAttackRequest,
 };
 use domain::{DataSourceKind, DataSourcePlatform};
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::{audit_repo::AuditRepo, datasource_repo::DataSourceRepo};
 use sha2::{Digest, Sha256};
@@ -88,7 +88,7 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
     .expect("case");
     let source = active
         .with_conn(|conn| {
-            app_services::datasource_service::attach_data_source(
+            evidence_access::datasource_service::attach_data_source(
                 conn,
                 &active.meta.id,
                 "BitLocker raw",

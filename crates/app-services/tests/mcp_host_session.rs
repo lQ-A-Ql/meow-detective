@@ -4,7 +4,6 @@ mod support;
 use std::{io::Write, sync::Arc, time::Duration};
 
 use app_services::{
-    bitlocker_runtime::BitLockerUnlockRegistry,
     mcp_host_service::{
         close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
         McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext, McpHostServiceError,
@@ -14,6 +13,7 @@ use app_services::{
 };
 use domain::error::ServiceErrorCategory;
 use domain::structure::AcquisitionId;
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use sha2::{Digest, Sha256};

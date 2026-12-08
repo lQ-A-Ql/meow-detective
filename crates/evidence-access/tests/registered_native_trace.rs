@@ -14,7 +14,7 @@ use std::{
 
 use domain::structure::{ByteRange, NativeReadServiceKind, NativeReadTraceKind, ReadOperation};
 use evidence_access::structure_access::{open_verified_view, plan_registered_read_operations};
-use evidence_core::EvidenceReader;
+use evidence_core::{EvidenceReader, PartitionWindowReader};
 use sha2::{Digest, Sha256};
 use support::{bytes, demand, Fixture};
 use trace::Observer;
@@ -97,6 +97,75 @@ fn registered_raw_and_public_e01_execute_the_exact_queried_plan_and_original_byt
             )
         );
         assert_eq!(observer.plans.lock().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn partition_windows_forward_native_trace_with_source_relative_read_ranges() {
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+    for e01 in [false, true] {
+        let fixture = Fixture::new();
+        let (source, content) = if e01 {
+            let (source, content, _) = fixture.e01_source("partition-trace-e01");
+            (source, content)
+        } else {
+            let content = bytes();
+            (
+                fixture.source("partition-trace-raw", &content, &[]),
+                content,
+            )
+        };
+        let source_range = ByteRange::new(0, content.len() as u64).unwrap();
+        let selected = plan_registered_read_operations(
+            &fixture.conn,
+            fixture.root.path(),
+            &source,
+            source_range,
+            &ACTIVE,
+        )
+        .unwrap();
+        let access = trace::access(
+            &fixture,
+            demand(
+                &source,
+                content.len() as u64,
+                &[(0, source_range.length())],
+                "partition-trace",
+            ),
+            &selected,
+            &ACTIVE,
+        );
+        let observer = Arc::new(Observer::new(&fixture, &access));
+        let mut view = open_verified_view(access, &ACTIVE).unwrap();
+        view.configure_fresh_read();
+        let mut window = PartitionWindowReader::new(Box::new(view), 37, Some(1031)).unwrap();
+        window.validate_read_scope().unwrap();
+        assert!(window.bind_operation_trace(observer.clone()).unwrap());
+        let mut output = [0xa5; 2048];
+        assert_eq!(window.read(&mut output).unwrap(), 1031);
+        assert_eq!(&output[..1031], &content[37..1068]);
+        assert_eq!(&output[1031..], &[0xa5; 1017]);
+        assert_eq!(window.read(&mut output).unwrap(), 0);
+
+        let events = observer.events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].attempt.range, ByteRange::new(37, 1031).unwrap());
+        assert_eq!(events[0].attempt.operation_id, selected.root_operation_id);
+        assert_eq!(
+            events[0].attempt.backing.as_ref().unwrap().capture.source,
+            source
+        );
+        let success = events[0].result.as_ref().unwrap();
+        assert_eq!(success.bytes_read, 1031);
+        assert_eq!(
+            success.output_sha256,
+            hex::encode(Sha256::digest(&content[37..1068]))
+        );
+        assert_eq!(
+            success.service.as_ref().unwrap().kind,
+            NativeReadServiceKind::Loaded
+        );
     }
 }
 

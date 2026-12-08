@@ -20,16 +20,16 @@ use app_services::{
         discover_linux_evidence_set_mdraid, open_mdraid_reader, plan_linux_evidence_set_import,
         MdRaidMemberOrigin,
     },
-    datasource_service::{
-        detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemCandidate,
-        ImageFilesystemKind, ImageFilesystemSource, PartitionRecord,
-    },
     evidence::EvidenceService,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::analysis_query::{AnalysisExtractionRunDto, AnalysisParseStatusDto};
 use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId};
+use evidence_access::datasource_service::{
+    detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemCandidate,
+    ImageFilesystemKind, ImageFilesystemSource, PartitionRecord,
+};
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
@@ -344,7 +344,7 @@ fn lvm_expansion_classifies_bluestore_logical_volume_without_fs_candidate() {
     std::fs::write(&source_path, disk).unwrap();
 
     let (candidate, partition) = synthetic_lvm_partition(1, "ceph pv", pv_offset);
-    let mut probe = app_services::datasource_service::ImageFilesystemProbe {
+    let mut probe = evidence_access::datasource_service::ImageFilesystemProbe {
         gpt_disk_guid: None,
         candidates: vec![candidate],
         partitions: vec![partition],
@@ -358,7 +358,7 @@ fn lvm_expansion_classifies_bluestore_logical_volume_without_fs_candidate() {
     assert_eq!(probe.unsupported_volumes.len(), 1);
     assert_eq!(
         probe.unsupported_volumes[0].kind,
-        app_services::datasource_service::UnsupportedImageKind::CephBlueStore
+        evidence_access::datasource_service::UnsupportedImageKind::CephBlueStore
     );
     assert_eq!(
         probe.unsupported_volumes[0].source,
@@ -402,7 +402,7 @@ fn lvm_expansion_iterates_independent_volume_groups_by_remaining_pv_offsets() {
 
     let (low_candidate, low_partition) = synthetic_lvm_partition(1, "low pv", low_offset);
     let (high_candidate, high_partition) = synthetic_lvm_partition(2, "high pv", high_offset);
-    let mut probe = app_services::datasource_service::ImageFilesystemProbe {
+    let mut probe = evidence_access::datasource_service::ImageFilesystemProbe {
         gpt_disk_guid: None,
         candidates: vec![low_candidate, high_candidate],
         partitions: vec![low_partition, high_partition],
@@ -479,7 +479,7 @@ fn lvm_expansion_iterates_independent_volume_groups_by_remaining_pv_offsets() {
             partition.offset == low_offset
                 && matches!(
                     partition.status,
-                    app_services::datasource_service::PartitionStatus::Expanded
+                    evidence_access::datasource_service::PartitionStatus::Expanded
                 )
         }),
         "lower-seqno PV partition should be marked expanded"
@@ -489,7 +489,7 @@ fn lvm_expansion_iterates_independent_volume_groups_by_remaining_pv_offsets() {
             partition.offset == high_offset
                 && matches!(
                     partition.status,
-                    app_services::datasource_service::PartitionStatus::Expanded
+                    evidence_access::datasource_service::PartitionStatus::Expanded
                 )
         }),
         "higher-seqno PV partition should be marked expanded"
@@ -529,7 +529,7 @@ fn lvm_expansion_skips_incomplete_high_seqno_vg_but_expands_complete_vg() {
 
     let (low_candidate, low_partition) = synthetic_lvm_partition(1, "low pv", low_offset);
     let (high_candidate, high_partition) = synthetic_lvm_partition(2, "high pv", high_offset);
-    let mut probe = app_services::datasource_service::ImageFilesystemProbe {
+    let mut probe = evidence_access::datasource_service::ImageFilesystemProbe {
         gpt_disk_guid: None,
         candidates: vec![low_candidate, high_candidate],
         partitions: vec![low_partition, high_partition],
@@ -579,7 +579,7 @@ fn lvm_expansion_skips_incomplete_high_seqno_vg_but_expands_complete_vg() {
             partition.offset == low_offset
                 && matches!(
                     partition.status,
-                    app_services::datasource_service::PartitionStatus::Expanded
+                    evidence_access::datasource_service::PartitionStatus::Expanded
                 )
         }),
         "complete low VG PV partition should be marked Expanded/redirected"
@@ -595,7 +595,7 @@ fn lvm_expansion_skips_incomplete_high_seqno_vg_but_expands_complete_vg() {
         .expect("expanded low VG should create a logical-volume partition record");
     assert!(matches!(
         low_lv_partition.status,
-        app_services::datasource_service::PartitionStatus::Supported
+        evidence_access::datasource_service::PartitionStatus::Supported
     ));
     assert!(matches!(
         low_lv_partition.filesystem,
@@ -606,7 +606,7 @@ fn lvm_expansion_skips_incomplete_high_seqno_vg_but_expands_complete_vg() {
             partition.offset == high_offset
                 && matches!(
                     partition.status,
-                    app_services::datasource_service::PartitionStatus::Supported
+                    evidence_access::datasource_service::PartitionStatus::Supported
                 )
         }),
         "incomplete high VG PV partition should remain supported but not redirected"
@@ -650,7 +650,7 @@ fn lvm_expansion_reports_metadata_parse_diagnostics() {
     std::fs::write(&source_path, disk).unwrap();
 
     let (candidate, partition) = synthetic_lvm_partition(1, "corrupt pv", pv_offset);
-    let mut probe = app_services::datasource_service::ImageFilesystemProbe {
+    let mut probe = evidence_access::datasource_service::ImageFilesystemProbe {
         gpt_disk_guid: None,
         candidates: vec![candidate],
         partitions: vec![partition],
@@ -690,7 +690,7 @@ fn lvm_expansion_skips_internal_and_thin_logical_volumes() {
     std::fs::write(&source_path, disk).unwrap();
 
     let (candidate, partition) = synthetic_lvm_partition(1, "mixed pv", pv_offset);
-    let mut probe = app_services::datasource_service::ImageFilesystemProbe {
+    let mut probe = evidence_access::datasource_service::ImageFilesystemProbe {
         gpt_disk_guid: None,
         candidates: vec![candidate],
         partitions: vec![partition],
@@ -766,7 +766,7 @@ thin_root { id="lv-thin-root" status=["READ","WRITE","VISIBLE"] segment_count=1 
     std::fs::write(&source_path, disk).unwrap();
 
     let (candidate, partition) = synthetic_lvm_partition(1, "lvm pv", pv_offset);
-    let mut probe = app_services::datasource_service::ImageFilesystemProbe {
+    let mut probe = evidence_access::datasource_service::ImageFilesystemProbe {
         gpt_disk_guid: None,
         candidates: vec![candidate],
         partitions: vec![partition],
@@ -787,7 +787,7 @@ thin_root { id="lv-thin-root" status=["READ","WRITE","VISIBLE"] segment_count=1 
             partition.offset == pv_offset
                 && matches!(
                     partition.status,
-                    app_services::datasource_service::PartitionStatus::Expanded
+                    evidence_access::datasource_service::PartitionStatus::Expanded
                 )
         }),
         "successfully parsed LVM pool partition should be redirected even without supported LV candidates"
@@ -829,14 +829,14 @@ fn synthetic_lvm_partition(
             filesystem_uuid: None,
             offset,
             length: SYNTHETIC_PV_SIZE,
-            status: app_services::datasource_service::PartitionStatus::Supported,
+            status: evidence_access::datasource_service::PartitionStatus::Supported,
             filesystem: Some(ImageFilesystemKind::LvmPool),
             lvm_identity: None,
         },
     )
 }
 
-fn detect_expanded_linux_probe() -> app_services::datasource_service::ImageFilesystemProbe {
+fn detect_expanded_linux_probe() -> evidence_access::datasource_service::ImageFilesystemProbe {
     let fixture = fixture_path();
     let mut reader = E01Reader::open(&fixture).unwrap();
     let mut probe = detect_image_filesystem(&mut reader).unwrap();
@@ -978,7 +978,7 @@ fn assert_lvm_warnings_do_not_leak_path(warnings: &[String], path: &std::path::P
 }
 
 fn root_lv_candidate(
-    probe: &app_services::datasource_service::ImageFilesystemProbe,
+    probe: &evidence_access::datasource_service::ImageFilesystemProbe,
 ) -> &ImageFilesystemCandidate {
     probe
         .candidates
@@ -1202,7 +1202,7 @@ fn enumerate_root_lv_into_case(
 ) -> evidence_access::file_service::EnumerationStats {
     let probe = detect_expanded_linux_probe();
     let root_lv = root_lv_candidate(&probe);
-    app_services::partition_storage_service::replace_from_probe(
+    evidence_access::partition_storage_service::replace_from_probe(
         &conn.partition_storage,
         ds_id,
         &probe.partitions,
@@ -1365,7 +1365,7 @@ fn enumerate_registered_fixture(
     let mut reader = E01Reader::open(path).unwrap();
     let mut probe = detect_image_filesystem(&mut reader).unwrap();
     expand_lvm_pool_candidates(&mut probe, path, &DataSourceKind::E01);
-    app_services::partition_storage_service::replace_from_probe(
+    evidence_access::partition_storage_service::replace_from_probe(
         &conn.partition_storage,
         source_id,
         &probe.partitions,
@@ -1389,7 +1389,8 @@ fn enumerate_registered_fixture(
         let (reader, offset) =
             file_service::open_image_candidate(path, &DataSourceKind::E01, candidate).unwrap();
         let filesystem =
-            file_service::open_filesystem_at_candidate(reader, candidate, offset).unwrap();
+            file_service::open_block_filesystem(candidate.kind, reader, offset, candidate.length)
+                .unwrap();
         let name = format_partition_root_name(candidate);
         let partition = import_core::import_pipeline::enumerate_partition_with_fs(
             import_core::import_pipeline::PartitionEnumerationRequest {
@@ -1701,7 +1702,7 @@ fn assert_full_image_partition_root_contract(
         "visible DB row count should match enumerated files and directories"
     );
 
-    let partitions = app_services::partition_query_service::PartitionQueryRepo::new(conn)
+    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(conn)
         .find_by_data_source(&ds_id.0)
         .unwrap();
 
@@ -2002,7 +2003,7 @@ fn lvm_root_partition_record(
     conn: &Connection,
     ds_id: &DataSourceId,
 ) -> persistence_source::fjall::PartitionRecord {
-    app_services::partition_query_service::PartitionQueryRepo::new(conn)
+    evidence_access::partition_query_service::PartitionQueryRepo::new(conn)
         .find_by_data_source(&ds_id.0)
         .unwrap()
         .into_iter()
@@ -2305,7 +2306,7 @@ fn linux_e01_enumerates_file_tree_and_reconstructs_paths() {
 
     let ds_id = DataSourceId("e01-linux-ds".to_string());
     let conn = setup_linux_fixture_case("linux-e01-test", &ds_id);
-    app_services::partition_storage_service::replace_from_probe(
+    evidence_access::partition_storage_service::replace_from_probe(
         &conn.partition_storage,
         &ds_id,
         &probe.partitions,
@@ -3129,7 +3130,7 @@ fn linux_e01_lvm_expansion_discovers_logical_volumes() {
             partition.offset == LIUYANG_LVM_POOL_OFFSET
                 && matches!(
                     partition.status,
-                    app_services::datasource_service::PartitionStatus::Expanded
+                    evidence_access::datasource_service::PartitionStatus::Expanded
                 )
         }),
         "original LVM pool partition should be marked Expanded after LV redirection"
@@ -3183,7 +3184,7 @@ fn liuyang_linux_e01_lvm_probe_keeps_expanded_pool_and_traceable_identity() {
             partition.offset == LIUYANG_LVM_POOL_OFFSET
                 && matches!(
                     partition.status,
-                    app_services::datasource_service::PartitionStatus::Expanded
+                    evidence_access::datasource_service::PartitionStatus::Expanded
                 )
         }),
         "Liuyang LVM pool partition should stay Expanded after LV redirection"
@@ -3512,7 +3513,7 @@ fn pve_cluster_e01_lvm_probe_has_explicit_diagnostics() {
                 partition.offset == *offset
                     && matches!(
                         partition.status,
-                        app_services::datasource_service::PartitionStatus::Expanded
+                        evidence_access::datasource_service::PartitionStatus::Expanded
                     )
             });
             let has_remaining_pool_candidate = probe.candidates.iter().any(|candidate| {
@@ -3880,7 +3881,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
             }
             let evidence = EvidenceService::new(
                 Arc::new(file_service::PreviewRuntimeRegistry::default()),
-                Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+                Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
             );
             for path in [
                 "/etc/passwd",
@@ -3965,7 +3966,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
 }
 
 fn assert_lvm_root_lv_visible_without_expanded_pool_root(
-    expanded_probe: &app_services::datasource_service::ImageFilesystemProbe,
+    expanded_probe: &evidence_access::datasource_service::ImageFilesystemProbe,
     root_lv: &ImageFilesystemCandidate,
 ) {
     let fixture = fixture_path();
@@ -3979,7 +3980,7 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
             partition.offset == LIUYANG_LVM_POOL_OFFSET
                 && matches!(
                     partition.status,
-                    app_services::datasource_service::PartitionStatus::Expanded
+                    evidence_access::datasource_service::PartitionStatus::Expanded
                 )
         })
         .expect("expanded probe should retain the redirected LVM pool partition");

@@ -13,6 +13,8 @@ use evidence_core::{
 
 type AllocationScope = Option<Arc<dyn ReaderAllocationScope>>;
 
+mod sparse;
+
 struct OpenFactory<F> {
     opener: F,
     validator: Box<dyn Fn() -> io::Result<()> + Send + Sync>,
@@ -107,6 +109,7 @@ pub fn open_factory_with_cancel(
     match kind {
         DataSourceKind::E01 => e01_factory(path, cancel, None),
         DataSourceKind::Raw => raw_factory(path, cancel),
+        DataSourceKind::AndroidSparse => sparse::factory(path, cancel),
         DataSourceKind::LocalDisk => device_factory(path, cancel),
         DataSourceKind::MdRaid => mdraid_factory(path, cancel),
         DataSourceKind::LvmLogicalVolume => lvm_factory(path),
@@ -205,6 +208,18 @@ pub fn open_factory_for_case(
     } else {
         open_factory_with_cancel(path, kind, cancel)
     }
+}
+
+pub fn open_reader_for_case(
+    path: &Path,
+    kind: &DataSourceKind,
+    case: &str,
+) -> io::Result<Box<dyn EvidenceReader>> {
+    if *kind == DataSourceKind::E01 {
+        return crate::e01_reader_cache::open_e01_reader_cached(path, case)
+            .map(|reader| Box::new(reader) as Box<dyn EvidenceReader>);
+    }
+    open_factory(path, kind)?.open_reader()
 }
 
 fn e01_factory(

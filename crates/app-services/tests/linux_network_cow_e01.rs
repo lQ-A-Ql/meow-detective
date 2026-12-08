@@ -10,9 +10,9 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
     let image = PathBuf::from(std::env::var_os("FORENSICS_LINUX_E01_FIXTURE").expect("fixture"));
     let image_size = std::fs::metadata(&image).expect("image metadata").len();
     let mut reader = image_e01::E01Reader::open(&image).expect("open E01");
-    let mut probe = app_services::datasource_service::detect_image_filesystem(&mut reader)
+    let mut probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader)
         .expect("probe image");
-    app_services::datasource_service::expand_lvm_pool_candidates(
+    evidence_access::datasource_service::expand_lvm_pool_candidates(
         &mut probe,
         &image,
         &domain::DataSourceKind::E01,
@@ -26,7 +26,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
     .expect("case");
     let source = active
         .with_conn(|conn| {
-            app_services::datasource_service::attach_data_source(
+            evidence_access::datasource_service::attach_data_source(
                 conn,
                 &active.meta.id,
                 "network",
@@ -39,7 +39,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
         .expect("attach source");
     let db_path = source_kernel::source_db::source_db_path(&active.case_root, &source.id);
     let _db = persistence_sqlite::open_or_create_source(&db_path).expect("source db");
-    app_services::partition_storage_service::replace_from_probe(
+    evidence_access::partition_storage_service::replace_from_probe(
         &source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &source.id.0)
             .expect("source Fjall store"),
         &source.id,
@@ -75,7 +75,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
                 &source.id,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let rows = app_services::partition_query_service::PartitionQueryRepo::new(
+            let rows = evidence_access::partition_query_service::PartitionQueryRepo::new(
                 &source_conn.connection,
             )
             .find_by_data_source(&source.id.0)?;

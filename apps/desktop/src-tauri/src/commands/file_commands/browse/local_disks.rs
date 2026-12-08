@@ -9,7 +9,7 @@ pub fn list_local_disks(
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
             input?;
-            app_services::datasource_service::list_local_disks()
+            evidence_access::datasource_service::list_local_disks()
                 .map(|disks| {
                     disks
                         .into_iter()

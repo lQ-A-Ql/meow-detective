@@ -89,6 +89,20 @@ fn source_read_hint(
     )
 }
 
+fn catalog_scope(
+    case: &rusqlite::Connection,
+    root: &std::path::Path,
+    case_id: &CaseId,
+    source_id: &DataSourceId,
+) -> source_kernel::source_runtime::read_scope::SourceReadScope {
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case)
+            .current(&case_id.0, &source_id.0)
+            .unwrap()
+            .0;
+    crate::source_runtime::content::acquire_catalog_scope(case, root, &reference).unwrap()
+}
+
 fn write_partition_records(
     case_root: &std::path::Path,
     source_id: &str,
@@ -119,7 +133,14 @@ fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_
         &DataSourceId("derived-linux".to_owned()),
     )
     .expect("open source database");
-    insert_source(&source_conn, "derived-linux", "ceph_rbd", "derived.rbd");
+    let image_path = case_root.path().join("linux.raw");
+    std::fs::write(&image_path, [0; 4096]).unwrap();
+    insert_source(
+        &source_conn,
+        "derived-linux",
+        "raw",
+        image_path.to_str().unwrap(),
+    );
     write_partition_records(
         case_root.path(),
         "derived-linux",
@@ -146,16 +167,16 @@ fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_
             filesystem_uuid: None,
         }],
     );
-    let case_conn = rusqlite::Connection::open_in_memory().expect("open case database");
+    let case_conn = crate::tests::support::publish_source(&source_conn, 4096);
     let case_id = CaseId("case-1".to_string());
     let source_id = DataSourceId("derived-linux".to_string());
-    let mut context = SourceReadContext::new(
+    let mut context = SourceReadContext::new_bound(
         &source_conn,
         &case_conn,
         case_root.path(),
-        &case_id,
-        &source_id,
-    );
+        catalog_scope(&case_conn, case_root.path(), &case_id, &source_id),
+    )
+    .unwrap();
 
     let first = context
         .descriptor_for_hint(
@@ -166,8 +187,8 @@ fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_
                 "var/www/a.php",
             ),
             2,
-            "ceph_rbd".to_string(),
-            "derived.rbd".to_string(),
+            "raw".to_string(),
+            image_path.display().to_string(),
         )
         .expect("build direct descriptor");
     source_conn
@@ -182,8 +203,8 @@ fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_
                 "var/www/b.php",
             ),
             2,
-            "ceph_rbd".to_string(),
-            "derived.rbd".to_string(),
+            "raw".to_string(),
+            image_path.display().to_string(),
         )
         .expect("reuse source-level metadata caches");
 
@@ -198,7 +219,14 @@ fn native_metadata_hint_keeps_mft_identity_without_catalog_lookup() {
     let source_conn =
         crate::source_db::open_source_db(case_root.path(), &DataSourceId("windows-e01".to_owned()))
             .expect("open source database");
-    insert_source(&source_conn, "windows-e01", "e01", "missing-windows.e01");
+    let image_path = case_root.path().join("windows.raw");
+    std::fs::write(&image_path, [0; 4096]).unwrap();
+    insert_source(
+        &source_conn,
+        "windows-e01",
+        "raw",
+        image_path.to_str().unwrap(),
+    );
     write_partition_records(
         case_root.path(),
         "windows-e01",
@@ -225,16 +253,16 @@ fn native_metadata_hint_keeps_mft_identity_without_catalog_lookup() {
             filesystem_uuid: None,
         }],
     );
-    let case_conn = rusqlite::Connection::open_in_memory().expect("open case database");
+    let case_conn = crate::tests::support::publish_source(&source_conn, 4096);
     let case_id = CaseId("case-1".to_string());
     let source_id = DataSourceId("windows-e01".to_string());
-    let mut context = SourceReadContext::new(
+    let mut context = SourceReadContext::new_bound(
         &source_conn,
         &case_conn,
         case_root.path(),
-        &case_id,
-        &source_id,
-    );
+        catalog_scope(&case_conn, case_root.path(), &case_id, &source_id),
+    )
+    .unwrap();
 
     let descriptor = context
         .descriptor_for_hint(
@@ -245,13 +273,16 @@ fn native_metadata_hint_keeps_mft_identity_without_catalog_lookup() {
                 "Windows/System32/config/SYSTEM",
             ),
             1,
-            "e01".to_string(),
-            "missing-windows.e01".to_string(),
+            "raw".to_string(),
+            image_path.display().to_string(),
         )
         .expect("build descriptor from partition metadata");
 
     assert_eq!(descriptor.file_id, "mft:1:4885");
-    assert_eq!(descriptor.partition_candidates[0].filesystem_kind, "NTFS");
+    assert_eq!(
+        descriptor.partition_candidates[0].filesystem_kind,
+        crate::datasource_service::ImageFilesystemKind::Ntfs
+    );
 }
 
 #[test]
@@ -296,13 +327,13 @@ fn logical_directory_hints_read_files_with_and_without_partition_tags() {
         .unwrap();
     let case_id = CaseId("case-1".to_string());
     let source_id = DataSourceId("logical-linux".to_string());
-    let mut context = SourceReadContext::new(
+    let mut context = SourceReadContext::new_bound(
         &fixture.connection,
         &case_conn,
         &case_root,
-        &case_id,
-        &source_id,
-    );
+        catalog_scope(&case_conn, &case_root, &case_id, &source_id),
+    )
+    .unwrap();
 
     let bytes = context
         .read_file_header_with_metadata(
@@ -344,27 +375,29 @@ fn logical_directory_hints_read_files_with_and_without_partition_tags() {
 }
 
 #[test]
-fn encrypted_metadata_hint_is_rejected_before_derived_runtime_initialization() {
+fn encrypted_metadata_hint_is_rejected_before_content_open() {
     let fixture = NativeSourceFixture::new("derived-linux", "case-1");
     fixture
         .connection
         .execute(
-            "UPDATE data_sources SET kind='ceph_rbd', source_path='missing-derived.rbd' WHERE id='derived-linux'",
+            "UPDATE data_sources SET kind='logical_directory' WHERE id='derived-linux'",
             [],
         )
         .unwrap();
     fixture.seal();
-    let case_conn = rusqlite::Connection::open_in_memory().expect("open case database");
-    let case_root = TempDir::new().expect("create case root");
+    let case_conn = crate::tests::support::publish_source(&fixture.connection, 0);
+    let case_root = persistence_sqlite::connection::case_root_from_connection(&fixture.connection)
+        .unwrap()
+        .unwrap();
     let case_id = CaseId("case-1".to_string());
     let source_id = DataSourceId("derived-linux".to_string());
-    let mut context = SourceReadContext::new(
+    let mut context = SourceReadContext::new_bound(
         &fixture.connection,
         &case_conn,
-        case_root.path(),
-        &case_id,
-        &source_id,
-    );
+        &case_root,
+        catalog_scope(&case_conn, &case_root, &case_id, &source_id),
+    )
+    .unwrap();
 
     let error = context
         .read_file_header_with_metadata(
@@ -431,7 +464,7 @@ fn bitlocker_plaintext_probe_resolves_ntfs_and_exfat() {
     let mut ntfs = MemoryEvidence::new(ntfs);
     assert_eq!(
         bitlocker::detect_plaintext_filesystem(&mut ntfs).unwrap(),
-        "NTFS"
+        crate::datasource_service::ImageFilesystemKind::Ntfs
     );
 
     let mut exfat = vec![0u8; 0x11000];
@@ -443,7 +476,7 @@ fn bitlocker_plaintext_probe_resolves_ntfs_and_exfat() {
     let mut exfat = MemoryEvidence::new(exfat);
     assert_eq!(
         bitlocker::detect_plaintext_filesystem(&mut exfat).unwrap(),
-        "EXFAT"
+        crate::datasource_service::ImageFilesystemKind::Exfat
     );
 }
 
@@ -509,34 +542,37 @@ fn bitlocker_candidate_detection_is_scoped_to_the_bound_source() {
             filesystem_uuid: None,
         }],
     );
-    let case_conn = rusqlite::Connection::open_in_memory().expect("open case database");
+    let image_path = case_root.path().join("encrypted.raw");
+    std::fs::write(&image_path, [0; 16384]).unwrap();
+    insert_source(
+        &source_conn,
+        "source-a",
+        "raw",
+        image_path.to_str().unwrap(),
+    );
+    let case_conn = crate::tests::support::publish_source(&source_conn, 16384);
     let case_id = CaseId("case-1".to_string());
     let source_a = DataSourceId("source-a".to_string());
-    let source_b = DataSourceId("source-b".to_string());
     let candidate = crate::file_service::viewer::PreviewPartitionCandidate {
         partition_index: 2,
-        filesystem_kind: "NTFS".to_string(),
+        filesystem_kind: crate::datasource_service::ImageFilesystemKind::Ntfs,
+        length: None,
         offset: 4096,
         lvm_identity: None,
     };
 
-    let context_a = SourceReadContext::new(
-        &source_conn,
-        &case_conn,
-        case_root.path(),
-        &case_id,
-        &source_a,
-    );
-    let context_b = SourceReadContext::new(
-        &source_conn,
-        &case_conn,
-        case_root.path(),
-        &case_id,
-        &source_b,
-    );
+    let scope = catalog_scope(&case_conn, case_root.path(), &case_id, &source_a);
+    let context_a =
+        SourceReadContext::new_bound(&source_conn, &case_conn, case_root.path(), scope.clone())
+            .unwrap();
+    let source_b_conn =
+        crate::source_db::open_source_db(case_root.path(), &DataSourceId("source-b".into()))
+            .unwrap();
+    let context_b =
+        SourceReadContext::new_bound(&source_b_conn, &case_conn, case_root.path(), scope);
 
     assert!(context_a.is_bitlocker_candidate(&candidate).unwrap());
-    assert!(context_b.is_bitlocker_candidate(&candidate).is_err());
+    assert!(context_b.is_err());
 }
 
 #[test]
@@ -590,13 +626,13 @@ fn locked_bitlocker_candidate_fails_before_plaintext_filesystem_open() {
         )
         .unwrap();
     let case_conn = crate::tests::support::publish_source(&source_conn, 4096);
-    let mut context = SourceReadContext::new(
+    let mut context = SourceReadContext::new_bound(
         &source_conn,
         &case_conn,
         case_root.path(),
-        &case_id,
-        &source_id,
-    );
+        catalog_scope(&case_conn, case_root.path(), &case_id, &source_id),
+    )
+    .unwrap();
     let descriptor = PreviewDescriptor {
         case_id: case_id.0.clone(),
         file_id: "locked-file".to_string(),
@@ -615,7 +651,8 @@ fn locked_bitlocker_candidate_fails_before_plaintext_filesystem_open() {
     };
     let candidate = crate::file_service::viewer::PreviewPartitionCandidate {
         partition_index: 0,
-        filesystem_kind: "NTFS".to_string(),
+        filesystem_kind: crate::datasource_service::ImageFilesystemKind::Ntfs,
+        length: None,
         offset: 0,
         lvm_identity: None,
     };

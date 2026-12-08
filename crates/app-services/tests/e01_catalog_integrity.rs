@@ -12,15 +12,15 @@
 //!   $env:FORENSICS_LINUX2_E01_FIXTURE='...'
 //!   cargo test -p app-services --test e01_catalog_integrity -- --ignored --nocapture --test-threads=1
 
-use app_services::bitlocker_runtime::BitLockerUnlockRegistry;
 use app_services::bitlocker_service::{
     BitLockerKeyStore, BitLockerKeyStoreError, BitLockerRuntimeContext,
 };
-use app_services::datasource_service::{
-    detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemKind,
-};
 use app_services::{parallel_enum, staging};
 use domain::{DataSourceId, DataSourcePlatform};
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
+use evidence_access::datasource_service::{
+    detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemKind,
+};
 use evidence_access::file_service;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use image_e01::E01Reader;
@@ -128,11 +128,11 @@ fn enumerate_staged_catalog(
     source_conn: &Connection,
     data_source_id: &DataSourceId,
     fixture: &Path,
-    probe: &app_services::datasource_service::ImageFilesystemProbe,
+    probe: &evidence_access::datasource_service::ImageFilesystemProbe,
     cancel_token: Arc<AtomicBool>,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<(u64, u64, u64)> {
-    app_services::partition_storage_service::replace_from_probe(
+    evidence_access::partition_storage_service::replace_from_probe(
         &source_kernel::source_db::open_fjall_source_read_write(case_root, &data_source_id.0)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?,
         data_source_id,
@@ -143,7 +143,7 @@ fn enumerate_staged_catalog(
 
     let mut work = Vec::new();
     for partition in &probe.partitions {
-        if partition.status != app_services::datasource_service::PartitionStatus::Supported {
+        if partition.status != evidence_access::datasource_service::PartitionStatus::Supported {
             continue;
         }
         let Some(fs_kind) = partition.filesystem else {
@@ -152,6 +152,7 @@ fn enumerate_staged_catalog(
         let fs_kind_label = match fs_kind {
             ImageFilesystemKind::Ntfs => "NTFS",
             ImageFilesystemKind::Fat => "FAT",
+            ImageFilesystemKind::Exfat => "EXFAT",
             ImageFilesystemKind::Iso9660 => "ISO9660",
             ImageFilesystemKind::Ext4 => "EXT4",
             ImageFilesystemKind::F2fs => "F2FS",
@@ -255,7 +256,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                 .map(|candidate| candidate.partition_index.unwrap_or_default() as u32)
                 .collect::<Vec<_>>();
 
-            let source = app_services::datasource_service::attach_data_source(
+            let source = evidence_access::datasource_service::attach_data_source(
                 case_conn,
                 &case_id,
                 env_name,

@@ -205,8 +205,10 @@ fn unlock_and_validate(
         verified.shared_unlocked_volume(),
         open_partition_window(source)?,
     )?;
-    let plaintext =
-        crate::bitlocker_runtime::BitLockerEvidenceReader::from_plaintext(plaintext, &source_info);
+    let plaintext = evidence_access::bitlocker_runtime::BitLockerEvidenceReader::from_plaintext(
+        plaintext,
+        &source_info,
+    );
     let fs = fs_ntfs::NtfsReader::open(Box::new(plaintext), 0)
         .map_err(BitLockerServiceError::PlaintextValidation)?;
     if !validate_ntfs_file(&fs, "$UpCase", Some(&UPCASE_PREFIX))

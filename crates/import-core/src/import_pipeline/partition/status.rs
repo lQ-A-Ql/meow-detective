@@ -1,20 +1,9 @@
-use evidence_access::datasource_service::{self, ImageFilesystemKind, PartitionStatus};
+use evidence_access::datasource_service::{self, PartitionStatus};
 
 pub fn format_partition_root_name(
     candidate: &datasource_service::ImageFilesystemCandidate,
 ) -> String {
-    let fs_label = match candidate.kind {
-        ImageFilesystemKind::Ntfs => "NTFS",
-        ImageFilesystemKind::Fat => "FAT",
-        ImageFilesystemKind::Iso9660 => "ISO9660",
-        ImageFilesystemKind::BitLocker => "BitLocker",
-        ImageFilesystemKind::Ext4 => "Ext4",
-        ImageFilesystemKind::F2fs => "F2FS",
-        ImageFilesystemKind::Erofs => "EROFS",
-        ImageFilesystemKind::Xfs => "XFS",
-        ImageFilesystemKind::Btrfs => "Btrfs",
-        ImageFilesystemKind::LvmPool => "LVM",
-    };
+    let fs_label = candidate.kind.as_str();
     match candidate.partition_index {
         Some(index) => datasource_service::partition_display_name(
             index,

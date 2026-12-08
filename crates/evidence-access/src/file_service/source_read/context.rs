@@ -1,21 +1,31 @@
 //! context support for source-bound reads.
 use super::*;
 impl<'a> SourceReadContext<'a> {
-    pub fn new(
+    pub fn new_bound(
         source_conn: &'a rusqlite::Connection,
         case_conn: &'a rusqlite::Connection,
         case_root: &'a Path,
-        case_id: &'a CaseId,
-        data_source_id: &'a DataSourceId,
-    ) -> Self {
-        Self {
+        read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    ) -> Result<Self, FileServiceError> {
+        read_scope.validate_cached()?;
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+            .require_current(read_scope.source())?;
+        if persistence_source::detail::source_id(source_conn)?.as_deref()
+            != Some(read_scope.source().source_id.as_str())
+        {
+            return Err(FileServiceError::security(
+                "source database does not belong to the bound read scope",
+            ));
+        }
+        Ok(Self {
             source_conn,
             case_conn,
             case_root,
-            case_id,
-            data_source_id,
+            case_id: CaseId(read_scope.source().case_id.clone()),
+            data_source_id: DataSourceId(read_scope.source().source_id.clone()),
+            read_scope,
             state: SourceReadState::default(),
-        }
+        })
     }
 
     pub fn source_connection(&self) -> &rusqlite::Connection {
@@ -49,7 +59,7 @@ impl<'a> SourceReadContext<'a> {
             let runtime = self.derived_runtime()?.clone();
             return self.state.derived_reads.read_file_header(
                 self.source_conn,
-                self.data_source_id,
+                &self.data_source_id,
                 &runtime,
                 &descriptor,
                 max_bytes,
@@ -66,7 +76,7 @@ impl<'a> SourceReadContext<'a> {
         hint: SourceReadFileHint,
         max_bytes: usize,
     ) -> Result<Vec<u8>, FileServiceError> {
-        if hint.data_source_id != *self.data_source_id {
+        if hint.data_source_id != self.data_source_id {
             return Err(FileServiceError::security(
                 "Source-read hint does not belong to the bound data source",
             ));
@@ -104,7 +114,7 @@ impl<'a> SourceReadContext<'a> {
         let runtime = self.derived_runtime()?.clone();
         self.state.derived_reads.read_file_header(
             self.source_conn,
-            self.data_source_id,
+            &self.data_source_id,
             &runtime,
             &descriptor,
             max_bytes,
@@ -114,7 +124,7 @@ impl<'a> SourceReadContext<'a> {
     pub fn flush_derived_filesystem_locators(&mut self) -> Result<(), FileServiceError> {
         self.state
             .derived_reads
-            .flush_filesystem_locators(self.source_conn, self.data_source_id)
+            .flush_filesystem_locators(self.source_conn, &self.data_source_id)
     }
 
     pub fn filesystem_read_metrics(&self) -> evidence_core::FileSystemReadMetrics {
@@ -133,14 +143,14 @@ impl<'a> SourceReadContext<'a> {
 
     pub(super) fn derived_runtime(&mut self) -> Result<&Arc<DerivedRbdRuntime>, FileServiceError> {
         if self.state.derived_runtime.is_none() {
-            let runtime = build_derived_rbd_runtime(
+            let runtime = build_derived_rbd_runtime_bound(
                 self.case_conn,
                 self.case_root,
-                self.case_id,
-                self.data_source_id,
+                self.read_scope.clone(),
             )
             .map(Arc::new)
             .map_err(|error| FileServiceError::other(error.to_string()))?;
+            self.require_read_scope(runtime.read_scope())?;
             self.state.derived_runtime = Some(runtime);
         }
         self.state
@@ -161,7 +171,7 @@ impl<'a> SourceReadContext<'a> {
         source_kind: String,
         source_path: String,
     ) -> Result<PreviewDescriptor, FileServiceError> {
-        if hint.data_source_id != *self.data_source_id {
+        if hint.data_source_id != self.data_source_id {
             return Err(FileServiceError::security(
                 "Source-read hint does not belong to the bound data source",
             ));
@@ -201,7 +211,7 @@ impl<'a> SourceReadContext<'a> {
             source_kind,
             source_path,
             partition_index: selected_partition_index,
-            filesystem_kind: selected.map(|candidate| candidate.filesystem_kind.clone()),
+            filesystem_kind: selected.map(|candidate| candidate.filesystem_kind.to_string()),
             path: hint.path.clone(),
             mime: None,
             size: hint.size,
@@ -216,7 +226,7 @@ impl<'a> SourceReadContext<'a> {
     pub(super) fn source_location(&mut self) -> Result<&(String, String), FileServiceError> {
         if self.state.source_location.is_none() {
             self.state.source_location =
-                FileRepo::new(self.source_conn).find_data_source_location(self.data_source_id)?;
+                FileRepo::new(self.source_conn).find_data_source_location(&self.data_source_id)?;
         }
         self.state
             .source_location

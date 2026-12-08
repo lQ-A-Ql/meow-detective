@@ -1,10 +1,19 @@
-use evidence_core::{ArchiveFsReader, FileSystemReader};
+use evidence_core::{
+    ArchiveFsReader, FileRangeMode, FileSeekMode, FileSystemReadCapabilities, FileSystemReader,
+};
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use tar::{Builder, Header};
+
+fn workspace() -> tempfile::TempDir {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/filesystem-capabilities/archives");
+    std::fs::create_dir_all(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
 
 fn append_file(builder: &mut Builder<impl Write>, path: &str, data: &[u8]) {
     let mut header = Header::new_gnu();
@@ -55,11 +64,18 @@ fn write_tar(path: &Path, gzip: bool) {
 
 #[test]
 fn tar_reader_indexes_implicit_directories_and_reads_ranges() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("evidence.tar");
     write_tar(&path, false);
 
     let reader = ArchiveFsReader::open(&path, "evidence.tar").unwrap();
+    assert_eq!(
+        reader.read_capabilities(),
+        FileSystemReadCapabilities {
+            range: FileRangeMode::BoundedRandom,
+            seek: FileSeekMode::Native,
+        }
+    );
     let root = reader.root().unwrap();
     assert!(root.is_dir);
     let children = reader.list_children("").unwrap();
@@ -94,11 +110,18 @@ fn tar_reader_indexes_implicit_directories_and_reads_ranges() {
 
 #[test]
 fn gzip_tar_reader_supports_seek_and_range_without_unpacking() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("evidence.tar.gz");
     write_tar(&path, true);
 
     let reader = ArchiveFsReader::open(&path, "evidence.tar.gz").unwrap();
+    assert_eq!(
+        reader.read_capabilities(),
+        FileSystemReadCapabilities {
+            range: FileRangeMode::DecodePrefix,
+            seek: FileSeekMode::DecodeReplay,
+        }
+    );
     let mut content = Vec::new();
     reader
         .open_file("nested/readme.txt")
@@ -119,7 +142,7 @@ fn gzip_tar_reader_supports_seek_and_range_without_unpacking() {
 
 #[test]
 fn gzip_single_file_is_presented_as_one_logical_file() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("notes.txt.gz");
     let file = File::create(&path).unwrap();
     let mut encoder = GzEncoder::new(file, Compression::default());
@@ -127,6 +150,13 @@ fn gzip_single_file_is_presented_as_one_logical_file() {
     encoder.finish().unwrap();
 
     let reader = ArchiveFsReader::open(&path, "notes.txt.gz").unwrap();
+    assert_eq!(
+        reader.read_capabilities(),
+        FileSystemReadCapabilities {
+            range: FileRangeMode::DecodePrefix,
+            seek: FileSeekMode::DecodeReplay,
+        }
+    );
     let children = reader.list_children("").unwrap();
     assert_eq!(children.len(), 1);
     assert_eq!(children[0].name, "notes.txt");
@@ -139,7 +169,7 @@ fn gzip_single_file_is_presented_as_one_logical_file() {
 
 #[test]
 fn gzip_single_file_rejects_truncated_isize_metadata() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("notes.txt.gz");
     let file = File::create(&path).unwrap();
     let mut encoder = GzEncoder::new(file, Compression::default());
@@ -160,7 +190,7 @@ fn gzip_single_file_rejects_truncated_isize_metadata() {
 
 #[test]
 fn gzip_single_file_reads_all_members() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("multi.txt.gz");
     let mut first = GzEncoder::new(Vec::new(), Compression::default());
     first.write_all(b"first ").unwrap();
@@ -186,7 +216,7 @@ fn gzip_single_file_reads_all_members() {
 
 #[test]
 fn gzip_tar_reader_reads_all_members() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("multi.tar.gz");
     let mut tar_bytes = Vec::new();
     {
@@ -217,7 +247,7 @@ fn gzip_tar_reader_reads_all_members() {
 
 #[test]
 fn archive_paths_are_rejected_before_indexing() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("unsafe.tar");
     let file = File::create(&path).unwrap();
     let mut builder = Builder::new(file);
@@ -243,7 +273,7 @@ fn archive_paths_are_rejected_before_indexing() {
 
 #[test]
 fn archive_rejects_file_parent_conflicts() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("conflict.tar");
     let file = File::create(&path).unwrap();
     let mut builder = Builder::new(file);
@@ -260,7 +290,7 @@ fn archive_rejects_file_parent_conflicts() {
 
 #[test]
 fn archive_accepts_dot_root_directory_entries() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("dot-root.tar");
     let file = File::create(&path).unwrap();
     let mut builder = Builder::new(file);
@@ -276,7 +306,7 @@ fn archive_accepts_dot_root_directory_entries() {
 
 #[test]
 fn archive_rejects_duplicate_paths_instead_of_overwriting_evidence() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("duplicate.tar");
     let file = File::create(&path).unwrap();
     let mut builder = Builder::new(file);
@@ -293,7 +323,7 @@ fn archive_rejects_duplicate_paths_instead_of_overwriting_evidence() {
 
 #[test]
 fn archive_cached_open_reuses_the_index_for_an_unchanged_source() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = workspace();
     let path = temp.path().join("cached.tar");
     let file = File::create(&path).unwrap();
     let mut builder = Builder::new(file);
@@ -362,5 +392,100 @@ fn tar_and_gzip_control_preserves_timeout_and_cancellation_for_actual_archives()
             reader.open_file(entry).err().unwrap().kind(),
             std::io::ErrorKind::Interrupted
         );
+    }
+}
+
+#[test]
+fn tar_native_ranges_preserve_random_positions_and_declared_entry_end() {
+    let directory = workspace();
+    let path = directory.path().join("ranges.tar");
+    let expected = (0..262_151)
+        .map(|index| (index % 251) as u8)
+        .collect::<Vec<_>>();
+    {
+        let mut builder = Builder::new(File::create(&path).unwrap());
+        append_file(&mut builder, "evidence.bin", &expected);
+        append_file(&mut builder, "after.bin", b"next entry");
+        builder.finish().unwrap();
+    }
+    let original = std::fs::read(&path).unwrap();
+    let filesystem = ArchiveFsReader::open(&path, "ranges.tar").unwrap();
+    for (offset, length) in [
+        (131_071, 67),
+        (3, 19),
+        (expected.len() as u64 - 7, 4096),
+        (0, 0),
+        (expected.len() as u64, 512),
+        (u64::MAX, 512),
+    ] {
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(expected.len());
+        let end = start.saturating_add(length).min(expected.len());
+        assert_eq!(
+            filesystem
+                .read_file_range("evidence.bin", offset, length)
+                .unwrap(),
+            expected[start..end]
+        );
+    }
+    assert_eq!(
+        filesystem.read_file_range("after.bin", 0, 64).unwrap(),
+        b"next entry"
+    );
+    assert_eq!(
+        filesystem
+            .read_file_range("missing.bin", 0, 1)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound
+    );
+    assert_eq!(std::fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn gzip_replay_preserves_backward_reads_and_range_boundaries() {
+    let directory = workspace();
+    let expected = b"compressed evidence bytes";
+    let tar_path = directory.path().join("ranges.tar.gz");
+    {
+        let encoder = GzEncoder::new(File::create(&tar_path).unwrap(), Compression::default());
+        let mut builder = Builder::new(encoder);
+        append_file(&mut builder, "evidence.bin", expected);
+        builder.finish().unwrap();
+        builder.into_inner().unwrap().finish().unwrap();
+    }
+    let single_path = directory.path().join("evidence.bin.gz");
+    {
+        let mut encoder =
+            GzEncoder::new(File::create(&single_path).unwrap(), Compression::default());
+        encoder.write_all(expected).unwrap();
+        encoder.finish().unwrap();
+    }
+    for path in [tar_path, single_path] {
+        let original = std::fs::read(&path).unwrap();
+        let filesystem = ArchiveFsReader::open(&path, "compressed").unwrap();
+        let mut file = filesystem.open_file_seekable("evidence.bin").unwrap();
+        for (offset, length) in [(14usize, 8usize), (0, 10), (expected.len() - 3, 32)] {
+            file.seek(SeekFrom::Start(offset as u64)).unwrap();
+            let mut bytes = Vec::new();
+            file.by_ref()
+                .take(length as u64)
+                .read_to_end(&mut bytes)
+                .unwrap();
+            let end = offset.saturating_add(length).min(expected.len());
+            assert_eq!(bytes, expected[offset..end]);
+            assert_eq!(
+                filesystem
+                    .read_file_range("evidence.bin", offset as u64, length)
+                    .unwrap(),
+                expected[offset..end]
+            );
+        }
+        assert!(filesystem
+            .read_file_range("evidence.bin", u64::MAX, 32)
+            .unwrap()
+            .is_empty());
+        assert_eq!(std::fs::read(path).unwrap(), original);
     }
 }

@@ -200,6 +200,13 @@ impl Iso9660Reader {
 }
 
 impl FileSystemReader for Iso9660Reader {
+    fn read_capabilities(&self) -> crate::FileSystemReadCapabilities {
+        crate::FileSystemReadCapabilities {
+            range: crate::FileRangeMode::Unavailable,
+            seek: crate::FileSeekMode::Native,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(FsNode {
             name: self.data_source_name.clone(),

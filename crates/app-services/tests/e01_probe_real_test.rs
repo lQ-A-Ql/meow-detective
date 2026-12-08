@@ -8,7 +8,7 @@
 //!   $env:FORENSICS_E01_FIXTURE='<path-to-private-sample.E01>'
 //!   cargo test -p app-services --test e01_probe_real_test -- --ignored --nocapture
 
-use app_services::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
+use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use std::io::{Read, Seek, SeekFrom};
@@ -35,6 +35,11 @@ fn open_candidate(
             fs_fat::FatReader::open(reader().map_err(|e| e.to_string())?, offset)
                 .map(|fs| Some(Box::new(fs) as Box<dyn FileSystemReader>))
                 .map_err(|e| e.to_string())
+        }
+        ImageFilesystemKind::Exfat => {
+            fs_exfat::ExfatReader::open(reader().map_err(|error| error.to_string())?, offset)
+                .map(|filesystem| Some(Box::new(filesystem) as Box<dyn FileSystemReader>))
+                .map_err(|error| error.to_string())
         }
         ImageFilesystemKind::Ext4 => {
             fs_ext4::Ext4Reader::open(reader().map_err(|e| e.to_string())?, offset)

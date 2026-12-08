@@ -46,10 +46,15 @@ impl SourceReadContext<'_> {
         for _ in 0..worker_count {
             let (reader, filesystem_offset, filesystem_kind) =
                 self.open_candidate_for_bounded_read(descriptor, candidate)?;
-            if !filesystem_kind.eq_ignore_ascii_case("NTFS") {
+            if filesystem_kind != crate::datasource_service::ImageFilesystemKind::Ntfs {
                 return Ok(None);
             }
-            let filesystem = fs_ntfs::NtfsReader::open(reader, filesystem_offset)?;
+            let reader = evidence_core::PartitionWindowReader::new(
+                reader,
+                filesystem_offset,
+                candidate.length,
+            )?;
+            let filesystem = fs_ntfs::NtfsReader::open(Box::new(reader), 0)?;
             let Some(reader) = open_ntfs_descriptor_stream(filesystem, descriptor, candidate)?
             else {
                 return Ok(None);

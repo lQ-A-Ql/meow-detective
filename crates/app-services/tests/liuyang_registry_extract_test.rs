@@ -17,14 +17,14 @@ fn sample_path() -> std::path::PathBuf {
 
 fn open_ntfs(path: &Path) -> (fs_ntfs::NtfsReader, u64) {
     let mut reader = E01Reader::open(path).unwrap();
-    let probe = app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap();
+    let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap();
     let ntfs_candidate = probe
         .candidates
         .into_iter()
         .find(|c| {
             matches!(
                 c.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .expect("no NTFS candidate found");

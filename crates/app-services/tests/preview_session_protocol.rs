@@ -14,7 +14,7 @@ fn text_document_and_media_commands_reuse_the_opened_source_binding() {
     let preview = std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default());
     let service = EvidenceService::new(
         preview.clone(),
-        std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
         .with_conn(|connection| {

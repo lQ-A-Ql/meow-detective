@@ -1,7 +1,11 @@
 use super::*;
+use domain::CaseId;
 use domain::{DataSource, DataSourceProvenance, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceStorage};
+use persistence_sqlite::repositories::{
+    case_repo::CaseRepo, datasource_repo::DataSourceStorage,
+    source_revision_repo::SourceRevisionRepo,
+};
 use sha2::{Digest, Sha256};
 
 #[path = "parallel_reads_profile.rs"]
@@ -156,10 +160,15 @@ impl Fixture {
         ParallelArtifactReads::new(
             &self.conn,
             self.root.path(),
-            &self.case,
-            &self.source,
             &AnalysisSourceReadRuntime::default(),
             cancel,
+            super::super::source::catalog_scope(
+                &self.conn,
+                self.root.path(),
+                &self.case,
+                &self.source,
+            )
+            .unwrap(),
         )
         .unwrap()
     }
@@ -319,10 +328,15 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
     let reads = ParallelArtifactReads::new(
         &fixture.conn,
         fixture.root.path(),
-        &fixture.case,
-        &fixture.source,
         &runtime,
         cancel,
+        super::super::source::catalog_scope(
+            &fixture.conn,
+            fixture.root.path(),
+            &fixture.case,
+            &fixture.source,
+        )
+        .unwrap(),
     )
     .unwrap();
     let mut reader: Box<dyn Read> = match reads

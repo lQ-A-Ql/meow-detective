@@ -7,7 +7,7 @@ use domain::{
         CancellationScope, CapabilityKind, ConflictReason, EvidenceRequirement, MetadataFailure,
         SourceRevisionRef, TargetFailure,
     },
-    CaseId, DataSourceId, DataSourcePlatform,
+    DataSourceId, DataSourcePlatform,
 };
 use evidence_access::file_service::{
     read_file_bytes_for_case, FileServiceError, SourceReadContext,
@@ -28,15 +28,16 @@ pub(super) fn analyze(
     super::source::validate(context, source)?;
     context.check_active()?;
     let source_id = DataSourceId(source.source_id.clone());
-    let case_id = CaseId(source.case_id.clone());
     let control = open_linux_control(context, &source_id)?;
-    let mut reader = SourceReadContext::new(
-        &control,
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
         context.connection,
         context.case_root,
-        &case_id,
-        &source_id,
-    );
+        source,
+    )
+    .map_err(|error| super::super::proof_state::classify(std::io::Error::other(error)))?;
+    let mut reader =
+        SourceReadContext::new_bound(&control, context.connection, context.case_root, scope)
+            .map_err(file_error)?;
     let mut writer =
         super::super::analysis_pages::PageWriter::new(context, source, "guest-linux-results/1")?;
     let mut rows = 0u64;

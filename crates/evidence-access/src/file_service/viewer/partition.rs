@@ -7,6 +7,7 @@ use crate::file_service::{
 use crate::partition_query_service::PartitionQueryRepo;
 use domain::FileEntry;
 use rusqlite::Connection;
+use source_kernel::partition_probe::{ImageFilesystemKind, LvmLogicalVolumeIdentity};
 
 pub(crate) fn published_partition_candidates(
     conn: &Connection,
@@ -35,7 +36,7 @@ pub(crate) fn published_partition_candidates(
                 && is_previewable_partition_status(&partition.status)
         })
         .map(preview_partition_candidate_from_record)
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, _>>()?;
     if candidates.is_empty() {
         return Err(FileServiceError::other(
             "Published readable partition identity is missing",
@@ -82,7 +83,10 @@ pub(crate) fn exact_partition_candidate(
     if descriptor
         .filesystem_kind
         .as_deref()
-        .is_some_and(|kind| !kind.eq_ignore_ascii_case(&candidate.filesystem_kind))
+        .map(str::parse::<ImageFilesystemKind>)
+        .transpose()
+        .map_err(|error| FileServiceError::Unsupported(error.to_string()))?
+        .is_some_and(|kind| kind != candidate.filesystem_kind)
     {
         return Err(FileServiceError::other(format!(
             "Image preview '{}' filesystem candidate '{}' does not match descriptor '{}'",
@@ -96,79 +100,63 @@ pub(crate) fn exact_partition_candidate(
 
 pub fn preview_partition_candidate_from_record(
     partition: &crate::partition_query_service::PartitionRecord,
-) -> PreviewPartitionCandidate {
-    PreviewPartitionCandidate {
+) -> Result<PreviewPartitionCandidate, FileServiceError> {
+    let filesystem_kind = partition
+        .filesystem
+        .as_deref()
+        .ok_or_else(|| FileServiceError::invalid_input("Published filesystem type is missing"))?
+        .parse()
+        .map_err(|error: crate::datasource_service::DataSourceError| {
+            FileServiceError::Unsupported(error.to_string())
+        })?;
+    Ok(PreviewPartitionCandidate {
         partition_index: partition.partition_index as usize,
-        filesystem_kind: partition
-            .filesystem
-            .as_deref()
-            .unwrap_or(&partition.kind_label)
-            .to_string(),
+        filesystem_kind,
         offset: partition.offset,
-        lvm_identity: preview_lvm_identity_from_record(partition),
-    }
-}
-
-pub fn preview_lvm_identity_from_datasource(
-    identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
-) -> crate::file_service::viewer::PreviewLvmIdentity {
-    crate::file_service::viewer::PreviewLvmIdentity {
-        vg_uuid: identity.vg_uuid.clone(),
-        vg_name: identity.vg_name.clone(),
-        lv_uuid: identity.lv_uuid.clone(),
-        lv_name: identity.lv_name.clone(),
-        pv_offsets: identity.pv_offsets.clone(),
-        pv_sources: identity
-            .pv_sources
-            .iter()
-            .map(
-                |source| crate::file_service::viewer::PreviewLvmPhysicalVolumeSource {
-                    source_path: source.source_path.clone(),
-                    source_kind: source
-                        .source_kind
-                        .as_ref()
-                        .map(std::string::ToString::to_string)
-                        .unwrap_or_default(),
-                    offset: source.offset,
-                    pv_uuid: source.pv_uuid.clone(),
-                    pv_name: source.pv_name.clone(),
-                },
-            )
-            .collect(),
-    }
+        length: (partition.length > 0).then_some(partition.length),
+        lvm_identity: preview_lvm_identity_from_record(partition)?,
+    })
 }
 
 fn preview_lvm_identity_from_record(
     partition: &crate::partition_query_service::PartitionRecord,
-) -> Option<crate::file_service::viewer::PreviewLvmIdentity> {
-    let offsets_json = partition.lvm_pv_offsets_json.as_deref()?;
-    let pv_offsets = serde_json::from_str::<Vec<u64>>(offsets_json).ok()?;
-    if pv_offsets.is_empty() {
-        return None;
-    }
+) -> Result<Option<LvmLogicalVolumeIdentity>, FileServiceError> {
+    let Some(offsets_json) = partition.lvm_pv_offsets_json.as_deref() else {
+        if partition.lvm_vg_uuid.is_some()
+            || partition.lvm_vg_name.is_some()
+            || partition.lvm_lv_uuid.is_some()
+            || partition.lvm_lv_name.is_some()
+        {
+            return Err(FileServiceError::invalid_input(
+                "Published LVM identity has no physical volume locations",
+            ));
+        }
+        return Ok(None);
+    };
+    let pv_offsets = serde_json::from_str::<Vec<u64>>(offsets_json)
+        .map_err(|error| FileServiceError::invalid_input(error.to_string()))?;
     let pv_sources = partition
         .lvm_pv_sources_json
         .as_deref()
-        .and_then(|json| {
-            serde_json::from_str::<
-                    Vec<crate::file_service::viewer::PreviewLvmPhysicalVolumeSource>,
-                >(json)
-                .ok()
-        })
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(|error| FileServiceError::invalid_input(error.to_string()))?
         .unwrap_or_default();
-    let lv_uuid = partition.lvm_lv_uuid.clone().unwrap_or_default();
-    let lv_name = partition.lvm_lv_name.clone().unwrap_or_default();
-    if lv_uuid.is_empty() && lv_name.is_empty() {
-        return None;
-    }
-    Some(crate::file_service::viewer::PreviewLvmIdentity {
-        vg_uuid: partition.lvm_vg_uuid.clone().unwrap_or_default(),
-        vg_name: partition.lvm_vg_name.clone().unwrap_or_default(),
-        lv_uuid,
-        lv_name,
+    let required = |value: &Option<String>| {
+        value
+            .as_ref()
+            .filter(|value| !value.is_empty())
+            .cloned()
+            .ok_or_else(|| FileServiceError::invalid_input("Published LVM identity is incomplete"))
+    };
+    Ok(Some(LvmLogicalVolumeIdentity {
+        vg_uuid: required(&partition.lvm_vg_uuid)?,
+        vg_name: required(&partition.lvm_vg_name)?,
+        lv_uuid: required(&partition.lvm_lv_uuid)?,
+        lv_name: required(&partition.lvm_lv_name)?,
         pv_offsets,
         pv_sources,
-    })
+    }))
 }
 
 #[cfg(test)]

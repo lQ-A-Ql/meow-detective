@@ -7,11 +7,11 @@ fn direct_ntfs_e01_probe_reports_a_nonzero_bounded_extent() {
     let path = std::env::var_os("FORENSICS_E01_FIXTURE").expect("explicit fixture required");
     let started = Instant::now();
     let mut reader = image_e01::E01Reader::open(std::path::Path::new(&path)).unwrap();
-    let probe = app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap();
+    let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap();
     assert_eq!(probe.candidates.len(), 1);
     assert_eq!(
         probe.candidates[0].source,
-        app_services::datasource_service::ImageFilesystemSource::DirectVolume
+        evidence_access::datasource_service::ImageFilesystemSource::DirectVolume
     );
     assert_eq!(probe.partitions[0].offset, 0);
     assert!(probe.partitions[0].length > 0);

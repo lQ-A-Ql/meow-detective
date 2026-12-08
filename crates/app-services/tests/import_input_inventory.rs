@@ -20,10 +20,10 @@ fn inspect_import_benchmark_input() {
     let factory = evidence_access::source_runtime::open_factory(&path, &kind).unwrap();
     let mut reader = factory.open_reader().unwrap();
     let logical_size = reader.info().size;
-    let probe = app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap();
+    let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap();
     let mut volumes = Vec::new();
     for candidate in probe.candidates {
-        if candidate.kind == app_services::datasource_service::ImageFilesystemKind::Fat {
+        if candidate.kind == evidence_access::datasource_service::ImageFilesystemKind::Fat {
             volumes.push(match fs_fat::FatReader::open(factory.open_reader().unwrap(), candidate.offset) {
                 Ok(fat) => fat_inventory(&fat, candidate.offset),
                 Err(error) => json!({"filesystem":"FatSignatureOnly","offset":candidate.offset,
@@ -32,7 +32,7 @@ fn inspect_import_benchmark_input() {
             });
             continue;
         }
-        if candidate.kind != app_services::datasource_service::ImageFilesystemKind::Ntfs {
+        if candidate.kind != evidence_access::datasource_service::ImageFilesystemKind::Ntfs {
             volumes.push(json!({"filesystem":format!("{:?}",candidate.kind),"offset":candidate.offset,"ntfsBenchmark":"not-applicable"}));
             continue;
         }

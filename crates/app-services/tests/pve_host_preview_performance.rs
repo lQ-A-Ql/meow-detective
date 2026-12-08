@@ -5,14 +5,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_services::{
-    datasource_service::{
-        detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemCandidate,
-        ImageFilesystemKind, ImageFilesystemSource,
-    },
-    import_analysis::{current_rss_mb, peak_rss_mb},
-};
+use app_services::import_analysis::{current_rss_mb, peak_rss_mb};
 use domain::DataSourceKind;
+use evidence_access::datasource_service::{
+    detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemCandidate,
+    ImageFilesystemKind, ImageFilesystemSource,
+};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use fs_ext4::Ext4Reader;
 use image_e01::E01Reader;

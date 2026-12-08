@@ -12,6 +12,13 @@ struct TwoFileFs;
 struct InvalidChildFs;
 
 impl FileSystemReader for TwoFileFs {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::Unavailable,
+            seek: evidence_core::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(root_node())
     }
@@ -51,6 +58,13 @@ impl FileSystemReader for TwoFileFs {
 }
 
 impl FileSystemReader for InvalidChildFs {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::Unavailable,
+            seek: evidence_core::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(root_node())
     }
@@ -156,7 +170,7 @@ fn store_partition_metadata_persists_lvm_identity() {
     assert_eq!(
         record.lvm_pv_sources_json.as_deref(),
         Some(
-            r#"[{"sourcePath":"disk1.E01","sourceKind":"e01","offset":1048576,"pvUuid":"pv-uuid-1","pvName":"pv0"},{"sourcePath":"disk2.E01","sourceKind":"e01","offset":2097152,"pvUuid":"pv-uuid-2","pvName":"pv1"}]"#
+            r#"[{"sourcePath":"disk1.E01","sourceKind":"E01","offset":1048576,"pvUuid":"pv-uuid-1","pvName":"pv0"},{"sourcePath":"disk2.E01","sourceKind":"E01","offset":2097152,"pvUuid":"pv-uuid-2","pvName":"pv1"}]"#
         )
     );
 }

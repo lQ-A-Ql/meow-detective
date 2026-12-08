@@ -241,7 +241,7 @@ fn runtime_lock_and_persisted_key_forget_are_independent() {
             PersistedKeyBlob::from_storage(bytes.clone()).expect("valid envelope"),
         )
         .expect("store key");
-    let registry = crate::bitlocker_runtime::BitLockerUnlockRegistry::default();
+    let registry = evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default();
     let verified = restore_volume_from_persisted_key(
         identity.clone(),
         PersistedKeyBlob::from_storage(bytes.clone()).expect("valid envelope"),

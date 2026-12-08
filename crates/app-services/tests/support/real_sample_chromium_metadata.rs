@@ -17,13 +17,19 @@ pub(super) fn run() {
                 &source.id,
             )?;
             let entries = local_state_entries(&sql, &source.id.0);
-            let mut reader = SourceReadContext::new(
+            let reference =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    connection,
+                ).current(&active.meta.id.0, &source.id.0)?.0;
+            let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+                connection, &active.case_root, &reference,
+            )?;
+            let mut reader = SourceReadContext::new_bound(
                 &sql,
                 connection,
                 &active.case_root,
-                &active.meta.id,
-                &source.id,
-            );
+                scope,
+            ).unwrap();
             let reports = entries
                 .into_iter()
                 .map(|entry| {

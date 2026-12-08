@@ -2,7 +2,6 @@
 use std::{path::PathBuf, sync::Arc};
 
 use app_services::{
-    bitlocker_runtime::BitLockerUnlockRegistry,
     mcp_host_service::{
         close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
         McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
@@ -10,6 +9,7 @@ use app_services::{
     registry_browser_service::RegistryBrowserRegistry,
 };
 use domain::{CaseMeta, FileEntryId};
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use sha2::{Digest, Sha256};

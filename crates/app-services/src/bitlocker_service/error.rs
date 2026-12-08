@@ -25,7 +25,7 @@ pub enum BitLockerServiceError {
     #[error(transparent)]
     Volume(#[from] volume_bitlocker::BitLockerError),
     #[error(transparent)]
-    Runtime(#[from] crate::bitlocker_runtime::BitLockerRuntimeError),
+    Runtime(#[from] evidence_access::bitlocker_runtime::BitLockerRuntimeError),
     #[error(transparent)]
     KeyStore(#[from] super::BitLockerKeyStoreError),
     #[error("BitLocker plaintext filesystem is unsupported: {0}")]
@@ -120,7 +120,7 @@ impl ServiceErrorCategory for BitLockerServiceError {
             Self::InvalidWindow(_) => Some("BITLOCKER_PARTITION_WINDOW_INVALID"),
             Self::EvidenceOpen(_) => Some("BITLOCKER_EVIDENCE_OPEN_FAILED"),
             Self::Volume(error) => Some(error.code()),
-            Self::Runtime(crate::bitlocker_runtime::BitLockerRuntimeError::Locked) => {
+            Self::Runtime(evidence_access::bitlocker_runtime::BitLockerRuntimeError::Locked) => {
                 Some("BITLOCKER_LOCKED")
             }
             Self::KeyStore(super::BitLockerKeyStoreError::Unsupported) => {
@@ -170,7 +170,7 @@ impl ServiceErrorCategory for BitLockerServiceError {
             Self::Volume(volume_bitlocker::BitLockerError::MetadataUnreadable { .. }) => {
                 Some("The BitLocker metadata could not be read reliably")
             }
-            Self::Runtime(crate::bitlocker_runtime::BitLockerRuntimeError::Locked) => {
+            Self::Runtime(evidence_access::bitlocker_runtime::BitLockerRuntimeError::Locked) => {
                 Some("The BitLocker volume is locked")
             }
             Self::DrainTimeout => Some("Active preview reads prevented the volume from locking"),
@@ -200,7 +200,7 @@ impl ServiceErrorCategory for BitLockerServiceError {
     fn recoverable(&self) -> Option<bool> {
         match self {
             Self::Volume(error) => Some(error.is_retryable_with_credential()),
-            Self::Runtime(crate::bitlocker_runtime::BitLockerRuntimeError::Locked)
+            Self::Runtime(evidence_access::bitlocker_runtime::BitLockerRuntimeError::Locked)
             | Self::DrainTimeout => Some(true),
             Self::StoredKeyNotFound | Self::PersistedKeyFingerprintMismatch => Some(false),
             Self::UnsupportedSourceKind { .. } | Self::UnsupportedFilesystem(_) => Some(false),

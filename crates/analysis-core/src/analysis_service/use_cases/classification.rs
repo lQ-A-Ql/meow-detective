@@ -48,15 +48,8 @@ pub fn get_file_classification_board(
     let source =
         open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
     let mut source_reader = runtime.bind(
-        SourceReadContext::new(
-            &source.connection,
-            case_conn,
-            case_root,
-            case_id,
-            data_source_id,
-        )
-        .with_read_scope(scope.clone())
-        .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
+        SourceReadContext::new_bound(&source.connection, case_conn, case_root, scope.clone())
+            .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
     );
     let mut board = build_file_classification_board(
         &source.connection,

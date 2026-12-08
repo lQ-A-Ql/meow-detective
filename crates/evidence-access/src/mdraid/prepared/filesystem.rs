@@ -29,6 +29,10 @@ impl Filesystem {
 }
 
 impl FileSystemReader for Filesystem {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        self.inner.read_capabilities()
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         self.checked(|| self.inner.root())
     }

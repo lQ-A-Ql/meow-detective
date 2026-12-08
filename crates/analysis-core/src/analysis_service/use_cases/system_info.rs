@@ -22,13 +22,11 @@ pub fn get_source_system_info(
     let source =
         open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
     validate_analysis_categories(source.platform, &["Registry"])?;
-    let mut source_reader = runtime.bind(SourceReadContext::new(
-        &source.connection,
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-    ));
+    let scope = super::source::catalog_scope(case_conn, case_root, case_id, data_source_id)?;
+    let mut source_reader = runtime.bind(
+        SourceReadContext::new_bound(&source.connection, case_conn, case_root, scope)
+            .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
+    );
     Ok(extract_system_info_for_case(
         &source.connection,
         |file_id, max_bytes| source_reader.read_file_header_by_id(file_id, max_bytes),

@@ -162,7 +162,7 @@ fn xfs_log_repair_and_materialization() {
                 &data_source_id,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let partitions = app_services::partition_query_service::PartitionQueryRepo::new(
+            let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(
                 &source_conn.connection,
             )
             .find_by_data_source(&data_source_id.0)?;

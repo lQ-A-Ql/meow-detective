@@ -27,7 +27,7 @@ pub use preview::{
 };
 pub use registry_browser::browse_registry_for_context;
 pub use registry_browser::browse_registry_key_for_case;
-pub(crate) use shared::bind_catalog_file_scope;
+pub(crate) use shared::{bind_catalog_file_scope, catalog_scope};
 pub use shared::{open_source_for_file_id, resolve_catalog_file_reference};
 
 #[cfg(test)]

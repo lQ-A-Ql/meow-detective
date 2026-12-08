@@ -162,8 +162,16 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
         .map(FileEntryId)
         .expect("find derived VM /etc/passwd");
 
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case_conn)
+            .current(&case_id.0, &source.id.0)
+            .unwrap()
+            .0;
+    let scope =
+        crate::source_runtime::content::acquire_catalog_scope(&case_conn, &case_root, &reference)
+            .unwrap();
     let mut context =
-        SourceReadContext::new(&source_conn, &case_conn, &case_root, &case_id, &source.id);
+        SourceReadContext::new_bound(&source_conn, &case_conn, &case_root, scope).unwrap();
     let bytes = context
         .read_file_header_by_id(&file_id, 4 * 1024)
         .expect("read derived VM analysis candidate");
@@ -200,7 +208,7 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
     )
     .map(Arc::new)
     .expect("build shared derived runtime");
-    let mut prepared = SourceReadSession::open(&case_root, &case_id, &source.id)
+    let mut prepared = SourceReadSession::open_bound(&case_root, runtime.read_scope().clone())
         .unwrap()
         .configured(|context| context.with_derived_rbd_runtime(runtime))
         .unwrap();

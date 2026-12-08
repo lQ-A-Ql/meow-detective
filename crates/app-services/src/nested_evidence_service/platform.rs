@@ -1,4 +1,4 @@
-use crate::datasource_service::{
+use evidence_access::datasource_service::{
     detect_image_filesystem, ImageFilesystemKind, ImageFilesystemProbe,
 };
 

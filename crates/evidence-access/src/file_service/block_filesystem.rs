@@ -1,79 +1,53 @@
-use evidence_core::FileSystemReader;
+use evidence_core::{EvidenceReader, FileSystemReader, PartitionWindowReader};
 
-use crate::datasource_service::{ImageFilesystemCandidate, ImageFilesystemKind};
-use crate::file_service::{viewer::looks_like_exfat_boot_sector, FileServiceError};
+use crate::datasource_service::ImageFilesystemKind;
 
-pub fn open_filesystem_at_candidate(
-    reader: Box<dyn evidence_core::EvidenceReader>,
-    candidate: &ImageFilesystemCandidate,
-    offset: u64,
-) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
-    if candidate.kind == ImageFilesystemKind::Iso9660 {
-        let name = reader
-            .info()
-            .path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .map(str::to_owned);
-        let window = evidence_core::PartitionWindowReader::new(reader, offset, candidate.length)?;
-        return Ok(Box::new(evidence_core::Iso9660Reader::from_reader(
-            Box::new(window),
-            name.as_deref(),
-        )?));
-    }
-    open_block_filesystem(&format!("{:?}", candidate.kind), reader, offset)
-}
+use super::FileServiceError;
 
 pub fn open_block_filesystem(
-    kind: &str,
-    reader: Box<dyn evidence_core::EvidenceReader>,
+    kind: ImageFilesystemKind,
+    reader: Box<dyn EvidenceReader>,
     filesystem_offset: u64,
+    filesystem_length: Option<u64>,
 ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
+    let reader: Box<dyn EvidenceReader> = Box::new(PartitionWindowReader::new(
+        reader,
+        filesystem_offset,
+        filesystem_length,
+    )?);
     let filesystem = match kind {
-        kind if kind.eq_ignore_ascii_case("NTFS") => {
-            fs_ntfs::NtfsReader::open(reader, filesystem_offset)
-                .map(|fs| Box::new(fs) as Box<dyn FileSystemReader + Send>)
+        ImageFilesystemKind::Ntfs => fs_ntfs::NtfsReader::open(reader, 0)
+            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>),
+        ImageFilesystemKind::Fat => fs_fat::FatReader::open(reader, 0)
+            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>),
+        ImageFilesystemKind::Exfat => fs_exfat::ExfatReader::open(reader, 0)
+            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>),
+        ImageFilesystemKind::Ext4 => fs_ext4::Ext4Reader::open(reader, 0)
+            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>),
+        ImageFilesystemKind::F2fs => fs_f2fs::F2fsReader::open(reader, 0)
+            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>)
+            .map_err(std::io::Error::other),
+        ImageFilesystemKind::Erofs => fs_erofs::ErofsReader::open(reader, 0)
+            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>)
+            .map_err(std::io::Error::other),
+        ImageFilesystemKind::Xfs => fs_xfs::XfsReader::open(reader, 0)
+            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>),
+        ImageFilesystemKind::Btrfs => fs_btrfs::BtrfsReader::open(reader, 0)
+            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>),
+        ImageFilesystemKind::Iso9660 => {
+            let name = reader
+                .info()
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned);
+            evidence_core::Iso9660Reader::from_reader(reader, name.as_deref())
+                .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader + Send>)
         }
-        kind if kind.eq_ignore_ascii_case("FAT") => {
-            let mut reader = reader;
-            if looks_like_exfat_boot_sector(reader.as_mut(), filesystem_offset)? {
-                fs_exfat::ExfatReader::open(reader, filesystem_offset)
-                    .map(|fs| Box::new(fs) as Box<dyn FileSystemReader + Send>)
-            } else {
-                fs_fat::FatReader::open(reader, filesystem_offset)
-                    .map(|fs| Box::new(fs) as Box<dyn FileSystemReader + Send>)
-            }
-        }
-        kind if kind.eq_ignore_ascii_case("EXFAT") => {
-            fs_exfat::ExfatReader::open(reader, filesystem_offset)
-                .map(|fs| Box::new(fs) as Box<dyn FileSystemReader + Send>)
-        }
-        kind if kind.eq_ignore_ascii_case("EXT4") => {
-            fs_ext4::Ext4Reader::open(reader, filesystem_offset)
-                .map(|fs| Box::new(fs) as Box<dyn FileSystemReader + Send>)
-        }
-        kind if kind.eq_ignore_ascii_case("F2FS") => {
-            fs_f2fs::F2fsReader::open(reader, filesystem_offset)
-                .map(|fs| Box::new(fs) as Box<dyn FileSystemReader + Send>)
-                .map_err(std::io::Error::other)
-        }
-        kind if kind.eq_ignore_ascii_case("EROFS") => {
-            fs_erofs::ErofsReader::open(reader, filesystem_offset)
-                .map(|fs| Box::new(fs) as Box<dyn FileSystemReader + Send>)
-                .map_err(std::io::Error::other)
-        }
-        kind if kind.eq_ignore_ascii_case("XFS") => {
-            fs_xfs::XfsReader::open(reader, filesystem_offset)
-                .map(|fs| Box::new(fs) as Box<dyn FileSystemReader + Send>)
-        }
-        kind if kind.eq_ignore_ascii_case("BTRFS") => {
-            fs_btrfs::BtrfsReader::open(reader, filesystem_offset)
-                .map(|fs| Box::new(fs) as Box<dyn FileSystemReader + Send>)
-        }
-        _ => {
+        ImageFilesystemKind::BitLocker | ImageFilesystemKind::LvmPool => {
             return Err(FileServiceError::Unsupported(format!(
-                "Prepared range reader does not support filesystem '{kind}'"
-            )))
+                "Filesystem '{kind}' requires a prepared volume reader"
+            )));
         }
     };
     filesystem.map_err(FileServiceError::Io)

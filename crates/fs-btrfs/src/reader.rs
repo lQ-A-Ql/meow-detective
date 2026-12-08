@@ -78,5 +78,8 @@ impl BlockRead for EvidenceBlockDevice {
 }
 
 pub(crate) fn btrfs_error(error: btrfs_driver::Error) -> io::Error {
-    io::Error::other(error)
+    match error {
+        btrfs_driver::Error::NotFound => io::Error::new(io::ErrorKind::NotFound, error),
+        error => io::Error::other(error),
+    }
 }

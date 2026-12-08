@@ -23,14 +23,13 @@ pub fn image_metadata_for_source_case(
             &source_conn,
             case_conn,
             case_root,
-            case_id,
-            &global_id.data_source_id,
-        ),
+            catalog_scope(case_conn, case_root, case_id, &global_id.data_source_id)?,
+        )?,
         &global_id.local_id.0,
     )
 }
 
-use super::shared::{open_source_for_file_id, scoped_context};
+use super::shared::{catalog_scope, open_source_for_file_id, scoped_context};
 
 pub fn text_preview_for_source_case(
     case_conn: &Connection,
@@ -45,9 +44,8 @@ pub fn text_preview_for_source_case(
             &source_conn,
             case_conn,
             case_root,
-            case_id,
-            &global_id.data_source_id,
-        ),
+            catalog_scope(case_conn, case_root, case_id, &global_id.data_source_id)?,
+        )?,
         &global_id.local_id.0,
         max_bytes,
     )
@@ -65,9 +63,8 @@ pub fn image_preview_for_source_case(
             &source_conn,
             case_conn,
             case_root,
-            case_id,
-            &global_id.data_source_id,
-        ),
+            catalog_scope(case_conn, case_root, case_id, &global_id.data_source_id)?,
+        )?,
         &global_id.local_id.0,
     )
 }
@@ -85,9 +82,8 @@ pub fn document_preview_for_source_case(
             &source_conn,
             case_conn,
             case_root,
-            case_id,
-            &global_id.data_source_id,
-        ),
+            catalog_scope(case_conn, case_root, case_id, &global_id.data_source_id)?,
+        )?,
         &global_id.local_id.0,
     )
 }
@@ -104,9 +100,8 @@ pub fn media_preview_plan_for_source_case(
             &source_conn,
             case_conn,
             case_root,
-            case_id,
-            &global_id.data_source_id,
-        ),
+            catalog_scope(case_conn, case_root, case_id, &global_id.data_source_id)?,
+        )?,
         &global_id.local_id.0,
     )
 }
@@ -125,9 +120,8 @@ pub fn read_preview_bytes_for_source_case(
             &source_conn,
             case_conn,
             case_root,
-            case_id,
-            &global_id.data_source_id,
-        ),
+            catalog_scope(case_conn, case_root, case_id, &global_id.data_source_id)?,
+        )?,
         &global_id.local_id.0,
         offset,
         length,

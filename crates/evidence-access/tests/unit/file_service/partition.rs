@@ -31,9 +31,9 @@ fn partition_record() -> PartitionRecord {
 
 #[test]
 fn preview_candidate_decodes_lvm_identity_from_partition_record() {
-    let candidate = preview_partition_candidate_from_record(&partition_record());
+    let candidate = preview_partition_candidate_from_record(&partition_record()).unwrap();
     assert_eq!(candidate.partition_index, 4);
-    assert_eq!(candidate.filesystem_kind, "XFS");
+    assert_eq!(candidate.filesystem_kind, ImageFilesystemKind::Xfs);
     assert_eq!(candidate.offset, 1_048_576);
     let identity = candidate.lvm_identity.unwrap();
     assert_eq!(identity.vg_uuid, "vg-uuid");
@@ -44,7 +44,7 @@ fn preview_candidate_decodes_lvm_identity_from_partition_record() {
     assert_eq!(identity.pv_sources.len(), 2);
     assert_eq!(identity.pv_sources[0].source_path, "disk1.E01");
     assert_eq!(identity.pv_sources[1].source_path, "disk2.E01");
-    assert_eq!(identity.pv_sources[0].source_kind, "");
+    assert_eq!(identity.pv_sources[0].source_kind, None);
     assert_eq!(identity.pv_sources[0].pv_uuid, "");
     assert_eq!(identity.pv_sources[0].pv_name, None);
 }
@@ -53,22 +53,30 @@ fn preview_candidate_decodes_lvm_identity_from_partition_record() {
 fn preview_candidate_decodes_lvm_pv_source_kind_when_present() {
     let mut record = partition_record();
     record.lvm_pv_sources_json = Some(
-        r#"[{"sourcePath":"disk1.E01","sourceKind":"e01","offset":1048576},{"sourcePath":"disk2.E01","sourceKind":"raw","offset":2097152}]"#
+        r#"[{"sourcePath":"disk1.E01","sourceKind":"E01","offset":1048576},{"sourcePath":"disk2.E01","sourceKind":"Raw","offset":2097152}]"#
             .to_string(),
     );
     let identity = preview_partition_candidate_from_record(&record)
+        .unwrap()
         .lvm_identity
         .unwrap();
     assert_eq!(identity.pv_sources.len(), 2);
-    assert_eq!(identity.pv_sources[0].source_kind, "e01");
-    assert_eq!(identity.pv_sources[1].source_kind, "raw");
+    assert_eq!(
+        identity.pv_sources[0].source_kind,
+        Some(domain::DataSourceKind::E01)
+    );
+    assert_eq!(
+        identity.pv_sources[1].source_kind,
+        Some(domain::DataSourceKind::Raw)
+    );
 }
 
 #[test]
-fn preview_candidate_ignores_incomplete_lvm_identity() {
+fn preview_candidate_rejects_incomplete_lvm_identity() {
     let mut record = partition_record();
     record.lvm_pv_offsets_json = None;
-    assert!(preview_partition_candidate_from_record(&record)
-        .lvm_identity
-        .is_none());
+    assert!(matches!(
+        preview_partition_candidate_from_record(&record),
+        Err(FileServiceError::InvalidInput(_))
+    ));
 }

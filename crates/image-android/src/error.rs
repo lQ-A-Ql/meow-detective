@@ -14,6 +14,8 @@ pub enum SparseImageError {
     InvalidChunk { index: u32, reason: String },
     #[error("sparse image arithmetic overflow while calculating {0}")]
     ArithmeticOverflow(&'static str),
+    #[error("sparse mapping metadata requires {required} bytes, exceeding {limit}")]
+    MetadataLimit { required: u64, limit: u64 },
     #[error("sparse image has no chunk covering logical offset {0}")]
     MissingChunk(u64),
     #[error("sparse image checksum mismatch: expected {expected:#010x}, computed {actual:#010x}")]

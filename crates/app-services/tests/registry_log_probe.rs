@@ -1,5 +1,5 @@
 //! Opt-in private evidence inventory for registry log replay validation.
-use app_services::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
+use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use serde_json::json;

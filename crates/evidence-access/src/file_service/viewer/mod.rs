@@ -46,12 +46,10 @@ pub use text::text_preview_for_file;
 pub(crate) use crate::e01_reader_cache::open_e01_reader_cached;
 pub(crate) use descriptor::{descriptor_for_file_with_cache, preview_descriptor_for_case};
 pub(crate) use filesystem::{
-    format_image_range_error, is_exfat_filesystem_kind, is_fat_filesystem_kind,
-    is_linux_filesystem_kind, is_preview_image_filesystem_kind, looks_like_exfat_boot_sector,
-    mft_file_locator_from_entry_id, resolve_partition_index_for_entry,
+    format_image_range_error, is_linux_filesystem_kind, mft_file_locator_from_entry_id,
+    resolve_partition_index_for_entry,
 };
 pub(crate) use handle::{detect_preview_for_file, DetectedPreview};
-pub use image_open::{open_candidate_block_reader_with_lvm_cache, LvmPoolRequestCache};
 pub(crate) use image_open::{
     open_descriptor_image_file, open_descriptor_image_file_with_context, open_e01_file,
     open_lvm_volume_file, open_lvm_volume_file_seekable, open_mdraid_file,
@@ -61,12 +59,8 @@ pub(crate) use io::{
     open_first_image_path, open_first_image_path_seekable, read_bounded, read_seekable_range,
 };
 pub use model::open_host_evidence_reader;
-pub use model::PreviewLvmIdentity;
-pub(crate) use model::{
-    PreviewCephFsDescriptor, PreviewLvmPhysicalVolumeSource, PreviewReadContext, FILE_HANDLE_PREFIX,
-};
+pub(crate) use model::{PreviewCephFsDescriptor, PreviewReadContext, FILE_HANDLE_PREFIX};
 pub use model::{PreviewDescriptor, PreviewPartitionCandidate, RangeContentReader};
-pub use partition::preview_lvm_identity_from_datasource;
 pub use partition::preview_partition_candidate_from_record;
 pub(crate) use partition::{exact_partition_candidate, published_partition_candidates};
 pub use path::entry_image_path_candidates;

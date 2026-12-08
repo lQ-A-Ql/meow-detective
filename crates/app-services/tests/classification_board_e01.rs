@@ -3,8 +3,8 @@
 //! chrome.exe -> Windows 可执行, all decided from header bytes.
 
 use app_services::analysis_service::build_file_classification_board;
-use app_services::datasource_service::detect_image_filesystem;
 use domain::FileEntryId;
+use evidence_access::datasource_service::detect_image_filesystem;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use fs_ntfs::NtfsReader;
 use image_e01::E01Reader;
@@ -34,7 +34,7 @@ fn open_ntfs(fixture: &Path) -> NtfsReader {
         .find(|candidate| {
             matches!(
                 candidate.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .expect("NTFS candidate");

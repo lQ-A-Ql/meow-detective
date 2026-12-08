@@ -1,8 +1,9 @@
 use app_services::{
-    analysis_service, artifact_service, case_service, correlation, datasource_service,
-    parallel_enum, staging, timeline_service, v2_governance_service,
+    analysis_service, artifact_service, case_service, correlation, parallel_enum, staging,
+    timeline_service, v2_governance_service,
 };
 use domain::file_catalog::FileRowsRequest;
+use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
@@ -1034,6 +1035,7 @@ fn assert_partition_display_names_are_honest(probe: &datasource_service::ImageFi
         let fs_label = match candidate.kind {
             datasource_service::ImageFilesystemKind::Ntfs => "NTFS",
             datasource_service::ImageFilesystemKind::Fat => "FAT",
+            datasource_service::ImageFilesystemKind::Exfat => "EXFAT",
             datasource_service::ImageFilesystemKind::Iso9660 => "ISO9660",
             datasource_service::ImageFilesystemKind::BitLocker => "BitLocker",
             datasource_service::ImageFilesystemKind::Ext4 => "Ext4",

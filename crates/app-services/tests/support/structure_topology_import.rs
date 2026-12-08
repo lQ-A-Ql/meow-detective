@@ -235,12 +235,15 @@ pub fn assert_catalog_bytes(fixture: &Fixture, capture: &SourceCaptureRef) {
         }
     }
     assert_eq!(entries.len(), FILES.len());
-    let mut reader = evidence_access::file_service::SourceReadSession::open(
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &fixture.connection,
         fixture.root.path(),
-        &fixture.case_id,
-        &DataSourceId(capture.source.source_id.clone()),
+        &capture.source,
     )
     .unwrap();
+    let mut reader =
+        evidence_access::file_service::SourceReadSession::open_bound(fixture.root.path(), scope)
+            .unwrap();
     for (path, expected) in FILES {
         let entry = entries
             .iter()

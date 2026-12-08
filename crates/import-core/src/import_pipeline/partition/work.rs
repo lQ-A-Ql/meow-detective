@@ -107,8 +107,13 @@ pub(super) fn open_candidate_filesystem(
     } else {
         evidence_access::file_service::open_image_candidate(path, kind, candidate)?
     };
-    evidence_access::file_service::open_filesystem_at_candidate(reader, candidate, offset)
-        .map_err(std::io::Error::other)
+    evidence_access::file_service::open_block_filesystem(
+        candidate.kind,
+        reader,
+        offset,
+        candidate.length,
+    )
+    .map_err(std::io::Error::other)
 }
 
 pub fn open_candidate_reader(

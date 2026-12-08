@@ -8,6 +8,13 @@ use super::*;
 struct MockFilesystem;
 
 impl FileSystemReader for MockFilesystem {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::Unavailable,
+            seek: evidence_core::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(evidence_core::filesystem::root_node())
     }

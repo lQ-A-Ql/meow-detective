@@ -127,7 +127,8 @@ fn locator_scope(partition_index: usize) -> String {
         CATALOG_FINGERPRINT,
         &evidence_access::file_service::PreviewPartitionCandidate {
             partition_index,
-            filesystem_kind: "XFS".to_string(),
+            filesystem_kind: evidence_access::datasource_service::ImageFilesystemKind::Xfs,
+            length: None,
             offset: 0,
             lvm_identity: None,
         },

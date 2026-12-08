@@ -39,12 +39,12 @@ pub(crate) fn source_revision_for(
             "Carving requires a RAW/E01 logical disk view",
         ));
     }
-    let target = crate::digest_service::DigestTarget {
+    let target = evidence_access::digest_service::DigestTarget {
         data_source_id: Some(source),
         file_id: None,
         partition_index: None,
     };
-    let identity = crate::digest_service::identity::snapshot(conn, root, case, &target)
+    let identity = evidence_access::digest_service::identity::snapshot(conn, root, case, &target)
         .map_err(CommandError::from_typed_service_error)?;
     Ok(format!("{}:{}", validator, identity.revision))
 }

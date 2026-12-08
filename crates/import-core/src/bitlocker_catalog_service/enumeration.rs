@@ -97,9 +97,16 @@ fn open_filesystem(
     reader: Box<dyn EvidenceReader>,
     filesystem: &str,
 ) -> Result<Box<dyn FileSystemReader + Send>, BitLockerCatalogError> {
-    match filesystem {
-        "FAT" => Ok(Box::new(fs_fat::FatReader::open(reader, 0)?)),
-        "EXFAT" => Ok(Box::new(fs_exfat::ExfatReader::open(reader, 0)?)),
-        _ => Err(BitLockerCatalogError::UnsupportedFilesystem),
+    let kind = filesystem
+        .parse::<evidence_access::datasource_service::ImageFilesystemKind>()
+        .map_err(|_| BitLockerCatalogError::UnsupportedFilesystem)?;
+    if !matches!(
+        kind,
+        evidence_access::datasource_service::ImageFilesystemKind::Fat
+            | evidence_access::datasource_service::ImageFilesystemKind::Exfat
+    ) {
+        return Err(BitLockerCatalogError::UnsupportedFilesystem);
     }
+    file_service::open_block_filesystem(kind, reader, 0, None)
+        .map_err(|error| BitLockerCatalogError::Io(std::io::Error::other(error)))
 }

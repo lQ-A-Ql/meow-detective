@@ -40,8 +40,7 @@ pub(super) fn execute(
     let mut workspace = ContentIndexWorkspace::new(&index_path);
     let index = SearchIndex::create(workspace.path())?;
     let mut writer = index.metadata_writer_for_new_generation()?;
-    let mut reader = SourceReadSession::open(request.case_root, &input.case_id, &input.source_id)?
-        .configured(|context| context.with_read_scope(input.scope.clone()))?;
+    let mut reader = SourceReadSession::open_bound(request.case_root, input.scope.clone())?;
     let native =
         persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
     let control = source_kernel::source_db::open_registered_source_db_read_only(

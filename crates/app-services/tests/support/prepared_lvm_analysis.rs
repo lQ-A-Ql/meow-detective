@@ -37,13 +37,23 @@ pub fn verify(
                     )
                     .unwrap()
                     .unwrap();
-                let mut context = file_service::SourceReadContext::new(
+                let reference =
+                    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                        &case_connection,
+                    ).current(&case.0, &source.0).unwrap().0;
+                let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+                    &case_connection,
+                    root,
+                    &reference,
+                )
+                .unwrap();
+                let mut context = file_service::SourceReadContext::new_bound(
                     &control,
                     &case_connection,
                     root,
-                    case,
-                    source,
+                    scope,
                 )
+                .unwrap()
                 .with_prepared_lvm(prepared);
                 let header = context.read_file_header_by_id(&file.id, 1024).unwrap();
                 assert_eq!(header, expected[..1024]);

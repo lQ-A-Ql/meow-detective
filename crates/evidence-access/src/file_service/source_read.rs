@@ -5,7 +5,8 @@ use persistence_source::repositories::file_repo::FileRepo;
 use serde_json::Value;
 
 use ::ceph_reconstruction::ceph_reconstruction::{
-    build_derived_rbd_runtime, open_cephfs_file_reader, DerivedRbdRuntime, PreparedCephFsFileReader,
+    build_derived_rbd_runtime_bound, open_cephfs_file_reader, DerivedRbdRuntime,
+    PreparedCephFsFileReader,
 };
 
 use crate::file_service::{
@@ -59,8 +60,9 @@ pub struct SourceReadContext<'a> {
     source_conn: &'a rusqlite::Connection,
     case_conn: &'a rusqlite::Connection,
     case_root: &'a Path,
-    case_id: &'a CaseId,
-    data_source_id: &'a DataSourceId,
+    case_id: CaseId,
+    data_source_id: DataSourceId,
+    read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     state: SourceReadState,
 }
 
@@ -75,7 +77,6 @@ struct SourceReadState {
     native_filesystems: HashMap<String, Box<dyn evidence_core::FileSystemReader + Send>>,
     cephfs_readers: HashMap<String, PreparedCephFsFileReader>,
     bitlocker_runtime: Option<Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-    read_scope: Option<source_kernel::source_runtime::read_scope::SourceReadScope>,
     bounded_readers: bool,
     prepared_lvm: Option<Arc<crate::lvm::PreparedLvmFilesystem>>,
     prepared_lvm_partitions: Option<Vec<crate::file_service::viewer::PreviewPartitionCandidate>>,

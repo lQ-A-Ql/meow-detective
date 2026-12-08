@@ -43,7 +43,7 @@ impl SourceReadContext<'_> {
         &mut self,
         hint: SourceReadFileHint,
     ) -> Result<RangeContentReader, FileServiceError> {
-        if hint.data_source_id != *self.data_source_id {
+        if hint.data_source_id != self.data_source_id {
             return Err(FileServiceError::security(
                 "Source-read hint does not belong to the bound data source",
             ));

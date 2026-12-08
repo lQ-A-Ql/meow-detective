@@ -75,7 +75,7 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
     .evidence_ref;
     let service = EvidenceService::new(
         Arc::default(),
-        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     let opened = service
         .open(

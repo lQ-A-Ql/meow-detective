@@ -1,4 +1,4 @@
-use app_services::datasource_service::{
+use evidence_access::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource,
 };
 use evidence_core::{filesystem::root_node, FileSystemReader, FsNode};
@@ -10,6 +10,13 @@ use std::io::{self, Cursor, Read};
 struct NestedFilesystem;
 
 impl FileSystemReader for NestedFilesystem {
+    fn read_capabilities(&self) -> evidence_core::FileSystemReadCapabilities {
+        evidence_core::FileSystemReadCapabilities {
+            range: evidence_core::FileRangeMode::Unavailable,
+            seek: evidence_core::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         Ok(root_node())
     }

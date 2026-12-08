@@ -6,7 +6,9 @@ pub use bound_header::BoundEvidenceReaderResolver;
 mod browse;
 pub(crate) mod btrfs_adapter;
 mod candidate_reader;
-pub use candidate_reader::open_image_candidate;
+pub use candidate_reader::{
+    open_candidate_block_reader, open_candidate_block_reader_with_lvm_cache, open_image_candidate,
+};
 pub mod catalog_entry;
 pub mod catalog_walk;
 pub(crate) mod cephfs_adapter;
@@ -30,10 +32,9 @@ mod preview_runtime;
 mod source_read;
 mod source_run;
 mod viewer;
-pub use viewer::{preview_lvm_identity_from_datasource, PreviewLvmIdentity};
 mod visibility;
 
-pub use block_filesystem::{open_block_filesystem, open_filesystem_at_candidate};
+pub use block_filesystem::open_block_filesystem;
 mod native_filesystem;
 pub(crate) mod registered_partition;
 pub use browse::{
@@ -108,9 +109,9 @@ pub use viewer::{
     HexScanOutcome, HexScanProgress, HexScanSessionRequest, MediaPreviewPlan, HEX_SCAN_CHUNK_BYTES,
 };
 pub use viewer::{
-    entry_image_path_candidates, open_candidate_block_reader_with_lvm_cache,
-    open_host_evidence_reader, preview_partition_candidate_from_record, LvmPoolRequestCache,
-    PreviewDescriptor, PreviewPartitionCandidate, RangeContentReader,
+    entry_image_path_candidates, open_host_evidence_reader,
+    preview_partition_candidate_from_record, PreviewDescriptor, PreviewPartitionCandidate,
+    RangeContentReader,
 };
 
 #[cfg(test)]

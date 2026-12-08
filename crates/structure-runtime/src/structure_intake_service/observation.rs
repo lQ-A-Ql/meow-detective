@@ -217,6 +217,14 @@ fn observe_input(
 fn sparse_error(error: image_android::SparseImageError) -> StructureIntakeServiceError {
     match error {
         image_android::SparseImageError::Io(error) => input_io(error),
+        image_android::SparseImageError::MetadataLimit { required, limit } => {
+            source_kernel::resource_budget::ResourceError::Limit {
+                resource: domain::structure::ResourceKind::Bytes,
+                required,
+                limit,
+            }
+            .into()
+        }
         _ => {
             StructureIntakeServiceError::Input(domain::structure::TargetFailure::CorruptMetadata {
                 reason: domain::structure::MetadataFailure::InvalidStructure,

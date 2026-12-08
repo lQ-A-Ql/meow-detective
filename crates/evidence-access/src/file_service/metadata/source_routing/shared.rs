@@ -86,7 +86,7 @@ pub fn resolve_catalog_file_reference(
     ))
 }
 
-pub(super) fn catalog_scope(
+pub(crate) fn catalog_scope(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
@@ -106,20 +106,13 @@ pub(crate) fn bind_catalog_file_scope(
     source_conn: &Connection,
     case_conn: &Connection,
     case_root: &Path,
-    case_id: &CaseId,
     global: &GlobalFileId,
     descriptor: &crate::file_service::viewer::PreviewDescriptor,
 ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, FileServiceError> {
     let path = match descriptor.source_kind.as_str() {
         "logical_directory" => {
-            let context = SourceReadContext::new(
-                source_conn,
-                case_conn,
-                case_root,
-                case_id,
-                &global.data_source_id,
-            )
-            .with_read_scope(scope.clone())?;
+            let context =
+                SourceReadContext::new_bound(source_conn, case_conn, case_root, scope.clone())?;
             Some(crate::file_service::get_file_path_for_entry(
                 context,
                 &global.local_id.0,
@@ -138,8 +131,7 @@ pub(super) fn scoped_context<'a>(
     source_conn: &'a Connection,
     case_conn: &'a Connection,
     case_root: &'a Path,
-    case_id: &'a CaseId,
-    data_source_id: &'a DataSourceId,
-) -> SourceReadContext<'a> {
-    SourceReadContext::new(source_conn, case_conn, case_root, case_id, data_source_id)
+    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+) -> Result<SourceReadContext<'a>, FileServiceError> {
+    SourceReadContext::new_bound(source_conn, case_conn, case_root, scope)
 }

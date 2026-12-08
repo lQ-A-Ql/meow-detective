@@ -1,5 +1,6 @@
 use std::{path::Path, sync::Arc};
 
+use crate::datasource_service::ImageFilesystemKind;
 use crate::partition_query_service::PartitionQueryRepo as PartitionRepo;
 
 use crate::file_service::{
@@ -23,16 +24,34 @@ pub(super) fn open_candidate_block_reader(
     context: &mut SourceReadContext<'_>,
     descriptor: &PreviewDescriptor,
     candidate: &PreviewPartitionCandidate,
-) -> Result<(Box<dyn evidence_core::EvidenceReader>, u64, String), FileServiceError> {
+) -> Result<
+    (
+        Box<dyn evidence_core::EvidenceReader>,
+        u64,
+        ImageFilesystemKind,
+    ),
+    FileServiceError,
+> {
     let source_path = Path::new(&descriptor.source_path);
-    let mut lvm_cache = crate::file_service::viewer::LvmPoolRequestCache::new();
-    let mut open_reader = |_: &Path| {
-        context
-            .open_evidence_reader(descriptor)
+    let mut lvm_cache = crate::lvm::LvmPoolRequestCache::new();
+    let mut open_reader =
+        |path: &Path, member: Option<&source_kernel::partition_probe::LvmPhysicalVolumeSource>| {
+            match member {
+                Some(member) => {
+                    let kind = member.source_kind.as_ref().ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "LVM member has no source kind",
+                        )
+                    })?;
+                    context.open_source_path(path, kind)
+                }
+                None => context.open_evidence_reader(descriptor),
+            }
             .map_err(|error| std::io::Error::other(error.to_string()))
-    };
+        };
     let (reader, filesystem_offset) =
-        crate::file_service::viewer::open_candidate_block_reader_with_lvm_cache(
+        crate::file_service::open_candidate_block_reader_with_lvm_cache(
             source_path,
             candidate,
             &mut open_reader,
@@ -48,7 +67,7 @@ pub(super) fn open_candidate_block_reader(
         )));
     };
     if !crate::partition_capabilities::is_bitlocker_partition(&partition) {
-        return Ok((reader, filesystem_offset, candidate.filesystem_kind.clone()));
+        return Ok((reader, filesystem_offset, candidate.filesystem_kind));
     }
     let Some(runtime) = context.state.bitlocker_runtime.as_ref() else {
         return Err(FileServiceError::Unsupported(
@@ -83,20 +102,18 @@ pub(super) fn is_bitlocker_candidate(
 
 pub(super) fn detect_plaintext_filesystem(
     reader: &mut dyn evidence_core::EvidenceReader,
-) -> Result<String, FileServiceError> {
-    if crate::file_service::viewer::looks_like_exfat_boot_sector(reader, 0)? {
-        return Ok("EXFAT".to_string());
-    }
+) -> Result<ImageFilesystemKind, FileServiceError> {
     match crate::datasource_service::read_boot_filesystem(reader, 0).map_err(|error| {
         FileServiceError::other(format!("BitLocker plaintext probe failed: {error}"))
     })? {
-        Some(crate::datasource_service::ImageFilesystemKind::Ntfs) => Ok("NTFS".to_string()),
-        Some(crate::datasource_service::ImageFilesystemKind::Fat) => Ok("FAT".to_string()),
-        Some(crate::datasource_service::ImageFilesystemKind::BitLocker) => {
-            Err(FileServiceError::Unsupported(
-                "BitLocker plaintext probe still reports an encrypted volume".to_string(),
-            ))
-        }
+        Some(
+            kind @ (ImageFilesystemKind::Ntfs
+            | ImageFilesystemKind::Fat
+            | ImageFilesystemKind::Exfat),
+        ) => Ok(kind),
+        Some(ImageFilesystemKind::BitLocker) => Err(FileServiceError::Unsupported(
+            "BitLocker plaintext probe still reports an encrypted volume".to_string(),
+        )),
         Some(kind) => Err(FileServiceError::Unsupported(format!(
             "BitLocker plaintext filesystem '{kind:?}' is not supported"
         ))),

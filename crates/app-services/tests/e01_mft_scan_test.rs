@@ -1,4 +1,5 @@
-use app_services::{case_service, datasource_service};
+use app_services::case_service;
+use evidence_access::datasource_service;
 use image_e01::E01Reader;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use tempfile::TempDir;

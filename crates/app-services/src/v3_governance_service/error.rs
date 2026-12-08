@@ -5,7 +5,7 @@ pub enum V3GovernanceError {
     #[error(transparent)]
     Session(#[from] evidence_access::file_service::EvidenceSessionError),
     #[error("{0}")]
-    Bolt(#[from] crate::bolt_reader_service::BoltReadError),
+    Bolt(#[from] evidence_access::bolt_reader_service::BoltReadError),
     #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
     #[error("I/O error: {0}")]

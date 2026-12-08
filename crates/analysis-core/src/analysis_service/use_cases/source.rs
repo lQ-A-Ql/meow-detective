@@ -12,6 +12,23 @@ pub struct AnalysisSource {
     pub platform: DataSourcePlatform,
 }
 
+pub(super) fn catalog_scope(
+    case_conn: &Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    source: &DataSourceId,
+) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, AnalysisServiceError> {
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+            .current(&case_id.0, &source.0)?
+            .0;
+    Ok(
+        evidence_access::source_runtime::content::acquire_catalog_scope(
+            case_conn, case_root, &reference,
+        )?,
+    )
+}
+
 pub fn open_ready_analysis_source(
     case_conn: &Connection,
     case_root: &Path,

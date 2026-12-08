@@ -60,12 +60,7 @@ pub fn replace_from_probe(
                     .lvm_identity
                     .as_ref()
                     .filter(|identity| !identity.pv_sources.is_empty())
-                    .map(|identity| {
-                        serde_json::to_string(
-                            &crate::file_service::preview_lvm_identity_from_datasource(identity)
-                                .pv_sources,
-                        )
-                    })
+                    .map(|identity| serde_json::to_string(&identity.pv_sources))
                     .transpose()?,
                 gpt_disk_guid: gpt_disk_guid.map(str::to_owned),
                 gpt_partition_uuid: partition.gpt_partition_uuid.clone(),
@@ -88,17 +83,5 @@ fn partition_status(status: crate::datasource_service::PartitionStatus) -> &'sta
 }
 
 fn filesystem_name(kind: crate::datasource_service::ImageFilesystemKind) -> String {
-    match kind {
-        crate::datasource_service::ImageFilesystemKind::Ntfs => "NTFS",
-        crate::datasource_service::ImageFilesystemKind::Fat => "FAT",
-        crate::datasource_service::ImageFilesystemKind::Iso9660 => "ISO9660",
-        crate::datasource_service::ImageFilesystemKind::BitLocker => "BitLocker",
-        crate::datasource_service::ImageFilesystemKind::Ext4 => "Ext4",
-        crate::datasource_service::ImageFilesystemKind::F2fs => "F2FS",
-        crate::datasource_service::ImageFilesystemKind::Erofs => "EROFS",
-        crate::datasource_service::ImageFilesystemKind::Xfs => "XFS",
-        crate::datasource_service::ImageFilesystemKind::Btrfs => "Btrfs",
-        crate::datasource_service::ImageFilesystemKind::LvmPool => "LVM",
-    }
-    .to_owned()
+    kind.to_string()
 }

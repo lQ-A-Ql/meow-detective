@@ -80,10 +80,13 @@ pub(super) fn collect_source(
     project_ceph(&ready.connection, source, &evidence, graph)?;
     if state == "ready" {
         project_artifacts(&ready.connection, &evidence, graph)?;
-        let mut context =
-            SourceReadContext::new(&ready.connection, conn, root, case_id, &source.id)
-                .with_read_scope(scope.as_ref().expect("ready source scope").clone())
-                .map_err(|error| StructureFactError::Graph(error.to_string()))?;
+        let mut context = SourceReadContext::new_bound(
+            &ready.connection,
+            conn,
+            root,
+            scope.as_ref().expect("ready source scope").clone(),
+        )
+        .map_err(|error| StructureFactError::Graph(error.to_string()))?;
         project_files(&mut context, source, &ready.connection, &evidence, graph)?;
     }
     if let Some(scope) = scope {

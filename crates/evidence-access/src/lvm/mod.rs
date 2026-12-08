@@ -10,6 +10,7 @@ mod read_plan;
 mod reader;
 mod registered_discovery;
 
+pub use candidate::LvmPoolRequestCache;
 pub use descriptor::{lvm_descriptor_path, read_lvm_descriptor, write_lvm_descriptor};
 pub use discovery::discover_volumes_from_collection;
 pub use filesystem::{
@@ -28,3 +29,4 @@ pub use reader::{
     lvm_reader_content_bytes, open_lvm_reader, open_lvm_volume_reader, LvmVolumeReader,
 };
 pub use registered_discovery::{discover_volumes_from_registered_sources, RegisteredPvInput};
+mod candidate;

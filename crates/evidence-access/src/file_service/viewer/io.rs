@@ -4,6 +4,60 @@ use crate::file_service::FileServiceError;
 
 use super::RangeContentReader;
 
+pub(super) fn open_member_evidence_reader(
+    path: &std::path::Path,
+    member: Option<&source_kernel::partition_probe::LvmPhysicalVolumeSource>,
+    source_kind: &str,
+    case_id: &str,
+) -> std::io::Result<Box<dyn evidence_core::EvidenceReader>> {
+    let kind = member
+        .map(|member| {
+            member
+                .source_kind
+                .as_ref()
+                .map(ToString::to_string)
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "published LVM member source kind is missing",
+                    )
+                })
+        })
+        .transpose()?;
+    crate::file_service::open_host_evidence_reader(
+        kind.as_deref().unwrap_or(source_kind),
+        path,
+        case_id,
+    )
+    .map_err(std::io::Error::other)
+}
+
+pub(super) fn open_declared_source_reader<F>(
+    path: &std::path::Path,
+    member: Option<&source_kernel::partition_probe::LvmPhysicalVolumeSource>,
+    source_kind: &str,
+    open_reader: &mut F,
+) -> std::io::Result<Box<dyn evidence_core::EvidenceReader>>
+where
+    F: FnMut(&std::path::Path) -> std::io::Result<Box<dyn evidence_core::EvidenceReader>> + ?Sized,
+{
+    if let Some(member) = member {
+        let kind = member.source_kind.as_ref().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "published LVM member source kind is missing",
+            )
+        })?;
+        if kind.to_string() != source_kind {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "path reader cannot open an LVM member of another source kind",
+            ));
+        }
+    }
+    open_reader(path)
+}
+
 pub fn skip_reader_bytes(
     reader: &mut dyn Read,
     mut remaining: u64,
@@ -63,22 +117,42 @@ pub(crate) fn open_first_image_path(
 }
 
 pub(crate) fn open_first_image_path_seekable(
-    fs: &dyn evidence_core::FileSystemReader,
+    fs: Box<dyn evidence_core::FileSystemReader + Send>,
     path_candidates: &[String],
+    size: u64,
 ) -> std::io::Result<RangeContentReader> {
+    use evidence_core::{FileRangeMode, FileSeekMode};
+
+    let capabilities = fs.read_capabilities();
     let mut last_error = None;
-    for path in path_candidates {
-        match fs.open_file_seekable(path) {
-            Ok(reader) => return Ok(RangeContentReader::Seekable(reader)),
-            Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {}
-            Err(error) => last_error = Some(error),
+    if capabilities.seek == FileSeekMode::Native {
+        for path in path_candidates {
+            match fs.open_file_seekable(path) {
+                Ok(reader) => return Ok(RangeContentReader::Seekable(reader)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    last_error = Some(error)
+                }
+                Err(error) => return Err(error),
+            }
         }
-    }
-    for path in path_candidates {
-        match fs.open_file(path) {
-            Ok(reader) => return Ok(RangeContentReader::Streaming(reader)),
-            Err(error) => last_error = Some(error),
+    } else if capabilities.range == FileRangeMode::BoundedRandom {
+        for path in path_candidates {
+            match fs.read_file_range(path, 0, 0) {
+                Ok(_) => {
+                    return crate::file_service::open_filesystem_range_file(fs, path.clone(), size)
+                        .map(RangeContentReader::Seekable)
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    last_error = Some(error)
+                }
+                Err(error) => return Err(error),
+            }
         }
+    } else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "filesystem does not provide bounded random file access",
+        ));
     }
     Err(no_path_error(last_error))
 }

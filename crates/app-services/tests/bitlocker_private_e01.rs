@@ -1,10 +1,12 @@
-use app_services::{
-    bitlocker_runtime::BitLockerUnlockRegistry,
-    bitlocker_service::{BitLockerKeyStore, BitLockerKeyStoreError, BitLockerRuntimeContext},
-    datasource_service::{detect_image_filesystem, PartitionRecord, PartitionStatus},
+use app_services::bitlocker_service::{
+    BitLockerKeyStore, BitLockerKeyStoreError, BitLockerRuntimeContext,
 };
 use domain::{DataSourceKind, DataSourcePlatform};
 use evidence_access::file_service::PreviewRuntimeRegistry;
+use evidence_access::{
+    bitlocker_runtime::BitLockerUnlockRegistry,
+    datasource_service::{detect_image_filesystem, PartitionRecord, PartitionStatus},
+};
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use image_e01::E01Reader;
 use memory_windows::{recover_vmks_structurally, TargetedKernelSearchLimits};
@@ -227,7 +229,7 @@ fn private_liuyang_memory_image_completes_the_production_unlock_service() {
 
     active
         .with_conn(|case_conn| {
-            let source = app_services::datasource_service::attach_data_source(
+            let source = evidence_access::datasource_service::attach_data_source(
                 case_conn,
                 &case_id,
                 "liuyang-memory-service",
@@ -419,7 +421,7 @@ fn private_liuyang_memory_unlock_reconstructs_the_expected_recovery_password() {
 
     active
         .with_conn(|case_conn| {
-            let source = app_services::datasource_service::attach_data_source(
+            let source = evidence_access::datasource_service::attach_data_source(
                 case_conn,
                 &case_id,
                 "liuyang-memory-recovery-password",

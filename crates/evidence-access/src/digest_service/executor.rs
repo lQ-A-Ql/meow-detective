@@ -294,16 +294,8 @@ fn digest_file(
 ) -> Result<EvidenceDigest, DigestServiceError> {
     let (global_id, source_conn) =
         file_service::open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
-    let mut context = SourceReadContext::new(
-        &source_conn,
-        case_conn,
-        case_root,
-        case_id,
-        &global_id.data_source_id,
-    );
-    if let Some(scope) = read_scope {
-        context = context.with_read_scope(scope.clone())?;
-    }
+    let scope = read_scope.ok_or(DigestServiceError::InvalidInput)?.clone();
+    let mut context = SourceReadContext::new_bound(&source_conn, case_conn, case_root, scope)?;
     let total = persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
         .find_by_id(&global_id.local_id)?
         .ok_or(DigestServiceError::NotFound)?

@@ -686,6 +686,12 @@ MCP 保持 JSON-RPC。`transport::proto_json` 复用固定 `prost-reflect` 的�
 - 删除仅凭 `file_id` 打开文件的入口。预期目录或文件范围已经变化时返回 `EVIDENCE_BINDING_CHANGED`，不接受另一类 fingerprint，也不重新选择当前来源。
 - 前端显式刷新先取得新的目录文件引用，再建立新会话并清空旧字节缓存与范围。handle 过期和绑定变化均不触发自动重开。
 
+内部来源读取使用 `SourceReadSession::open_bound(root, scope)` 或 `SourceReadContext::new_bound(source_connection, case_connection, root, scope)`。案件、来源和采集身份由同一范围派生，连接归属在创建边界验证；缓存状态不保存可替换的身份。worker 接收调用方准备的范围，读取过程中不重新选择当前来源。
+
+`FileSystemReader::read_capabilities()` 明确范围读取与 seek 的成本。普通随机预览使用原生游标或有界范围适配；NTFS/FAT/exFAT 的全文缓冲 seek 不进入该路径。普通 tar 使用直接定位，gzip 明确表示前缀解码与重放。通用文件系统构造接收已解析类型、位置和长度，并使用分区窗口约束实际读取；窗口继续转发来源范围、读取控制、资源与原生追踪。
+
+来源格式构造归于 `evidence-access::source_runtime::factory`，E01 复用原案件缓存和打开计划，Android sparse 的映射分配受元数据上限及 reader 预算约束。LVM 请求缓存归于 `evidence-access::lvm`，成员类型和已准入读取器由调用方传入，VG/LV/PV 身份继续校验。
+
 ### 7.5 文件浏览与搜索
 
 文件浏览与搜索命中使用同一种目录证据引用，复用 `domain::evidence_lineage::{EvidenceRef, GenerationRef}`：

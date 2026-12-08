@@ -17,7 +17,6 @@ use app_services::ceph_reconstruction::{
     SourceDbRadosObjectProvider,
 };
 use app_services::cluster_service::{plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan};
-use app_services::datasource_service::{self, ImageFilesystemKind, PartitionStatus};
 use app_services::derived_source_service::verify_derived_source_catalog;
 use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
@@ -30,6 +29,7 @@ use domain::{
     structure::{RunOwner, RunState},
     CaseId, CaseMeta, DataSource, DataSourceId, EntryType, FileEntryId,
 };
+use evidence_access::datasource_service::{self, ImageFilesystemKind, PartitionStatus};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
@@ -965,6 +965,7 @@ fn filesystem_oracle_offset(kind: ImageFilesystemKind, base: u64) -> u64 {
         ImageFilesystemKind::LvmPool => base + 512,
         ImageFilesystemKind::Ntfs
         | ImageFilesystemKind::Fat
+        | ImageFilesystemKind::Exfat
         | ImageFilesystemKind::Iso9660
         | ImageFilesystemKind::BitLocker
         | ImageFilesystemKind::Xfs
@@ -1284,7 +1285,7 @@ fn assert_derived_rbd_sources(
     assert_eq!(total_file_size, PVE_RBD_TOTAL_FILE_SIZE);
 
     let mut partition_rows =
-        app_services::partition_query_service::PartitionQueryRepo::new(&source_conn)
+        evidence_access::partition_query_service::PartitionQueryRepo::new(&source_conn)
             .source_records(&source.id.0)
             .expect("read derived RBD partitions")
             .into_iter()
@@ -1320,7 +1321,7 @@ fn assert_derived_rbd_sources(
     .evidence_ref;
     let preview = app_services::evidence::EvidenceService::new(
         Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
-        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     let handle = preview
         .open(case_conn, case_root, case_id, &reference, None)
@@ -1833,7 +1834,7 @@ fn assert_file_preview(
     .evidence_ref;
     let preview = app_services::evidence::EvidenceService::new(
         Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
-        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     let handle = preview
         .open(case_conn, case_root, case_id, &reference, None)
@@ -1864,7 +1865,7 @@ fn find_file_by_linux_suffix(
         .trim_start_matches('/')
         .replace('\\', "/")
         .to_ascii_lowercase();
-    let partitions = app_services::partition_query_service::PartitionQueryRepo::new(source_conn)
+    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(source_conn)
         .source_records(&data_source_id.0)
         .expect("read Linux source partition identities");
     let catalog = FileRepo::new(source_conn);

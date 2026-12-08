@@ -134,11 +134,11 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
 
 fn open_windows_fs(image: &Path) -> Option<(fs_ntfs::NtfsReader, u64)> {
     let mut reader = E01Reader::open(image).ok()?;
-    let probe = app_services::datasource_service::detect_image_filesystem(&mut reader).ok()?;
+    let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader).ok()?;
     for (ordinal, candidate) in probe.candidates.iter().enumerate() {
         if !matches!(
             candidate.kind,
-            app_services::datasource_service::ImageFilesystemKind::Ntfs
+            evidence_access::datasource_service::ImageFilesystemKind::Ntfs
         ) {
             continue;
         }

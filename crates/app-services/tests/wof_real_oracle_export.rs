@@ -45,7 +45,7 @@ fn export_owned_wof_stream_for_independent_oracle() {
     )
     .unwrap();
     let partition =
-        app_services::partition_query_service::PartitionQueryRepo::new(&ready.connection)
+        evidence_access::partition_query_service::PartitionQueryRepo::new(&ready.connection)
             .find_by_data_source(&global.data_source_id.0)
             .unwrap()
             .into_iter()

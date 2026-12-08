@@ -60,8 +60,10 @@ pub(crate) fn open_evidence_file_with_control(
             "CephFS source control belongs to another source",
         ));
     }
+    let scope =
+        crate::source_runtime::content::acquire_catalog_scope(case_conn, case_root, source)?;
     let mut context =
-        super::SourceReadContext::new(control, case_conn, case_root, &case_id, &source_id);
+        super::SourceReadContext::new_bound(control, case_conn, case_root, scope.clone())?;
     let descriptor = super::viewer::descriptor_for_file_with_cache(&mut context, file_id)?;
     if descriptor.data_source_id != source.source_id {
         return Err(FileServiceError::security(
@@ -72,10 +74,12 @@ pub(crate) fn open_evidence_file_with_control(
     let reader = ceph_reconstruction::ceph_reconstruction::open_cephfs_file_reader(
         case_conn, case_root, &case_id, &source_id, &request,
     )?;
-    Ok(Box::new(
-        ceph_reconstruction::ceph_reconstruction::CephFsEvidenceReader::new(
-            reader,
-            descriptor.size,
-        ),
-    ))
+    scope
+        .wrap(Box::new(
+            ceph_reconstruction::ceph_reconstruction::CephFsEvidenceReader::new(
+                reader,
+                descriptor.size,
+            ),
+        ))
+        .map_err(Into::into)
 }

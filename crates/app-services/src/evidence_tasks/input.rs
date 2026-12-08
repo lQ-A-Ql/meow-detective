@@ -149,10 +149,12 @@ fn bind_file(
                 connection, root, case, &global,
             )
             .map_err(CommandError::from_typed_service_error)?;
-            let context = evidence_access::file_service::SourceReadContext::new(
-                &source, connection, root, case, &id,
+            let context = evidence_access::file_service::SourceReadContext::new_bound(
+                &source,
+                connection,
+                root,
+                scope.clone(),
             )
-            .with_read_scope(scope.clone())
             .map_err(CommandError::from_typed_service_error)?;
             Some(
                 evidence_access::file_service::get_file_path_for_entry(
@@ -213,11 +215,11 @@ pub fn fingerprint(
         .encode()
         .0
     });
-    let identity = crate::digest_service::identity::snapshot(
+    let identity = evidence_access::digest_service::identity::snapshot(
         connection,
         root,
         case,
-        &crate::digest_service::DigestTarget {
+        &evidence_access::digest_service::DigestTarget {
             data_source_id: Some(source_id),
             file_id: global.as_deref(),
             partition_index: None,

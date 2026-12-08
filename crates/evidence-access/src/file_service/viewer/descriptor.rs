@@ -70,7 +70,7 @@ fn preview_descriptor_for_entry(
         source_kind,
         source_path,
         partition_index,
-        filesystem_kind: selected.map(|candidate| candidate.filesystem_kind.clone()),
+        filesystem_kind: selected.map(|candidate| candidate.filesystem_kind.to_string()),
         path: entry.path.clone(),
         mime: mime_for_entry(entry),
         size: entry.size.unwrap_or(0),

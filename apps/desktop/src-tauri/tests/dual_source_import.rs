@@ -379,7 +379,7 @@ fn assert_preview_smoke(
         let service = app_services::evidence::EvidenceService::new(
             std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default()),
             std::sync::Arc::new(
-                app_services::bitlocker_runtime::BitLockerUnlockRegistry::default(),
+                evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default(),
             ),
         );
         let reference = evidence_access::file_service::get_file_metadata_for_case(

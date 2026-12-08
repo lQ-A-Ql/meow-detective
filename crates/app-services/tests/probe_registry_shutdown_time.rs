@@ -3,7 +3,7 @@
 //! the shutdown time was persisted to the registry during late shutdown and
 //! that the Kernel-General 13 log record is written from it at the next boot.
 
-use app_services::datasource_service::detect_image_filesystem;
+use evidence_access::datasource_service::detect_image_filesystem;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use std::io::Read;
@@ -23,7 +23,7 @@ fn probe_registry_shutdown_time() {
         .find(|candidate| {
             matches!(
                 candidate.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .expect("NTFS candidate");

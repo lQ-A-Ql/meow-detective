@@ -106,7 +106,7 @@ impl SourceReadContext<'_> {
                     .iter()
                     .filter(|partition| partition.filesystem.is_some())
                     .map(preview_partition_candidate_from_record)
-                    .collect(),
+                    .collect::<Result<Vec<_>, _>>()?,
             );
         }
         let candidates = self

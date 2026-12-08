@@ -1,4 +1,7 @@
-use crate::filesystem::{FileSystemDiagnostic, FileSystemReader, FsNode, ReadSeek};
+use crate::filesystem::{
+    FileRangeMode, FileSeekMode, FileSystemDiagnostic, FileSystemReadCapabilities,
+    FileSystemReader, FsNode, ReadSeek,
+};
 use flate2::read::MultiGzDecoder;
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -279,6 +282,19 @@ impl ArchiveFsReader {
 }
 
 impl FileSystemReader for ArchiveFsReader {
+    fn read_capabilities(&self) -> FileSystemReadCapabilities {
+        match self.kind {
+            ArchiveKind::Tar => FileSystemReadCapabilities {
+                range: FileRangeMode::BoundedRandom,
+                seek: FileSeekMode::Native,
+            },
+            ArchiveKind::GzipTar | ArchiveKind::GzipSingle => FileSystemReadCapabilities {
+                range: FileRangeMode::DecodePrefix,
+                seek: FileSeekMode::DecodeReplay,
+            },
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         self.control.check()?;
         self.entries
@@ -343,8 +359,15 @@ impl FileSystemReader for ArchiveFsReader {
         let requested = (entry.size - offset).min(length as u64);
         let capacity = usize::try_from(requested)
             .map_err(|_| invalid_data("requested archive range exceeds host memory limits"))?;
-        let mut reader = self.open_entry(&entry)?;
-        skip_exact(&mut reader, offset, &self.control)?;
+        let mut reader = self.open_file_seekable(path)?;
+        match self.kind {
+            ArchiveKind::Tar => {
+                reader.seek(SeekFrom::Start(offset))?;
+            }
+            ArchiveKind::GzipTar | ArchiveKind::GzipSingle => {
+                skip_exact(&mut reader, offset, &self.control)?;
+            }
+        }
         let mut bytes = Vec::with_capacity(capacity);
         let mut buffer = [0u8; 32 * 1024];
         while bytes.len() < capacity {

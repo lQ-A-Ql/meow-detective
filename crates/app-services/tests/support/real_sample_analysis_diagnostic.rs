@@ -114,8 +114,16 @@ fn run_diagnostic(
     let mut progress_events = 0u64;
     let result = active
         .with_conn(|connection| {
+            let reference =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    connection,
+                ).current(&active.meta.id.0, &source_id.0)?.0;
+            let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+                connection, &active.case_root, &reference,
+            )?;
             Ok(analysis_service::run_import_source_extraction(
                 analysis_service::ImportSourceExtractionRequest {
+                    scope: &scope,
                     case_conn: connection,
                     case_root: &active.case_root,
                     case_id: &active.meta.id,

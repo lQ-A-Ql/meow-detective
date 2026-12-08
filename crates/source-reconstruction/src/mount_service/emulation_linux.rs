@@ -259,7 +259,8 @@ fn open_lvm_lv_reader(
     context: &EvidenceContext,
     record: &evidence_access::partition_query_service::PartitionRecord,
 ) -> Result<Box<dyn EvidenceReader>, MountServiceError> {
-    let candidate = evidence_access::file_service::preview_partition_candidate_from_record(record);
+    let candidate = evidence_access::file_service::preview_partition_candidate_from_record(record)
+        .map_err(|error| MountServiceError::Reader(error.to_string()))?;
     let identity = candidate
         .lvm_identity
         .as_ref()
@@ -268,13 +269,22 @@ fn open_lvm_lv_reader(
         .lvm
         .borrow_mut()
         .open_volume_with_source_reader(&context.source_path, identity, &mut |path, source| {
-            let kind = source
-                .map(|source| source.source_kind.to_ascii_lowercase())
-                .filter(|kind| !kind.is_empty())
-                .unwrap_or_else(|| context.kind.to_string());
-            evidence_access::file_service::open_host_evidence_reader(&kind, path, &context.case_id)
-                .map_err(std::io::Error::other)
-                .and_then(|reader| context.scope.wrap(reader))
+            let kind = match source {
+                Some(source) => source.source_kind.as_ref().ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "LVM member source kind is missing",
+                    )
+                })?,
+                None => &context.kind,
+            };
+            evidence_access::file_service::open_host_evidence_reader(
+                &kind.to_string(),
+                path,
+                &context.case_id,
+            )
+            .map_err(std::io::Error::other)
+            .and_then(|reader| context.scope.wrap(reader))
         })
         .map_err(|error| MountServiceError::Reader(error.to_string()))?;
     Ok(context.scope.wrap(reader)?)
@@ -284,12 +294,14 @@ fn open_fs_by_label(
     reader: Box<dyn EvidenceReader>,
     fs_label: &str,
 ) -> Result<Box<dyn FileSystemReader>, MountServiceError> {
-    let filesystem: Box<dyn FileSystemReader> = match fs_label {
-        "Ext4" => Box::new(fs_ext4::Ext4Reader::open(reader, 0)?),
-        "XFS" => Box::new(fs_xfs::XfsReader::open(reader, 0)?),
-        "Btrfs" => Box::new(fs_btrfs::BtrfsReader::open(reader, 0)?),
-        _ => return Err(MountServiceError::Unsupported(fs_label.to_string())),
-    };
+    let kind = fs_label.parse().map_err(
+        |error: evidence_access::datasource_service::DataSourceError| {
+            MountServiceError::Unsupported(error.to_string())
+        },
+    )?;
+    let filesystem: Box<dyn FileSystemReader> =
+        evidence_access::file_service::open_block_filesystem(kind, reader, 0, None)
+            .map_err(|error| MountServiceError::Reader(error.to_string()))?;
     Ok(filesystem)
 }
 

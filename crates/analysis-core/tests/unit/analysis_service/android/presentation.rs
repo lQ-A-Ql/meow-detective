@@ -7,6 +7,7 @@ use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
+crate::native_source_test_support!();
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -16,8 +17,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let case = persistence_sqlite::open_in_memory().unwrap();
+        let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-workspaces/android-presentation");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let root = tempfile::tempdir_in(scratch).unwrap();
+        let case = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
         persistence_sqlite::runner::run_all(&case).unwrap();
         let case_id = CaseId("case".into());
         CaseRepo::new(&case)
@@ -41,15 +45,12 @@ impl Fixture {
         };
         std::fs::create_dir_all(&data_source.source_path).unwrap();
         let mut storage = DataSourceStorage::source_db("source", Some("android"), None);
-        storage.import_state = "importing".into();
+        storage.import_state = "ready".into();
         DataSourceRepo::new(&case)
             .insert_with_storage(&case_id, &data_source, &storage)
             .unwrap();
-        let source = persistence_source::control::opening::open_source_database(
-            &root.path().join("source.db"),
-            "source",
-        )
-        .unwrap();
+        let source =
+            source_kernel::source_db::open_source_db(root.path(), &data_source.id).unwrap();
         DataSourceRepo::new(&source)
             .upsert_source_local_metadata(&case_id, &data_source)
             .unwrap();
@@ -92,13 +93,38 @@ impl Fixture {
     fn hydrate(&self, summary: &mut AndroidPackageSummaryDto) -> Result<(), AnalysisServiceError> {
         let case_id = CaseId("case".into());
         let source_id = DataSourceId("source".into());
-        let mut reader = SourceReadContext::new(
-            &self.source,
+        let store = persistence_source::detail::require_source_store(&self.source).unwrap();
+        persistence_source::fjall::replace_source_generation(
+            &store,
+            "source",
+            "android-presentations",
+            &"a".repeat(64),
+        )
+        .unwrap();
+        test_support::mark_source_projection_complete(&self.source, "source");
+        let reference =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                &self.case,
+            )
+            .bind(
+                &case_id.0,
+                &source_id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("android-presentations").unwrap(),
+                    0,
+                    Some("android-presentations".into()),
+                ),
+                true,
+            )
+            .unwrap();
+        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
             &self.case,
             self.root.path(),
-            &case_id,
-            &source_id,
-        );
+            &reference,
+        )?;
+        let mut reader =
+            SourceReadContext::new_bound(&self.source, &self.case, self.root.path(), scope)
+                .map_err(|error| AnalysisServiceError::Read(error.to_string()))?;
         hydrate_package_presentations(&self.source, &mut reader, summary)
     }
 }

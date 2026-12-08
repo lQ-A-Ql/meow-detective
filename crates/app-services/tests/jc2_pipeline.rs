@@ -4,10 +4,11 @@
 
 use app_services::{
     analysis_service::{extract_registry_candidate, EvidenceCandidate},
-    artifact_service, case_service, correlation, datasource_service, import_analysis,
-    timeline_service, v2_governance_service,
+    artifact_service, case_service, correlation, import_analysis, timeline_service,
+    v2_governance_service,
 };
 use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
+use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
@@ -104,7 +105,7 @@ fn jc2_full_pipeline() {
         .filter(|c| {
             matches!(
                 c.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .count();
@@ -455,7 +456,7 @@ fn jc2_visibility_and_partitions() {
         .filter(|c| {
             matches!(
                 c.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .count();
@@ -476,7 +477,7 @@ fn jc2_visibility_and_partitions() {
     for (i, c) in candidates.iter().enumerate() {
         assert_eq!(
             c.source,
-            app_services::datasource_service::ImageFilesystemSource::MbrPartition,
+            evidence_access::datasource_service::ImageFilesystemSource::MbrPartition,
             "candidate[{i}] should be MbrPartition source"
         );
         assert!(
@@ -502,7 +503,7 @@ fn jc2_visibility_and_partitions() {
                 .filter(|c| {
                     matches!(
                         c.kind,
-                        app_services::datasource_service::ImageFilesystemKind::Ntfs
+                        evidence_access::datasource_service::ImageFilesystemKind::Ntfs
                     )
                 })
                 .enumerate()
@@ -622,7 +623,7 @@ fn jc2_artifact_extraction() {
         .filter(|c| {
             matches!(
                 c.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .collect();

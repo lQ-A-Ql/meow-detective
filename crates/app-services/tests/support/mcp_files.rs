@@ -1,7 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
 use app_services::{
-    bitlocker_runtime::BitLockerUnlockRegistry,
     case_service,
     mcp_host_service::{
         close_file, execute_file_tool, read_file, McpFileChunk, McpFileReadEncoding,
@@ -11,6 +10,7 @@ use app_services::{
     registry_browser_service::RegistryBrowserRegistry,
 };
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};

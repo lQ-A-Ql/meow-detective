@@ -796,12 +796,22 @@ fn analysis_text_indexing_raw_exfat_uses_bytes_only_reader() {
         .into_iter()
         .find(|file| file.name == "LARGE.TXT")
         .unwrap();
-    let mut session = evidence_access::file_service::SourceReadSession::open(
+    let case = persistence_sqlite::open_existing_case_read_only(&fixture.case_root.join("app.db"))
+        .unwrap();
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
+            .current(&fixture.case_id.0, &fixture.source.id.0)
+            .unwrap()
+            .0;
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &case,
         &fixture.case_root,
-        &fixture.case_id,
-        &fixture.source.id,
+        &reference,
     )
     .unwrap();
+    let mut session =
+        evidence_access::file_service::SourceReadSession::open_bound(&fixture.case_root, scope)
+            .unwrap();
     let bytes = session
         .with_context(|context| context.read_file_header_by_id(&file.id, 1536))
         .unwrap();

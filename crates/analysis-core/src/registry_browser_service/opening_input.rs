@@ -16,14 +16,12 @@ pub(super) fn bind(
         .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
     let paths = match kind {
         domain::DataSourceKind::LogicalDirectory => {
-            let mut reader = evidence_access::file_service::SourceReadContext::new(
+            let mut reader = evidence_access::file_service::SourceReadContext::new_bound(
                 source,
                 context.case_conn,
                 context.case_root,
-                context.case_id,
-                &global.data_source_id,
+                scope.clone(),
             )
-            .with_read_scope(scope.clone())
             .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
             let mut paths = vec![evidence_access::file_service::get_file_path_for_entry(
                 &mut reader,

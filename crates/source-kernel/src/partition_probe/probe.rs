@@ -390,6 +390,7 @@ pub(super) fn partition_status_for_filesystem(kind: ImageFilesystemKind) -> Part
         ImageFilesystemKind::BitLocker => PartitionStatus::EncryptedBitLocker,
         ImageFilesystemKind::Ntfs
         | ImageFilesystemKind::Fat
+        | ImageFilesystemKind::Exfat
         | ImageFilesystemKind::Iso9660
         | ImageFilesystemKind::Ext4
         | ImageFilesystemKind::F2fs

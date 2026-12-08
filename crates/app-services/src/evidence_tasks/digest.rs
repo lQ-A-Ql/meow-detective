@@ -41,18 +41,18 @@ pub fn execute(
         } => Some(*partition_index),
         _ => None,
     };
-    crate::digest_service::calculate_evidence_digest_with_scope(
+    evidence_access::digest_service::calculate_evidence_digest_with_scope(
         connection,
         root,
         case,
         request.target.scope(),
         request.algorithm,
-        crate::digest_service::DigestTarget {
+        evidence_access::digest_service::DigestTarget {
             data_source_id: Some(&source.source_id),
             file_id: file_id.as_deref(),
             partition_index: partition,
         },
-        crate::digest_service::DigestExecution {
+        evidence_access::digest_service::DigestExecution {
             cancelled: cancel,
             progress,
         },

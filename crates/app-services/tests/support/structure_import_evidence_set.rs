@@ -552,12 +552,22 @@ impl ImportedSet {
     }
 
     pub fn read_complete_file(&self, file: &FileEntry) -> Vec<u8> {
-        let mut session = evidence_access::file_service::SourceReadSession::open(
+        let reference =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                &self.case.connection,
+            )
+            .current(&self.case.case_id.0, &file.data_source_id.0)
+            .unwrap()
+            .0;
+        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+            &self.case.connection,
             &self.case.root,
-            &self.case.case_id,
-            &file.data_source_id,
+            &reference,
         )
         .unwrap();
+        let mut session =
+            evidence_access::file_service::SourceReadSession::open_bound(&self.case.root, scope)
+                .unwrap();
         let reader = session
             .with_context(|context| context.open_file_range_by_id(&file.id))
             .unwrap();
@@ -579,12 +589,22 @@ impl ImportedSet {
     }
 
     pub fn assert_file_range(&self, file: &FileEntry, start: u64, expected: &[u8]) {
-        let mut session = evidence_access::file_service::SourceReadSession::open(
+        let reference =
+            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                &self.case.connection,
+            )
+            .current(&self.case.case_id.0, &file.data_source_id.0)
+            .unwrap()
+            .0;
+        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+            &self.case.connection,
             &self.case.root,
-            &self.case.case_id,
-            &file.data_source_id,
+            &reference,
         )
         .unwrap();
+        let mut session =
+            evidence_access::file_service::SourceReadSession::open_bound(&self.case.root, scope)
+                .unwrap();
         let actual = session
             .with_context(|context| {
                 context.read_extraction_chunk_by_id(

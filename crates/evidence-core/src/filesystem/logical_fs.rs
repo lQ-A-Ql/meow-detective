@@ -121,6 +121,13 @@ impl LogicalFsReader {
 }
 
 impl FileSystemReader for LogicalFsReader {
+    fn read_capabilities(&self) -> super::FileSystemReadCapabilities {
+        super::FileSystemReadCapabilities {
+            range: super::FileRangeMode::Unavailable,
+            seek: super::FileSeekMode::Unavailable,
+        }
+    }
+
     fn root(&self) -> io::Result<FsNode> {
         self.control.check()?;
         let metadata = self.root.metadata()?;

@@ -79,7 +79,7 @@ impl NestedRangeFactory {
                 return Err(io::Error::other(super::SourceInvalidated));
             }
             if parent_revision.is_none() {
-                parent_revision = Some(current.capture.source);
+                parent_revision = Some(current.capture.source.clone());
             }
             if DataSourceRepo::new(&transaction)
                 .source_kind(&parent)
@@ -93,13 +93,19 @@ impl NestedRangeFactory {
                     &parent,
                 )
                 .map_err(io::Error::other)?;
-                let mut context = SourceReadContext::new(
+                let scope = super::content::acquire_catalog_scope(
+                    &transaction,
+                    &self.case_root,
+                    &current.capture.source,
+                )
+                .map_err(io::Error::other)?;
+                let mut context = SourceReadContext::new_bound(
                     &source.connection,
                     &transaction,
                     &self.case_root,
-                    &self.case_id,
-                    &parent,
-                );
+                    scope,
+                )
+                .map_err(io::Error::other)?;
                 paths.push(
                     crate::file_service::get_file_path_for_entry(&mut context, &file.0)
                         .map_err(io::Error::other)?,
@@ -141,10 +147,7 @@ impl NestedRangeFactory {
             paths.dedup();
             scope = scope.with_backing_files(&paths)?;
         }
-        let mut session = SourceReadSession::open(&self.case_root, &self.case_id, &self.parent_id)
-            .and_then(|session| {
-                session.configured(|context| context.with_read_scope(scope.clone()))
-            })
+        let mut session = SourceReadSession::open_bound(&self.case_root, scope.clone())
             .map_err(io::Error::other)?;
         let physical_length = self.length.checked_add(512).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "nested VHD length overflow")

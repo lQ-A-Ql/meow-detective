@@ -26,7 +26,7 @@ fn sam_extraction_from_liuyang_e01() {
     let mut reader = E01Reader::open(&fixture_path).unwrap();
 
     // Detect filesystem candidates
-    let probe = app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap();
+    let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap();
     assert!(
         !probe.candidates.is_empty(),
         "E01 sample should expose at least one filesystem candidate"
@@ -44,7 +44,7 @@ fn sam_extraction_from_liuyang_e01() {
         .filter(|c| {
             matches!(
                 c.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .collect();

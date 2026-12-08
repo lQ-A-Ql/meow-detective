@@ -276,7 +276,7 @@ pub(crate) struct EvidenceContext {
     pub(crate) kind: domain::DataSourceKind,
     pub(crate) case_id: String,
     pub(super) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
-    pub(crate) lvm: std::cell::RefCell<evidence_access::file_service::LvmPoolRequestCache>,
+    pub(crate) lvm: std::cell::RefCell<evidence_access::lvm::LvmPoolRequestCache>,
     pub(crate) filesystems:
         std::cell::RefCell<lru::LruCache<u32, std::rc::Rc<dyn FileSystemReader>>>,
 }

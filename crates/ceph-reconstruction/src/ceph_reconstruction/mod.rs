@@ -61,7 +61,10 @@ pub use cluster_evidence::{
 };
 pub use derived_reader::{open_derived_rbd_reader, DerivedRbdReaderError};
 pub use derived_runtime::open_observed_derived_rbd_reader;
-pub use derived_runtime::{build_derived_rbd_runtime, load_lineage_fingerprint, DerivedRbdRuntime};
+pub use derived_runtime::{
+    build_derived_rbd_runtime, build_derived_rbd_runtime_bound, load_lineage_fingerprint,
+    DerivedRbdRuntime,
+};
 pub use osdmap_evidence::{evidence_is_present, validate_inventory_membership};
 pub use pool_evidence::resolve_rbd_replica_policy;
 pub use rados_provider::SharedRadosObjectProvider;

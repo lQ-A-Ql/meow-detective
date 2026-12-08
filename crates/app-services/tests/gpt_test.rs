@@ -75,7 +75,7 @@ fn classify_known_partition_types() {
 
 #[test]
 fn detect_image_filesystem_returns_multiple_gpt_candidates() {
-    use app_services::datasource_service::{
+    use evidence_access::datasource_service::{
         detect_image_filesystem, ImageFilesystemKind, ImageFilesystemSource, PartitionStatus,
     };
     use std::io::Cursor;
@@ -144,7 +144,7 @@ fn detect_image_filesystem_returns_multiple_gpt_candidates() {
 
 #[test]
 fn partition_display_name_rejects_root_and_first_child_like_names() {
-    use app_services::datasource_service::partition_display_name;
+    use evidence_access::datasource_service::partition_display_name;
 
     assert_eq!(
         partition_display_name(3, "NTFS", Some("/"), None),
@@ -171,7 +171,7 @@ fn partition_display_name_rejects_root_and_first_child_like_names() {
 
 #[test]
 fn partition_display_name_preserves_meaningful_gpt_name() {
-    use app_services::datasource_service::partition_display_name;
+    use evidence_access::datasource_service::partition_display_name;
 
     assert_eq!(
         partition_display_name(4, "NTFS", Some("Evidence Volume"), None),
@@ -181,7 +181,7 @@ fn partition_display_name_preserves_meaningful_gpt_name() {
 
 #[test]
 fn detect_image_filesystem_marks_bitlocker_partition() {
-    use app_services::datasource_service::{
+    use evidence_access::datasource_service::{
         detect_image_filesystem, ImageFilesystemKind, PartitionStatus,
     };
     use std::io::Cursor;

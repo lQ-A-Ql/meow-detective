@@ -44,26 +44,26 @@ impl PreviewReadContext for SourceReadContext<'_> {
         }
         if descriptor.source_kind == "nested_range" {
             use evidence_core::EvidenceReaderFactory;
-            return crate::source_runtime::nested_range::NestedRangeFactory::for_source(
+            let reader = crate::source_runtime::nested_range::NestedRangeFactory::for_source(
                 self.case_conn,
                 self.case_root,
-                self.case_id,
-                self.data_source_id,
+                &self.case_id,
+                &self.data_source_id,
             )?
-            .open_reader()
-            .map_err(FileServiceError::Io);
+            .open_reader()?;
+            return self.read_scope.wrap(reader).map_err(Into::into);
         }
         let reader = open_host_evidence_reader(
             &descriptor.source_kind,
             Path::new(&descriptor.source_path),
             &self.case_id.0,
         )?;
-        match &self.state.read_scope {
-            Some(scope) if self.state.bounded_readers => {
-                scope.wrap_for_bounded_read(reader).map_err(Into::into)
-            }
-            Some(scope) => scope.wrap(reader).map_err(Into::into),
-            None => Ok(reader),
+        if self.state.bounded_readers {
+            self.read_scope
+                .wrap_for_bounded_read(reader)
+                .map_err(Into::into)
+        } else {
+            self.read_scope.wrap(reader).map_err(Into::into)
         }
     }
 
@@ -71,7 +71,14 @@ impl PreviewReadContext for SourceReadContext<'_> {
         &mut self,
         descriptor: &PreviewDescriptor,
         candidate: &crate::file_service::viewer::PreviewPartitionCandidate,
-    ) -> Result<(Box<dyn evidence_core::EvidenceReader>, u64, String), FileServiceError> {
+    ) -> Result<
+        (
+            Box<dyn evidence_core::EvidenceReader>,
+            u64,
+            crate::datasource_service::ImageFilesystemKind,
+        ),
+        FileServiceError,
+    > {
         self.validate_scope()?;
         bitlocker::open_candidate_block_reader(self, descriptor, candidate)
     }
@@ -116,8 +123,8 @@ impl PreviewReadContext for SourceReadContext<'_> {
             let reader = open_cephfs_file_reader(
                 self.case_conn,
                 self.case_root,
-                self.case_id,
-                self.data_source_id,
+                &self.case_id,
+                &self.data_source_id,
                 &crate::file_service::cephfs_adapter::file_read_request(descriptor)?,
             )?;
             self.state.cephfs_readers.insert(cache_key.clone(), reader);
@@ -133,11 +140,35 @@ impl PreviewReadContext for SourceReadContext<'_> {
 }
 
 impl SourceReadContext<'_> {
+    pub(super) fn open_source_path(
+        &mut self,
+        path: &Path,
+        kind: &domain::DataSourceKind,
+    ) -> Result<Box<dyn evidence_core::EvidenceReader>, FileServiceError> {
+        self.validate_scope()?;
+        let reader =
+            crate::source_runtime::factory::open_reader_for_case(path, kind, &self.case_id.0)?;
+        if self.state.bounded_readers {
+            self.read_scope
+                .wrap_for_bounded_read(reader)
+                .map_err(Into::into)
+        } else {
+            self.read_scope.wrap(reader).map_err(Into::into)
+        }
+    }
+
     pub(crate) fn open_candidate_for_bounded_read(
         &mut self,
         descriptor: &PreviewDescriptor,
         candidate: &crate::file_service::viewer::PreviewPartitionCandidate,
-    ) -> Result<(Box<dyn evidence_core::EvidenceReader>, u64, String), FileServiceError> {
+    ) -> Result<
+        (
+            Box<dyn evidence_core::EvidenceReader>,
+            u64,
+            crate::datasource_service::ImageFilesystemKind,
+        ),
+        FileServiceError,
+    > {
         let previous = std::mem::replace(&mut self.state.bounded_readers, true);
         let result = self.open_candidate_block_reader(descriptor, candidate);
         self.state.bounded_readers = previous;

@@ -1,4 +1,4 @@
-use app_services::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
+use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use std::path::PathBuf;
@@ -37,7 +37,12 @@ fn fat_exfat_candidates_are_probed_and_openable() {
     let fat_candidates: Vec<_> = probe
         .candidates
         .iter()
-        .filter(|c| matches!(c.kind, ImageFilesystemKind::Fat))
+        .filter(|c| {
+            matches!(
+                c.kind,
+                ImageFilesystemKind::Fat | ImageFilesystemKind::Exfat
+            )
+        })
         .collect();
 
     if fat_candidates.is_empty() {
@@ -62,9 +67,6 @@ fn fat_exfat_candidates_are_probed_and_openable() {
         );
     }
 
-    // Try to open each FAT candidate with fs_fat (covers FAT12/16/32).
-    // ExFAT volumes will fail here gracefully — the probe treats them as
-    // ImageFilesystemKind::Fat, but fs-fat only handles legacy FAT.
     let mut opened = 0u32;
     let mut attempted = 0u32;
 
@@ -81,7 +83,12 @@ fn fat_exfat_candidates_are_probed_and_openable() {
             }
         });
 
-        match fs_fat::FatReader::open(boxed, candidate.offset) {
+        match evidence_access::file_service::open_block_filesystem(
+            candidate.kind,
+            boxed,
+            candidate.offset,
+            candidate.length,
+        ) {
             Ok(fs) => match fs.root() {
                 Ok(root) => {
                     assert!(root.is_dir, "FAT root must be a directory");
@@ -156,7 +163,12 @@ fn fat_exfat_probe_metadata_is_consistent() {
     let fat_candidates: Vec<_> = probe
         .candidates
         .iter()
-        .filter(|c| matches!(c.kind, ImageFilesystemKind::Fat))
+        .filter(|c| {
+            matches!(
+                c.kind,
+                ImageFilesystemKind::Fat | ImageFilesystemKind::Exfat
+            )
+        })
         .collect();
 
     if fat_candidates.is_empty() {
@@ -174,13 +186,17 @@ fn fat_exfat_probe_metadata_is_consistent() {
         // Kind label sanity
         let label = match c.kind {
             ImageFilesystemKind::Fat => "FAT",
+            ImageFilesystemKind::Exfat => "EXFAT",
             _ => "UNEXPECTED",
         };
-        assert_eq!(label, "FAT", "candidate must be FAT kind");
+        assert!(
+            matches!(label, "FAT" | "EXFAT"),
+            "candidate must be a supported FAT family kind"
+        );
 
         // Partition metadata: if GPT-backed, partition info should be present
         match c.source {
-            app_services::datasource_service::ImageFilesystemSource::GptPartition => {
+            evidence_access::datasource_service::ImageFilesystemSource::GptPartition => {
                 let matching = probe
                     .partitions
                     .iter()
@@ -202,13 +218,13 @@ fn fat_exfat_probe_metadata_is_consistent() {
                     );
                 }
             }
-            app_services::datasource_service::ImageFilesystemSource::MbrPartition => {
+            evidence_access::datasource_service::ImageFilesystemSource::MbrPartition => {
                 eprintln!(
                     "  → MBR partition (partition_index={:?})",
                     c.partition_index
                 );
             }
-            app_services::datasource_service::ImageFilesystemSource::DirectVolume => {
+            evidence_access::datasource_service::ImageFilesystemSource::DirectVolume => {
                 eprintln!("  → direct volume (no partition table)");
             }
             _ => {

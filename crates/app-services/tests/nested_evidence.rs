@@ -6,7 +6,6 @@ mod revision_binding;
 mod unified_import;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use app_services::{
-    bitlocker_runtime::BitLockerUnlockRegistry,
     bitlocker_service::{
         inspect_bitlocker_volume, BitLockerKeyStore, BitLockerKeyStoreError,
         BitLockerRuntimeContext, BitLockerServiceError,
@@ -15,6 +14,7 @@ use app_services::{
     import_precheck::ImportSourceConfig,
     nested_evidence_service,
 };
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
@@ -200,12 +200,13 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 &source.id,
             )
             .unwrap();
-            let partition_index =
-                app_services::partition_query_service::PartitionQueryRepo::new(&ready.connection)
-                    .find_by_data_source(&source.id.0)?
-                    .first()
-                    .expect("nested source partition")
-                    .partition_index as u32;
+            let partition_index = evidence_access::partition_query_service::PartitionQueryRepo::new(
+                &ready.connection,
+            )
+            .find_by_data_source(&source.id.0)?
+            .first()
+            .expect("nested source partition")
+            .partition_index as u32;
             let preview_runtime = Arc::new(PreviewRuntimeRegistry::default());
             let bitlocker_runtime = Arc::new(BitLockerUnlockRegistry::default());
             let key_store = EmptyKeyStore;
@@ -395,11 +396,11 @@ fn materialize(
 }
 
 fn parent_revision(conn: &rusqlite::Connection, case: &fixture::EvidenceCase) -> String {
-    app_services::digest_service::identity::snapshot(
+    evidence_access::digest_service::identity::snapshot(
         conn,
         &case.active.case_root,
         &case.active.meta.id,
-        &app_services::digest_service::DigestTarget {
+        &evidence_access::digest_service::DigestTarget {
             data_source_id: Some("parent"),
             file_id: Some("ds:parent:child"),
             partition_index: None,

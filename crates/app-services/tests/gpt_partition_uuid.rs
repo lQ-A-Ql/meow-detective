@@ -1,7 +1,7 @@
-use app_services::{
+use domain::DataSourceId;
+use evidence_access::{
     datasource_service::detect_image_filesystem, partition_query_service::PartitionQueryRepo,
 };
-use domain::DataSourceId;
 use source_kernel::source_db;
 use std::io::Cursor;
 
@@ -64,7 +64,7 @@ fn gpt_unique_uuid_survives_probe_and_source_partition_storage() {
     let source_id = DataSourceId("source".into());
     let connection = source_db::open_source_db(&case_root, &source_id).unwrap();
     let source = source_db::open_fjall_source_for_build(&connection, &source_id).unwrap();
-    app_services::partition_storage_service::replace_from_probe(
+    evidence_access::partition_storage_service::replace_from_probe(
         &source,
         &source_id,
         &probe.partitions,

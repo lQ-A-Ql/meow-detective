@@ -30,7 +30,7 @@ fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
     .evidence_ref;
     let preview = app_services::evidence::EvidenceService::new(
         Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
-        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     let handle = preview
         .open(&case_conn, &root, &case.id, &reference, None)
@@ -51,7 +51,7 @@ fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
     assert!(expected.windows(5).any(|bytes| bytes == b"root:"));
     let runtime =
         Arc::new(build_derived_rbd_runtime(&case_conn, &root, &case.id, &source.id).unwrap());
-    let mut session = SourceReadSession::open(&root, &case.id, &source.id)
+    let mut session = SourceReadSession::open_bound(&root, runtime.read_scope().clone())
         .unwrap()
         .configured(|context| context.with_derived_rbd_runtime(runtime.clone()))
         .unwrap();
@@ -67,11 +67,24 @@ fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
             1
         );
     }
-    let foreign = domain::DataSourceId("another-source".into());
-    assert!(
-        SourceReadContext::new(&control, &case_conn, &root, &case.id, &foreign)
-            .with_derived_rbd_runtime(runtime.clone())
-            .is_err()
-    );
+    let parent = runtime
+        .read_scope()
+        .dependencies()
+        .iter()
+        .find(|reference| reference.source_id != source.id.0)
+        .expect("derived RBD depends on a registered parent source");
+    let foreign = source_kernel::source_db::open_registered_source_db_read_only(
+        &case_conn,
+        &root,
+        &domain::DataSourceId(parent.source_id.clone()),
+    )
+    .unwrap();
+    assert!(SourceReadContext::new_bound(
+        &foreign,
+        &case_conn,
+        &root,
+        runtime.read_scope().clone(),
+    )
+    .is_err());
     assert!(runtime.read_metrics().read_plan_session_initializations <= 3);
 }

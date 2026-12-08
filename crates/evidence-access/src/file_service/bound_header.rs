@@ -94,18 +94,36 @@ impl PreviewReadContext for BoundHeaderContext<'_> {
         &mut self,
         descriptor: &PreviewDescriptor,
         candidate: &PreviewPartitionCandidate,
-    ) -> Result<(Box<dyn EvidenceReader>, u64, String), FileServiceError> {
+    ) -> Result<
+        (
+            Box<dyn EvidenceReader>,
+            u64,
+            crate::datasource_service::ImageFilesystemKind,
+        ),
+        FileServiceError,
+    > {
         self.validate_source(descriptor)?;
         let source_path = Path::new(&descriptor.source_path);
         let reader = if let Some(identity) = &candidate.lvm_identity {
-            super::viewer::LvmPoolRequestCache::new().open_volume_with_source_reader(
+            crate::lvm::LvmPoolRequestCache::new().open_volume_with_source_reader(
                 source_path,
                 identity,
                 &mut |path, source| {
-                    let kind = source.map_or(descriptor.source_kind.as_str(), |source| {
-                        source.source_kind.as_str()
-                    });
-                    (self.resolver.0)(path, kind)
+                    let kind = source
+                        .map(|source| {
+                            source
+                                .source_kind
+                                .as_ref()
+                                .map(ToString::to_string)
+                                .ok_or_else(|| {
+                                    io::Error::new(
+                                        io::ErrorKind::InvalidData,
+                                        "published LVM member source kind is missing",
+                                    )
+                                })
+                        })
+                        .transpose()?;
+                    (self.resolver.0)(path, kind.as_deref().unwrap_or(&descriptor.source_kind))
                 },
             )?
         } else {
@@ -116,7 +134,7 @@ impl PreviewReadContext for BoundHeaderContext<'_> {
         } else {
             candidate.offset
         };
-        Ok((reader, offset, candidate.filesystem_kind.clone()))
+        Ok((reader, offset, candidate.filesystem_kind))
     }
 }
 

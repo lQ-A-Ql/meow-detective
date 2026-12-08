@@ -2,7 +2,7 @@
 //! them contain `Windows/System32/config/SYSTEM` (hive ambiguity check for
 //! the browser preload suffix locators).
 
-use app_services::datasource_service::detect_image_filesystem;
+use evidence_access::datasource_service::detect_image_filesystem;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use std::path::PathBuf;
@@ -26,7 +26,7 @@ fn probe_partitions_and_system_hives() {
         let boxed: Box<dyn EvidenceReader> =
             Box::new(E01Reader::open(&fixture).expect("reopen E01"));
         match candidate.kind {
-            app_services::datasource_service::ImageFilesystemKind::Ntfs => {
+            evidence_access::datasource_service::ImageFilesystemKind::Ntfs => {
                 let fs = fs_ntfs::NtfsReader::open(boxed, candidate.offset).expect("open NTFS");
                 let has_system = fs.open_file("Windows/System32/config/SYSTEM").is_ok();
                 let has_chrome = fs

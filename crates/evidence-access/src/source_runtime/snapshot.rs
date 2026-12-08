@@ -61,6 +61,9 @@ impl SourceSnapshot {
                             .cloned(),
                     );
                 }
+                domain::DataSourceKind::AndroidSparse => {
+                    paths.insert(source.source_path.canonicalize()?);
+                }
                 domain::DataSourceKind::MdRaid => {
                     let descriptor = crate::mdraid::read_mdraid_descriptor(&source.source_path)
                         .map_err(io::Error::other)?;

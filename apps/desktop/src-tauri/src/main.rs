@@ -10,7 +10,7 @@ fn main() {
     if portable_updater::run_if_requested() {
         return;
     }
-    app_services::bolt_reader_service::register_host_worker(
+    evidence_access::bolt_reader_service::register_host_worker(
         std::env::current_exe().expect("desktop executable path must be available"),
     )
     .expect("desktop Bolt worker must be registered");

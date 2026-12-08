@@ -183,7 +183,7 @@ fn source_inventory(
         .find_by_data_source(&source.id.0)?;
     let (partitions, disk_guid) = crate::file_service::partition_identity::summaries(&records);
     let roots = if platform == "linux" {
-        let mut context = scoped_context(&source_conn, case_conn, case_root, case_id, &source.id);
+        let mut context = scoped_context(&source_conn, case_conn, case_root, scope.clone())?;
         crate::file_service::linux_root_mounts::collect(
             &source_conn,
             &source.id,

@@ -1,14 +1,12 @@
 //! Private opt-in log replay validation; controlled copies are explicitly labelled.
 #[path = "support/registry_browser_case.rs"]
 mod fixture;
-use app_services::{
-    datasource_service::{detect_image_filesystem, ImageFilesystemKind},
-    registry_browser_service::*,
-};
+use app_services::registry_browser_service::*;
 use artifacts_windows::registry::log_replay::{
     prepare_log_replay, HiveLog, LogSlot, RecoveryState,
 };
 use domain::registry_browser::*;
+use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use persistence_source::repositories::file_repo::FileRepo;

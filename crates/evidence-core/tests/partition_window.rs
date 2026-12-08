@@ -2,7 +2,7 @@ use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
 use evidence_core::reader::open_fixed_vhd_payload;
-use evidence_core::{EvidenceReader, PartitionWindowReader, ReaderInfo};
+use evidence_core::{EvidenceReader, PartitionWindowReader, RawImageReader, ReaderInfo};
 
 struct MemoryEvidence {
     cursor: Cursor<Vec<u8>>,
@@ -71,6 +71,54 @@ fn seeks_are_relative_to_the_partition_not_the_source() {
 fn windows_outside_the_evidence_are_rejected() {
     let source = Box::new(MemoryEvidence::new(vec![0u8; 32]));
     assert!(PartitionWindowReader::new(source, 24, Some(9)).is_err());
+}
+
+#[test]
+fn controlled_partition_reads_preserve_bounds_cancellation_and_deadlines() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let workspace =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-partition-window");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let directory = tempfile::tempdir_in(workspace).unwrap();
+    let path = directory.path().join("controlled.raw");
+    let bytes: Vec<u8> = (0..32).collect();
+    std::fs::write(&path, &bytes).unwrap();
+    let source = Box::new(RawImageReader::open(&path).unwrap());
+    let mut window = PartitionWindowReader::new(source, 8, Some(10)).unwrap();
+    let cancel = AtomicBool::new(true);
+    let mut output = [0xa5; 16];
+
+    let cancelled = window
+        .read_with_control(&mut output, &cancel, None)
+        .unwrap_err();
+    assert_eq!(cancelled.kind(), std::io::ErrorKind::Interrupted);
+    assert_eq!(window.stream_position().unwrap(), 0);
+    assert_eq!(window.read_metrics().stored_reads, 0);
+    cancel.store(false, Ordering::Release);
+    let expired = window
+        .read_with_control(&mut output, &cancel, Some(0))
+        .unwrap_err();
+    assert_eq!(expired.kind(), std::io::ErrorKind::TimedOut);
+    assert_eq!(window.stream_position().unwrap(), 0);
+    assert_eq!(window.read_metrics().stored_reads, 0);
+
+    assert_eq!(
+        window
+            .read_with_control(&mut output, &cancel, None)
+            .unwrap(),
+        10
+    );
+    assert_eq!(&output[..10], &bytes[8..18]);
+    assert_eq!(&output[10..], &[0xa5; 6]);
+    assert_eq!(window.read_metrics().stored_bytes, 10);
+    assert_eq!(
+        window
+            .read_with_control(&mut output, &cancel, None)
+            .unwrap(),
+        0
+    );
+    assert_eq!(window.read_metrics().stored_bytes, 10);
 }
 
 fn fixed_vhd() -> Vec<u8> {

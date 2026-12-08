@@ -3,7 +3,6 @@
 //! Every expected value below is an independently documented ground truth for
 //! the Liu Yang sample (TBAL LSA secret path, no memory forensics involved).
 
-use app_services::datasource_service::detect_image_filesystem;
 use artifacts_windows::browser::{
     parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
     BrowserDecryptionStatus,
@@ -15,6 +14,7 @@ use artifacts_windows::dpapi::{
 use artifacts_windows::{
     decrypt_lsa_secrets, extract_boot_key, extract_sam_fields, DpapiSystemKeys, TbalSecret,
 };
+use evidence_access::datasource_service::detect_image_filesystem;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use fs_ntfs::NtfsReader;
 use image_e01::E01Reader;
@@ -47,7 +47,7 @@ fn open_ntfs(fixture: &Path) -> NtfsReader {
         .find(|candidate| {
             matches!(
                 candidate.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .expect("Liu Yang E01 must expose an NTFS candidate");

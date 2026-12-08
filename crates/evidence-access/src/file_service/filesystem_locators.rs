@@ -30,7 +30,7 @@ pub fn persist_filesystem_locators(
         repo.replace_directory_locators(
             &data_source_id.0,
             candidate.partition_index,
-            &candidate.filesystem_kind,
+            candidate.filesystem_kind.as_str(),
             scope_identity,
             &directory_locators,
         )?;
@@ -40,7 +40,7 @@ pub fn persist_filesystem_locators(
         repo.replace_file_locators(
             &data_source_id.0,
             candidate.partition_index,
-            &candidate.filesystem_kind,
+            candidate.filesystem_kind.as_str(),
             scope_identity,
             &file_locators,
         )?;
@@ -58,7 +58,7 @@ pub(crate) fn load_directory_locators(
         .list_directory_locators(
             &data_source_id.0,
             candidate.partition_index,
-            &candidate.filesystem_kind,
+            candidate.filesystem_kind.as_str(),
             scope_identity,
         )
         .map(|records| records.into_iter().map(locator_from_record).collect())
@@ -75,7 +75,7 @@ pub(crate) fn load_file_locators(
         .list_file_locators(
             &data_source_id.0,
             candidate.partition_index,
-            &candidate.filesystem_kind,
+            candidate.filesystem_kind.as_str(),
             scope_identity,
         )
         .map(|records| records.into_iter().map(file_locator_from_record).collect())
@@ -219,29 +219,20 @@ pub fn preview_candidate_for_locator(
     let partition_index = candidate.partition_index.ok_or_else(|| {
         FileServiceError::other("Filesystem locator candidate has no partition index")
     })?;
-    let filesystem_kind = match candidate.kind {
-        ImageFilesystemKind::Ntfs => "NTFS",
-        ImageFilesystemKind::Fat => "FAT",
-        ImageFilesystemKind::Iso9660 => "ISO9660",
-        ImageFilesystemKind::Ext4 => "Ext4",
-        ImageFilesystemKind::F2fs => "F2FS",
-        ImageFilesystemKind::Erofs => "EROFS",
-        ImageFilesystemKind::Xfs => "XFS",
-        ImageFilesystemKind::Btrfs => "Btrfs",
-        ImageFilesystemKind::BitLocker | ImageFilesystemKind::LvmPool => {
-            return Err(FileServiceError::Unsupported(
-                "Filesystem locator candidate is not directly readable".to_string(),
-            ))
-        }
-    };
+    if matches!(
+        candidate.kind,
+        ImageFilesystemKind::BitLocker | ImageFilesystemKind::LvmPool
+    ) {
+        return Err(FileServiceError::Unsupported(
+            "Filesystem locator candidate is not directly readable".to_string(),
+        ));
+    }
     Ok(PreviewPartitionCandidate {
         partition_index,
-        filesystem_kind: filesystem_kind.to_string(),
+        filesystem_kind: candidate.kind,
         offset: candidate.offset,
-        lvm_identity: candidate
-            .lvm_identity
-            .as_ref()
-            .map(crate::file_service::viewer::preview_lvm_identity_from_datasource),
+        length: candidate.length,
+        lvm_identity: candidate.lvm_identity.clone(),
     })
 }
 

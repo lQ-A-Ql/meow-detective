@@ -13,10 +13,12 @@ pub(super) fn open_ntfs_descriptor_file(
     paths: &[String],
 ) -> Result<RangeContentReader, FileServiceError> {
     let Some(inode) = descriptor_inode(descriptor, candidate)? else {
-        return open_first_image_path_seekable(&filesystem, paths).map_err(FileServiceError::Io);
+        return open_first_image_path_seekable(Box::new(filesystem), paths, descriptor.size)
+            .map_err(FileServiceError::Io);
     };
     if !filesystem.supports_file_stream_by_inode(inode)? {
-        return open_first_image_path_seekable(&filesystem, paths).map_err(FileServiceError::Io);
+        return open_first_image_path_seekable(Box::new(filesystem), paths, descriptor.size)
+            .map_err(FileServiceError::Io);
     }
     let reader = filesystem.into_file_stream_by_inode(inode)?;
     Ok(RangeContentReader::Seekable(Box::new(reader)))

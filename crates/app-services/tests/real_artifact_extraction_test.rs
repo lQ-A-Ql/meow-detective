@@ -1,6 +1,5 @@
-use app_services::{
-    artifact_service, case_service, correlation, datasource_service, timeline_service,
-};
+use app_services::{artifact_service, case_service, correlation, timeline_service};
+use evidence_access::datasource_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use persistence_source::repositories::file_repo::FileRepo;

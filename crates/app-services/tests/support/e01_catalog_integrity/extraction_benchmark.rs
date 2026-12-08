@@ -5,8 +5,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_services::bitlocker_runtime::BitLockerUnlockRegistry;
 use domain::DataSourceId;
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{
     self, FileExtractionProgressPhase, FileExtractionProgressUpdate,
 };

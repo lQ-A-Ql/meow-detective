@@ -13,10 +13,8 @@ use super::{
     arguments::validate_arguments, McpFileExtractionRequest, McpHostQueryContext,
     McpHostServiceError,
 };
-use crate::{
-    bitlocker_runtime::BitLockerUnlockRegistry,
-    registry_browser_service::{RegistryBrowserContext, RegistryBrowserRegistry},
-};
+use crate::registry_browser_service::{RegistryBrowserContext, RegistryBrowserRegistry};
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 
 pub struct McpHostFileQueryContext<'a> {

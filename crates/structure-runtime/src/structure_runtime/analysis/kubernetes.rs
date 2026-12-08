@@ -3,7 +3,7 @@ use domain::{
         CancellationScope, CapabilityKind, ConflictReason, EvidenceRequirement, MetadataFailure,
         ResourceKind, SourceRevisionRef, TargetFailure,
     },
-    CaseId, DataSourceId,
+    DataSourceId,
 };
 use evidence_access::file_service::{FileServiceError, SourceReadContext};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
@@ -33,7 +33,6 @@ pub(super) fn analyze(
     super::source::validate(context, source)?;
     context.check_active()?;
     let source_id = DataSourceId(source.source_id.clone());
-    let case_id = CaseId(source.case_id.clone());
     let storage = DataSourceRepo::new(context.connection)
         .find_storage(&source_id)
         .map_err(database_error)?
@@ -56,13 +55,15 @@ pub(super) fn analyze(
         ));
     }
     context.check_active()?;
-    let mut reader = SourceReadContext::new(
-        &connection,
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
         context.connection,
         context.case_root,
-        &case_id,
-        &source_id,
-    );
+        source,
+    )
+    .map_err(|error| super::super::proof_state::classify(std::io::Error::other(error)))?;
+    let mut reader =
+        SourceReadContext::new_bound(&connection, context.connection, context.case_root, scope)
+            .map_err(file_error)?;
     let artifacts = parse_artifacts(context, &source_id, &mut reader, &inventory.artifacts)?;
     super::source::validate(context, source)?;
     context.check_active()?;

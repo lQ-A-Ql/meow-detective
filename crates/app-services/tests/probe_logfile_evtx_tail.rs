@@ -3,7 +3,7 @@
 //! shows the event but the static System.evtx does not, the record should be
 //! present in the journal (flushed to $LogFile but not to the evtx data area).
 
-use app_services::datasource_service::detect_image_filesystem;
+use evidence_access::datasource_service::detect_image_filesystem;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use std::io::Read;
@@ -41,7 +41,7 @@ fn probe_logfile_for_unflushed_evtx_tail() {
         .find(|candidate| {
             matches!(
                 candidate.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .expect("NTFS candidate");

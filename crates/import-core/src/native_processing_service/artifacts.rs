@@ -15,6 +15,7 @@ pub(super) fn execute(
         .with_publication(input.publication.clone())
         .with_max_workers(request.max_workers);
     let extraction = ImportSourceExtractionRequest {
+        scope: &input.scope,
         case_conn: request.case_conn,
         case_root: request.case_root,
         case_id: &input.case_id,

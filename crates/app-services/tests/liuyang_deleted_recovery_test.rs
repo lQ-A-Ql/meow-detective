@@ -1,4 +1,5 @@
-use app_services::{case_service, datasource_service, deleted_recovery};
+use app_services::{case_service, deleted_recovery};
+use evidence_access::datasource_service;
 use image_e01::E01Reader;
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -71,7 +72,7 @@ fn register_windows_source(
         ntfs_count > 0,
         "Liu Yang fixture must expose an NTFS candidate"
     );
-    app_services::partition_storage_service::replace_from_probe(
+    evidence_access::partition_storage_service::replace_from_probe(
         &source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &source_id.0)
             .unwrap(),
         &source_id,

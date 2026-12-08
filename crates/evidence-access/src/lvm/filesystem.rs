@@ -7,9 +7,7 @@ use evidence_core::FileSystemReader;
 use crate::datasource_service::{
     self, ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemProbe,
 };
-use crate::file_service::{
-    filesystem_locators::preview_candidate_for_locator, open_block_filesystem, FileServiceError,
-};
+use crate::file_service::{open_block_filesystem, FileServiceError};
 
 use super::plan::LvmPlanError;
 
@@ -40,8 +38,7 @@ impl PreparedLvmFilesystem {
         candidate: &ImageFilesystemCandidate,
     ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
         let reader = self.pool.open_volume(self.index)?;
-        let preview = preview_candidate_for_locator(candidate)?;
-        open_block_filesystem(&preview.filesystem_kind, reader, preview.offset)
+        open_block_filesystem(candidate.kind, reader, candidate.offset, candidate.length)
     }
 
     pub fn preview_filesystem(
@@ -49,7 +46,12 @@ impl PreparedLvmFilesystem {
         candidate: &crate::file_service::PreviewPartitionCandidate,
     ) -> Result<Box<dyn FileSystemReader + Send>, FileServiceError> {
         let reader = self.pool.open_volume(self.index)?;
-        open_block_filesystem(&candidate.filesystem_kind, reader, candidate.offset)
+        open_block_filesystem(
+            candidate.filesystem_kind,
+            reader,
+            candidate.offset,
+            candidate.length,
+        )
     }
 
     pub fn validate_descriptor(&self, path: &Path) -> Result<(), FileServiceError> {

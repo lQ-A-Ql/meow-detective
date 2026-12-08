@@ -277,12 +277,22 @@ fn verify_all_iso_file_bytes(
     logical_path: &Path,
 ) {
     let logical = std::fs::read(logical_path).unwrap();
-    let mut reader = evidence_access::file_service::SourceReadSession::open(
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &fixture.connection,
+        )
+        .current(&fixture.case_id.0, &source.0)
+        .unwrap()
+        .0;
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &fixture.connection,
         fixture.root.path(),
-        &fixture.case_id,
-        source,
+        &reference,
     )
     .unwrap();
+    let mut reader =
+        evidence_access::file_service::SourceReadSession::open_bound(fixture.root.path(), scope)
+            .unwrap();
     let files = entries
         .iter()
         .filter(|entry| entry.is_file())

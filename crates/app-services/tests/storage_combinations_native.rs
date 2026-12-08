@@ -154,13 +154,23 @@ fn exercise(name: &str, filesystem: &str) {
             .unwrap(),
         expected[..512]
     );
-    let mut context = file_service::SourceReadContext::new(
+    let reference = SourceRevisionRepo::new(&connection)
+        .current(&case.meta.id.0, &source.id.0)
+        .unwrap()
+        .0;
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &connection,
+        &case.case_root,
+        &reference,
+    )
+    .unwrap();
+    let mut context = file_service::SourceReadContext::new_bound(
         &source_connection,
         &connection,
         &case.case_root,
-        &case.meta.id,
-        &source.id,
-    );
+        scope,
+    )
+    .unwrap();
     let mut reader = match context.open_file_range_by_id(&file.id).unwrap() {
         file_service::RangeContentReader::Seekable(reader) => reader,
         _ => panic!("native filesystem content must be seekable"),

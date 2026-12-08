@@ -1,10 +1,9 @@
-use app_services::{
-    bitlocker_runtime::BitLockerUnlockRegistry, registry_browser_service::RegistryBrowserContext,
-};
+use app_services::registry_browser_service::RegistryBrowserContext;
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use source_kernel::active_case::ActiveCase;

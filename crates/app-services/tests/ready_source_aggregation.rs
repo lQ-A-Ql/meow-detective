@@ -248,7 +248,7 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
             ).unwrap();
             let file_error = app_services::evidence::EvidenceService::new(
                 std::sync::Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
-                std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+                std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
             ).open(
                 case_conn,
                 &active.case_root,

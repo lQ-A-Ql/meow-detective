@@ -25,7 +25,7 @@ pub fn list_evidence_digests(
         let result = match request {
             Ok((active, request)) => {
                 run_bound_case_read_command(app_state, active, move |conn, active| {
-                    app_services::digest_service::results::list(
+                    evidence_access::digest_service::results::list(
                         conn,
                         &active.case_root,
                         &active.meta.id,

@@ -32,20 +32,13 @@ fn retained_rbd_candidates_reuse_worker_sessions_and_match_source_bytes() {
     let reads = ParallelArtifactReads::new(
         &case,
         &root,
-        &case_id,
-        &source.id,
         &AnalysisSourceReadRuntime::default(),
         Arc::new(AtomicBool::new(false)),
+        super::super::super::source::catalog_scope(&case, &root, &case_id, &source.id).unwrap(),
     )
     .unwrap();
     let mut serial = reads
-        .bind(SourceReadContext::new(
-            &connection,
-            &case,
-            &root,
-            &case_id,
-            &source.id,
-        ))
+        .bind(SourceReadContext::new_bound(&connection, &case, &root, reads.scope.clone()).unwrap())
         .unwrap();
     let expected = candidates
         .iter()

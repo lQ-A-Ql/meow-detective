@@ -18,7 +18,7 @@ fn sample_path() -> std::path::PathBuf {
 fn e01_registry_network_adapters_and_default_browser() {
     let probe = {
         let mut reader = E01Reader::open(&sample_path()).unwrap();
-        app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap()
+        evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap()
     };
 
     // Find the NTFS partition that actually contains the Windows directory.
@@ -26,7 +26,7 @@ fn e01_registry_network_adapters_and_default_browser() {
     for candidate in &probe.candidates {
         if !matches!(
             candidate.kind,
-            app_services::datasource_service::ImageFilesystemKind::Ntfs
+            evidence_access::datasource_service::ImageFilesystemKind::Ntfs
         ) {
             continue;
         }
@@ -138,14 +138,14 @@ fn e01_registry_network_adapters_and_default_browser() {
 fn e01_registry_sam_users_and_installed_software() {
     let probe = {
         let mut reader = E01Reader::open(&sample_path()).unwrap();
-        app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap()
+        evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap()
     };
 
     let mut fs = None;
     for candidate in &probe.candidates {
         if !matches!(
             candidate.kind,
-            app_services::datasource_service::ImageFilesystemKind::Ntfs
+            evidence_access::datasource_service::ImageFilesystemKind::Ntfs
         ) {
             continue;
         }
@@ -242,7 +242,7 @@ fn e01_registry_sam_users_and_installed_software() {
 fn pinghang_registry_hives_keep_external_stream_sizes_and_version_fields() {
     let probe = {
         let mut reader = E01Reader::open(&sample_path()).unwrap();
-        app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap()
+        evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap()
     };
     let fs = probe
         .candidates
@@ -250,7 +250,7 @@ fn pinghang_registry_hives_keep_external_stream_sizes_and_version_fields() {
         .filter(|candidate| {
             matches!(
                 candidate.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .find_map(|candidate| {

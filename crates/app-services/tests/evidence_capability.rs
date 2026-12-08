@@ -27,7 +27,7 @@ fn evidence_service_reads_and_closes_one_session() {
     std::fs::write(evidence.join("note.txt"), b"evidence").unwrap();
     let preview = std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default());
     let bitlocker =
-        std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default());
+        std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default());
     let service = EvidenceService::new(preview, bitlocker);
 
     case.active
@@ -115,7 +115,7 @@ fn session_reuses_its_source_scope_and_rejects_same_size_replacements() {
     let preview = std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default());
     let service = EvidenceService::new(
         preview.clone(),
-        std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
         .with_conn(|connection| {
@@ -183,7 +183,7 @@ fn logical_session_rejects_rewritten_bytes_without_a_database_change() {
     std::fs::write(&path, b"abcdefgh").unwrap();
     let service = EvidenceService::new(
         std::sync::Arc::new(app_services::evidence::PreviewRuntimeRegistry::default()),
-        std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     case.active
         .with_conn(|connection| {
@@ -898,7 +898,7 @@ fn evidence_service_with_limits(
     ));
     let service = EvidenceService::new(
         preview.clone(),
-        std::sync::Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     );
     (service, preview)
 }

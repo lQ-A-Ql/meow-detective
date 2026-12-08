@@ -2,7 +2,7 @@
 //! sample have stale header chunk counts that cause bounded_clean_evtx_bytes
 //! to trim live tail chunks (dropping the newest events).
 
-use app_services::datasource_service::detect_image_filesystem;
+use evidence_access::datasource_service::detect_image_filesystem;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use std::io::Read;
@@ -29,7 +29,7 @@ fn probe_evtx_header_chunk_counts() {
         .find(|candidate| {
             matches!(
                 candidate.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .expect("NTFS candidate");
@@ -131,7 +131,7 @@ fn probe_all_channels_newest_records() {
         .find(|candidate| {
             matches!(
                 candidate.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .expect("NTFS candidate");
@@ -201,7 +201,7 @@ fn probe_final_shutdown_sequence_events() {
         .find(|candidate| {
             matches!(
                 candidate.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .expect("NTFS candidate");

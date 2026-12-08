@@ -13,7 +13,7 @@ fn service() -> (EvidenceService, Arc<file_service::PreviewRuntimeRegistry>) {
     (
         EvidenceService::new(
             registry.clone(),
-            Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+            Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
         ),
         registry,
     )

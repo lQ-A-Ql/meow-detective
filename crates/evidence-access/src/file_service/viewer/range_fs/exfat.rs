@@ -4,10 +4,7 @@ use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
 
 use crate::file_service::{
-    viewer::{
-        image_open::LvmPoolRequestCache, is_exfat_filesystem_kind, looks_like_exfat_boot_sector,
-        PreviewDescriptor, PreviewPartitionCandidate,
-    },
+    viewer::{PreviewDescriptor, PreviewPartitionCandidate},
     FileServiceError,
 };
 
@@ -41,51 +38,22 @@ fn read_candidates(
     open_reader: &mut ReaderFactory<'_>,
     reasons: &mut Vec<String>,
 ) -> Result<Option<Vec<u8>>, FileServiceError> {
-    let mut lvm_cache = LvmPoolRequestCache::new();
+    let mut lvm_cache = crate::lvm::LvmPoolRequestCache::new();
     for candidate in candidates {
-        let (mut reader, fs_offset) =
-            match crate::file_service::viewer::image_open::open_candidate_block_reader_with_lvm_cache(
-                source_path,
-                candidate,
-                open_reader,
-                &mut lvm_cache,
-            ) {
-                Ok(reader) => reader,
-                Err(error) => {
-                    record_failure(
-                        reasons,
-                        format!(
-                            "exFAT partition {} @{} reader open failed: {}",
-                            candidate.partition_index, candidate.offset, error
-                        ),
-                        "Descriptor exFAT range reader open failed",
-                    );
-                    continue;
-                }
-            };
-        if !is_exfat_filesystem_kind(&candidate.filesystem_kind)
-            && !looks_like_exfat_boot_sector(reader.as_mut(), fs_offset).unwrap_or(false)
-        {
+        if candidate.filesystem_kind != crate::datasource_service::ImageFilesystemKind::Exfat {
             continue;
         }
-        let fs = match fs_exfat::ExfatReader::open(reader, fs_offset) {
-            Ok(fs) => fs,
-            Err(error) => {
-                record_failure(
-                    reasons,
-                    format!(
-                        "exFAT partition {} @{} open failed: {}",
-                        candidate.partition_index, fs_offset, error
-                    ),
-                    "Descriptor exFAT range open failed",
-                );
-                continue;
-            }
-        };
+        let (reader, fs_offset) = crate::file_service::open_candidate_block_reader_with_lvm_cache(
+            source_path,
+            candidate,
+            open_reader,
+            &mut lvm_cache,
+        )?;
+        let fs = super::open_filesystem_reader(candidate, reader, fs_offset)?;
         for path in paths {
             match fs.read_file_range(path, offset, length) {
                 Ok(bytes) => return Ok(Some(bytes)),
-                Err(error) => record_failure(
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => record_failure(
                     reasons,
                     format!(
                         "exFAT partition {} @{} path '{}' range read failed: {}",
@@ -93,6 +61,7 @@ fn read_candidates(
                     ),
                     "Descriptor exFAT range read failed for path candidate",
                 ),
+                Err(error) => return Err(FileServiceError::Io(error)),
             }
         }
     }

@@ -1,13 +1,12 @@
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
-use app_services::{
-    case_service, digest_service, import_analysis::ImportAnalysisMode, import_precheck,
-};
+use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
 use domain::file_catalog::FileRowsRequest;
 use domain::DataSourcePlatform;
 use domain::{
     digest::DigestResultsRequest,
     evidence_task::{DigestAlgorithm, DigestScope},
 };
+use evidence_access::digest_service;
 use evidence_access::file_service;
 use persistence_source::{detail, repositories::file_repo::FileRepo};
 use persistence_sqlite::repositories::{
@@ -167,7 +166,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
             assert!(matches!(
                 result,
                 Err(digest_service::DigestServiceError::Hash(
-                    app_services::hash_service::EvidenceHashError::Cancelled
+                    evidence_access::hash_service::EvidenceHashError::Cancelled
                 ))
             ));
             assert_eq!(

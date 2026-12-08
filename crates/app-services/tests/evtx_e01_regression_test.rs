@@ -183,14 +183,14 @@ fn liuyang_evtx_extraction_surfaces_boot_and_security_events() {
     let fixture_path = liuyang_sample_path();
 
     let mut reader = E01Reader::open(&fixture_path).unwrap();
-    let probe = app_services::datasource_service::detect_image_filesystem(&mut reader).unwrap();
+    let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap();
     let ntfs = probe
         .candidates
         .iter()
         .find(|c| {
             matches!(
                 c.kind,
-                app_services::datasource_service::ImageFilesystemKind::Ntfs
+                evidence_access::datasource_service::ImageFilesystemKind::Ntfs
             )
         })
         .expect("Liu Yang sample should include a readable NTFS candidate");

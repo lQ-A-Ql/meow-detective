@@ -71,7 +71,7 @@ pub(super) async fn execute(
 
 fn execute_operation(
     preview: &std::sync::Arc<app_services::evidence::PreviewRuntimeRegistry>,
-    runtime: &std::sync::Arc<app_services::bitlocker_runtime::BitLockerUnlockRegistry>,
+    runtime: &std::sync::Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
     keys: &dyn app_services::bitlocker_service::BitLockerKeyStore,
     operation: app_services::bitlocker_service::VolumeOperation,
     connection: &rusqlite::Connection,

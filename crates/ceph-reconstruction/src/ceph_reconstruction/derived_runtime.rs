@@ -107,7 +107,16 @@ pub fn build_derived_rbd_runtime(
     case_id: &CaseId,
     derived_data_source_id: &DataSourceId,
 ) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
-    build_runtime(case_conn, case_root, case_id, derived_data_source_id, None)
+    let scope = acquire_scope(case_conn, case_root, case_id, derived_data_source_id)?;
+    build_derived_rbd_runtime_bound(case_conn, case_root, scope)
+}
+
+pub fn build_derived_rbd_runtime_bound(
+    case_conn: &rusqlite::Connection,
+    case_root: &Path,
+    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
+    build_runtime(case_conn, case_root, scope, None)
 }
 
 pub fn open_observed_derived_rbd_reader(
@@ -117,32 +126,40 @@ pub fn open_observed_derived_rbd_reader(
     derived_data_source_id: &DataSourceId,
     observations: evidence_core::reader::NativeReadLog,
 ) -> Result<Box<dyn evidence_core::EvidenceReader>, DerivedRbdReaderError> {
-    build_runtime(
-        case_conn,
-        case_root,
-        case_id,
-        derived_data_source_id,
-        Some(observations),
-    )?
-    .open_reader()
+    let scope = acquire_scope(case_conn, case_root, case_id, derived_data_source_id)?;
+    build_runtime(case_conn, case_root, scope, Some(observations))?.open_reader()
+}
+
+fn acquire_scope(
+    case_conn: &rusqlite::Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    derived_data_source_id: &DataSourceId,
+) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, DerivedRbdReaderError> {
+    let (reference, _) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+            .current(&case_id.0, &derived_data_source_id.0)?;
+    source_kernel::source_runtime::read_scope::SourceReadScope::acquire(case_root, &reference)
+        .map_err(|error| DerivedRbdReaderError::Open(error.to_string()))
 }
 
 fn build_runtime(
     case_conn: &rusqlite::Connection,
     case_root: &Path,
-    case_id: &CaseId,
-    derived_data_source_id: &DataSourceId,
+    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     observations: Option<evidence_core::reader::NativeReadLog>,
 ) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
-    let (reference, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-            .current(&case_id.0, &derived_data_source_id.0)?;
-    let scope =
-        source_kernel::source_runtime::read_scope::SourceReadScope::acquire(case_root, &reference)
-            .map_err(|error| DerivedRbdReaderError::Open(error.to_string()))?;
-    let aggregate = load_lineage(case_conn, derived_data_source_id)?;
+    scope
+        .validate_cached()
+        .map_err(|error| DerivedRbdReaderError::Open(error.to_string()))?;
+    let reference = scope.source();
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+        .require_current(reference)?;
+    let case_id = CaseId(reference.case_id.clone());
+    let derived_data_source_id = DataSourceId(reference.source_id.clone());
+    let aggregate = load_lineage(case_conn, &derived_data_source_id)?;
     let version =
-        source_kernel::source_runtime::object_version::for_revision(case_conn, &reference)?
+        source_kernel::source_runtime::object_version::for_revision(case_conn, reference)?
             .ok_or_else(|| {
                 DerivedRbdReaderError::Provider("RBD public object version is missing".into())
             })?;
@@ -171,7 +188,7 @@ fn build_runtime(
             "RBD lineage replica policy requires {expected_replica_count} replicas"
         )));
     }
-    let replicas = build_replica_bindings(case_conn, case_root, case_id, &aggregate)?;
+    let replicas = build_replica_bindings(case_conn, case_root, &case_id, &aggregate)?;
     let descriptor = descriptor_from_lineage(&aggregate);
     let observations = observations
         .map(|log| {

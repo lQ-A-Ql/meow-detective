@@ -1,24 +1,21 @@
-use std::io::{self, Read};
-use std::path::Path;
+use std::io::Read;
 
 use domain::evidence_io::{FileRange, FileRangeRequest};
 use domain::{FileEntry, FileEntryId};
-use evidence_core::FileSystemReader;
 use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
 
 use crate::file_service::{
     viewer::{
         descriptor_for_file_with_cache, descriptor_image_path_candidates,
-        exact_partition_candidate, format_image_range_error, is_exfat_filesystem_kind,
-        is_fat_filesystem_kind, is_linux_filesystem_kind, looks_like_exfat_boot_sector,
-        mft_file_locator_from_entry_id, read_bounded, read_seekable_range,
-        try_read_bitlocker_ntfs_range_for_descriptor, try_read_exfat_image_range_for_descriptor,
-        try_read_exfat_image_range_for_entry, try_read_fat_image_range_for_descriptor,
-        try_read_fat_image_range_for_entry, try_read_linux_image_range_for_descriptor,
-        try_read_linux_image_range_for_entry, try_read_ntfs_image_range_for_descriptor,
-        try_read_ntfs_image_range_for_entry, validate_readable_file_entry, PreviewDescriptor,
-        PreviewPartitionCandidate, PreviewReadContext, RangeContentReader, FILE_HANDLE_PREFIX,
+        exact_partition_candidate, format_image_range_error, mft_file_locator_from_entry_id,
+        read_bounded, read_seekable_range, try_read_bitlocker_ntfs_range_for_descriptor,
+        try_read_exfat_image_range_for_descriptor, try_read_exfat_image_range_for_entry,
+        try_read_fat_image_range_for_descriptor, try_read_fat_image_range_for_entry,
+        try_read_linux_image_range_for_descriptor, try_read_linux_image_range_for_entry,
+        try_read_ntfs_image_range_for_descriptor, try_read_ntfs_image_range_for_entry,
+        validate_readable_file_entry, PreviewDescriptor, PreviewReadContext, RangeContentReader,
+        FILE_HANDLE_PREFIX,
     },
     FileServiceError,
 };
@@ -260,126 +257,22 @@ fn try_read_ceph_rbd_descriptor_range<C>(
     descriptor: &PreviewDescriptor,
     offset: u64,
     length: usize,
-    reasons: &mut Vec<String>,
+    _reasons: &mut Vec<String>,
 ) -> Result<Option<Vec<u8>>, FileServiceError>
 where
     C: PreviewReadContext,
 {
-    let source_path = Path::new(&descriptor.source_path);
     let paths = descriptor_image_path_candidates(descriptor);
-    let mut lvm_cache = crate::file_service::viewer::image_open::LvmPoolRequestCache::new();
     let candidate = exact_partition_candidate(descriptor)?;
-    let mut open_reader = |_: &Path| {
-        context
-            .open_evidence_reader(descriptor)
-            .map_err(|error| io::Error::other(error.to_string()))
-    };
-    let (reader, fs_offset) =
-        match crate::file_service::viewer::image_open::open_candidate_block_reader_with_lvm_cache(
-            source_path,
-            candidate,
-            &mut open_reader,
-            &mut lvm_cache,
-        ) {
-            Ok(opened) => opened,
-            Err(error) => {
-                record_ceph_range_failure(
-                    reasons,
-                    candidate,
-                    format!("reader open failed: {error}"),
-                );
-                return Ok(None);
-            }
-        };
-    let filesystem = match open_ceph_rbd_filesystem(candidate, reader, fs_offset) {
-        Ok(Some(filesystem)) => filesystem,
-        Ok(None) => return Ok(None),
-        Err(error) => {
-            record_ceph_range_failure(
-                reasons,
-                candidate,
-                format!("filesystem open failed at offset {fs_offset}: {error}"),
-            );
-            return Ok(None);
-        }
-    };
-    for path in &paths {
-        match filesystem.read_file_range(path, offset, length) {
-            Ok(bytes) => return Ok(Some(bytes)),
-            Err(error) => record_ceph_range_failure(
-                reasons,
-                candidate,
-                format!("path '{path}' range read failed: {error}"),
-            ),
-        }
-    }
-    Ok(None)
-}
-
-fn open_ceph_rbd_filesystem(
-    candidate: &PreviewPartitionCandidate,
-    mut reader: Box<dyn evidence_core::EvidenceReader>,
-    fs_offset: u64,
-) -> io::Result<Option<Box<dyn FileSystemReader>>> {
-    let kind = candidate.filesystem_kind.as_str();
-    let filesystem: Box<dyn FileSystemReader> = if kind == "NTFS" {
-        Box::new(fs_ntfs::NtfsReader::open(reader, fs_offset)?)
-    } else if is_fat_filesystem_kind(kind) {
-        if looks_like_exfat_boot_sector(reader.as_mut(), fs_offset).unwrap_or(false) {
-            Box::new(fs_exfat::ExfatReader::open(reader, fs_offset)?)
-        } else {
-            Box::new(fs_fat::FatReader::open(reader, fs_offset)?)
-        }
-    } else if is_linux_filesystem_kind(kind) {
-        open_linux_ceph_rbd_filesystem(kind, reader, fs_offset)?
-    } else if is_exfat_filesystem_kind(kind)
-        || looks_like_exfat_boot_sector(reader.as_mut(), fs_offset).unwrap_or(false)
-    {
-        Box::new(fs_exfat::ExfatReader::open(reader, fs_offset)?)
-    } else {
-        return Ok(None);
-    };
-    Ok(Some(filesystem))
-}
-
-fn open_linux_ceph_rbd_filesystem(
-    kind: &str,
-    reader: Box<dyn evidence_core::EvidenceReader>,
-    fs_offset: u64,
-) -> io::Result<Box<dyn FileSystemReader>> {
-    if kind.eq_ignore_ascii_case("ext4") {
-        return fs_ext4::Ext4Reader::open(reader, fs_offset)
-            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader>);
-    }
-    if kind.eq_ignore_ascii_case("f2fs") {
-        return fs_f2fs::F2fsReader::open(reader, fs_offset)
-            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader>)
-            .map_err(std::io::Error::other);
-    }
-    if kind.eq_ignore_ascii_case("erofs") {
-        return fs_erofs::ErofsReader::open(reader, fs_offset)
-            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader>)
-            .map_err(std::io::Error::other);
-    }
-    if kind.eq_ignore_ascii_case("xfs") {
-        return fs_xfs::XfsReader::open(reader, fs_offset)
-            .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader>);
-    }
-    fs_btrfs::BtrfsReader::open(reader, fs_offset)
-        .map(|filesystem| Box::new(filesystem) as Box<dyn FileSystemReader>)
-}
-
-fn record_ceph_range_failure(
-    reasons: &mut Vec<String>,
-    candidate: &PreviewPartitionCandidate,
-    reason: String,
-) {
-    let reason = format!(
-        "{} partition {} @{} {reason}",
-        candidate.filesystem_kind, candidate.partition_index, candidate.offset
-    );
-    tracing::warn!(%reason, "Ceph RBD bounded range read failed");
-    reasons.push(reason);
+    let (reader, fs_offset, kind) = context.open_candidate_block_reader(descriptor, candidate)?;
+    let filesystem =
+        crate::file_service::open_block_filesystem(kind, reader, fs_offset, candidate.length)?;
+    let reader = crate::file_service::viewer::open_first_image_path_seekable(
+        filesystem,
+        &paths,
+        descriptor.size,
+    )?;
+    read_from_range_reader(reader, offset, length).map(Some)
 }
 
 fn read_from_range_reader(

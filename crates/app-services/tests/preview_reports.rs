@@ -26,7 +26,7 @@ fn png() -> Vec<u8> {
 fn service() -> EvidenceService {
     EvidenceService::new(
         Arc::new(app_services::evidence::PreviewRuntimeRegistry::default()),
-        Arc::new(app_services::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+        Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
     )
 }
 

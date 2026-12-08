@@ -17,7 +17,7 @@ pub struct AndroidSparseReader {
 impl AndroidSparseReader {
     pub fn open(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
-        let image = SparseImage::parse(&mut file)?;
+        let image = SparseImage::parse(&mut file, crate::format::MAX_SPARSE_METADATA_BYTES)?;
         let info = ReaderInfo {
             path: path.to_path_buf(),
             size: image.logical_size(),
@@ -42,6 +42,10 @@ impl AndroidSparseReader {
 
     pub fn logical_size(&self) -> u64 {
         self.image.logical_size()
+    }
+
+    pub fn metadata_bytes(&self) -> u64 {
+        self.image.metadata_bytes()
     }
 
     pub fn read_range(&mut self, offset: u64, buffer: &mut [u8]) -> Result<usize> {

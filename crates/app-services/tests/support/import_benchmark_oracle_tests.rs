@@ -1,5 +1,6 @@
 use super::*;
-use app_services::{bitlocker_runtime::BitLockerUnlockRegistry, evidence::EvidenceService};
+use app_services::evidence::EvidenceService;
+use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_core::FileSystemReader;
 
 #[test]

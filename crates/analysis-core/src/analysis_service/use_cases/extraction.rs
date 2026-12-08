@@ -45,6 +45,7 @@ impl<'a> AnalysisExtractionProgressContext<'a> {
 }
 
 struct AnalysisExecutionControl<'a> {
+    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     cancel_token: Arc<AtomicBool>,
     source_runtime: &'a AnalysisSourceReadRuntime,
     progress: &'a mut dyn FnMut(ExtractionProgressUpdate),
@@ -154,6 +155,7 @@ pub fn run_source_analysis_extraction_execution_with_progress_and_cancel(
         ));
     };
     let control = AnalysisExecutionControl {
+        scope: super::source::catalog_scope(case_conn, case_root, case_id, data_source_id)?,
         cancel_token,
         source_runtime: context.source_runtime,
         progress: &mut emit,
@@ -177,9 +179,11 @@ pub fn run_source_analysis_extraction_execution_with_cancel(
     categories: &[&str],
     cancel_token: Arc<AtomicBool>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+    super::super::cancellation::ensure_not_cancelled(&cancel_token)?;
     let runtime = AnalysisSourceReadRuntime::default();
     let mut ignore_progress = |_update: ExtractionProgressUpdate| {};
     let control = AnalysisExecutionControl {
+        scope: super::source::catalog_scope(case_conn, case_root, case_id, data_source_id)?,
         cancel_token,
         source_runtime: &runtime,
         progress: &mut ignore_progress,
@@ -203,6 +207,7 @@ fn run_source_analysis_extraction_execution_with_progress(
     categories: &[&str],
     control: AnalysisExecutionControl<'_>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+    control.scope.validate_cached()?;
     control.source_runtime.validate_publication()?;
     let admission = Instant::now();
     let _budget = control
@@ -224,10 +229,9 @@ fn run_source_analysis_extraction_execution_with_progress(
         super::parallel_reads::ParallelArtifactReads::new(
             case_conn,
             case_root,
-            case_id,
-            data_source_id,
             control.source_runtime,
             control.cancel_token.clone(),
+            control.scope.clone(),
         )
     })
     .transpose()?;
@@ -235,13 +239,15 @@ fn run_source_analysis_extraction_execution_with_progress(
         .as_ref()
         .map(|reads| reads.fence(&source.connection));
     let _parallel_case_fence = parallel.as_ref().map(|reads| reads.fence(case_conn));
-    let mut source_reader = control.source_runtime.bind(SourceReadContext::new(
-        &source.connection,
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-    ));
+    let mut source_reader = control.source_runtime.bind(
+        SourceReadContext::new_bound(
+            &source.connection,
+            case_conn,
+            case_root,
+            control.scope.clone(),
+        )
+        .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
+    );
     if let Some(parallel) = &parallel {
         source_reader = parallel
             .bind(source_reader)
@@ -324,6 +330,7 @@ pub(super) fn record_extraction_metrics(
 }
 
 pub struct ImportSourceExtractionRequest<'a> {
+    pub scope: &'a source_kernel::source_runtime::read_scope::SourceReadScope,
     pub case_conn: &'a Connection,
     pub case_root: &'a Path,
     pub case_id: &'a CaseId,
@@ -353,6 +360,7 @@ pub fn run_import_source_extraction(
         request.source,
         request.categories,
         AnalysisExecutionControl {
+            scope: request.scope.clone(),
             cancel_token: request.cancel_token,
             source_runtime: request.runtime,
             progress: &mut emit,
