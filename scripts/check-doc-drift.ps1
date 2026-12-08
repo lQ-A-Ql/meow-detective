@@ -169,8 +169,12 @@ $crateCount = ([regex]::Matches(
     $workspaceMembersMatch.Groups['members'].Value,
     '"crates/[^"\r\n]+"'
   ) | Measure-Object).Count
-$commandFiles = Get-ChildItem -LiteralPath (Join-Path $repoRoot 'apps/desktop/src-tauri/src/commands') -Recurse -File -Filter '*.rs'
-$commandCount = ($commandFiles | Select-String -Pattern '#\[tauri::command' | Measure-Object).Count
+$commandCount = (
+  Read-Text 'apps/desktop/src-tauri/src/command_handler.rs' |
+    Select-String -Pattern '(?m)^\s+[a-z][a-z0-9_]*,\s*$' -AllMatches |
+    ForEach-Object { $_.Matches } |
+    Measure-Object
+).Count
 # Source-scoped detail repositories live in persistence-source after S4b; the
 # logical repository count spans both repositories roots.
 $repositoryRoots = @(
@@ -240,7 +244,7 @@ Assert-TableFact $docIndex 'SQLite migration scripts' $migrationCount 'documenta
 Assert-TableFact $docIndex 'frontend test files' $frontendTestCount 'documentation-index frontend test summary is stale'
 Assert-TableFact $docIndex 'frontend/src/app/pages/*.tsx' $pageCount 'documentation-index frontend page row is stale'
 Assert-TableFact $docIndex 'frontend/tests/**/*.{test,spec}.{ts,tsx}' $frontendTestCount 'documentation-index frontend test row is stale'
-Assert-TableFact $docIndex 'apps/desktop/src-tauri/src/commands/**/*.rs' $commandCount 'documentation-index command path row is stale'
+Assert-TableFact $docIndex 'apps/desktop/src-tauri/src/command_handler.rs' $commandCount 'documentation-index command path row is stale'
 Assert-Equals $appServicesModuleDebtCount 0 'app-services module baseline debt was reintroduced'
 Assert-Equals $appServicesFunctionDebtCount 0 'app-services function baseline debt was reintroduced'
 

@@ -1,10 +1,10 @@
 # 案件生命周期统一数据流协议与开发方案
 
-> 版本：1.4
-> 日期：2026-12-07
-> 代码基线：`e4c9ed810` 与当前工作区
+> 版本：1.5
+> 日期：2026-12-08
+> 代码基线：`3f9d76f58`、`3232c27d7`、`35a270872`、`cadce5915`、`c9a69c06d`、`9568be128`、`ac967bd5c`、`a21a1280d`、`5899c6e8a`
 > 依据文档：《Meow Protobuf 选型与数据流协议修订评审》0.3、《Meow 案件生命周期统一数据流协议评审修订稿》0.2、能力封装评审
-> 编写方式：代码核对与受影响模块的 Nextest 验证；阶段五已提交，阶段六正在实施
+> 编写方式：代码核对、受影响模块的 Nextest 并行验证与前端真实二进制验证；阶段六通过验收
 
 ## 1. 决策与范围
 
@@ -1461,9 +1461,9 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 
 ### 阶段六：全生命周期补齐
 
-阶段六状态为开发与验收进行中。`e4c9ed810` 已提交其余生命周期命令的协议迁移；该提交之后，工作区继续删除内部 DTO 并调整业务调用方。提交记录、生产编译、测试执行和能力验收分别记录，任何一项通过均不替代其余项目。
+阶段六已经通过验收。`3f9d76f58` 保存内部 DTO 删除、业务调用方与跨语言协议迁移；`3232c27d7` 保存前端整数与查询修订处理，`35a270872` 保存任务取消与完成事务，`cadce5915` 保存完整文件引用验证，`c9a69c06d` 保存挂载内部读取校验成本修复，`9568be128` 保存运行事件所有权，`ac967bd5c` 保存注册表编码预算，`a21a1280d` 保存真实桌面任务与 MCP 验证，`5899c6e8a` 保存公开 LVM 生命周期和前端二进制验证。提交记录、生产编译、测试执行和能力验收分别记录。
 
-当前代码覆盖文件引用、目录与搜索、Viewer 与提取、案件与来源、导入、分析、StructureRuns 与 Jobs、EvidenceTask 与 Nested、图谱、注册表、雕刻、摘要、恢复、挂载与仿真、报告、MCP 管理和事件。每条调用链仍需依据本节验收条件完成复核。
+当前代码覆盖文件引用、目录与搜索、Viewer 与提取、案件与来源、导入、分析、StructureRuns 与 Jobs、EvidenceTask 与 Nested、图谱、注册表、雕刻、摘要、恢复、挂载与仿真、报告、MCP 管理和事件。本节 C1—C6 的代码复核和受影响模块验证已经完成。
 
 验收以同一份 Schema、同一份已解析输入、同一个资源所有者和已确认结果为依据。命令已经接收二进制请求，只能证明传输入口已修改。
 
@@ -1484,10 +1484,10 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 
 | 负责人 | 当前区块 | 已交付并等待集成验证 |
 |---|---|---|
-| `evidence_revision` | 注册表真实日志测试与恢复详情 | 注册表完整引用、会话与范围；旧 TaskProgress 发送者缺失分支删除 |
-| `carving_digest_acceptance` | 图谱、Bolt 与存储范围的独立静态审查 | 雕刻与摘要；结构化谱系查询与实际 Protobuf 分页预算 |
-| `graph_acceptance` | MCP Host 普通业务模型、工具输入与结果及旧 DTO 删除 | 图谱、Bolt 子进程协议、前端整数与枚举使用 |
-| 主代理 | 公共模块登记、Schema 生成、错误详情传递、受影响回归、提交 | 存储范围的结构化读取计划；跨区块调用点与文档 |
+| `evidence_revision` | 已交付 | MCP HTTP 的生成消息验证；真实桌面 RegistrySearch worker 用例；LVM 图谱跨语言二进制验证；171 项命令静态核对 |
+| `carving_digest_acceptance` | 已交付 | 任务完成与取消事务；三项真实并发用例；注册表编码预算、精确续页、Unicode Hive 与协议长度验证 |
+| `graph_acceptance` | 已交付 | 挂载和仿真内部租约读取；RAW/ext4 与 E01 计数验证；运行事件与 C1—C6 静态复核 |
+| 主代理 | 最终验收与提交 | 共用运行观察与桌面事件接入；跨组审查；Nextest 调度；生成一致性、源码检查和文档 |
 
 每次 Rust 编译前，主代理取得相关区块的稳定文件清单。编译使用的公共模块、Schema、生成目录及依赖业务类型在该次编译结束前停止编辑；没有完成稳定确认的区块继续开发，暂不进入构建队列。
 
@@ -1495,18 +1495,31 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 
 | 项目 | 状态与依据 |
 |---|---|
-| 阶段六协议提交 | `fb5840914`、`08204b37a`、`057707a6a`、`e4c9ed810` 已存在 |
-| 八组内部 DTO 清理 | import、import benchmark、files、task progress、NTFS、viewer、viewer steg、correlation 已删除；业务模型和调用方已修改，等待主代理独立审查及受影响测试 |
-| 注册表、雕刻、摘要与图谱 | 按 A、B、C 区块执行语义审查与收尾 |
-| transport DTO 删除 | 旧 `dto` 模块声明和模块文件已经删除；Bolt、谱系和存储范围的业务调用方已修改；MCP 调用方正在修改。MCP 外部 JSON-RPC、动态 JSON 数据和用户指定的前端摘要 ProtoJSON 持久化功能继续保留 |
-| 首批 Rust 协议验证 | `transport` 的 `graph_protocol`、`carving_digest_protocol`、`storage_range_protocol`、`preview_protocol` 共 10 项 Nextest 通过；后续公共错误和谱系 Schema 修改后，需要按影响范围重新验证 |
-| 首批前端协议验证 | 图谱、雕刻与摘要、完整引用匹配共 12 项定向用例通过；存储范围结构化二进制用例 3 项通过；相关文件 ESLint 通过 |
+| 阶段六协议提交 | `fb5840914`、`08204b37a`、`057707a6a`、`e4c9ed810`、`3f9d76f58` 已存在；后续修复按独立批次提交 |
+| 内部 DTO 清理 | 旧 `transport::dto` 入口、文件及引用已删除；进程内能力传递普通 Rust 类型。NTFS、图像结构与隐写直接复用原有解析报告 |
+| 注册表、雕刻、摘要与图谱 | 完整文件引用、来源修订和独立输入指纹已经进入对应能力、会话及持久化；已通过所选真实文件／数据库与协议用例 |
+| 外部格式 | MCP JSON-RPC、动态工具数据、已有配置和缓存格式及用户指定的前端摘要 ProtoJSON 持久化保持各自边界；结构化工具消息使用生成 Schema |
+| Rust 协议验证 | 最终 20 个明确协议测试目标共 67 项 Nextest 全部通过，覆盖运行与 Jobs、六种证据任务、挂载、导入、来源、搜索、文件会话、图谱、谱系、注册表、MCP、Bolt、存储范围及错误 |
+| 前端验证 | 65 个受影响测试文件中 64 个通过、1 个条件跳过，共 403 项通过、3 项跳过；236 个受影响文件 ESLint 通过；修复后的 `typecheck` 与生产 `build` 通过。条件跳过的真实 LVM 图谱随后以本轮 Rust 输出执行，1 项通过 |
 | 集成生产检查 | `cargo check -p forensics-desktop --lib` 通过；前端 `typecheck` 与生产 `build` 通过 |
 | Bolt 句柄与协议 | `containers-bolt` 的 `--lib`、`opened_file`、`go_bbolt` 共 9 项 Nextest 通过，1 项原有私有样本跳过；worker 构建通过。Unix 专属路径替换用例尚需 Unix 环境验证 |
 | 公共错误 | `RpcError` 传递现有安全详情与建议；普通整数、64 位整数和字段存在性通过二进制适配验证 |
-| Schema 生成 | 依据各区块最终 Schema 统一生成；当前工作区尚未完成最终一致性验收 |
-| Rust 与前端回归 | 按下列验收顺序执行；既有检查点结果仅证明其执行时的代码 |
-| 阶段六整体 | 待验收 |
+| Schema 生成 | Buf lint 与最终生成一致性检查通过；三个手写 namespace 入口继续接受正常源码规模检查 |
+| 应用服务回归 | 首轮所选 63 项中的已确认失败按所属行为修复；谱系、MCP 和注册表日志最终一轮 23 项全部通过，新增负面用例保留严格回执绑定 |
+| 嵌套与运行控制 | `nested_evidence` 和 `structure_run_control_service` 共 20 项 Nextest 通过 |
+| 真实文件会话 | `file_service_real_test` 10 项全部通过，覆盖完整引用、原始字节、关闭、目录遍历、加密导出与目录分页 |
+| 正式报告 | `report::tests::confirmed::` 8 项全部通过，覆盖显式与默认回执、未确认结果、确认失败、记录变化、历史代次与 GC 保留 |
+| 目录到文件读取 | `catalog_evidence_reference` 5 项通过，包含两个来源同号记录各自读取／提取、目录版本变化拒绝和来源修订变化后的显式刷新 |
+| 运行事件、内容索引和任务取消 | 三个受影响目标共 15 项通过，包含真实运行控制入口、排队取消、已提交序列、索引取消／恢复、任务取消与完成事务竞争 |
+| 处理器执行前绑定 | `native_processing_service` 所选 4 项通过，取消、跨案件、错误 capture 与后续修订变化均在写入前拒绝 |
+| 注册表编码预算 | `registry_browser_contract` 6 项通过；真实 Unicode 子键／值分页、损坏条目、重复请求与搜索超限用例通过；每个响应包含外层消息和游标的实际编码长度 |
+| 搜索发布与效率 | `search_publication` 5 项和 `file_search_performance` 2 项通过；两个来源的页大小从 1 增至 500，解析次数均为 2、验证次数均为 4，点查询和扫描计数保持一致；旧 Schema 标记保持原值并拒绝读取 |
+| 挂载与仿真读取效率 | 19 项通过，真实 RAW/ext4 与 E01 请求的内部读取次数增加时，范围校验固定在交付前后，修订失效继续拒绝并清空输出 |
+| 后置分析回归 | `post_ready_analysis_warnings` 通过，保留已确认部分结果、显式重试、诊断 checkpoint 与运行事件验证 |
+| 桌面真实调用链 | 71 项 Nextest 并行通过，包含 MCP HTTP、回放与报告幂等、Raw 事件、案件访问、RegistrySearch 实际 worker、关闭会话拒绝、任务取消及挂载／仿真状态 |
+| 公开 LVM 生命周期 | 1 项真实后端用例通过，验证 2 个介质、3 个依赖、读取与提取、发布／恢复、来源修订变化、读取所有者释放、来源删除及案件关闭；输出 Protobuf 图谱由前端实际解码并验证 |
+| 必要检查 | 命令 SQL、MCP、persistence-source、测试物理隔离边界检查通过；模块与函数规模检查通过，未增加基线；最终生成一致性检查通过 |
+| 阶段六整体 | 通过；指定环境集成验证单列，阶段七与阶段八尚未开始 |
 
 #### 验收顺序与交付凭据
 
@@ -1520,7 +1533,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 | R5 | 生命周期与效率 | 本节对应验收条件逐项有代码位置和已执行证据；查询或读取次数保持规定上限；未确认结果不能进入正式导出 | 条件编号、代码位置、测试名称或测量记录 |
 | R6 | 审查与提交 | 主代理检查全部变更；暂存差异检查通过；每批包含对应 Schema、生成代码、适配、业务调用方和必要测试 | 提交号、覆盖范围、验证凭据、剩余项目 |
 
-Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 控制构建并发；同一时间只有一个 Cargo 编译进程。Nextest 使用默认测试并发，构建并发与测试并发分别控制。选择测试目标时显式提供 `--lib` 或 `--test <target>`；仅使用测试名称过滤不能限制需要编译的集成测试目标。
+Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nextest 的 `--build-jobs 1` 控制构建并发；同一时间只有一个 Cargo 编译进程。Nextest 使用默认测试并发；`-j` 与 `--test-threads` 控制测试线程，日常验收不设置这两个参数。选择测试目标时显式提供 `--lib` 或 `--test <target>`；仅使用测试名称过滤不能限制需要编译的集成测试目标。
 
 测试范围按本次改变的行为确定。已经通过的检查仅在后续修改影响其证明范围时重跑。禁止全工作区测试、减少断言以通过测试、引入 mock 代替真实能力、恢复旧包装入口及静默选择当前来源。生成一致性检查安排在 Schema 稳定后执行。
 
@@ -1535,7 +1548,31 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 控制构
 | C5 | 分析发布、制品／时间线、报告与 GC | 已确认与暂存代次明确区分；报告选择已发布回执和对应代次；确认事务及回收保留；查询只读且在既定预算内完成 |
 | C6 | 前端、MCP 与公共错误 | 类型检查、受影响功能用例、生产构建；MCP 标准输出及会话；业务错误保留安全详情、恢复建议和分类 |
 
-当前 C5 尚缺当前工作区的通过记录。需要重点复核 `report::tests::confirmed::confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payloads` 的确认状态与所选代次，以及 `timeline_projection_gate` 三项来源未就绪查询的事务与完成条件。在静态审查确认其执行路径和资源所有权后，再运行对应单个测试目标，禁止直接重复耗时调用。
+当前 C5 的正式报告确认发布 8 项与所选时间线投影查询均已有通过记录。范围读取事实的生产者版本来自实际活动，证明策略来自实际读取回执；执行链接严格核对相同范围、策略、来源与代次。活动调度策略不能替代读取证明策略，已有负面回归验证拒绝该替换。
+
+**注册表返回预算**：`RegistryPageSizing` 传递普通 Rust 函数指针；`transport::registry_browser::sizing` 使用生成消息的 `encoded_len()` 测量。子键和值页累计每条记录及诊断的编码长度，coverage、游标和外层响应一并计算；超过 4 MiB 时在首条未返回记录处续页。搜索保持现有最多 512 条命中和完整性语义，完整响应超限返回 `registryResponseTooLarge`。Hive 发现页在发布游标前检查编码长度；同一个旧游标可以使用更小的 `limit` 重试。
+
+**运行事件所有权**：`execute_validated_and_publish` 统一建立一次观察者，覆盖等待、实际处理和结果发布。初始快照在处理前同步发送；初始化失败返回错误。处理完成后读取尾页并等待观察者结束。post-import 复用同一入口；桌面 start、cancel、retry 复用案件所属的发送者。通知失败不改写已经提交的运行结果，重新连接可以从持久化序列继续读取。
+
+**任务终态事务**：EvidenceTask 完成使用 `Immediate` 事务，在读取任务状态前取得写入资格。取消请求与完成按数据库事务顺序生效；任务已经产生的成功结果、实际取消结果或其他执行错误分别写入对应终态。任务结果与所属 Job 同时提交；重复取消保持终态和结果不变。
+
+协议目标与桌面生产入口已经完成本轮复核和自动验收。171 项实际注册命令均使用 Raw Protobuf 请求与响应；事件使用 Raw Channel；生产端没有 `transport::dto` 或旧 `apiClient.request` 调用。命令数量取自 `command_handler.rs`，涵盖宏生成命令。Unix 路径替换、Dokany、提权 iSCSI 和 VMware 客体启动属于指定环境的集成验证；本轮 Windows 自动验收保留其明确跳过状态，使用实际 reader、来源变更、缓存、块提供器与公开 LVM 计划验证协议行为。没有执行全工作区测试。
+
+最终执行凭据保存在仓库忽略目录 `.codex-tmp/`。可复用结果在本文记录通过条件与数量；本轮重点记录如下：
+
+| 区块 | 日志文件 | 结果 |
+|---|---|---|
+| C1 目录引用 | `stage6-c1-catalog-final.log` | 5 项通过 |
+| C1／C2 搜索与注册表 | `stage6-registry-search-services-final.log` | 目录变化拒绝 1 项及五个集成目标 14 项通过 |
+| C2 注册表协议 | `stage6-registry-budget-final.log` | 6 项协议通过；后续分析核验以重验日志为准 |
+| C2／C3 内容索引、任务与事件 | `stage6-events-index-cancel-final.log` | 15 项通过，1 项子进程入口按既有方式跳过 |
+| C3 原输入 | `stage6-processing-binding-final.log` | 4 项通过 |
+| C3 控制／后置分析 | `stage6-observed-run-regression.log`、`stage6-post-ready-recheck.log` | 控制 11 项与后置分析 1 项通过；1 项私有 E01 用例跳过 |
+| C4 读取边界 | `stage6-mount-bounded-final.log` | 19 项通过 |
+| C4／C6 公开 LVM | `stage6-lvm-protobuf-final.log`、`stage6-lvm-frontend-final.log` | Rust 1 项与前端 1 项通过 |
+| C6 桌面 | `stage6-desktop-parallel-final.log` | 71 项通过 |
+| C6 前端 | `stage6-changed-frontend-final.log`、`stage6-final-frontend-typecheck.log`、`stage6-frontend-final-build.log` | 403 项通过，类型与生产构建通过 |
+| Schema | `stage6-final-proto-generated.log` | 生成文件与 Schema 一致 |
 
 每个批次按照 R0—R6 提供证据。存在功能未完成、验证未执行或执行失败时，准确记录对应状态，阶段六保持待验收。阶段七的压缩实验和阶段八的治理工作分别遵循各自范围。
 
