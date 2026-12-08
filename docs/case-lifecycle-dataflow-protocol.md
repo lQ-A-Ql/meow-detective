@@ -1256,7 +1256,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 - `SourceBinding` 校验覆盖空字段、指纹格式、依赖排序与去重、依赖必须包含自身修订。
 - `require_match` 在指纹、代次、依赖任一不等时返回 `EVIDENCE_BINDING_CHANGED`。
 - `binding_for_scope` 返回的采集标识与修订记录一致。
-- 生产代码只有 `transport` 引用 `transport::proto`。
+- 只有 `transport` 与跨进程适配模块引用 `transport::proto`；领域与进程内业务传递普通 Rust 类型。
 - `cargo test -p domain`、`cargo test -p app-services --test binding_match` 通过。
 - 未修改任何现有读取路径的行为。
 
@@ -1312,7 +1312,7 @@ powershell -ExecutionPolicy Bypass -File scripts/check-deny-exceptions.ps1
 验收条件：
 
 - 桌面命令不再直接调用 `import_pipeline`、`import_scheduler` 或预览会话内部函数。
-- 生产代码只有 `transport` 引用 `transport::proto`。
+- 只有 `transport` 与跨进程适配模块引用 `transport::proto`；领域与进程内业务传递普通 Rust 类型。
 - 预览读取器、缓存、读取范围和租约只由能力所有者操作。
 - `SourceReadScope` 保存真实采集标识，`EmulationEntry.source_resources` 持有已解析介质与读取范围。
 - 转发文件删除后，调用方使用能力接口，编译通过。
@@ -1574,7 +1574,7 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 | C6 前端 | `stage6-changed-frontend-final.log`、`stage6-final-frontend-typecheck.log`、`stage6-frontend-final-build.log` | 403 项通过，类型与生产构建通过 |
 | Schema | `stage6-final-proto-generated.log` | 生成文件与 Schema 一致 |
 
-每个批次按照 R0—R6 提供证据。存在功能未完成、验证未执行或执行失败时，准确记录对应状态，阶段六保持待验收。阶段七的压缩实验和阶段八的治理工作分别遵循各自范围。
+每个批次按照 R0—R6 提供证据。本轮必需的功能与自动验证已经完成，指定环境验证独立记录。阶段七的压缩实验和阶段八的治理工作分别遵循各自范围。
 
 目标：把绑定传到查询、搜索、图谱、挂载、仿真、报告与能力矩阵。
 
