@@ -57,6 +57,7 @@ fn assertion(fact: &AssertionDefinition) -> Option<UnavailableReason> {
             NativeProcessingKind::Graph,
             NativeProcessingKind::Platform,
             NativeProcessingKind::Artifacts,
+            NativeProcessingKind::Plugins,
             NativeProcessingKind::Timeline,
             NativeProcessingKind::Search,
             NativeProcessingKind::Email,
@@ -69,7 +70,18 @@ fn assertion(fact: &AssertionDefinition) -> Option<UnavailableReason> {
                     .as_str()
                     .is_none_or(|name| kind.as_str() == name)
             })
-            .any(|kind| kind.producer_policy() == fact.policy_version)
+            .any(|kind| {
+                if matches!(kind, NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins) {
+                    [domain::DataSourcePlatform::Windows, domain::DataSourcePlatform::Linux]
+                        .into_iter().any(|platform| {
+                            fact.policy_version == format!("{}:{}", kind.producer_policy(),
+                                analysis_core::analysis_service::AnalysisSourceReadRuntime::default()
+                                    .plugin_policy_identity(platform))
+                        })
+                } else {
+                    kind.producer_policy() == fact.policy_version
+                }
+            })
     } else if fact.parser_id == "registered-source" {
         fact.policy_version == evidence_access::structure_access::REGISTERED_READ_POLICY
     } else if fact.parser_id == "structured-summary" {

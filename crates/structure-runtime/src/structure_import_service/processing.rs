@@ -18,8 +18,7 @@ use super::StructureImportError;
 pub struct StructureProcessingRequest<'a> {
     pub connection: &'a rusqlite::Connection,
     pub case_root: &'a Path,
-    pub case_id: &'a CaseId,
-    pub source_id: &'a DataSourceId,
+    pub capture: &'a SourceCaptureRef,
     pub job_id: &'a JobId,
     pub request_key: &'a str,
     pub selection: NativeProcessingSelection,
@@ -29,25 +28,48 @@ pub struct StructureProcessingRequest<'a> {
 pub fn submit_structure_processing(
     request: StructureProcessingRequest<'_>,
 ) -> Result<RunCreation, StructureImportError> {
+    request
+        .capture
+        .validate()
+        .map_err(|_| StructureImportError::InputSettings)?;
+    let transaction = request
+        .connection
+        .is_autocommit()
+        .then(|| {
+            rusqlite::Transaction::new_unchecked(
+                request.connection,
+                rusqlite::TransactionBehavior::Immediate,
+            )
+        })
+        .transpose()
+        .map_err(persistence_sqlite::DbError::from)?;
+    let case_id = CaseId(request.capture.source.case_id.clone());
+    let source_id = DataSourceId(request.capture.source.source_id.clone());
     let sources = DataSourceRepo::new(request.connection);
-    if sources.case_id(request.source_id)? != *request.case_id {
+    if sources.case_id(&source_id)? != case_id {
         return Err(StructureImportError::InputSettings);
     }
     let storage = sources
-        .find_storage(request.source_id)?
+        .find_storage(&source_id)?
         .ok_or(StructureImportError::InputSettings)?;
     if storage.import_state != "ready" || request.max_analysis_workers == Some(0) {
         return Err(StructureImportError::InputSettings);
     }
-    let (source, content) = SourceRevisionRepo::new(request.connection)
-        .current(&request.case_id.0, &request.source_id.0)?;
-    let capture = SourceCaptureRef::new(source, content.acquisition_id)
-        .map_err(|_| StructureImportError::InputSettings)?;
+    let revisions = SourceRevisionRepo::new(request.connection);
+    revisions.require_current(&request.capture.source)?;
+    let content = revisions
+        .find_revision(&request.capture.source)?
+        .ok_or(StructureImportError::InputSettings)?;
+    if content.acquisition_id != request.capture.acquisition_id {
+        return Err(StructureImportError::InputSettings);
+    }
     let workers =
         source_kernel::resource_budget::resolve_analysis_worker_count(request.max_analysis_workers);
     let submission = StructureSubmission {
-        case_id: request.case_id.0.clone(),
-        inputs: vec![StructureInputRef::Registered { capture }],
+        case_id: case_id.0.clone(),
+        inputs: vec![StructureInputRef::Registered {
+            capture: request.capture.clone(),
+        }],
         targets: vec![],
         version_selection: VersionSelection::Current,
         goals: BTreeSet::from([StructureGoal::Analyze]),
@@ -67,11 +89,17 @@ pub fn submit_structure_processing(
         adapter_hints: BTreeSet::new(),
         import_options: None,
     };
-    Ok(crate::structure_run_service::submit_structure_run(
+    let created = crate::structure_run_service::submit_structure_run(
         request.connection,
-        request.case_id,
+        &case_id,
         &submission,
         request.request_key,
         Some(request.job_id.0.clone()),
-    )?)
+    )?;
+    if let Some(transaction) = transaction {
+        transaction
+            .commit()
+            .map_err(persistence_sqlite::DbError::from)?;
+    }
+    Ok(created)
 }

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use domain::{structure::SourceRevisionRef, DataSourcePlatform};
 use persistence_source::fjall::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
@@ -30,6 +32,10 @@ pub struct NativeProcessingManifest {
     pub artifact_revision: u64,
     pub timeline_revision: u64,
     pub record_sets: Vec<NativeProcessingRecordSet>,
+    pub selected_categories: BTreeSet<String>,
+    pub covered_categories: BTreeSet<String>,
+    pub baseline: Option<persistence_source::analysis_results::AnalysisResultRef>,
+    pub plugin_policy: Option<String>,
     pub summary_sha256: String,
 }
 
@@ -61,6 +67,17 @@ pub struct NativeProcessingResult {
 impl NativeProcessingResult {
     pub fn is_complete(&self) -> bool {
         self.counts.failed_inputs == 0 && self.counts.retryable_failures == 0
+    }
+
+    pub fn artifacts_complete(&self) -> bool {
+        self.is_complete()
+            && crate::import_pipeline::artifact_extraction_categories(self.platform).is_some_and(
+                |categories| {
+                    categories
+                        .iter()
+                        .all(|category| self.manifest.covered_categories.contains(*category))
+                },
+            )
     }
 }
 

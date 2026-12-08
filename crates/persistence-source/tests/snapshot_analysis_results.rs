@@ -832,6 +832,7 @@ fn same_content_result_generation_update_keeps_the_analysis_generation_identity_
         .join(next_name);
     let (next_store, verified) = clone_verified_generation_with_control(
         &current,
+        &current.database().read_snapshot(),
         &source.source_id,
         &next,
         DatabaseConfig::default(),

@@ -4,7 +4,7 @@
 
 mod plugin_fixture_util;
 
-use app_services::plugin_loader::load_plugins_from_dirs;
+use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::ArtifactExtractor;
 
 #[test]

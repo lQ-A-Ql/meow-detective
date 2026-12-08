@@ -27,6 +27,10 @@ use tempfile::TempDir;
 use testing::{builders::registry, fixtures};
 
 mod cancellation;
+pub(super) mod runner_support;
+use runner_support::{
+    run_analysis_extraction_with_cancel, run_analysis_extraction_with_reader_limits,
+};
 
 fn file(id: &str, path: &str, size: u64) -> FileEntry {
     FileEntry {

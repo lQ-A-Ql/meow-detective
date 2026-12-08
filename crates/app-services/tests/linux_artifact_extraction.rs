@@ -1,7 +1,7 @@
 //! Integration tests for Linux artifact family wiring and removed macOS capability handling.
 
-use app_services::analysis_service::{
-    evidence_candidates_for_categories, extract_linux_candidate, run_analysis_extraction,
+use analysis_core::analysis_service::{
+    evidence_candidates_for_categories, extract_linux_candidate, validate_analysis_categories,
     AnalysisServiceError, EvidenceCandidate,
 };
 use domain::error::{ErrorCategory, ServiceErrorCategory};
@@ -36,7 +36,7 @@ fn candidate_with_mtime(path: &str, rfc3339_mtime: &str) -> EvidenceCandidate {
 }
 
 fn assert_has_outputs(
-    outcome: &app_services::analysis_service::ExtractionOutcome,
+    outcome: &analysis_core::analysis_service::ExtractionOutcome,
     file_id: &FileEntryId,
 ) {
     assert!(
@@ -316,19 +316,8 @@ fn removed_mac_artifact_candidate_request_is_typed_unsupported() {
 
 #[test]
 fn removed_mac_artifact_extraction_request_is_typed_unsupported() {
-    let conn = rusqlite::Connection::open_in_memory().expect("in-memory db");
-    let error = run_analysis_extraction(
-        &conn,
-        "case-linux",
-        domain::DataSourcePlatform::Linux,
-        &["MacArtifacts"],
-        |_| {
-            Ok::<Box<dyn std::io::Read>, std::io::Error>(Box::new(std::io::Cursor::new(
-                Vec::<u8>::new(),
-            )))
-        },
-    )
-    .expect_err("removed macOS capability must fail before evidence access");
+    let error = validate_analysis_categories(domain::DataSourcePlatform::Linux, &["MacArtifacts"])
+        .expect_err("removed macOS capability must fail before evidence access");
 
     assert!(matches!(
         &error,

@@ -5,6 +5,12 @@ package meow.analysis.v1;
 import "meow/analysis/v1/common.proto";
 import "meow/common/v1/attributes.proto";
 import "meow/common/v1/error.proto";
+import "meow/common/v1/identity.proto";
+
+message PluginRunRequest {
+  meow.common.v1.SourceCaptureRef capture = 1;
+  string client_request_key = 2;
+}
 
 message PluginFamilyRequest {
   string case_id = 1; string data_source_id = 2; string plugin_id = 3;

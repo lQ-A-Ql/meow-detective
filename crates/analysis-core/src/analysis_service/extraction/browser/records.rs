@@ -2,10 +2,12 @@ use super::ExtractionOutcome;
 use crate::analysis_service::artifact_builders::{browser_attrs, make_artifact};
 use crate::analysis_service::candidates::EvidenceCandidate;
 use crate::analysis_service::error::AnalysisServiceError;
-use artifacts_windows::browser::{
-    parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
+use artifacts_browser::{
     parse_chrome_session, parse_firefox_cookies, parse_firefox_passwords, parse_firefox_session,
     BrowserCookie, BrowserPassword, BrowserSessionTab,
+};
+use artifacts_windows::browser::{
+    parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
 };
 use serde_json::Value;
 

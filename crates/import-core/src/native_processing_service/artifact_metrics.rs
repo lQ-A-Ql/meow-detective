@@ -35,6 +35,10 @@ pub(super) fn output(
         "warningCount": execution.dto.warnings.len(),
         "warningDetails": execution.dto.warnings.iter().take(100).collect::<Vec<_>>(),
         "warningDetailsTruncated": execution.dto.warnings.len() > 100,
+        "plugins": execution.plugin_loads.iter().map(|plugin| {
+            serde_json::json!({"pluginId": plugin.plugin_id(), "pluginVersion": plugin.plugin_version()})
+        }).collect::<Vec<_>>(),
+        "pluginPolicy": execution.plugin_policy_identity(),
     });
     details
         .as_object_mut()

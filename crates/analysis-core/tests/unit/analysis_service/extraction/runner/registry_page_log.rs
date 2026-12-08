@@ -1,14 +1,12 @@
-#[path = "support/catalog_generation.rs"]
-mod catalog_generation;
-#[path = "../../artifacts-windows/tests/support/browser_hive.rs"]
+#[path = "../../../../../../artifacts-windows/tests/support/browser_hive.rs"]
 mod hive;
-#[path = "../../artifacts-windows/tests/support/registry_logs.rs"]
+#[path = "../../../../../../artifacts-windows/tests/support/registry_logs.rs"]
 mod logs;
 
-use app_services::analysis_service::run_analysis_extraction;
+use super::run_analysis_extraction;
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::{params, Connection};
+use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use rusqlite::Connection;
 use std::{cell::Cell, fs::File, io::Read, path::Path};
 
 fn fixture() -> (Vec<u8>, u32) {
@@ -53,7 +51,7 @@ fn entry(root: &Path, id: &str, path: &str) -> FileEntry {
     FileEntry {
         id: FileEntryId(id.into()),
         parent_id: None,
-        data_source_id: DataSourceId("source-1".into()),
+        data_source_id: DataSourceId("source-linux".into()),
         path: path.into(),
         name: path.rsplit('/').next().unwrap().into(),
         entry_type: EntryType::File,
@@ -75,55 +73,19 @@ fn entry(root: &Path, id: &str, path: &str) -> FileEntry {
 }
 
 fn product(conn: &Connection) -> String {
-    let artifacts = app_services::artifact_service::get_artifact_rows_from_db(conn, None).unwrap();
+    let artifacts = ArtifactRepo::new(conn)
+        .list_by_family(Some("RegistryValue"))
+        .unwrap();
     artifacts
         .into_iter()
         .find(|artifact| {
-            artifact.artifact_type == "RegistryValue"
-                && artifact.attrs.get("field").and_then(|value| value.as_str())
-                    == Some("productName")
+            artifact.attrs.get("field").and_then(|value| value.as_str()) == Some("productName")
         })
         .unwrap()
         .attrs["data"]
         .as_str()
         .unwrap()
         .to_string()
-}
-
-fn publish_source(conn: &Connection, source_id: &DataSourceId) {
-    let store = persistence_source::detail::open_store_for_write(conn)
-        .unwrap()
-        .unwrap();
-    persistence_source::fjall::replace_source_generation(
-        &store,
-        &source_id.0,
-        "fixture",
-        &"a".repeat(64),
-    )
-    .unwrap();
-    let key = persistence_source::fjall::encode_key(
-        "projection",
-        &[persistence_source::fjall::KeyPart::Text(
-            source_id.0.clone(),
-        )],
-    )
-    .unwrap();
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
-        "source_projection_complete",
-        1,
-        format!("projection:{}", source_id.0),
-        &source_id.0,
-        1,
-        source_id.0.as_bytes().to_vec(),
-    );
-    store
-        .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
-            key,
-            &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
-        )
-        .unwrap();
 }
 
 #[test]
@@ -141,30 +103,21 @@ fn discovery_reads_actual_companion_files_and_log_changes_expire_the_checkpoint(
         log(&base, value, "NEW-OS", false),
     )
     .unwrap();
-    let source_root = tempfile::tempdir().unwrap();
-    let source_id = DataSourceId("source-1".into());
-    let conn = source_kernel::source_db::open_source_db(source_root.path(), &source_id).unwrap();
-    conn.execute(
-        "INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at)
-         VALUES ('source-1', 'case-1', 'Registry files', 'directory', ?1, '2026-10-25T00:00:00Z')",
-        params![workspace.path().to_str().unwrap()],
-    )
-    .unwrap();
-    FileRepo::new(&conn)
-        .insert_batch(&[
-            entry(
-                workspace.path(),
-                "hive",
-                "[P1]/Windows/System32/config/SOFTWARE",
-            ),
-            entry(
-                workspace.path(),
-                "log",
-                "[P1]/Windows/System32/config/SOFTWARE.LOG1",
-            ),
-        ])
-        .unwrap();
-    publish_source(&conn, &source_id);
+    let conn = super::source_connection();
+    for file in [
+        entry(
+            workspace.path(),
+            "hive",
+            "[P1]/Windows/System32/config/SOFTWARE",
+        ),
+        entry(
+            workspace.path(),
+            "log",
+            "[P1]/Windows/System32/config/SOFTWARE.LOG1",
+        ),
+    ] {
+        super::insert_file(&conn, file);
+    }
     let reads = Cell::new(0);
     let mut reader = |id: &FileEntryId| -> Result<Box<dyn Read>, std::io::Error> {
         reads.set(reads.get() + 1);
@@ -197,9 +150,7 @@ fn discovery_reads_actual_companion_files_and_log_changes_expire_the_checkpoint(
         "[P1]/Windows/System32/config/SOFTWARE.LOG1",
     );
     updated_log.hash_sha256 = Some(infrastructure::hashing::sha256_bytes(&updated));
-    catalog_generation::prepare_update(&conn);
-    FileRepo::new(&conn).insert_batch(&[updated_log]).unwrap();
-    publish_source(&conn, &source_id);
+    super::publish_catalog_change(&conn, updated_log);
     run_analysis_extraction(
         &conn,
         "case-1",
@@ -210,13 +161,12 @@ fn discovery_reads_actual_companion_files_and_log_changes_expire_the_checkpoint(
     .unwrap();
     assert_eq!(product(&conn), "ALT-OS");
     assert_eq!(reads.get(), 4);
-    let count = app_services::artifact_service::get_artifact_rows_from_db(&conn, None)
+    let count = ArtifactRepo::new(&conn)
+        .list_by_family(Some("RegistryValue"))
         .unwrap()
         .into_iter()
         .filter(|artifact| {
-            artifact.artifact_type == "RegistryValue"
-                && artifact.attrs.get("field").and_then(|value| value.as_str())
-                    == Some("productName")
+            artifact.attrs.get("field").and_then(|value| value.as_str()) == Some("productName")
         })
         .count() as u64;
     assert_eq!(count, 1);

@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 pub fn fixture_plugins_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     let _ = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::DEBUG)
+        .with_max_level(tracing::Level::INFO)
         .try_init();
     DIR.get_or_init(build_fixture_plugins)
 }

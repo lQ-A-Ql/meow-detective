@@ -4,7 +4,7 @@ mod fixture_builder;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::analysis_service::{validate_analysis_categories, AnalysisServiceError};
+use analysis_core::analysis_service::{validate_analysis_categories, AnalysisServiceError};
 use app_services::case_service;
 use app_services::structure_run_capabilities;
 use domain::error::{ErrorCategory, ServiceErrorCategory};

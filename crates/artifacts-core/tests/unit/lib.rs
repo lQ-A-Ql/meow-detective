@@ -250,7 +250,7 @@ impl ArtifactExtractor for StubExtractor {
 
     fn run(
         &self,
-        _ctx: ArtifactContext,
+        _ctx: ArtifactContext<'_>,
         _sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {
         Ok(ExtractorReport {

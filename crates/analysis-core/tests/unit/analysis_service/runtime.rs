@@ -19,7 +19,10 @@ fn configured_runtime_retains_the_shared_unlock_registry() {
 
 #[test]
 fn artifact_publication_rejects_revoked_import_generation_at_commit() {
-    let temp = tempfile::tempdir().unwrap();
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/analysis-publication");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let temp = tempfile::tempdir_in(workspace).unwrap();
     let path = temp.path().join("source.raw");
     std::fs::write(&path, [0; 512]).unwrap();
     let mut source = evidence_access::source_runtime::SourceRuntime::new(
@@ -32,15 +35,15 @@ fn artifact_publication_rejects_revoked_import_generation_at_commit() {
         },
         evidence_access::source_runtime::open_factory(&path, &domain::DataSourceKind::Raw).unwrap(),
     );
-    let runtime = AnalysisSourceReadRuntime::default().with_publication(source.publication_lease());
+    let publication = source.publication_lease();
     let c = rusqlite::Connection::open_in_memory().unwrap();
     c.execute_batch("CREATE TABLE output(id INTEGER)").unwrap();
-    let _fence = runtime.fence(&c);
+    let _fence = publication.fence_connection(&c);
     c.execute_batch("BEGIN; INSERT INTO output VALUES(1)")
         .unwrap();
     source.bump_generation();
     assert!(c.execute_batch("COMMIT").is_err());
-    assert!(runtime.validate_publication().is_err());
+    assert!(publication.validate().is_err());
     assert_eq!(
         c.query_row("SELECT COUNT(*) FROM output", [], |r| r.get::<_, u64>(0))
             .unwrap(),

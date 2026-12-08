@@ -1224,10 +1224,13 @@ fn actual_linux_artifact_runtime_records_retain_automatic_file_and_receipt_linea
     register_selected_native_processing(
         &mut registry,
         vec![],
-        ImportAnalysisMode::MetadataOnly,
-        Some(1),
-        Default::default(),
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: Some(1),
+            projection_policy: Default::default(),
+        },
         NativeProcessingSelection::Artifacts,
+        Default::default(),
         None,
     )
     .unwrap();

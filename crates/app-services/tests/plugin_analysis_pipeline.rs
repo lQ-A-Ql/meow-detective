@@ -5,10 +5,10 @@
 
 mod plugin_fixture_util;
 
-use app_services::analysis_service::{
+use analysis_core::analysis_service::{
     discover_plugin_candidates, get_plugin_family_entries, list_plugin_modules,
 };
-use app_services::plugin_loader::load_plugins_from_dirs;
+use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::{ArtifactExtractor, VecSink};
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};

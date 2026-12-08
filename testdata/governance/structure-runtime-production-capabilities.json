@@ -474,9 +474,9 @@
       "id": "entry.import-auto",
       "trigger": "import_data_source with sourceKind=auto",
       "code": [
-        {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "ImportSourceKindDto::Auto"},
-        {"path": "apps/desktop/src-tauri/src/commands/import/schedule/structure_queue.rs", "anchor": "submit_structure_import(StructureImportRequest {"},
-        {"path": "crates/app-services/src/structure_import_execution.rs", "anchor": "execute_and_publish("},
+        {"path": "apps/desktop/src-tauri/src/commands/import/schedule/preparation.rs", "anchor": "ImportSourceKind::Auto"},
+        {"path": "crates/app-services/src/import/submission.rs", "anchor": "submit_import_job(ImportJobRequest {"},
+        {"path": "crates/structure-runtime/src/structure_run_control_service/worker.rs", "anchor": "pub fn execute_and_publish("},
         {"path": "crates/structure-runtime/src/structure_run_service/content.rs", "anchor": "RuntimeStart {"},
         {"path": "crates/import-core/src/import_precheck/prepare.rs", "anchor": "classify_data_source_path"}
       ],
@@ -486,10 +486,10 @@
       "id": "entry.import-device",
       "trigger": "import_data_source with sourceKind=localDisk",
       "code": [
-        {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "ImportSourceKindDto::LocalDisk"},
-        {"path": "apps/desktop/src-tauri/src/commands/import/schedule/structure_queue.rs", "anchor": "submit_structure_import(StructureImportRequest {"},
-        {"path": "crates/app-services/src/structure_import_execution.rs", "anchor": "execute_and_publish("},
-        {"path": "crates/transport/src/commands/import.rs", "anchor": "localDisk imports must use platform windows"}
+        {"path": "apps/desktop/src-tauri/src/commands/import/schedule/preparation.rs", "anchor": "ImportSourceKind::LocalDisk"},
+        {"path": "crates/app-services/src/import/submission.rs", "anchor": "submit_import_job(ImportJobRequest {"},
+        {"path": "crates/structure-runtime/src/structure_run_control_service/worker.rs", "anchor": "pub fn execute_and_publish("},
+        {"path": "crates/app-services/src/import/request.rs", "anchor": "local disk requires the Windows platform"}
       ],
       "boundaries": ["Explicit Windows physical-drive request and read-only OS handle", "Live device is serial and has no immutable snapshot guarantee"]
     },
@@ -497,7 +497,7 @@
       "id": "entry.evidence-set",
       "trigger": "import_data_source with sourceKind=linuxEvidenceSet",
       "code": [
-        {"path": "apps/desktop/src-tauri/src/commands/import/schedule/request.rs", "anchor": "plan_linux_evidence_set_import"},
+        {"path": "crates/app-services/src/import/planner.rs", "anchor": "plan_linux_evidence_set_import"},
         {"path": "crates/structure-runtime/src/structure_import_service/submission.rs", "anchor": "pub fn submit_structure_import("},
         {"path": "crates/structure-runtime/src/structure_run_service/execution.rs", "anchor": "pub fn execute_structure_run("},
         {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "register_native_discovery(&mut registry)"},
@@ -510,7 +510,7 @@
       "trigger": "prepare_import_source_config_from_path_with_kind / open_evidence_reader with explicit DataSourceKind::Raw",
       "code": [
         {"path": "crates/import-core/src/import_precheck/prepare.rs", "anchor": "prepare_import_source_config_from_path_with_kind"},
-        {"path": "crates/evidence-access/src/datasource_service/reader.rs", "anchor": "DataSourceKind::Raw"}
+        {"path": "crates/evidence-access/src/source_runtime/factory.rs", "anchor": "DataSourceKind::Raw => raw_factory(path, cancel)"}
       ],
       "boundaries": ["Internal typed source entrance; desktop request has no explicit Raw variant", "Adapter support alone does not establish Auto path recognition"]
     },
@@ -551,8 +551,8 @@
       "code": [
         {"path": "crates/structure-runtime/src/structure_run_service/production_registry.rs", "anchor": "register_requested_analysis"},
         {"path": "crates/structure-runtime/src/structure_runtime/native_processing/execute.rs", "anchor": "execute_native_processing(NativeProcessingRequest {"},
-        {"path": "crates/import-core/src/native_processing_service/artifacts.rs", "anchor": "ImportSourceExtractionRequest"},
-        {"path": "crates/analysis-core/src/analysis_service/use_cases/extraction.rs", "anchor": "run_import_source_extraction"}
+        {"path": "crates/import-core/src/native_processing_service/artifacts.rs", "anchor": "AnalysisInput::new"},
+        {"path": "crates/analysis-core/src/analysis_service/use_cases/extraction.rs", "anchor": "pub fn run_bound_analysis("}
       ],
       "boundaries": ["Ready source catalog, candidate ownership, selected capabilities and publication generation", "Companions, checkpoint identities, cancellation and prior successful candidate retention remain required"]
     },
@@ -560,7 +560,7 @@
       "id": "entry.auto-android",
       "trigger": "native-processing activity for published Android standard metadata",
       "code": [
-        {"path": "crates/import-core/src/native_processing_service/android.rs", "anchor": "run_source_android_analysis_with_cancel"},
+        {"path": "crates/import-core/src/native_processing_service/android.rs", "anchor": "run_bound_android_analysis"},
         {"path": "crates/analysis-core/src/analysis_service/android/extraction.rs", "anchor": "run_android_source_analysis"}
       ],
       "boundaries": ["Published source files and bounded standard device/package artifacts", "Library APK and restrictions parsers are not automatically invoked by this coordinator"]
@@ -675,8 +675,8 @@
     {"id": "test.pve-fresh", "package": "forensics-desktop", "target": "lib", "filter": "real_pve_cluster_import_attempts_every_member_and_isolates_source_databases", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/mod.rs", "anchor": "fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases("}, "ignored": true, "environment": ["FORENSICS_PVE_CLUSTER_ROOT", "FORENSICS_PVE_CASE_OUTPUT_ROOT"], "limits": ["Private six-member fresh acceptance now calls submit_structure_import and execute_structure_run directly, retaining native inventory, full-file and content oracles; do not substitute retained-case results", "Processing checks read actual persisted Snapshot bodies; unexecuted migration is not production acceptance"]},
     {"id": "test.rbd-oracle", "package": "forensics-desktop", "target": "lib", "filter": "real_pve_rbd_head_image_byte_oracle", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/mod.rs", "anchor": "fn real_pve_rbd_head_image_byte_oracle("}, "ignored": true, "environment": ["FORENSICS_PVE_CLUSTER_ROOT"], "limits": ["Fresh replica preparation uses submit_structure_import and execute_structure_run; original RBD range SHA-256 values and native reader assertions remain retained", "An explicitly supplied retained case remains a separate reader oracle; existence of the test does not establish execution success"]},
     {"id": "test.desktop-lvm", "package": "forensics-desktop", "target": "lib", "filter": "native_lvm_collection_queues_and_finishes_its_independent_source", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs", "anchor": "fn native_lvm_collection_queues_and_finishes_its_independent_source("}, "ignored": false, "environment": [], "limits": ["Migrated shared-PV fixture enters submit_structure_import and execute_structure_run; verifies one registered LV, actual catalog publication and successful processing Snapshot receipts", "This route does not replace the separate complete LV byte oracle"]},
-    {"id": "test.desktop-collection-failure", "package": "forensics-desktop", "target": "lib", "filter": "shared_plan_failure_and_cancellation_close_collection_jobs", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs", "anchor": "fn shared_plan_failure_and_cancellation_close_collection_jobs("}, "ignored": false, "environment": [], "limits": ["Actual authorized input removal and pre-start cancellation through the unified entry; Job, member state and typed persisted input failure are checked", "Unrecognized zero-filled input does not supply a successful filesystem or parser oracle"]},
-    {"id": "test.desktop-frozen-input", "package": "forensics-desktop", "target": "lib", "filter": "collection_publication_rejects_unpublished_members_and_cancellation", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs", "anchor": "fn collection_publication_rejects_unpublished_members_and_cancellation("}, "ignored": false, "environment": [], "limits": ["First executes the actual tiny-E01-derived RAW import to bind content, then changes one real byte while restoring mtime and executes the registered captures through the unified entry", "Current activity failure, independent partial result and cancellation remain distinct; no fabricated receipt or stored outcome is used"]},
+    {"id": "test.desktop-collection-failure", "package": "forensics-desktop", "target": "lib", "filter": "collection_member_failures_and_cancellation_publish_their_actual_outcomes", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs", "anchor": "fn collection_member_failures_and_cancellation_publish_their_actual_outcomes("}, "ignored": false, "environment": [], "limits": ["Actual authorized input removal and pre-start cancellation through the unified entry; Job, member state and typed persisted input failure are checked", "Unrecognized zero-filled input does not supply a successful filesystem or parser oracle"]},
+    {"id": "test.desktop-frozen-input", "package": "forensics-desktop", "target": "lib", "filter": "collection_replay_rejects_changed_members_and_honors_cancellation", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/shared_plan.rs", "anchor": "fn collection_replay_rejects_changed_members_and_honors_cancellation("}, "ignored": false, "environment": [], "limits": ["First executes the actual tiny-E01-derived RAW import to bind content, then changes one real byte while restoring mtime and executes the registered captures through the unified entry", "Current activity failure, independent partial result and cancellation remain distinct; no fabricated receipt or stored outcome is used"]},
     {"id": "test.raid-fresh", "package": "forensics-desktop", "target": "lib", "filter": "real_raid_collection_import_matches_native_md_oracles_and_finishes_processing", "code": {"path": "apps/desktop/src-tauri/tests/unit/commands/import/background_job/raid_private.rs", "anchor": "fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing("}, "ignored": true, "environment": ["FORENSICS_RAID_E01_ROOT", "FORENSICS_RAID_CASE_OUTPUT_ROOT"], "limits": ["Unified entry retains the four members, native RAID5 identity/geometry, 243-record inventory and all original complete-file SHA-256 assertions", "Private source availability and migrated fresh-run acceptance have not been established by this static inventory"]},
     {"id": "test.cephfs-presence", "package": "app-services", "target": "cephfs_presence", "filter": "complete_empty_maps_prove_cephfs_absent", "code": {"path": "crates/app-services/tests/cephfs_presence.rs", "anchor": "fn complete_empty_maps_prove_cephfs_absent("}, "ignored": false, "environment": [], "limits": ["Generated closed map sets; missing maps remain indeterminate"]},
     {"id": "test.cephfs-source", "package": "app-services", "target": "cephfs_source_materialization", "filter": "complete_cephfs_source_publishes_tree_and_bounded_preview", "code": {"path": "crates/app-services/tests/cephfs_source_materialization.rs", "anchor": "fn complete_cephfs_source_publishes_tree_and_bounded_preview("}, "ignored": false, "environment": [], "limits": ["Generated namespace with bounded inline content; not general native CephFS acceptance"]},
@@ -689,7 +689,7 @@
     {"id": "test.windows-native", "package": "app-services", "target": "windows_auto_artifact_import", "filter": "windows_import_automatically_extracts_native_artifacts", "code": {"path": "crates/app-services/tests/windows_auto_artifact_import.rs", "anchor": "fn windows_import_automatically_extracts_native_artifacts("}, "ignored": false, "environment": [], "limits": ["Actual logical import auto trigger with public parser fixtures and generated Prefetch"]},
     {"id": "test.native-fixtures", "package": "artifacts-windows", "target": "parser_fixture_integrity_test", "filter": "public_parser_fixtures_match_the_recorded_sources", "code": {"path": "crates/artifacts-windows/tests/parser_fixture_integrity_test.rs", "anchor": "fn public_parser_fixtures_match_the_recorded_sources("}, "ignored": false, "environment": [], "limits": ["Source SHA-256 inventory; parser field assertions are separate"]},
     {"id": "test.prefetch", "package": "artifacts-windows", "target": "parser_test", "filter": "mam_prefetch_fixture_extracts_exe_and_runs", "code": {"path": "crates/artifacts-windows/tests/parser_test.rs", "anchor": "fn mam_prefetch_fixture_extracts_exe_and_runs("}, "ignored": false, "environment": [], "limits": ["Generated MAM payload; no committed native Prefetch sample"]},
-    {"id": "test.browser", "package": "app-services", "target": "browser_wal_pipeline", "filter": "wal_discovery_full_streaming_checkpoint_reuse_and_failed_replacement_are_atomic", "code": {"path": "crates/app-services/tests/browser_wal_pipeline.rs", "anchor": "fn wal_discovery_full_streaming_checkpoint_reuse_and_failed_replacement_are_atomic("}, "ignored": false, "environment": [], "limits": ["Real SQLite/WAL dependency behavior; public-medium acquired profiles absent"]},
+    {"id": "test.browser", "package": "analysis-core", "target": "lib", "filter": "wal_discovery_full_streaming_checkpoint_reuse_and_failed_replacement_are_atomic", "code": {"path": "crates/analysis-core/tests/unit/analysis_service/extraction/runner/browser_wal.rs", "anchor": "fn wal_discovery_full_streaming_checkpoint_reuse_and_failed_replacement_are_atomic("}, "ignored": false, "environment": [], "limits": ["Real SQLite/WAL dependency behavior; public-medium acquired profiles absent"]},
     {"id": "test.dpapi", "package": "app-services", "target": "browser_appb_e01", "filter": "liuyang_chrome147_app_bound_chain_from_pure_e01", "code": {"path": "crates/app-services/tests/browser_appb_e01.rs", "anchor": "fn liuyang_chrome147_app_bound_chain_from_pure_e01("}, "ignored": true, "environment": ["FORENSICS_LIUYANG_E01_FIXTURE"], "limits": ["Private prerequisites and user secrets; no arbitrary offline decryption claim"]},
     {"id": "test.journal", "package": "artifacts-linux", "target": "journal_fixture", "filter": "committed_journal_fixture_matches_expected_json", "code": {"path": "crates/artifacts-linux/tests/journal_fixture.rs", "anchor": "fn committed_journal_fixture_matches_expected_json("}, "ignored": false, "environment": [], "limits": ["Committed synthetic compressed journal and expected contract"]},
     {"id": "test.linux-auto", "package": "app-services", "target": "linux_auto_artifact_import", "filter": "linux_logical_import_auto_extracts_identity_and_service_artifacts", "code": {"path": "crates/app-services/tests/linux_auto_artifact_import.rs", "anchor": "fn linux_logical_import_auto_extracts_identity_and_service_artifacts("}, "ignored": false, "environment": [], "limits": ["Actual logical import, identity and service auto extraction"]},
@@ -1059,9 +1059,9 @@
     {
       "id": "fixture.browser",
       "status": "generated",
-      "paths": ["crates/app-services/tests/browser_wal_pipeline.rs"],
+      "paths": ["crates/analysis-core/tests/unit/analysis_service/extraction/runner/browser_wal.rs"],
       "oracle_kind": "expected_contract",
-      "oracle_paths": ["crates/app-services/tests/browser_wal_pipeline.rs"],
+      "oracle_paths": ["crates/analysis-core/tests/unit/analysis_service/extraction/runner/browser_wal.rs"],
       "test_ids": ["test.browser"],
       "environment": [],
       "limits": ["Real SQLite/WAL, authored profile records; committed native Firefox/Chromium medium profile suite absent"]

@@ -38,11 +38,7 @@ pub fn from_proto(
     value: &crate::proto::meow::evidence::v1::EvidenceBinding,
 ) -> Result<SourceBinding, BindingError> {
     let capture = value.capture.as_ref().ok_or(BindingError::MissingCapture)?;
-    let source = capture.source.as_ref().ok_or(BindingError::MissingSource)?;
-    let capture = domain::structure::SourceCaptureRef::new(
-        revision_from_proto(source),
-        domain::structure::AcquisitionId(capture.acquisition_id.clone()),
-    )?;
+    let capture = capture_from_proto(capture)?;
     SourceBinding::from_canonical(
         capture,
         hex::encode(&value.scope_fingerprint),
@@ -50,6 +46,16 @@ pub fn from_proto(
         value.dependencies.iter().map(revision_from_proto).collect(),
     )
     .map_err(BindingError::from)
+}
+
+pub fn capture_from_proto(
+    value: &crate::proto::meow::common::v1::SourceCaptureRef,
+) -> Result<domain::structure::SourceCaptureRef, BindingError> {
+    let source = value.source.as_ref().ok_or(BindingError::MissingSource)?;
+    Ok(domain::structure::SourceCaptureRef::new(
+        revision_from_proto(source),
+        domain::structure::AcquisitionId(value.acquisition_id.clone()),
+    )?)
 }
 
 pub(crate) fn revision_to_proto(

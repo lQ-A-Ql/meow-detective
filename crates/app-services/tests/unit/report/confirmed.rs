@@ -13,6 +13,13 @@ use structure_runtime::{
     },
 };
 
+#[cfg(windows)]
+#[path = "../../plugin_fixture_util.rs"]
+mod plugin_fixture_util;
+#[cfg(windows)]
+#[path = "../../support/report_plugin_case.rs"]
+mod report_plugin_case;
+
 fn context<'a>(
     active: &'a source_kernel::active_case::ActiveCase,
     connection: &'a rusqlite::Connection,
@@ -34,14 +41,19 @@ fn process(
     source: &DataSourceId,
     selection: NativeProcessingSelection,
 ) -> Result<RunState, StructureRunServiceError> {
+    let (revision, content) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+            .current(&active.meta.id.0, &source.0)
+            .unwrap();
+    let capture =
+        domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     let job = JobRepo::new(connection)
         .create(&active.meta.id.0, "Report analysis confirmation")
         .unwrap();
     let created = submit_structure_processing(StructureProcessingRequest {
         connection,
         case_root: &active.case_root,
-        case_id: &active.meta.id,
-        source_id: source,
+        capture: &capture,
         job_id: &job,
         request_key: &job.0,
         selection,
@@ -56,6 +68,26 @@ fn process(
         cancel: &Arc::new(AtomicBool::new(false)),
         capabilities: &crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
     })
+}
+
+fn stage_unconfirmed_generation(
+    active: &source_kernel::active_case::ActiveCase,
+    connection: &rusqlite::Connection,
+    source: &DataSourceId,
+) {
+    let source_connection =
+        source_kernel::source_db::open_registered_source_db(connection, &active.case_root, source)
+            .unwrap();
+    let mut staged = analysis_core::analysis_service::stage_source_generation(
+        &source_connection,
+        &source.0,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let transaction = source_connection.unchecked_transaction().unwrap();
+    staged.bind(&transaction).unwrap();
+    transaction.commit().unwrap();
+    staged.commit();
 }
 
 #[test]
@@ -113,6 +145,132 @@ fn default_and_explicit_report_inputs_share_the_confirmed_receipt_and_generation
     assert_eq!(
         capability.result_sha256.as_deref(),
         Some(source.result_sha256.as_str())
+    );
+}
+
+#[test]
+#[cfg(windows)]
+fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_reports() {
+    let (_root, active) = report_plugin_case::imported_case();
+    let connection = active.connection().unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut selected = request(&active.meta, ReportFormatDto::Json);
+    let before =
+        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+    assert_eq!(before.sources[0].summary.operating_system.record_count, 6);
+    let source = DataSourceId(before.sources[0].data_source_id.clone());
+    let initial_result = persistence_source::analysis_results::read_analysis_result(
+        &active.case_root,
+        before.sources[0]
+            .analysis_receipt
+            .generation()
+            .source_revision(),
+        before.sources[0].analysis_receipt.id(),
+    )
+    .unwrap();
+    let initial: import_core::native_processing_service::NativeProcessingResult =
+        serde_json::from_value(initial_result.output).unwrap();
+    let (revision, content) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &connection,
+        )
+        .current(&active.meta.id.0, &source.0)
+        .unwrap();
+    let capture =
+        domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
+    let plugins = plugin_fixture_util::stage_plugins(&["good"]);
+    let report = analysis_plugins::plugin_loader::load_plugins_from_dirs_reporting(&[plugins
+        .path()
+        .to_owned()]);
+    assert_eq!(report.plugins.len(), 1);
+    assert!(report.rejections.is_empty());
+    let capabilities = crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
+        .with_plugins(report);
+    let tasks = source_kernel::task_runtime::TaskManager::new();
+    let run = crate::analysis::AnalysisService::new()
+        .start(
+            &active,
+            domain::analysis_query::requests::PluginRunRequest {
+                capture: capture.clone(),
+                client_request_key: "report-confirmed-plugin-increment".into(),
+            },
+            &tasks,
+            Arc::new(capabilities),
+        )
+        .unwrap();
+    let record =
+        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&connection)
+            .get(&domain::structure::RunKey {
+                case_id: run.case_id,
+                run_id: run.run_id,
+            })
+            .unwrap()
+            .unwrap();
+    tasks
+        .wait_task(
+            record.registration.job_id.as_deref().unwrap(),
+            std::time::Duration::from_secs(30),
+        )
+        .unwrap()
+        .unwrap();
+    let row = SourceCapabilityRepo::new(&connection)
+        .get(&active.meta.id.0, &source.0, "artifacts")
+        .unwrap()
+        .unwrap();
+    let receipt_id = row.result_receipt_id.as_deref().unwrap();
+    let stored = persistence_source::analysis_results::read_analysis_result(
+        &active.case_root,
+        &capture.source,
+        receipt_id,
+    )
+    .unwrap();
+    let result: import_core::native_processing_service::NativeProcessingResult =
+        serde_json::from_value(stored.output).unwrap();
+    assert_eq!(
+        result.kind,
+        import_core::native_processing_service::NativeProcessingKind::Plugins
+    );
+    assert_eq!(result.counts.scanned_inputs, 1);
+    assert_eq!(
+        result.counts.artifact_records,
+        initial.counts.artifact_records + 1
+    );
+    assert_eq!(
+        result.manifest.baseline.as_ref().unwrap().receipt_id,
+        before.sources[0].analysis_receipt.id()
+    );
+    let current =
+        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+    assert_eq!(current.sources[0].analysis_receipt.id(), receipt_id);
+    assert_eq!(current.sources[0].summary, before.sources[0].summary);
+    assert_ne!(current.sources[0].generation, before.sources[0].generation);
+    assert_eq!(
+        current.sources[0].result_sha256,
+        stored.reference.output_sha256
+    );
+    assert_eq!(
+        export_report_for_case(context(&active, &connection, &selected, &cancel))
+            .unwrap()
+            .status,
+        ReportStatusDto::Completed
+    );
+    selected.analysis_receipts = vec![current.sources[0].analysis_receipt.clone()];
+    let explicit =
+        read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
+    assert_eq!(
+        explicit.sources[0].analysis_receipt,
+        current.sources[0].analysis_receipt
+    );
+    assert_eq!(
+        explicit.sources[0].generation,
+        current.sources[0].generation
+    );
+    assert_eq!(explicit.sources[0].summary, current.sources[0].summary);
+    assert_eq!(
+        export_report_for_case(context(&active, &connection, &selected, &cancel))
+            .unwrap()
+            .status,
+        ReportStatusDto::Completed
     );
 }
 
@@ -313,15 +471,7 @@ fn unconfirmed_current_artifacts_do_not_replace_the_report_input() {
     let before =
         read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
     let source = DataSourceId(before.sources[0].data_source_id.clone());
-    crate::analysis_service::run_source_analysis_extraction_execution_with_cancel(
-        &connection,
-        &active.case_root,
-        &active.meta.id,
-        &source,
-        &["Registry"],
-        Arc::new(AtomicBool::new(false)),
-    )
-    .unwrap();
+    stage_unconfirmed_generation(&active, &connection, &source);
     let control = source_kernel::source_db::open_registered_source_db_read_only(
         &connection,
         &active.case_root,
@@ -503,15 +653,7 @@ fn generation_gc_preserves_the_confirmed_report_generation_until_replacement() {
     let source = DataSourceId(before.sources[0].data_source_id.clone());
     let directory = active.case_root.join("sources").join(&source.0);
     let old = directory.join(&before.sources[0].generation);
-    crate::analysis_service::run_source_analysis_extraction_execution_with_cancel(
-        &connection,
-        &active.case_root,
-        &active.meta.id,
-        &source,
-        &["Registry"],
-        Arc::new(AtomicBool::new(false)),
-    )
-    .unwrap();
+    stage_unconfirmed_generation(&active, &connection, &source);
     persistence_source::publication::drain_analysis_generation_gc(std::time::Duration::from_secs(
         10,
     ))

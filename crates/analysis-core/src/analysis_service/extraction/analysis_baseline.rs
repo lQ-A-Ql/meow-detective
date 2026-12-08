@@ -1,0 +1,253 @@
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    sync::{atomic::AtomicBool, Arc, RwLockWriteGuard},
+};
+
+use domain::structure::SourceBinding;
+use persistence_source::{
+    analysis_results::{read_analysis_result, AnalysisResult, AnalysisResultRef},
+    fjall::{
+        DatabaseConfig, FjallStorageError, SourceGenerationManifest, SourceReadSnapshot,
+        SourceStore,
+    },
+    runtime::ReadOnlySourceStorageHandle,
+};
+use persistence_sqlite::repositories::{
+    source_capability_repo::SourceCapabilityRepo, source_revision_repo::SourceRevisionRepo,
+    structure_receipt_repo::StructureReceiptRepo,
+};
+
+use crate::analysis_service::{AnalysisInput, AnalysisServiceError};
+
+#[derive(serde::Deserialize)]
+struct BaselineOutput {
+    manifest: BaselineManifest,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BaselineManifest {
+    generation: String,
+    catalog: SourceGenerationManifest,
+    covered_categories: BTreeSet<String>,
+}
+
+pub struct AnalysisBaseline {
+    store: Arc<SourceStore>,
+    snapshot: SourceReadSnapshot,
+    sequence: u64,
+    _handle: ReadOnlySourceStorageHandle,
+    binding: SourceBinding,
+    case_root: PathBuf,
+    reference: Option<AnalysisResultRef>,
+    categories: BTreeSet<String>,
+}
+
+impl AnalysisBaseline {
+    pub fn resolve(
+        connection: &rusqlite::Connection,
+        root: &Path,
+        scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+        cancel: &AtomicBool,
+    ) -> Result<Self, AnalysisServiceError> {
+        crate::analysis_service::ensure_not_cancelled(cancel)?;
+        scope.validate_cached()?;
+        let case_root = root.canonicalize()?;
+        let database = connection.path().ok_or_else(|| {
+            AnalysisServiceError::InvalidInput("analysis baseline requires a case database".into())
+        })?;
+        if Path::new(database).canonicalize()? != case_root.join("app.db").canonicalize()? {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis baseline case connection differs from its workspace".into(),
+            ));
+        }
+        let binding = source_kernel::source_runtime::read_scope::binding_for_scope(scope);
+        let capture = binding.capture();
+        let revisions = SourceRevisionRepo::new(connection);
+        revisions.require_current(&capture.source)?;
+        let content = revisions.find_revision(&capture.source)?.ok_or_else(|| {
+            AnalysisServiceError::InvalidInput("analysis capture is missing".into())
+        })?;
+        if content.acquisition_id != capture.acquisition_id {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis acquisition changed".into(),
+            ));
+        }
+        let selected = confirmed_baseline(connection, root, &binding)?;
+        let generation = selected
+            .as_ref()
+            .map_or("source.fjall", |(manifest, _)| manifest.generation.as_str());
+        let handle = persistence_source::runtime::open_source_generation_read_only(
+            root,
+            &capture.source.source_id,
+            generation,
+        )
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+        let manifest = handle
+            .generation_manifest(&capture.source.source_id)
+            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+        if selected.as_ref().is_some_and(|(confirmed, _)| {
+            confirmed.catalog.immutable_data_digest != manifest.immutable_data_digest
+        }) {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis baseline manifest changed".into(),
+            ));
+        }
+        if serde_json::json!({"immutable": manifest.immutable_data_digest}).to_string()
+            != scope.generation_identity()
+        {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis baseline catalog changed".into(),
+            ));
+        }
+        let store = persistence_source::fjall::open_shared_source_store(
+            handle.source_root(),
+            DatabaseConfig::default(),
+        )
+        .map_err(super::native_output::clone_error)?;
+        let (snapshot, sequence) = super::baseline_validation::verified_snapshot(
+            &store,
+            &handle,
+            &capture.source.source_id,
+            selected.as_ref().map(|(_, result)| result),
+            cancel,
+        )?;
+        let (reference, categories) = selected.map_or_else(
+            || (None, BTreeSet::new()),
+            |(manifest, result)| (Some(result.reference), manifest.covered_categories),
+        );
+        Ok(Self {
+            store,
+            snapshot,
+            sequence,
+            _handle: handle,
+            binding,
+            case_root,
+            reference,
+            categories,
+        })
+    }
+
+    pub fn reference(&self) -> Option<&AnalysisResultRef> {
+        self.reference.as_ref()
+    }
+
+    pub fn covered_categories(&self) -> &BTreeSet<String> {
+        &self.categories
+    }
+
+    pub fn generation_name(&self) -> &str {
+        self.store
+            .database()
+            .path()
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .expect("analysis baseline has a validated generation name")
+    }
+
+    pub(crate) fn store(&self) -> &SourceStore {
+        &self.store
+    }
+
+    pub(crate) fn snapshot(&self) -> &SourceReadSnapshot {
+        &self.snapshot
+    }
+
+    fn reuse_fence(&self) -> Result<RwLockWriteGuard<'_, ()>, AnalysisServiceError> {
+        self.store
+            .catalog_update_fence(self.sequence)
+            .map_err(|error| match error {
+                FjallStorageError::WriteConflict => AnalysisServiceError::InvalidInput(
+                    "analysis baseline records changed after validation".into(),
+                ),
+                error => super::native_output::clone_error(error),
+            })
+    }
+
+    pub fn require_reused_generation(&self, generation: &str) -> Result<(), AnalysisServiceError> {
+        if self.store.database().path().file_name() == Some(std::ffi::OsStr::new(generation)) {
+            let _fence = self.reuse_fence()?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_input(
+        &self,
+        input: &AnalysisInput<'_>,
+    ) -> Result<(), AnalysisServiceError> {
+        if self.binding
+            != source_kernel::source_runtime::read_scope::binding_for_scope(input.scope())
+            || self.case_root != input.case_root().canonicalize()?
+        {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis baseline differs from its bound input".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn permits_checkpoints(
+        &self,
+        connection: &rusqlite::Connection,
+    ) -> Result<bool, AnalysisServiceError> {
+        if self.reference.is_none() {
+            return Ok(false);
+        }
+        let current = persistence_source::detail::require_source_store(connection)?;
+        if Arc::ptr_eq(&current, &self.store)
+            || current.database().path() == self.store.database().path()
+        {
+            let _fence = self.reuse_fence()?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+}
+
+fn confirmed_baseline(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    binding: &SourceBinding,
+) -> Result<Option<(BaselineManifest, AnalysisResult)>, AnalysisServiceError> {
+    let capture = binding.capture();
+    let Some(row) = SourceCapabilityRepo::new(connection)
+        .get(
+            &capture.source.case_id,
+            &capture.source.source_id,
+            "artifacts",
+        )?
+        .filter(|row| matches!(row.state.as_str(), "ready" | "partial") && row.derived == 0)
+    else {
+        return Ok(None);
+    };
+    let receipt_id = row.result_receipt_id.as_deref().ok_or_else(|| {
+        AnalysisServiceError::InvalidInput("confirmed artifact receipt is missing".into())
+    })?;
+    let receipt = StructureReceiptRepo::new(connection)
+        .confirmed_snapshot(&capture.source.case_id, receipt_id)
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?
+        .ok_or_else(|| {
+            AnalysisServiceError::InvalidInput("artifact result is unconfirmed".into())
+        })?;
+    if !row.matches_receipt(&receipt) || receipt.source_revision != capture.source {
+        return Err(AnalysisServiceError::InvalidInput(
+            "artifact receipt source changed".into(),
+        ));
+    }
+    let result = read_analysis_result(root, &capture.source, receipt_id)
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+    if result.receipt != receipt {
+        return Err(AnalysisServiceError::InvalidInput(
+            "artifact result receipt differs".into(),
+        ));
+    }
+    let output: BaselineOutput = serde_json::from_value(result.output.clone())
+        .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?;
+    if row.result_generation_name.as_deref() != Some(output.manifest.generation.as_str()) {
+        return Err(AnalysisServiceError::InvalidInput(
+            "artifact result generation differs".into(),
+        ));
+    }
+    Ok(Some((output.manifest, result)))
+}

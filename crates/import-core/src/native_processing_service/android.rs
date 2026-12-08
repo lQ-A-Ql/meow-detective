@@ -1,4 +1,4 @@
-use analysis_core::analysis_service::{self, AnalysisSourceReadRuntime};
+use analysis_core::analysis_service::{self, AnalysisInput};
 use domain::analysis_query::AnalysisParseStatusDto;
 
 use super::{
@@ -9,18 +9,20 @@ pub(super) fn execute(
     request: &NativeProcessingRequest<'_>,
     input: &ProcessingInput,
 ) -> Result<WorkOutput, NativeProcessingError> {
-    let runtime = AnalysisSourceReadRuntime::default()
-        .with_publication(input.publication.clone())
+    let runtime = request
+        .read_runtime
+        .clone()
         .with_max_workers(request.max_workers);
-    let result = analysis_service::run_source_android_analysis_with_cancel(
+    let analysis = AnalysisInput::new(
         request.case_conn,
+        &input.source,
         request.case_root,
-        &input.case_id,
-        &input.source_id,
         input.scope.clone(),
-        &runtime,
-        &request.cancel,
+        input.publication.clone(),
+        input.platform,
     )?;
+    let result =
+        analysis_service::run_bound_android_analysis(&analysis, &runtime, &request.cancel)?;
     let mut output = WorkOutput::new(serde_json::json!({
         "analysis": result, "parser": "android.system-packages.v1",
     }));

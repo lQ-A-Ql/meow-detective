@@ -1,5 +1,5 @@
+use analysis_core::analysis_service::AnalysisSourceReadRuntime;
 use app_services::{
-    analysis_service::AnalysisSourceReadRuntime,
     case_service,
     mcp_host_service::{
         execute_analysis_tool, execute_tool, tool_catalog, validate_settings,

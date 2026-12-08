@@ -1,6 +1,6 @@
 use super::super::support::{plugin_request, run_bound_read, source_request};
 use crate::state::AppState;
-use app_services::analysis_service;
+use analysis_core::analysis_service;
 use tauri::{
     ipc::{Request, Response},
     State,

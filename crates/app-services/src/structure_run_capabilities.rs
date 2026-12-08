@@ -22,6 +22,7 @@ use import_core::native_processing_service::TimelineProjectionPolicy;
 #[derive(Clone)]
 pub struct StructureRunCapabilityPort {
     bitlocker: BitLockerReaderPort,
+    analysis_plugins: Option<analysis_plugins::plugin_loader::PluginLoadReport>,
     processing_progress:
         Option<Arc<dyn import_core::native_processing_service::NativeProcessingProgress>>,
     import_events: Option<Arc<dyn import_core::import_pipeline::ImportEventSink + Send>>,
@@ -35,6 +36,7 @@ impl StructureRunCapabilityPort {
     pub fn ordinary() -> Self {
         Self {
             bitlocker: BitLockerReaderPort::Unavailable,
+            analysis_plugins: None,
             processing_progress: None,
             import_events: None,
             import_profiler: None,
@@ -50,6 +52,7 @@ impl StructureRunCapabilityPort {
     ) -> Self {
         Self {
             bitlocker: BitLockerReaderPort::Registered { preview, registry },
+            analysis_plugins: None,
             processing_progress: None,
             import_events: None,
             import_profiler: None,
@@ -65,6 +68,7 @@ impl StructureRunCapabilityPort {
     ) -> Self {
         Self {
             bitlocker: self.bitlocker.clone(),
+            analysis_plugins: self.analysis_plugins.clone(),
             processing_progress: Some(progress),
             import_events: self.import_events.clone(),
             import_profiler: self.import_profiler.clone(),
@@ -80,6 +84,7 @@ impl StructureRunCapabilityPort {
     ) -> Self {
         Self {
             bitlocker: self.bitlocker.clone(),
+            analysis_plugins: self.analysis_plugins.clone(),
             processing_progress: self.processing_progress.clone(),
             import_events: Some(events),
             import_profiler: self.import_profiler.clone(),
@@ -95,6 +100,7 @@ impl StructureRunCapabilityPort {
     ) -> Self {
         Self {
             bitlocker: self.bitlocker.clone(),
+            analysis_plugins: self.analysis_plugins.clone(),
             processing_progress: self.processing_progress.clone(),
             import_events: self.import_events.clone(),
             import_profiler: Some(profiler),
@@ -107,6 +113,7 @@ impl StructureRunCapabilityPort {
     pub fn with_timeline_policy(&self, policy: TimelineProjectionPolicy) -> Self {
         Self {
             bitlocker: self.bitlocker.clone(),
+            analysis_plugins: self.analysis_plugins.clone(),
             processing_progress: self.processing_progress.clone(),
             import_events: self.import_events.clone(),
             import_profiler: self.import_profiler.clone(),
@@ -119,6 +126,7 @@ impl StructureRunCapabilityPort {
     pub fn with_application_events(&self, events: Arc<dyn ApplicationEventSink>) -> Self {
         Self {
             bitlocker: self.bitlocker.clone(),
+            analysis_plugins: self.analysis_plugins.clone(),
             processing_progress: self.processing_progress.clone(),
             import_events: self.import_events.clone(),
             import_profiler: self.import_profiler.clone(),
@@ -136,6 +144,12 @@ impl StructureRunCapabilityPort {
         configured.processing_run = Some(processing);
         configured
     }
+
+    pub fn with_plugins(&self, plugins: analysis_plugins::plugin_loader::PluginLoadReport) -> Self {
+        let mut configured = self.clone();
+        configured.analysis_plugins = Some(plugins);
+        configured
+    }
 }
 
 impl RuntimeCapabilityPort for StructureRunCapabilityPort {
@@ -146,17 +160,21 @@ impl RuntimeCapabilityPort for StructureRunCapabilityPort {
         let Some(events) = &self.application_events else {
             return Ok(());
         };
+        let job = persistence_sqlite::repositories::job_repo::JobRepo::new(event.connection)
+            .find_by_id(event.job)
+            .map_err(std::io::Error::other)?
+            .ok_or_else(|| std::io::Error::other("Structure run job is unavailable"))?;
         let change = match event.phase {
-            RunTaskPhase::Queued => JobChange::Created("Import data source".into()),
-            RunTaskPhase::Started => JobChange::Started("Import started".into()),
+            RunTaskPhase::Queued => JobChange::Created(job.kind.clone()),
+            RunTaskPhase::Started => JobChange::Started(format!("{} started", job.kind)),
             RunTaskPhase::Finished(state) => match state {
                 domain::structure::RunState::Succeeded | domain::structure::RunState::Partial => {
-                    JobChange::Completed("Import completed".into())
+                    JobChange::Completed(format!("{} completed", job.kind))
                 }
                 domain::structure::RunState::Cancelled => {
-                    JobChange::Cancelled("Import cancelled".into())
+                    JobChange::Cancelled(format!("{} cancelled", job.kind))
                 }
-                _ => JobChange::Failed("Import failed".into()),
+                _ => JobChange::Failed(format!("{} failed", job.kind)),
             },
         };
         publish_application_event(
@@ -171,6 +189,21 @@ impl RuntimeCapabilityPort for StructureRunCapabilityPort {
 
     fn timeline_policy(&self) -> TimelineProjectionPolicy {
         self.timeline_policy
+    }
+
+    fn analysis_runtime(&self) -> analysis_core::analysis_service::AnalysisSourceReadRuntime {
+        use analysis_core::analysis_service::AnalysisSourceReadRuntime;
+
+        let runtime = match &self.bitlocker {
+            BitLockerReaderPort::Unavailable => AnalysisSourceReadRuntime::default(),
+            BitLockerReaderPort::Registered { registry, .. } => {
+                AnalysisSourceReadRuntime::with_bitlocker_runtime(Arc::clone(registry))
+            }
+        };
+        match &self.analysis_plugins {
+            Some(plugins) => runtime.with_plugins(plugins.clone()),
+            None => runtime,
+        }
     }
 
     fn import_profiler(&self) -> Option<import_core::import_pipeline::ImportProfiler> {

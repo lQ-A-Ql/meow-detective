@@ -296,6 +296,7 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
             max_workers: None,
             projection_policy: Default::default(),
         },
+        Default::default(),
         None,
     )
     .unwrap();

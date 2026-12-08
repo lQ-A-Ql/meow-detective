@@ -1,11 +1,15 @@
+use analysis_core::analysis_service;
 use app_services::{
-    analysis_service, case_service, cluster_service,
-    structure_run_capabilities::StructureRunCapabilityPort,
+    case_service, cluster_service, structure_run_capabilities::StructureRunCapabilityPort,
 };
 use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::{atomic::AtomicBool, Arc};
 
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
+#[path = "support/confirmed_analysis.rs"]
+mod confirmed_analysis;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
@@ -74,15 +78,28 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                     "{:?}",
                     facts.diagnostics
                 );
-                let run = analysis_service::run_source_analysis_extraction(
+                let prepared = bound_analysis::PreparedAnalysis::new(
                     connection,
                     &active.case_root,
                     &active.meta.id,
                     source_id,
-                    &["LinuxSystemConfig"],
                 )
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-                assert!(run.artifact_count > 0);
+                let baseline = prepared.baseline().unwrap();
+                let run = analysis_service::run_bound_analysis(
+                    &prepared.input().unwrap(),
+                    analysis_service::AnalysisRequest {
+                        baseline: &baseline,
+                        categories: &["LinuxSystemConfig"],
+                        runtime: &analysis_service::AnalysisSourceReadRuntime::default(),
+                        cancel: cancel.clone(),
+                        run_id: "linux-identity",
+                        browser_password: None,
+                    },
+                    |_| {},
+                )
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+                assert!(run.dto.artifact_count > 0);
                 let summary = analysis_service::get_source_linux_summary(
                     connection,
                     &active.case_root,
@@ -95,15 +112,36 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                 let identity = summary.system_info.unwrap();
                 assert_eq!(identity.os_pretty_name.as_deref(), Some(expected_name));
                 assert_eq!(identity.os_id.as_deref(), Some(expected_id));
-                let replay = analysis_service::run_source_analysis_extraction(
+                confirmed_analysis::artifacts(
                     connection,
                     &active.case_root,
                     &active.meta.id,
                     source_id,
-                    &["LinuxSystemConfig"],
+                    &cancel,
+                );
+                let prepared = bound_analysis::PreparedAnalysis::new(
+                    connection,
+                    &active.case_root,
+                    &active.meta.id,
+                    source_id,
+                )
+                .unwrap();
+                let baseline = prepared.baseline().unwrap();
+                assert!(baseline.reference().is_some());
+                let replay = analysis_service::run_bound_analysis(
+                    &prepared.input().unwrap(),
+                    analysis_service::AnalysisRequest {
+                        baseline: &baseline,
+                        categories: &["LinuxSystemConfig"],
+                        runtime: &analysis_service::AnalysisSourceReadRuntime::default(),
+                        cancel: cancel.clone(),
+                        run_id: "linux-identity-replay",
+                        browser_password: None,
+                    },
+                    |_| {},
                 )
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-                assert!(replay.checkpoint_hit_count > 0);
+                assert!(replay.dto.checkpoint_hit_count > 0);
                 Ok(())
             })
             .unwrap();

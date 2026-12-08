@@ -1,25 +1,16 @@
-use super::{extraction, runtime::AnalysisSourceReadRuntime};
+use super::extraction;
 use crate::analysis_service::{
     extraction::{AnalysisExtractionExecution, ExtractionProgressUpdate},
-    AnalysisServiceError,
+    AnalysisInput, AnalysisServiceError,
 };
 use domain::analysis_query::{
     AnalysisExtractionPhaseDto, AnalysisWorkProgressDto, AnalysisWorkStageDto,
 };
-use domain::{CaseId, DataSourceId};
 use evidence_access::file_service::SourceReadContext;
-use rusqlite::Connection;
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 pub(super) struct CompletionContext<'a> {
-    pub case_conn: &'a Connection,
-    pub case_root: &'a Path,
-    pub case_id: &'a CaseId,
-    pub source_id: &'a DataSourceId,
-    pub runtime: &'a AnalysisSourceReadRuntime,
+    pub input: &'a AnalysisInput<'a>,
     pub admission_ms: u64,
     pub source_read_count: u64,
     pub source_read_elapsed: Duration,
@@ -45,9 +36,9 @@ pub(super) fn finish(
     if let Ok(execution) = extraction {
         let audit = Instant::now();
         extraction::record_plugin_audit_trail(
-            context.case_conn,
-            context.case_id,
-            context.source_id,
+            context.input.case_connection(),
+            context.input.case_id(),
+            context.input.source_id(),
             &execution.plugin_loads,
             &execution.plugin_rejections,
             &execution.plugin_extract_failures,
@@ -65,7 +56,7 @@ pub(super) fn finish(
         );
     }
     let locators = Instant::now();
-    extraction::finish_extraction(extraction, context.source_id, context.runtime, reader)?;
+    extraction::finish_extraction(extraction, context.input.source_id(), context.input, reader)?;
     if let Ok(execution) = extraction {
         record_work(
             execution,
@@ -76,7 +67,7 @@ pub(super) fn finish(
             0,
         );
         let completion = Instant::now();
-        super::generation_gc::request(context.case_root, context.source_id)?;
+        super::generation_gc::request(context.input.case_root(), context.input.source_id())?;
         extraction::record_extraction_metrics(
             execution,
             context.admission_ms,

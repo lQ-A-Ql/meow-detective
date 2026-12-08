@@ -29,6 +29,7 @@ pub(super) struct ProcessingOperation {
     pub analysis_mode: import_core::import_analysis::ImportAnalysisMode,
     pub max_workers: Option<usize>,
     pub projection_policy: import_core::native_processing_service::TimelineProjectionPolicy,
+    pub read_runtime: analysis_core::analysis_service::AnalysisSourceReadRuntime,
     pub progress: Option<Arc<dyn import_core::native_processing_service::NativeProcessingProgress>>,
 }
 
@@ -39,6 +40,7 @@ pub(super) struct Parameters {
     pub input: domain::structure::CapabilityRef,
     pub native_roles: BTreeSet<String>,
     pub settings: ProcessingSettings,
+    pub plugin_policy: Option<String>,
 }
 
 impl StructureOperation for ProcessingOperation {
@@ -72,13 +74,14 @@ impl StructureOperation for ProcessingOperation {
         };
         let settings = self.settings(capture, &context.request.resource_policy)?;
         let platform = self.platform(capture, &context.changed.native_roles)?;
-        if (self.kind == NativeProcessingKind::Artifacts
-            && !matches!(
-                platform,
-                DataSourcePlatform::Windows | DataSourcePlatform::Linux
-            ))
-            || (self.kind == NativeProcessingKind::Android
-                && platform != DataSourcePlatform::Android)
+        if (matches!(
+            self.kind,
+            NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
+        ) && !matches!(
+            platform,
+            DataSourcePlatform::Windows | DataSourcePlatform::Linux
+        )) || (self.kind == NativeProcessingKind::Android
+            && platform != DataSourcePlatform::Android)
         {
             return Ok(BindingDecision::NotMatched);
         }
@@ -90,6 +93,11 @@ impl StructureOperation for ProcessingOperation {
                 input: context.changed.capability.clone(),
                 native_roles: context.changed.native_roles.clone(),
                 settings,
+                plugin_policy: matches!(
+                    self.kind,
+                    NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
+                )
+                .then(|| self.read_runtime.plugin_policy_identity(platform)),
             },
         )?;
         Ok(BindingDecision::Bound(vec![definition]))
@@ -138,7 +146,11 @@ pub(super) fn matches_request(
         || !request.analysis_profiles.iter().any(|profile| {
             matches!(
                 profile.as_str(),
-                "native-import" | "native-artifacts" | "native-timeline" | "native-search"
+                "native-import"
+                    | "native-artifacts"
+                    | "native-plugins"
+                    | "native-timeline"
+                    | "native-search"
             )
         })
     {

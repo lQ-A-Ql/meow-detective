@@ -5,7 +5,7 @@ use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
 use domain::{Artifact, TimelineEvent};
 use std::io::Cursor;
 
-pub(super) fn extract(candidate: &EvidenceCandidate, bytes: &[u8]) -> ExtractionOutcome {
+pub fn extract(candidate: &EvidenceCandidate, bytes: &[u8]) -> ExtractionOutcome {
     let Some(capability) = find_capability(&candidate.category) else {
         unreachable!("native Windows candidates have a registered capability");
     };
@@ -40,7 +40,7 @@ pub(super) fn extract(candidate: &EvidenceCandidate, bytes: &[u8]) -> Extraction
         let context = ArtifactContext {
             file_id: candidate.file_id.clone(),
             file_path: candidate.path.clone(),
-            reader: Box::new(Cursor::new(bytes.to_vec())),
+            reader: Box::new(Cursor::new(bytes)),
         };
         match extractor.run(context, &mut sink) {
             Ok(report) => {

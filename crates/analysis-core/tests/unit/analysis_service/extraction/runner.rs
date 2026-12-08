@@ -1,10 +1,23 @@
 use super::*;
+#[path = "runner/browser_wal.rs"]
+mod browser_wal;
+#[path = "runner/platform_orchestration.rs"]
+mod platform_orchestration;
+#[path = "runner/registry_page_log.rs"]
+mod registry_page_log;
+#[path = "runner/systemd_source.rs"]
+mod systemd_source;
 use crate::analysis_service::capability::LINUX_UMBRELLA_KEY;
 use crate::analysis_service::extraction::candidate_processing::read_candidate_bytes_with_progress;
 use crate::analysis_service::extraction::state::{
     AnalysisOutputProducer, AnalysisOutputReplacement,
 };
 use crate::analysis_service::extraction::ExtractionOutcome;
+use crate::analysis_service::tests::runner_support::{
+    run_analysis_extraction, run_analysis_extraction_with_cancel,
+    run_analysis_extraction_with_plugin_loader, run_analysis_extraction_with_reader_limits,
+    run_analysis_extraction_with_source,
+};
 use chrono::Utc;
 use domain::{
     Artifact, ArtifactId, DataSourceId, EntryType, FileEntry, FileEntryId, TimelineEvent,
@@ -653,7 +666,7 @@ fn plugin_only_preparation_uses_partition_timezones_without_systemd_parsing() {
     let mut updates = |_| {};
     let mut progress =
         ExtractionProgressReporter::new(DataSourcePlatform::Linux, &selected, &mut updates);
-    let scans = load_checkpoint_scans(&connection, &mut progress).unwrap();
+    let scans = load_checkpoint_scans(&connection, &mut progress, None).unwrap();
     let checkpoints = scans.existing();
     let mut reads = Vec::new();
     let mut reader = |candidate: &EvidenceCandidate, _| {

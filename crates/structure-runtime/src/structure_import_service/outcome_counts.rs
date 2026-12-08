@@ -333,7 +333,9 @@ impl OutcomeReport {
         }
         let mut skipped = processing.counts.skipped_inputs;
         match processing.kind {
-            NativeProcessingKind::Artifacts | NativeProcessingKind::Email => {
+            NativeProcessingKind::Artifacts
+            | NativeProcessingKind::Email
+            | NativeProcessingKind::Plugins => {
                 let details: domain::analysis_query::AnalysisExtractionRunDto =
                     serde_json::from_value(processing.details)
                         .map_err(StructureRunServiceError::from)?;

@@ -31,7 +31,6 @@ pub(super) fn try_reuse(
         return Ok(None);
     }
     ensure_not_cancelled(request.cancel)?;
-    verify_reused(&request, progress)?;
     let mut state = ExtractionState::new(request.selected);
     record_preload_warnings(request.selected, request.preloads, &mut state);
     progress.begin_extraction();
@@ -103,41 +102,6 @@ fn replay_candidate(
         state.replay_complete(capability, scan);
     }
     progress.finish_candidate(capability, candidate, result);
-}
-
-fn verify_reused(
-    request: &ReuseRequest<'_>,
-    progress: &mut ExtractionProgressReporter<'_>,
-) -> Result<(), AnalysisServiceError> {
-    let store = persistence_source::detail::require_source_store(request.conn)?;
-    let source_id = persistence_source::detail::source_id(request.conn)?
-        .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
-    let started = Instant::now();
-    let mut observed = (0, 0);
-    persistence_source::fjall::verify_source_generation_with_control(
-        &store,
-        &source_id,
-        request.cancel,
-        |records, bytes| {
-            observed = (records, bytes);
-            progress.report_work(
-                AnalysisWorkStageDto::GenerationVerify,
-                started,
-                records,
-                bytes,
-                false,
-            );
-        },
-    )
-    .map_err(native_output::clone_error)?;
-    progress.report_work(
-        AnalysisWorkStageDto::GenerationVerify,
-        started,
-        observed.0,
-        observed.1,
-        true,
-    );
-    Ok(())
 }
 
 fn catalog_unchanged(

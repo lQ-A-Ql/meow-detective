@@ -21,3 +21,7 @@ pub use passwords::parse_chrome_passwords_with_decryptor;
 pub use session::parse_chrome_session;
 pub use types::BrowserDecryptionStatus;
 pub use types::{BrowserCookie, BrowserDownload, BrowserPassword, BrowserSessionTab, BrowserVisit};
+
+#[cfg(test)]
+#[path = "../tests/unit/chromium.rs"]
+mod tests;

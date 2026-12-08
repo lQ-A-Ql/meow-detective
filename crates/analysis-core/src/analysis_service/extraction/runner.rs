@@ -27,10 +27,9 @@ use artifacts_core::ArtifactExtractor;
 use domain::analysis_query::{
     AnalysisExtractionRunDto, AnalysisWorkProgressDto, AnalysisWorkStageDto,
 };
-use domain::{DataSourcePlatform, FileEntryId};
+use domain::DataSourcePlatform;
 use evidence_access::file_service::FileServiceError;
 use rusqlite::Connection;
-use std::io::Read;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
@@ -67,74 +66,25 @@ pub struct AnalysisExtractionExecution {
     /// Plugin extraction failures (audit: `plugin.extract_failed`).
     pub plugin_extract_failures: Vec<PluginExtractFailure>,
 }
-pub fn run_analysis_extraction<E: Into<FileServiceError>>(
-    conn: &Connection,
-    case_id: &str,
-    platform: DataSourcePlatform,
-    categories: &[&str],
-    mut file_reader: impl FnMut(&FileEntryId) -> Result<Box<dyn Read>, E>,
-) -> Result<AnalysisExtractionRunDto, AnalysisServiceError> {
-    let cancel_token = AtomicBool::new(false);
-    run_analysis_extraction_with_cancel(
-        conn,
-        case_id,
-        platform,
-        categories,
-        &cancel_token,
-        |file_id, _read_limit| file_reader(file_id),
-    )
-}
-pub fn run_analysis_extraction_with_reader_limits<E: Into<FileServiceError>>(
-    conn: &Connection,
-    case_id: &str,
-    platform: DataSourcePlatform,
-    categories: &[&str],
-    file_reader: impl FnMut(&FileEntryId, usize) -> Result<Box<dyn Read>, E>,
-) -> Result<AnalysisExtractionRunDto, AnalysisServiceError> {
-    let cancel_token = AtomicBool::new(false);
-    run_analysis_extraction_with_cancel(
-        conn,
-        case_id,
-        platform,
-        categories,
-        &cancel_token,
-        file_reader,
-    )
-}
-pub fn run_analysis_extraction_with_cancel<E: Into<FileServiceError>>(
-    conn: &Connection,
-    case_id: &str,
-    platform: DataSourcePlatform,
-    categories: &[&str],
-    cancel_token: &AtomicBool,
-    mut file_reader: impl FnMut(&FileEntryId, usize) -> Result<Box<dyn Read>, E>,
-) -> Result<AnalysisExtractionRunDto, AnalysisServiceError> {
-    let mut ignore_progress = |_update: ExtractionProgressUpdate| {};
-    run_analysis_extraction_with_source(
-        conn,
-        case_id,
-        platform,
-        categories,
-        cancel_token,
-        &mut ignore_progress,
-        |candidate, read_limit| {
-            file_reader(&candidate.file_id, read_limit)
-                .map(CandidateSource::Reader)
-                .map_err(Into::into)
-        },
-    )
-    .map(|execution| execution.dto)
-}
 
+impl AnalysisExtractionExecution {
+    pub fn plugin_policy_identity(&self) -> String {
+        crate::analysis_service::plugin_identity::policy_for_modules(
+            self.plugin_loads.iter().map(|plugin| plugin.module.clone()),
+        )
+    }
+}
 #[allow(clippy::too_many_arguments)]
-pub fn run_analysis_extraction_with_source_and_progress<E: Into<FileServiceError>>(
+pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServiceError>>(
     conn: &Connection,
     case_id: &str,
     platform: DataSourcePlatform,
     categories: &[&str],
+    baseline: Option<&super::AnalysisBaseline>,
     cancel_token: &AtomicBool,
     browser_password: Option<&str>,
     max_workers: Option<usize>,
+    plugins: &dyn Fn() -> PluginLoadReport,
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
     mut file_reader: impl FnMut(&EvidenceCandidate, usize) -> Result<CandidateSource, E>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
@@ -143,66 +93,23 @@ pub fn run_analysis_extraction_with_source_and_progress<E: Into<FileServiceError
         case_id,
         platform,
         categories,
+        baseline,
         cancel_token,
         browser_password,
         max_workers,
         progress,
         |candidate, read_limit| file_reader(candidate, read_limit).map_err(Into::into),
-        &analysis_plugins::plugin_loader::load_all_report,
+        plugins,
     )
 }
 
-fn run_analysis_extraction_with_source(
-    conn: &Connection,
-    case_id: &str,
-    platform: DataSourcePlatform,
-    categories: &[&str],
-    cancel_token: &AtomicBool,
-    progress: &mut dyn FnMut(ExtractionProgressUpdate),
-    file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
-) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-    run_analysis_extraction_with_plugin_loader(
-        conn,
-        case_id,
-        platform,
-        categories,
-        cancel_token,
-        progress,
-        file_reader,
-        &analysis_plugins::plugin_loader::load_all_report,
-    )
-}
-/// Full extraction run with an injectable plugin loader.
-#[allow(clippy::too_many_arguments)]
-fn run_analysis_extraction_with_plugin_loader(
-    conn: &Connection,
-    case_id: &str,
-    platform: DataSourcePlatform,
-    categories: &[&str],
-    cancel_token: &AtomicBool,
-    progress: &mut dyn FnMut(ExtractionProgressUpdate),
-    file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
-    plugin_loader: &dyn Fn() -> PluginLoadReport,
-) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-    run_analysis_extraction_with_plugin_loader_with_password(
-        conn,
-        case_id,
-        platform,
-        categories,
-        cancel_token,
-        None,
-        None,
-        progress,
-        file_reader,
-        plugin_loader,
-    )
-}
 #[allow(clippy::too_many_arguments)]
 fn run_analysis_extraction_with_plugin_loader_with_password(
     conn: &Connection,
     _case_id: &str,
     platform: DataSourcePlatform,
     categories: &[&str],
+    baseline: Option<&super::AnalysisBaseline>,
     cancel_token: &AtomicBool,
     browser_password: Option<&str>,
     max_workers: Option<usize>,
@@ -233,7 +140,7 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
             &mut magic_probe,
         )?
     };
-    if candidates.is_empty() && linux_catalog.is_none() && plugin_extractors.is_empty() {
+    if candidates.is_empty() && linux_catalog.is_none() {
         return empty::complete_empty_run(
             conn,
             &selected,
@@ -242,6 +149,7 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
             plugin_loads,
             plugin_rejections,
             cancel_token,
+            baseline,
         );
     }
     register_candidates(&mut progress_reporter, &selected, &candidates);
@@ -262,6 +170,7 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
         &plugin_extractors,
         plugin_loads,
         plugin_rejections,
+        baseline,
     )
 }
 
@@ -284,8 +193,9 @@ fn extract_discovered_candidates(
     plugin_extractors: &[&PluginExtractor],
     plugin_loads: Vec<PluginLoadRecord>,
     plugin_rejections: Vec<PluginRejection>,
+    baseline: Option<&super::AnalysisBaseline>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-    let checkpoint_scans = load_checkpoint_scans(conn, progress_reporter)?;
+    let checkpoint_scans = load_checkpoint_scans(conn, progress_reporter, baseline)?;
     let checkpoints = checkpoint_scans.existing();
     let preloads = {
         let mut dependency_reader =
@@ -313,25 +223,34 @@ fn extract_discovered_candidates(
     let mut guarded_file_reader = guarded_candidate_reader(file_reader);
     preloads.systemd.annotate(&mut candidates);
     ensure_not_cancelled(cancel_token)?;
-    if let Some(execution) = reuse::try_reuse(
-        reuse::ReuseRequest {
-            conn,
-            selected,
-            candidates: &candidates,
-            linux_catalog: linux_catalog.as_ref(),
-            checkpoints: &checkpoints,
-            preloads: &preloads,
-            plugins: plugin_extractors,
-            plugin_loads: &plugin_loads,
-            plugin_rejections: &plugin_rejections,
-            cancel: cancel_token,
-            discovery_started,
-        },
-        progress_reporter,
-    )? {
+    if let Some(execution) = baseline
+        .map(|baseline| baseline.permits_checkpoints(conn))
+        .transpose()?
+        .unwrap_or(true)
+        .then(|| {
+            reuse::try_reuse(
+                reuse::ReuseRequest {
+                    conn,
+                    selected,
+                    candidates: &candidates,
+                    linux_catalog: linux_catalog.as_ref(),
+                    checkpoints: &checkpoints,
+                    preloads: &preloads,
+                    plugins: plugin_extractors,
+                    plugin_loads: &plugin_loads,
+                    plugin_rejections: &plugin_rejections,
+                    cancel: cancel_token,
+                    discovery_started,
+                },
+                progress_reporter,
+            )
+        })
+        .transpose()?
+        .flatten()
+    {
         return Ok(execution);
     }
-    let output = begin_streamed_output(conn, cancel_token, progress_reporter)?;
+    let output = begin_streamed_output(conn, cancel_token, progress_reporter, baseline)?;
     processing::run(
         conn,
         selected,

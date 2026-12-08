@@ -122,16 +122,18 @@ fn derived_source_connection() -> (tempfile::TempDir, Connection) {
     (root, connection)
 }
 
-fn locator_scope(partition_index: usize) -> String {
+fn locator_scope(connection: &Connection, partition_index: usize) -> String {
+    let partition = PartitionRepo::new(connection)
+        .find_by_data_source("derived-linux")
+        .unwrap()
+        .into_iter()
+        .find(|partition| partition.partition_index as usize == partition_index)
+        .unwrap();
+    let candidate =
+        evidence_access::file_service::preview_partition_candidate_from_record(&partition).unwrap();
     evidence_access::file_service::filesystem_locators::derived_filesystem_locator_scope(
         CATALOG_FINGERPRINT,
-        &evidence_access::file_service::PreviewPartitionCandidate {
-            partition_index,
-            filesystem_kind: evidence_access::datasource_service::ImageFilesystemKind::Xfs,
-            length: None,
-            offset: 0,
-            lvm_identity: None,
-        },
+        &candidate,
     )
     .expect("build locator scope")
 }
@@ -144,7 +146,7 @@ fn derived_xfs_order_uses_partition_inode_then_path_without_dropping_candidates(
         "derived-linux",
         1,
         "XFS",
-        &locator_scope(1),
+        &locator_scope(&connection, 1),
         &[FilesystemFileLocatorRecord {
             path: "var/www/first.php".to_string(),
             locator: "500".to_string(),
@@ -155,7 +157,7 @@ fn derived_xfs_order_uses_partition_inode_then_path_without_dropping_candidates(
         "derived-linux",
         2,
         "XFS",
-        &locator_scope(2),
+        &locator_scope(&connection, 2),
         &[
             FilesystemFileLocatorRecord {
                 path: "var/www/a.php".to_string(),

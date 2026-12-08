@@ -37,6 +37,15 @@ fn matches_official_crc32c_vector_and_mask_round_trip() {
 }
 
 #[test]
+fn crc32c_empty_and_fragmented_reads_preserve_the_running_checksum() {
+    assert_eq!(crc32c(b""), 0);
+    assert_eq!(crc32c(b"123456789"), 0xe306_9283);
+    let first = extend_crc32c(0, b"1234");
+    assert_eq!(extend_crc32c(first, b""), first);
+    assert_eq!(extend_crc32c(first, b"56789"), crc32c(b"123456789"));
+}
+
+#[test]
 fn decodes_a_fixed_manifest_record_end_to_end() {
     let manifest = [
         0x50, 0x03, 0x0b, 0x79, 0x0b, 0x00, 0x01, 0x01, 0x03, 0x63, 0x6d, 0x70, 0x02, 0x07, 0x03,

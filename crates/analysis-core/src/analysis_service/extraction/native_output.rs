@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
 mod replacement;
 use replacement::delete_replacements;
+pub(super) mod baseline;
+mod baseline_cleanup;
 mod candidate;
 
 pub struct StagedGeneration {
@@ -325,6 +327,7 @@ pub(super) fn begin_streaming(
     let (store, verified_clone) =
         persistence_source::fjall::clone_verified_generation_with_control(
             &source,
+            &source.database().read_snapshot(),
             source_id,
             &staged.path,
             DatabaseConfig::default(),
@@ -365,6 +368,7 @@ pub(super) fn stage(
     let (store, verified_clone) =
         persistence_source::fjall::clone_verified_generation_with_control(
             &source,
+            &source.database().read_snapshot(),
             source_id,
             &staged.path,
             DatabaseConfig::default(),

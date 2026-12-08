@@ -160,11 +160,16 @@ fn prepare_processing(
     let job = JobRepo::new(&conn)
         .create(&fixture.case.meta.id.0, "Source processing")
         .unwrap();
+    let (revision, content) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn)
+            .current(&fixture.case.meta.id.0, &fixture.source.0)
+            .unwrap();
+    let capture =
+        domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     submit_structure_processing(StructureProcessingRequest {
         connection: &conn,
         case_root: &fixture.case.case_root,
-        case_id: &fixture.case.meta.id,
-        source_id: &fixture.source,
+        capture: &capture,
         job_id: &job,
         request_key: &format!("test-processing:{}", uuid::Uuid::new_v4()),
         selection,
@@ -514,7 +519,7 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
         CapabilityStateDto::Ready
     );
     let conn = fixture.case.connection().unwrap();
-    let summary = app_services::analysis_service::get_source_linux_summary(
+    let summary = analysis_core::analysis_service::get_source_linux_summary(
         &conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
@@ -941,7 +946,7 @@ fn android_partial_extraction_publishes_available_facts_and_a_partial_capability
         CapabilityStateDto::Partial
     );
     let conn = fixture.case.connection().unwrap();
-    let facts = app_services::analysis_service::get_source_android_device_info(
+    let facts = analysis_core::analysis_service::get_source_android_device_info(
         &conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,

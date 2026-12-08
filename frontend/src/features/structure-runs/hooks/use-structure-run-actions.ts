@@ -4,7 +4,7 @@ import { cancelStructureRun, retryStructureRun } from '@/lib/api/structureRuns';
 import { errorMessage } from '@/lib/errors';
 import type { StructureRunScope } from '@/types/structureRun';
 
-export function useStructureRunActions(caseId: string | undefined, runId: string, attemptId?: string) {
+export function useStructureRunActions(caseId: string | undefined, runId: string | undefined, attemptId?: string) {
   const cache = useQueryClient();
   const retryKeys = useRef(new Map<string, string>());
   const refresh = () => {

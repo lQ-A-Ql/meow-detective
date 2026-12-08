@@ -50,9 +50,8 @@ pub use cephfs_presence::{
 pub use cephfs_presence_storage::read_presence_evidence as read_cephfs_presence_evidence;
 pub use cephfs_source::{
     materialize_cephfs_source, verify_cephfs_published_source,
-    verify_cephfs_published_source_for_presence, CephFsEvidenceReader, CephFsSourceCapability,
-    CephFsSourceError, CephFsSourceMaterializationRequest, CephFsSourceResult,
-    MaterializedCephFsSource,
+    verify_cephfs_published_source_for_presence, CephFsEvidenceReader, CephFsSourceError,
+    CephFsSourceMaterializationRequest, CephFsSourceResult, MaterializedCephFsSource,
 };
 pub use cephfs_source::{open_cephfs_file_reader, CephFsFileReadRequest, PreparedCephFsFileReader};
 pub use cluster_evidence::{

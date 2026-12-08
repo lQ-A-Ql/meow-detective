@@ -1,6 +1,6 @@
-use app_services::analysis_service::{
-    get_source_android_device_info, get_source_android_package_summary,
-    run_source_android_analysis, AnalysisSourceReadRuntime,
+use analysis_core::analysis_service::{
+    get_source_android_device_info, get_source_android_package_summary, run_bound_android_analysis,
+    AnalysisSourceReadRuntime,
 };
 use domain::analysis_query::{
     AnalysisParseStatusDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto,
@@ -158,12 +158,17 @@ impl Fixture {
     }
 
     fn run(&self) {
-        run_source_android_analysis(
+        let prepared = super::bound_analysis::PreparedAnalysis::new(
             &self.connection,
             &self.root,
             &self.case,
             &self.source,
+        )
+        .unwrap();
+        run_bound_android_analysis(
+            &prepared.input().unwrap(),
             &AnalysisSourceReadRuntime::default(),
+            &std::sync::atomic::AtomicBool::new(false),
         )
         .unwrap();
     }

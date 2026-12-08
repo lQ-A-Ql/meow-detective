@@ -26,7 +26,9 @@ pub fn publish_processing_capability(
         NativeProcessingKind::Graph => "graph",
         NativeProcessingKind::Search => "search",
         NativeProcessingKind::Platform => "platformFacts",
-        NativeProcessingKind::Artifacts | NativeProcessingKind::Android => "artifacts",
+        NativeProcessingKind::Artifacts
+        | NativeProcessingKind::Android
+        | NativeProcessingKind::Plugins => "artifacts",
         NativeProcessingKind::Timeline => "timeline",
         NativeProcessingKind::Email => return Ok(()),
     };
@@ -45,7 +47,14 @@ pub fn publish_processing_capability(
             && result.platform == DataSourcePlatform::Unknown
         {
             "notApplicable"
-        } else if result.is_complete() {
+        } else if if matches!(
+            result.kind,
+            NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
+        ) {
+            result.artifacts_complete()
+        } else {
+            result.is_complete()
+        } {
             "ready"
         } else {
             "partial"
@@ -68,9 +77,9 @@ pub fn publish_processing_capability(
     row.result_generation_name = Some(result.manifest.generation.clone());
     repository.upsert(&row)?;
     let revision = match result.kind {
-        NativeProcessingKind::Artifacts | NativeProcessingKind::Android => {
-            Some(result.manifest.artifact_revision)
-        }
+        NativeProcessingKind::Artifacts
+        | NativeProcessingKind::Android
+        | NativeProcessingKind::Plugins => Some(result.manifest.artifact_revision),
         NativeProcessingKind::Timeline => Some(result.manifest.timeline_revision),
         _ => None,
     };

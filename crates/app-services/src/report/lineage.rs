@@ -24,6 +24,7 @@ pub(super) struct ReportLineage {
 struct SourceInputs {
     generation: GenerationRef,
     receipt: ReceiptRef,
+    analysis_assertion: EvidenceRef,
     result: persistence_source::analysis_results::AnalysisResultRef,
     artifact_generation: String,
     object: Option<StorageObjectVersion>,
@@ -45,13 +46,18 @@ impl ReportLineage {
 
     pub fn begin_source(
         &mut self,
+        connection: &rusqlite::Connection,
         scope: SourceReadScope,
         object: Option<StorageObjectVersion>,
         analysis: &SelectedAnalysis,
     ) -> Result<(), ReportError> {
+        let analysis_assertion = EvidenceLineageRepo::new(connection)
+            .analysis_output_assertion(&analysis.receipt)?
+            .ok_or(ReportError::AnalysisUnavailable)?;
         self.sources.push(SourceInputs {
             generation: GenerationRef::new(scope.source().clone(), scope.generation_identity())?,
             receipt: ReceiptRef::from_snapshot(&analysis.receipt)?,
+            analysis_assertion,
             result: analysis.reference.clone(),
             artifact_generation: analysis.processing.manifest.generation.clone(),
             object,
@@ -71,7 +77,7 @@ impl ReportLineage {
             .sources
             .last_mut()
             .ok_or_else(|| ReportError::Other("report source inputs are missing".into()))?;
-        let mut inputs = vec![EvidenceRef::receipt(source.receipt.clone())?];
+        let mut inputs = vec![source.analysis_assertion.clone()];
         let mut witnesses = Vec::new();
         for record in records {
             inputs.push(EvidenceRef::artifact(
@@ -178,7 +184,7 @@ impl ReportLineage {
             let mut inputs = vec![EvidenceRef::source_revision(
                 source.generation.source_revision().clone(),
             )?];
-            inputs.push(EvidenceRef::receipt(source.receipt.clone())?);
+            inputs.push(source.analysis_assertion.clone());
             inputs.extend(source.last.iter().cloned());
             inputs.extend(last);
             let group = version(

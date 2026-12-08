@@ -109,7 +109,7 @@ pub(crate) fn build_rule_groups(
     if artifacts.is_empty() {
         return Ok(Vec::new());
     }
-    let files = crate::analysis_service::collect_file_entries(conn)
+    let files = analysis_core::analysis_service::collect_file_entries(conn)
         .map_err(|error| CorrelationError::Other(error.to_string()))?;
     // One normalized path index for the whole pass: matching each artifact is
     // then a hash lookup instead of a scan over the file catalog.

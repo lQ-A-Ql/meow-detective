@@ -1,4 +1,4 @@
-use app_services::analysis_service;
+use analysis_core::analysis_service;
 use domain::DataSourceId;
 use tauri::{
     ipc::{Request, Response},

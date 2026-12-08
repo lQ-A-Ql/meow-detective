@@ -1,10 +1,12 @@
 use std::path::PathBuf;
 
-use app_services::analysis_service::{
-    get_source_android_device_info, get_source_android_package_summary,
-    run_source_android_analysis, AnalysisSourceReadRuntime,
+use analysis_core::analysis_service::{
+    get_source_android_device_info, get_source_android_package_summary, run_bound_android_analysis,
+    AnalysisSourceReadRuntime,
 };
 use domain::{CaseId, DataSourceId};
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
 
 #[test]
 #[ignore = "requires an explicitly selected private Android source database"]
@@ -16,12 +18,17 @@ fn private_android_source_produces_package_metadata() {
         persistence_sqlite::open_existing(&case_root.join("app.db")).expect("open case database");
     let runtime = AnalysisSourceReadRuntime::default();
 
-    let run = run_source_android_analysis(
+    let prepared = bound_analysis::PreparedAnalysis::new(
         &case_connection,
         &case_root,
         &case_id,
         &data_source_id,
+    )
+    .unwrap();
+    let run = run_bound_android_analysis(
+        &prepared.input().unwrap(),
         &runtime,
+        &std::sync::atomic::AtomicBool::new(false),
     )
     .expect("run Android analysis");
     let device =

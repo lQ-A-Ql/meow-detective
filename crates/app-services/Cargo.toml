@@ -60,6 +60,7 @@ libloading.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+artifacts-browser.workspace = true
 prost.workspace = true
 rand.workspace = true
 cpio.workspace = true

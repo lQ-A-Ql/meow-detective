@@ -38,6 +38,7 @@ struct Metrics {
 pub(super) struct ParallelArtifactReads {
     root: PathBuf,
     runtime: AnalysisSourceReadRuntime,
+    publication: source_kernel::source_runtime::SourcePublicationLease,
     scope: SourceReadScope,
     cancel: Arc<AtomicBool>,
     metrics: Arc<Metrics>,
@@ -59,6 +60,7 @@ impl ParallelArtifactReads {
         conn: &rusqlite::Connection,
         root: &Path,
         runtime: &AnalysisSourceReadRuntime,
+        publication: source_kernel::source_runtime::SourcePublicationLease,
         cancel: Arc<AtomicBool>,
         scope: SourceReadScope,
     ) -> Result<Self, AnalysisServiceError> {
@@ -97,6 +99,7 @@ impl ParallelArtifactReads {
         Ok(Self {
             root: root.into(),
             runtime: runtime.clone(),
+            publication,
             scope,
             cancel,
             metrics: Arc::default(),
@@ -148,8 +151,8 @@ impl ParallelArtifactReads {
     ) -> Result<CandidateSource, FileServiceError> {
         let _activity = OpeningActivity::new(self.metrics.clone());
         self.scope.validate_cached()?;
-        self.runtime.validate_publication()?;
-        let pool = self.runtime.resource_pool();
+        self.publication.validate_epoch()?;
+        let pool = self.publication.resource_pool();
         let _routing = pool.enter();
         let permit = pool
             .acquire(
@@ -298,7 +301,7 @@ impl WorkerReader {
                 "artifact stream cancelled",
             ));
         }
-        self.owner.runtime.validate_publication()?;
+        self.owner.publication.validate_epoch()?;
         self.owner.scope.validate_cached()
     }
 }

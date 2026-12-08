@@ -1,17 +1,8 @@
-const POLYNOMIAL: u32 = 0x82f6_3b78;
 const MASK_DELTA: u32 = 0xa282_ead8;
 
 /// Extends a RocksDB-compatible CRC32C value with additional bytes.
 pub fn extend_crc32c(initial: u32, data: &[u8]) -> u32 {
-    let mut crc = !initial;
-    for byte in data {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            let mask = 0u32.wrapping_sub(crc & 1);
-            crc = (crc >> 1) ^ (POLYNOMIAL & mask);
-        }
-    }
-    !crc
+    ::crc32c::crc32c_append(initial, data)
 }
 
 /// Computes the unmasked CRC32C value used by RocksDB.

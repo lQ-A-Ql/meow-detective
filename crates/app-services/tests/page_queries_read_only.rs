@@ -1,8 +1,8 @@
 //! Query entry points must preserve source files even when no WAL exists yet.
+use analysis_core::analysis_service as analysis;
 use app_services::{
-    analysis_service as analysis, case_projection_service, case_service, correlation,
-    graph_service, infrastructure_graph_service, timeline_service, v2_governance_service,
-    v3_governance_service,
+    case_projection_service, case_service, correlation, graph_service,
+    infrastructure_graph_service, timeline_service, v2_governance_service, v3_governance_service,
 };
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,

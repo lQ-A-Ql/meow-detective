@@ -1,5 +1,3 @@
-use app_services::analysis_service::AnalysisExtractionExecution;
-use domain::analysis_query::{AnalysisExtractionRunDto, AnalysisParseStatusDto};
 use domain::JobId;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use tauri::AppHandle;
@@ -18,20 +16,6 @@ impl<T> AnalysisTaskOutcome<T> {
             warning_count,
             failed_count,
         }
-    }
-}
-
-impl AnalysisTaskOutcome<AnalysisExtractionRunDto> {
-    pub(crate) fn extraction(execution: AnalysisExtractionExecution) -> Self {
-        let failed_count = execution.retryable_failure_count.max(u64::from(
-            execution.dto.status == AnalysisParseStatusDto::Failed,
-        ));
-        let warning_count = u32::try_from(execution.dto.warnings.len()).unwrap_or(u32::MAX);
-        Self::with_counts(
-            execution.dto,
-            warning_count,
-            u32::try_from(failed_count).unwrap_or(u32::MAX),
-        )
     }
 }
 

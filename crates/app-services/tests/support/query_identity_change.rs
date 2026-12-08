@@ -26,6 +26,7 @@ pub fn clone_generation(
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let (generation, verified) = persistence_source::fjall::clone_verified_generation_with_control(
         &store,
+        &store.database().read_snapshot(),
         &source.0,
         parent.join(name),
         Default::default(),

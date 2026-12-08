@@ -32,7 +32,7 @@ impl ArtifactExtractor for LnkExtractor {
 
     fn run(
         &self,
-        mut ctx: ArtifactContext,
+        mut ctx: ArtifactContext<'_>,
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {
         let decoded = decode_lnk(&mut ctx.reader)?;
@@ -41,7 +41,7 @@ impl ArtifactExtractor for LnkExtractor {
 }
 
 pub(crate) fn write_decoded_link(
-    ctx: &ArtifactContext,
+    ctx: &ArtifactContext<'_>,
     decoded: DecodedLnk,
     container_entry: Option<&str>,
     sink: &mut dyn ArtifactSink,

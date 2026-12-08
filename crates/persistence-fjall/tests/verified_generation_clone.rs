@@ -1,7 +1,7 @@
 use persistence_fjall::{
     clone_verified_generation_with_control, instrumentation, seal_source_generation_with_control,
     verify_source_generation_with_control, CatalogEntryType, CatalogRecordStore, DatabaseConfig,
-    FileEntryRecord, FjallStorageError, KeyspaceName, PersistMode, SourceStore,
+    FileEntryRecord, FjallStorageError, KeyspaceName, PersistMode, SourceStore, WriteAction,
 };
 use std::{
     path::Path,
@@ -78,6 +78,7 @@ fn verified_clone_reuses_catalog_without_copying_or_rescanning_immutable_records
     let mut copied = 0;
     let (target, verified) = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         root.path().join("copy"),
         DatabaseConfig::default(),
@@ -104,11 +105,153 @@ fn verified_clone_reuses_catalog_without_copying_or_rescanning_immutable_records
 }
 
 #[test]
+fn verified_clone_preserves_the_supplied_snapshot_after_mutable_source_changes() {
+    let (root, source) = source(2);
+    let spaces = [
+        KeyspaceName::ArtifactRecords,
+        KeyspaceName::TimelineRecords,
+        KeyspaceName::ParserRecords,
+        KeyspaceName::Meta,
+    ];
+    for space in spaces {
+        source
+            .write_raw(
+                space,
+                b"item".to_vec(),
+                b"before".to_vec(),
+                PersistMode::Buffer,
+            )
+            .unwrap();
+        source
+            .write_raw(
+                space,
+                b"retained".to_vec(),
+                b"old".to_vec(),
+                PersistMode::Buffer,
+            )
+            .unwrap();
+    }
+    let snapshot = source.database().read_snapshot();
+    for space in spaces {
+        source
+            .database()
+            .write_batch(
+                &[
+                    WriteAction::Put {
+                        keyspace: space,
+                        key: b"item".to_vec(),
+                        value: b"after".to_vec(),
+                    },
+                    WriteAction::Put {
+                        keyspace: space,
+                        key: b"new".to_vec(),
+                        value: b"later".to_vec(),
+                    },
+                    WriteAction::Delete {
+                        keyspace: space,
+                        key: b"retained".to_vec(),
+                    },
+                ],
+                PersistMode::SyncAll,
+            )
+            .unwrap();
+    }
+    let cancel = AtomicBool::new(false);
+    let (target, verified) = clone_verified_generation_with_control(
+        &source,
+        &snapshot,
+        "source",
+        root.path().join("snapshot-copy"),
+        DatabaseConfig::default(),
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
+    verified.seal(&target, "snapshot-copy", &cancel).unwrap();
+    let copied = target.database().read_snapshot();
+    let latest = source.database().read_snapshot();
+    for space in spaces {
+        assert_eq!(
+            copied.get(space, b"item").unwrap(),
+            Some(b"before".to_vec())
+        );
+        assert_eq!(
+            copied.get(space, b"retained").unwrap(),
+            Some(b"old".to_vec())
+        );
+        assert_eq!(copied.get(space, b"new").unwrap(), None);
+        assert_eq!(latest.get(space, b"item").unwrap(), Some(b"after".to_vec()));
+        assert_eq!(latest.get(space, b"retained").unwrap(), None);
+        assert_eq!(latest.get(space, b"new").unwrap(), Some(b"later".to_vec()));
+    }
+    verify_source_generation_with_control(&target, "source", &cancel, |_, _| {}).unwrap();
+}
+
+#[test]
+fn verified_clone_rejects_a_snapshot_from_another_source_before_creating_the_target() {
+    let (root, source) = source(1);
+    let (_other_root, other) = self::source(1);
+    let foreign = other.database().read_snapshot();
+    let path = root.path().join("foreign-snapshot");
+    let result = clone_verified_generation_with_control(
+        &source,
+        &foreign,
+        "source",
+        &path,
+        DatabaseConfig::default(),
+        &AtomicBool::new(false),
+        |_| panic!("foreign snapshot cannot begin copying"),
+    );
+    assert!(matches!(result, Err(FjallStorageError::InvalidEnvelope(_))));
+    assert!(!path.exists());
+}
+
+#[test]
+fn verified_clone_rejects_an_old_snapshot_after_its_catalog_is_replaced() {
+    let (root, source) = source(1);
+    let snapshot = source.database().read_snapshot();
+    let mut changed = record(0);
+    changed.path = "/changed.txt".into();
+    let catalog = CatalogRecordStore::from_source_store(source.clone());
+    catalog.upsert(&changed, PersistMode::SyncAll).unwrap();
+    persistence_fjall::replace_source_generation(
+        &source,
+        "source",
+        "catalog-replacement",
+        &"a".repeat(64),
+    )
+    .unwrap();
+    assert_eq!(
+        catalog.get(&snapshot, "source", "file-00000").unwrap(),
+        Some(record(0))
+    );
+    assert_eq!(
+        catalog
+            .get(&catalog.read_snapshot(), "source", "file-00000")
+            .unwrap(),
+        Some(changed)
+    );
+    let path = root.path().join("replaced-catalog-snapshot");
+    let result = clone_verified_generation_with_control(
+        &source,
+        &snapshot,
+        "source",
+        &path,
+        DatabaseConfig::default(),
+        &AtomicBool::new(false),
+        |_| panic!("changed catalog snapshot cannot begin copying"),
+    );
+    assert!(matches!(result, Err(FjallStorageError::InvalidEnvelope(_))));
+    assert!(!path.exists());
+}
+
+#[test]
 fn verified_receipt_rejects_another_target_and_changed_immutable_records() {
     let (root, source) = source(1);
     let cancel = AtomicBool::new(false);
     let (target, verified) = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         root.path().join("copy"),
         DatabaseConfig::default(),
@@ -125,6 +268,7 @@ fn verified_receipt_rejects_another_target_and_changed_immutable_records() {
     drop(target);
     let (target, verified) = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         root.path().join("second-copy"),
         DatabaseConfig::default(),
@@ -146,6 +290,7 @@ fn corrupt_source_and_mid_copy_cancellation_never_get_a_sealed_target() {
     let cancel = AtomicBool::new(false);
     let result = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         root.path().join("cancelled"),
         DatabaseConfig::default(),
@@ -172,6 +317,7 @@ fn corrupt_source_and_mid_copy_cancellation_never_get_a_sealed_target() {
     assert!(matches!(
         clone_verified_generation_with_control(
             &corrupt_source,
+            &corrupt_source.database().read_snapshot(),
             "source",
             corrupt_root.path().join("corrupt"),
             DatabaseConfig::default(),
@@ -195,6 +341,7 @@ fn linked_generation_reopens_after_all_handles_close_and_flattens_intermediate_g
     let base_path = source.database().path().to_owned();
     let (middle, seal) = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         &middle_path,
         DatabaseConfig::default(),
@@ -205,6 +352,7 @@ fn linked_generation_reopens_after_all_handles_close_and_flattens_intermediate_g
     seal.seal(&middle, "middle", &cancel).unwrap();
     let (last, seal) = clone_verified_generation_with_control(
         &middle,
+        &middle.database().read_snapshot(),
         "source",
         &final_path,
         DatabaseConfig::default(),
@@ -239,6 +387,7 @@ fn linked_generation_rejects_catalog_references_outside_its_source_directory() {
     let path = root.path().join("target");
     let (target, seal) = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         &path,
         DatabaseConfig::default(),

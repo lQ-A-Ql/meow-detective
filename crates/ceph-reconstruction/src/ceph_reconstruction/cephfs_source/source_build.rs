@@ -1,22 +1,18 @@
 use std::path::Path;
 
+use domain::cephfs::CephFsSourceCapability;
 use domain::{CaseId, DataSource, DataSourceId, EntryType, FileEntry};
 use persistence_source::repositories::{
     ceph_fs_namespace_repo::{CephFsNamespaceProjection, CephFsNamespaceRepo},
     file_repo::FileRepo,
 };
 use persistence_sqlite::repositories::{
-    ceph_fs_capability_repo::{
-        CephFsSourceCapability as PersistedCapability, CephFsSourceCapabilityRecord,
-        CephFsSourceCapabilityRepo,
-    },
+    ceph_fs_capability_repo::{CephFsSourceCapabilityRecord, CephFsSourceCapabilityRepo},
     ceph_fs_namespace_assembly_repo::{CephFsNamespaceAssemblyRecord, CephFsNamespaceAssemblyRepo},
     datasource_repo::DataSourceRepo,
 };
 
-use super::{
-    CephFsSourceCapability, CephFsSourceError, CephFsSourceResult, MaterializedCephFsSource,
-};
+use super::{CephFsSourceError, CephFsSourceResult, MaterializedCephFsSource};
 
 pub(super) struct CephFsSourceBuildRequest<'a> {
     pub cancel: &'a std::sync::atomic::AtomicBool,
@@ -222,11 +218,7 @@ fn capability_record(
     CephFsSourceCapabilityRecord {
         filesystem_identity: filesystem_identity.to_string(),
         data_source_id: source.id.0.clone(),
-        capability: match capability {
-            CephFsSourceCapability::MetadataOnly => PersistedCapability::MetadataOnly,
-            CephFsSourceCapability::MetadataBrowseable => PersistedCapability::MetadataBrowseable,
-            CephFsSourceCapability::BoundedPreview => PersistedCapability::BoundedPreview,
-        },
+        capability,
         lineage_fingerprint: lineage_fingerprint.to_string(),
         assembly_sha256: assembly.assembly_sha256().to_string(),
         namespace_projection_sha256: projection_sha256.to_string(),

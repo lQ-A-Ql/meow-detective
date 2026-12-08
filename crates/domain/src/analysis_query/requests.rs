@@ -3,6 +3,11 @@ pub struct SourceQuery {
     pub data_source_id: crate::DataSourceId,
 }
 
+pub struct PluginRunRequest {
+    pub capture: crate::structure::SourceCaptureRef,
+    pub client_request_key: String,
+}
+
 pub struct SourcePageQuery {
     pub source: SourceQuery,
     pub offset: u64,

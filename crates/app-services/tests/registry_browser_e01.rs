@@ -3,7 +3,7 @@
 mod fixture;
 #[path = "support/registry_hive_entry.rs"]
 mod hive_entry_fixture;
-use app_services::registry_browser_service::*;
+use analysis_core::registry_browser_service::*;
 use artifacts_windows::registry::browser::HiveSnapshot;
 use domain::registry_browser::*;
 use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};

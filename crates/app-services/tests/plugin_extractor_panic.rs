@@ -10,13 +10,13 @@
 
 mod plugin_fixture_util;
 
-use app_services::plugin_loader::load_plugins_from_dirs;
+use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
 use domain::FileEntryId;
 
 const CHILD_ENV: &str = "MEOW_PLUGIN_PANIC_UNWIND_CHILD";
 
-fn ctx(file_id: &str, path: &str) -> ArtifactContext {
+fn ctx(file_id: &str, path: &str) -> ArtifactContext<'static> {
     ArtifactContext {
         file_id: FileEntryId(file_id.to_string()),
         file_path: path.to_string(),

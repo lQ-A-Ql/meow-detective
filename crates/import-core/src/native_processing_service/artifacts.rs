@@ -1,6 +1,4 @@
-use analysis_core::analysis_service::{
-    self, AnalysisSourceReadRuntime, ImportSourceExtractionRequest,
-};
+use analysis_core::analysis_service::{self, AnalysisInput, AnalysisRequest};
 
 use super::{
     admission::ProcessingInput, result::WorkOutput, NativeProcessingError, NativeProcessingKind,
@@ -10,25 +8,41 @@ use super::{
 pub(super) fn execute(
     request: &NativeProcessingRequest<'_>,
     input: &ProcessingInput,
+    baseline: &analysis_core::analysis_service::AnalysisBaseline,
 ) -> Result<WorkOutput, NativeProcessingError> {
-    let runtime = AnalysisSourceReadRuntime::default()
-        .with_publication(input.publication.clone())
+    let runtime = request
+        .read_runtime
+        .clone()
         .with_max_workers(request.max_workers);
-    let extraction = ImportSourceExtractionRequest {
-        scope: &input.scope,
-        case_conn: request.case_conn,
-        case_root: request.case_root,
-        case_id: &input.case_id,
-        source: &input.source_id,
+    let analysis = AnalysisInput::new(
+        request.case_conn,
+        &input.source,
+        request.case_root,
+        input.scope.clone(),
+        input.publication.clone(),
+        input.platform,
+    )?;
+    let extraction = AnalysisRequest {
+        baseline,
         categories: &[],
         runtime: &runtime,
-        cancel_token: request.cancel.clone(),
+        cancel: request.cancel.clone(),
         run_id: request.run_id,
+        browser_password: None,
     };
-    let execution = if request.kind == NativeProcessingKind::Email {
+    let execution = if matches!(
+        request.kind,
+        NativeProcessingKind::Email | NativeProcessingKind::Plugins
+    ) {
+        let categories: &'static [&'static str] = if request.kind == NativeProcessingKind::Plugins {
+            &["PluginArtifacts"]
+        } else {
+            &["Email"]
+        };
         crate::source_processing::artifact_execution::execute_selected(
+            &analysis,
             extraction,
-            &["Email"],
+            categories,
             |update| {
                 if let Some(progress) = request.progress {
                     progress.analysis(update);
@@ -36,15 +50,11 @@ pub(super) fn execute(
             },
         )?
     } else {
-        crate::source_processing::artifact_execution::execute(
-            extraction,
-            input.platform,
-            |update| {
-                if let Some(progress) = request.progress {
-                    progress.analysis(update);
-                }
-            },
-        )?
+        crate::source_processing::artifact_execution::execute(&analysis, extraction, |update| {
+            if let Some(progress) = request.progress {
+                progress.analysis(update);
+            }
+        })?
     };
     if crate::source_processing::artifact_execution::has_retryable_failures(&execution) {
         return Err(NativeProcessingError::ArtifactReadFailures {
@@ -63,7 +73,10 @@ pub(super) fn execute(
         .checked_add(execution.dto.diagnostic_counts.read_failures)
         .ok_or(NativeProcessingError::CountOverflow)?;
     output.diagnostics = execution.dto.warnings;
-    if input.platform == domain::DataSourcePlatform::Linux {
+    if input.platform == domain::DataSourcePlatform::Linux
+        && request.kind == NativeProcessingKind::Artifacts
+        && persistence_source::detail::generation_name(&input.source)? != baseline.generation_name()
+    {
         input.publication.validate()?;
         let _fence = input.publication.fence_connection(&input.source);
         analysis_service::warm_linux_artifact_summary(&input.source, 200)?;

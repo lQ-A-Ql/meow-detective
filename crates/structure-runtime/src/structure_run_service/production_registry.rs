@@ -105,6 +105,7 @@ pub(super) fn build(
             max_workers,
             projection_policy: execution.capabilities.timeline_policy(),
         },
+        execution.capabilities.analysis_runtime(),
         execution.capabilities.processing_progress(),
     )?;
     Ok(registry)
@@ -129,6 +130,7 @@ fn register_analysis(
                 max_workers: Some(submission.resource_policy.cpu as usize),
                 projection_policy: execution.capabilities.timeline_policy(),
             },
+            execution.capabilities.analysis_runtime(),
             execution.capabilities.processing_progress(),
         )?;
         return Ok(());
@@ -166,6 +168,7 @@ fn register_analysis(
             max_workers: Some(submission.resource_policy.cpu as usize),
             projection_policy: execution.capabilities.timeline_policy(),
         },
+        execution.capabilities.analysis_runtime(),
         execution.capabilities.processing_progress(),
     )?;
     Ok(())

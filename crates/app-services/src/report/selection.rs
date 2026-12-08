@@ -94,7 +94,9 @@ pub(super) fn resolve(
     }
     if !matches!(
         processing.kind,
-        NativeProcessingKind::Artifacts | NativeProcessingKind::Email
+        NativeProcessingKind::Artifacts
+            | NativeProcessingKind::Email
+            | NativeProcessingKind::Plugins
     ) {
         return Err(ReportError::Unsupported(
             "selected analysis does not publish report artifacts".into(),

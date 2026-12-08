@@ -1,4 +1,4 @@
-use app_services::{
+use analysis_core::{
     analysis_service,
     registry_browser_service::{self, RegistryBrowserContext, RegistryBrowserRegistry},
 };
@@ -19,6 +19,8 @@ use std::{
     time::{Instant, UNIX_EPOCH},
 };
 
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 
@@ -100,14 +102,28 @@ fn run_fresh(build_timeline: bool) {
             let import_elapsed_ms = started.elapsed().as_millis();
             eprintln!("FRESH_WINDOWS_STAGE registry-extraction");
             let extraction_started = Instant::now();
-            let extraction = analysis_service::run_source_analysis_extraction(
+            let prepared = bound_analysis::PreparedAnalysis::new(
                 connection,
                 &active.case_root,
                 &active.meta.id,
                 &source_id,
-                &["Registry"],
             )
             .unwrap();
+            let baseline = prepared.baseline().unwrap();
+            let extraction = analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
+                    categories: &["Registry"],
+                    runtime: &analysis_service::AnalysisSourceReadRuntime::default(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    run_id: "fresh-registry",
+                    browser_password: None,
+                },
+                |_| {},
+            )
+            .unwrap()
+            .dto;
             std::fs::write(
                 output.join("extraction.json"),
                 serde_json::to_vec_pretty(&json!({

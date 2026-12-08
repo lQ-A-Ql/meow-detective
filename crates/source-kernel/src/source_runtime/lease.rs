@@ -96,6 +96,19 @@ impl SourcePublicationLease {
         Ok(lease)
     }
 
+    pub fn require_scope(&self, expected: &super::read_scope::SourceReadScope) -> io::Result<()> {
+        if self.case_id != expected.source().case_id
+            || self.source_id != expected.source().source_id
+            || self.read_scope.as_ref().is_none_or(|scope| {
+                super::read_scope::binding_for_scope(scope)
+                    != super::read_scope::binding_for_scope(expected)
+            })
+        {
+            return Err(io::Error::other(SourceInvalidated));
+        }
+        self.validate_epoch()
+    }
+
     fn acquire_basis(
         case_id: &str,
         source_id: &str,

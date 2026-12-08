@@ -33,6 +33,8 @@ transport.workspace = true
 prost.workspace = true
 containers-bolt = { workspace = true, features = ["worker"] }
 app-services.workspace = true
+analysis-core.workspace = true
+analysis-plugins.workspace = true
 structure-runtime.workspace = true
 source-reconstruction.workspace = true
 source-kernel.workspace = true

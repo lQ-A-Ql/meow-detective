@@ -395,7 +395,7 @@ fn dispatch_tool(
     }
     if is_analysis_tool(&request.name) {
         let runtime =
-            app_services::analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
+            analysis_core::analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
                 state.bitlocker_runtime.clone(),
             );
         return execute_analysis_tool(

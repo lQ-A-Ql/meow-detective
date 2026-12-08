@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use app_services::{case_service, evidence_tasks, registry_browser_service};
+use analysis_core::registry_browser_service;
+use app_services::{case_service, evidence_tasks};
 use domain::{
     evidence_lineage::EvidenceRef,
     evidence_task::{EvidenceTaskRequest, RegistrySearchRequest},

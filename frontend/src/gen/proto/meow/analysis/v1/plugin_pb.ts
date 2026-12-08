@@ -10,6 +10,8 @@ import type { AttributeObject } from '../../common/v1/attributes_pb';
 import { file_meow_common_v1_attributes } from '../../common/v1/attributes_pb';
 import type { RpcError } from '../../common/v1/error_pb';
 import { file_meow_common_v1_error } from '../../common/v1/error_pb';
+import type { SourceCaptureRef } from '../../common/v1/identity_pb';
+import { file_meow_common_v1_identity } from '../../common/v1/identity_pb';
 import type { Message } from '@bufbuild/protobuf';
 
 /**
@@ -18,9 +20,37 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_analysis_v1_plugin: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1tZW93L2FuYWx5c2lzL3YxL3BsdWdpbi5wcm90bxIQbWVvdy5hbmFseXNpcy52MSKAAQoTUGx1Z2luRmFtaWx5UmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEhEKCXBsdWdpbl9pZBgDIAEoCRIOCgZmYW1pbHkYBCABKAkSDgoGb2Zmc2V0GAUgASgEEg0KBWxpbWl0GAYgASgNIsgBCgxQbHVnaW5Nb2R1bGUSEQoJcGx1Z2luX2lkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRIWCg5wbHVnaW5fdmVyc2lvbhgDIAEoCRIZChFldmlkZW5jZV9wbGF0Zm9ybRgEIAEoCRI1CghmYW1pbGllcxgFIAMoCzIjLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luRmFtaWx5Q291bnQSEwoLdG90YWxfY291bnQYBiABKAQSEAoId2FybmluZ3MYByADKAkiMgoRUGx1Z2luRmFtaWx5Q291bnQSDgoGZmFtaWx5GAEgASgJEg0KBWNvdW50GAIgASgEIpgBChNQbHVnaW5GYW1pbHlFbnRyaWVzEhEKCXBsdWdpbl9pZBgBIAEoCRIOCgZmYW1pbHkYAiABKAkSEwoLdG90YWxfY291bnQYAyABKAQSEQoJdHJ1bmNhdGVkGAQgASgIEjYKB2VudHJpZXMYBSADKAsyJS5tZW93LmFuYWx5c2lzLnYxLlBsdWdpbkFydGlmYWN0RW50cnki/AEKE1BsdWdpbkFydGlmYWN0RW50cnkSEwoLYXJ0aWZhY3RfaWQYASABKAkSDwoHZmlsZV9pZBgCIAEoCRITCgtzb3VyY2VfcGF0aBgDIAEoCRINCgV0aXRsZRgEIAEoCRIPCgdzdW1tYXJ5GAUgASgJEhcKCmNvbmZpZGVuY2UYBiABKAJIAIgBARIuCgVhdHRycxgHIAEoCzIfLm1lb3cuY29tbW9uLnYxLkF0dHJpYnV0ZU9iamVjdBIyCgpjcmVhdGVkX2F0GAggASgLMh4ubWVvdy5hbmFseXNpcy52MS5FdmlkZW5jZVRpbWVCDQoLX2NvbmZpZGVuY2UiPgoNUGx1Z2luTW9kdWxlcxItCgVpdGVtcxgBIAMoCzIeLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luTW9kdWxlIn4KFVBsdWdpbk1vZHVsZXNSZXNwb25zZRIwCgV2YWx1ZRgBIAEoCzIfLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luTW9kdWxlc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiigEKG1BsdWdpbkZhbWlseUVudHJpZXNSZXNwb25zZRI2CgV2YWx1ZRgBIAEoCzIlLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luRmFtaWx5RW50cmllc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHRiBnByb3RvMw',
-    [file_meow_analysis_v1_common, file_meow_common_v1_attributes, file_meow_common_v1_error],
+    'Ch1tZW93L2FuYWx5c2lzL3YxL3BsdWdpbi5wcm90bxIQbWVvdy5hbmFseXNpcy52MSJhChBQbHVnaW5SdW5SZXF1ZXN0EjEKB2NhcHR1cmUYASABKAsyIC5tZW93LmNvbW1vbi52MS5Tb3VyY2VDYXB0dXJlUmVmEhoKEmNsaWVudF9yZXF1ZXN0X2tleRgCIAEoCSKAAQoTUGx1Z2luRmFtaWx5UmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEhEKCXBsdWdpbl9pZBgDIAEoCRIOCgZmYW1pbHkYBCABKAkSDgoGb2Zmc2V0GAUgASgEEg0KBWxpbWl0GAYgASgNIsgBCgxQbHVnaW5Nb2R1bGUSEQoJcGx1Z2luX2lkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRIWCg5wbHVnaW5fdmVyc2lvbhgDIAEoCRIZChFldmlkZW5jZV9wbGF0Zm9ybRgEIAEoCRI1CghmYW1pbGllcxgFIAMoCzIjLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luRmFtaWx5Q291bnQSEwoLdG90YWxfY291bnQYBiABKAQSEAoId2FybmluZ3MYByADKAkiMgoRUGx1Z2luRmFtaWx5Q291bnQSDgoGZmFtaWx5GAEgASgJEg0KBWNvdW50GAIgASgEIpgBChNQbHVnaW5GYW1pbHlFbnRyaWVzEhEKCXBsdWdpbl9pZBgBIAEoCRIOCgZmYW1pbHkYAiABKAkSEwoLdG90YWxfY291bnQYAyABKAQSEQoJdHJ1bmNhdGVkGAQgASgIEjYKB2VudHJpZXMYBSADKAsyJS5tZW93LmFuYWx5c2lzLnYxLlBsdWdpbkFydGlmYWN0RW50cnki/AEKE1BsdWdpbkFydGlmYWN0RW50cnkSEwoLYXJ0aWZhY3RfaWQYASABKAkSDwoHZmlsZV9pZBgCIAEoCRITCgtzb3VyY2VfcGF0aBgDIAEoCRINCgV0aXRsZRgEIAEoCRIPCgdzdW1tYXJ5GAUgASgJEhcKCmNvbmZpZGVuY2UYBiABKAJIAIgBARIuCgVhdHRycxgHIAEoCzIfLm1lb3cuY29tbW9uLnYxLkF0dHJpYnV0ZU9iamVjdBIyCgpjcmVhdGVkX2F0GAggASgLMh4ubWVvdy5hbmFseXNpcy52MS5FdmlkZW5jZVRpbWVCDQoLX2NvbmZpZGVuY2UiPgoNUGx1Z2luTW9kdWxlcxItCgVpdGVtcxgBIAMoCzIeLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luTW9kdWxlIn4KFVBsdWdpbk1vZHVsZXNSZXNwb25zZRIwCgV2YWx1ZRgBIAEoCzIfLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luTW9kdWxlc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiigEKG1BsdWdpbkZhbWlseUVudHJpZXNSZXNwb25zZRI2CgV2YWx1ZRgBIAEoCzIlLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luRmFtaWx5RW50cmllc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHRiBnByb3RvMw',
+    [
+      file_meow_analysis_v1_common,
+      file_meow_common_v1_attributes,
+      file_meow_common_v1_error,
+      file_meow_common_v1_identity,
+    ],
   );
+
+/**
+ * @generated from message meow.analysis.v1.PluginRunRequest
+ */
+export type PluginRunRequest = Message<'meow.analysis.v1.PluginRunRequest'> & {
+  /**
+   * @generated from field: meow.common.v1.SourceCaptureRef capture = 1;
+   */
+  capture?: SourceCaptureRef | undefined;
+
+  /**
+   * @generated from field: string client_request_key = 2;
+   */
+  clientRequestKey: string;
+};
+
+/**
+ * Describes the message meow.analysis.v1.PluginRunRequest.
+ * Use `create(PluginRunRequestSchema)` to create a new message.
+ */
+export const PluginRunRequestSchema: GenMessage<PluginRunRequest> =
+  /*@__PURE__*/
+  messageDesc(file_meow_analysis_v1_plugin, 0);
 
 /**
  * @generated from message meow.analysis.v1.PluginFamilyRequest
@@ -63,7 +93,7 @@ export type PluginFamilyRequest = Message<'meow.analysis.v1.PluginFamilyRequest'
  */
 export const PluginFamilyRequestSchema: GenMessage<PluginFamilyRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_plugin, 0);
+  messageDesc(file_meow_analysis_v1_plugin, 1);
 
 /**
  * @generated from message meow.analysis.v1.PluginModule
@@ -109,7 +139,7 @@ export type PluginModule = Message<'meow.analysis.v1.PluginModule'> & {
  * Describes the message meow.analysis.v1.PluginModule.
  * Use `create(PluginModuleSchema)` to create a new message.
  */
-export const PluginModuleSchema: GenMessage<PluginModule> = /*@__PURE__*/ messageDesc(file_meow_analysis_v1_plugin, 1);
+export const PluginModuleSchema: GenMessage<PluginModule> = /*@__PURE__*/ messageDesc(file_meow_analysis_v1_plugin, 2);
 
 /**
  * @generated from message meow.analysis.v1.PluginFamilyCount
@@ -132,7 +162,7 @@ export type PluginFamilyCount = Message<'meow.analysis.v1.PluginFamilyCount'> & 
  */
 export const PluginFamilyCountSchema: GenMessage<PluginFamilyCount> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_plugin, 2);
+  messageDesc(file_meow_analysis_v1_plugin, 3);
 
 /**
  * @generated from message meow.analysis.v1.PluginFamilyEntries
@@ -170,7 +200,7 @@ export type PluginFamilyEntries = Message<'meow.analysis.v1.PluginFamilyEntries'
  */
 export const PluginFamilyEntriesSchema: GenMessage<PluginFamilyEntries> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_plugin, 3);
+  messageDesc(file_meow_analysis_v1_plugin, 4);
 
 /**
  * @generated from message meow.analysis.v1.PluginArtifactEntry
@@ -223,7 +253,7 @@ export type PluginArtifactEntry = Message<'meow.analysis.v1.PluginArtifactEntry'
  */
 export const PluginArtifactEntrySchema: GenMessage<PluginArtifactEntry> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_plugin, 4);
+  messageDesc(file_meow_analysis_v1_plugin, 5);
 
 /**
  * @generated from message meow.analysis.v1.PluginModules
@@ -241,7 +271,7 @@ export type PluginModules = Message<'meow.analysis.v1.PluginModules'> & {
  */
 export const PluginModulesSchema: GenMessage<PluginModules> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_plugin, 5);
+  messageDesc(file_meow_analysis_v1_plugin, 6);
 
 /**
  * @generated from message meow.analysis.v1.PluginModulesResponse
@@ -274,7 +304,7 @@ export type PluginModulesResponse = Message<'meow.analysis.v1.PluginModulesRespo
  */
 export const PluginModulesResponseSchema: GenMessage<PluginModulesResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_plugin, 6);
+  messageDesc(file_meow_analysis_v1_plugin, 7);
 
 /**
  * @generated from message meow.analysis.v1.PluginFamilyEntriesResponse
@@ -307,4 +337,4 @@ export type PluginFamilyEntriesResponse = Message<'meow.analysis.v1.PluginFamily
  */
 export const PluginFamilyEntriesResponseSchema: GenMessage<PluginFamilyEntriesResponse> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_plugin, 7);
+  messageDesc(file_meow_analysis_v1_plugin, 8);

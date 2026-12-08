@@ -90,6 +90,7 @@ fn controlled_clone_copies_4096_entry_pages_in_stable_order_with_one_sync() {
     instrumentation::reset();
     let (cloned, _verified) = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         source.database().path().parent().unwrap().join("clone"),
         DatabaseConfig::default(),
@@ -151,6 +152,7 @@ fn a_preexisting_cancellation_does_not_create_a_destination() {
     let path = source.database().path().parent().unwrap().join("cancelled");
     let result = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         &path,
         DatabaseConfig::default(),
@@ -171,6 +173,7 @@ fn cancellation_after_a_page_preserves_the_source_and_never_seals_the_clone() {
     let mut copied = 0;
     let result = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         &path,
         DatabaseConfig::default(),
@@ -204,6 +207,7 @@ fn a_destination_io_error_preserves_the_source() {
     std::fs::write(&path, b"existing file").unwrap();
     let result = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         &path,
         DatabaseConfig::default(),
@@ -242,6 +246,7 @@ fn large_values_use_a_bounded_payload_batch() {
     let mut updates = Vec::new();
     let (cloned, _verified) = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         root.path().join("clone"),
         DatabaseConfig::default(),

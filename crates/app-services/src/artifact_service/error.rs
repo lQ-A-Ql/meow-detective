@@ -1,4 +1,4 @@
-use crate::analysis_service::AnalysisServiceError;
+use analysis_core::analysis_service::AnalysisServiceError;
 use evidence_access::file_service::FileServiceError;
 use thiserror::Error;
 

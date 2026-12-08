@@ -1,5 +1,7 @@
+mod analysis_baseline;
 mod artifact_query;
 mod attr_mapping;
+mod baseline_validation;
 pub(crate) mod browser;
 mod browser_catalog;
 mod browser_lsa;
@@ -31,50 +33,24 @@ mod summary;
 mod systemd_preload;
 pub(crate) mod windows_native;
 
+pub use self::analysis_baseline::AnalysisBaseline;
 pub use self::evtx::extract_evtx_candidate;
 pub use self::linux::extract_linux_candidate;
 pub use self::native_output::StagedGeneration as StagedSourceGeneration;
 pub(crate) use self::progress::{ExtractionProgressUpdate, PERSISTING_DETAIL};
 pub(crate) use self::reader::{encrypted_candidate_warning, CandidateReadResult, CandidateSource};
 pub use self::registry::extract_registry_candidate;
-pub use self::runner::run_analysis_extraction;
-pub use self::runner::{
-    run_analysis_extraction_with_cancel, run_analysis_extraction_with_reader_limits,
-};
-pub use self::runner::{
-    run_analysis_extraction_with_source_and_progress, AnalysisExtractionExecution,
-};
+pub(crate) use self::runner::run_analysis_extraction_with_source_and_progress;
+pub use self::runner::AnalysisExtractionExecution;
 pub use self::summary::warm_linux_artifact_summary;
 pub use self::summary::{
     get_browser_history_summary, get_email_extraction_summary, get_evtx_event_summary,
     get_linux_artifact_summary, get_linux_system_config_page, get_plugin_family_entries,
     get_registry_extraction_summary, get_registry_structured_summary, list_plugin_modules,
 };
+pub use self::windows_native::extract as extract_windows_candidate;
 use super::error::AnalysisServiceError;
 use domain::{Artifact, TimelineEvent};
-
-pub fn run_analysis_extraction_execution_with_cancel<
-    E: Into<evidence_access::file_service::FileServiceError>,
->(
-    conn: &rusqlite::Connection,
-    case_id: &str,
-    platform: domain::DataSourcePlatform,
-    categories: &[&str],
-    cancel: &std::sync::atomic::AtomicBool,
-    mut file_reader: impl FnMut(&domain::FileEntryId, usize) -> Result<Box<dyn std::io::Read>, E>,
-) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-    run_analysis_extraction_with_source_and_progress(
-        conn,
-        case_id,
-        platform,
-        categories,
-        cancel,
-        None,
-        None,
-        &mut |_| {},
-        |candidate, limit| file_reader(&candidate.file_id, limit).map(CandidateSource::Reader),
-    )
-}
 
 pub fn stage_native_records(
     conn: &rusqlite::Connection,
@@ -124,6 +100,15 @@ pub struct PluginExtractFailure {
 /// One plugin DLL that passed the ABI handshake during an analysis run.
 #[derive(Debug, Clone)]
 pub struct PluginLoadRecord {
-    pub(crate) plugin_id: String,
-    pub(crate) plugin_version: String,
+    pub(crate) module: analysis_plugins::plugin_loader::PluginModuleMeta,
+}
+
+impl PluginLoadRecord {
+    pub fn plugin_id(&self) -> &str {
+        &self.module.plugin_id
+    }
+
+    pub fn plugin_version(&self) -> &str {
+        &self.module.plugin_version
+    }
 }

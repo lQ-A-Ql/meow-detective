@@ -4,7 +4,7 @@ use crate::analysis_service::artifact_builders::{
 };
 use crate::analysis_service::candidates::EvidenceCandidate;
 use crate::analysis_service::error::AnalysisServiceError;
-use artifacts_windows::browser::{parse_firefox_extensions, BrowserExtension};
+use artifacts_browser::{parse_firefox_extensions, BrowserExtension};
 use serde_json::Value;
 
 pub(super) fn extract_firefox_extensions(

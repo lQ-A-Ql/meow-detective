@@ -1,0 +1,167 @@
+use std::path::Path;
+
+use domain::{CaseId, DataSourceId, DataSourceKind, DataSourcePlatform};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use rusqlite::Connection;
+use source_kernel::source_runtime::{
+    lease::{SourcePublicationFence, SourcePublicationLease},
+    read_scope::SourceReadScope,
+};
+
+use super::AnalysisServiceError;
+
+pub struct AnalysisInput<'case> {
+    case_connection: &'case Connection,
+    source_connection: &'case Connection,
+    case_root: &'case Path,
+    case_id: CaseId,
+    source_id: DataSourceId,
+    scope: SourceReadScope,
+    publication: SourcePublicationLease,
+    platform: DataSourcePlatform,
+}
+
+impl<'case> AnalysisInput<'case> {
+    pub fn new(
+        case_connection: &'case Connection,
+        source_connection: &'case Connection,
+        case_root: &'case Path,
+        scope: SourceReadScope,
+        publication: SourcePublicationLease,
+        platform: DataSourcePlatform,
+    ) -> Result<Self, AnalysisServiceError> {
+        publication.require_scope(&scope)?;
+        scope.validate_cached()?;
+        if !source_connection.is_autocommit() || !case_connection.is_autocommit() {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis input requires autocommit connections".into(),
+            ));
+        }
+        let database = case_connection
+            .path()
+            .ok_or_else(|| AnalysisServiceError::InvalidInput("case connection path".into()))?;
+        if Path::new(database).canonicalize()? != case_root.join("app.db").canonicalize()? {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis case connection differs from its workspace".into(),
+            ));
+        }
+        let case_id = CaseId(scope.source().case_id.clone());
+        let source_id = DataSourceId(scope.source().source_id.clone());
+        let source_owner = persistence_source::detail::source_id(source_connection)?;
+        if source_owner.as_deref() != Some(source_id.0.as_str()) {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis source connection differs from its bound scope".into(),
+            ));
+        }
+        let source_database = source_connection
+            .path()
+            .ok_or_else(|| AnalysisServiceError::InvalidInput("source connection path".into()))?;
+        if Path::new(source_database).canonicalize()?
+            != source_kernel::source_db::source_db_path(case_root, &source_id).canonicalize()?
+        {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis source connection differs from its workspace".into(),
+            ));
+        }
+        let sources = DataSourceRepo::new(case_connection);
+        if sources.case_id(&source_id)? != case_id {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis source belongs to another case".into(),
+            ));
+        }
+        if sources.source_kind(&source_id)? == DataSourceKind::CephFs {
+            return Err(AnalysisServiceError::Unsupported(
+                "CephFS does not run host-platform artifact extraction".into(),
+            ));
+        }
+        let storage = sources
+            .find_storage(&source_id)?
+            .ok_or_else(|| AnalysisServiceError::NotFound("Data source", source_id.0.clone()))?;
+        if storage.import_state != "ready"
+            || DataSourcePlatform::from_storage_str(Some(&storage.platform))
+                .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?
+                != platform
+        {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis platform or source catalog differs from its bound input".into(),
+            ));
+        }
+        Ok(Self {
+            case_connection,
+            source_connection,
+            case_root,
+            case_id,
+            source_id,
+            scope,
+            publication,
+            platform,
+        })
+    }
+
+    pub fn case_id(&self) -> &CaseId {
+        &self.case_id
+    }
+
+    pub fn source_id(&self) -> &DataSourceId {
+        &self.source_id
+    }
+
+    pub fn platform(&self) -> DataSourcePlatform {
+        self.platform
+    }
+
+    pub(crate) fn case_connection(&self) -> &'case Connection {
+        self.case_connection
+    }
+
+    pub(crate) fn source_connection(&self) -> &'case Connection {
+        self.source_connection
+    }
+
+    pub(crate) fn case_root(&self) -> &'case Path {
+        self.case_root
+    }
+
+    pub(crate) fn scope(&self) -> &SourceReadScope {
+        &self.scope
+    }
+
+    pub(crate) fn publication(&self) -> &SourcePublicationLease {
+        &self.publication
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), AnalysisServiceError> {
+        self.scope.validate_cached()?;
+        self.publication.validate_epoch()?;
+        Ok(())
+    }
+
+    pub(crate) fn fence_source(&self) -> SourcePublicationFence<'case> {
+        self.publication.fence_connection(self.source_connection)
+    }
+
+    pub(crate) fn fence_case(&self) -> SourcePublicationFence<'case> {
+        self.publication.fence_connection(self.case_connection)
+    }
+
+    pub(crate) fn admit_extraction(
+        &self,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<source_kernel::resource_budget::ResourcePermit, AnalysisServiceError> {
+        self.publication
+            .resource_pool()
+            .wait_for(
+                source_kernel::resource_budget::Resources {
+                    bytes: 384 * source_kernel::resource_budget::MIB,
+                    ..Default::default()
+                },
+                cancel,
+            )
+            .map_err(|error| match error {
+                source_kernel::resource_budget::ResourceError::Cancelled => {
+                    AnalysisServiceError::Cancelled
+                }
+                error => AnalysisServiceError::Io(error.into_io()),
+            })
+    }
+}

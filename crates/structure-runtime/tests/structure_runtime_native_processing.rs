@@ -59,10 +59,13 @@ fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
         register_selected_native_processing(
             &mut registry,
             vec![],
-            ImportAnalysisMode::MetadataOnly,
-            Some(1),
-            projection_policy,
+            structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+                max_workers: Some(1),
+                projection_policy,
+            },
             NativeProcessingSelection::Timeline,
+            Default::default(),
             None,
         )
         .unwrap();
@@ -118,10 +121,13 @@ fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
         register_selected_native_processing(
             &mut invalid,
             vec![],
-            ImportAnalysisMode::MetadataOnly,
-            Some(1),
-            TimelineProjectionPolicy { workspace_kib: 0 },
+            structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+                max_workers: Some(1),
+                projection_policy: TimelineProjectionPolicy { workspace_kib: 0 },
+            },
             NativeProcessingSelection::Timeline,
+            Default::default(),
             None,
         ),
         Err(RuntimeError::InvalidRegistration)
@@ -397,6 +403,7 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         analysis_mode: ImportAnalysisMode::MetadataOnly,
         projection_policy: Default::default(),
         max_workers: Some(1),
+        read_runtime: Default::default(),
         run_id: "independent-parser",
         progress: None,
     })
@@ -439,10 +446,13 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
     register_selected_native_processing(
         &mut registry,
         vec![],
-        ImportAnalysisMode::MetadataOnly,
-        Some(1),
-        Default::default(),
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: Some(1),
+            projection_policy: Default::default(),
+        },
         NativeProcessingSelection::All,
+        Default::default(),
         None,
     )
     .unwrap();

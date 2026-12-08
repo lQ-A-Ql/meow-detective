@@ -1,4 +1,4 @@
-use app_services::registry_browser_service::RegistryBrowserContext;
+use analysis_core::registry_browser_service::RegistryBrowserContext;
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,

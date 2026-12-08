@@ -1,25 +1,9 @@
 use std::{collections::BTreeMap, path::Path};
 
+use domain::cephfs::CephFsSourceCapability;
 use domain::{CaseId, CephScopeId, DataSource};
 
 use crate::ceph_reconstruction::{CephFsDescriptor, CephFsPresenceAssessment};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum CephFsSourceCapability {
-    MetadataOnly,
-    MetadataBrowseable,
-    BoundedPreview,
-}
-
-impl CephFsSourceCapability {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::MetadataOnly => "metadata-only",
-            Self::MetadataBrowseable => "metadata-browseable",
-            Self::BoundedPreview => "bounded-preview",
-        }
-    }
-}
 
 pub struct CephFsSourceMaterializationRequest<'a> {
     pub cancel: &'a std::sync::atomic::AtomicBool,

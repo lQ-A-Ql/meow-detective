@@ -20,13 +20,29 @@ pub(super) fn complete_empty_run(
     plugin_loads: Vec<PluginLoadRecord>,
     plugin_rejections: Vec<PluginRejection>,
     cancel_token: &AtomicBool,
+    baseline: Option<&super::super::AnalysisBaseline>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
     progress_reporter.emit_preparing();
     progress_reporter.begin_extraction();
     progress_reporter.begin_persisting();
     crate::analysis_service::cancellation::ensure_not_cancelled(cancel_token)?;
     let persistence_started = Instant::now();
-    let dto = ExtractionState::new(selected).into_dto(conn, Utc::now().to_rfc3339())?;
+    let mut state = ExtractionState::new(selected);
+    if let Some(baseline) = baseline {
+        if !baseline.permits_checkpoints(conn)? {
+            let source = super::super::output_persistence::resolve_output_data_source_id(conn)?;
+            let output = super::super::native_output::baseline::begin_streaming_from_baseline(
+                conn,
+                &source,
+                baseline,
+                cancel_token,
+                |_| {},
+            )?;
+            let staged = output.seal(cancel_token, |_, _| {})?;
+            super::super::output_persistence::commit_analysis_control(conn, &mut state, staged)?;
+        }
+    }
+    let dto = state.into_dto(conn, Utc::now().to_rfc3339())?;
     progress_reporter.report_work(
         super::AnalysisWorkStageDto::ResultBuilding,
         persistence_started,

@@ -2,7 +2,7 @@
 //! hives -> 注册表配置单元, evtx -> 日志文档, SQLite -> SQLite 数据库,
 //! chrome.exe -> Windows 可执行, all decided from header bytes.
 
-use app_services::analysis_service::build_file_classification_board;
+use analysis_core::analysis_service::build_file_classification_board;
 use domain::FileEntryId;
 use evidence_access::datasource_service::detect_image_filesystem;
 use evidence_core::{EvidenceReader, FileSystemReader};

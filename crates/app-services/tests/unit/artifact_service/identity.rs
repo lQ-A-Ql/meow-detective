@@ -9,7 +9,7 @@ fn result_identity_reuses_dependency_validation_until_database_versions_change()
     let case_id = domain::CaseId("case-1".into());
     let source = DataSourceId("ds-1".into());
     let connection = open_fixture_source(workspace.path(), &source);
-    store_artifacts(
+    persist_fixture_artifacts(
         &connection,
         &[make_artifact("EventLog", "one")],
         &case_id.0,
@@ -72,7 +72,7 @@ fn artifact_cursor_rejects_changed_source_revision_and_equal_revision_generation
         let case_id = domain::CaseId("case-1".into());
         let source = DataSourceId("ds-1".into());
         let connection = open_fixture_source(workspace.path(), &source);
-        store_artifacts(
+        persist_fixture_artifacts(
             &connection,
             &[
                 make_artifact_at("first", "2026-12-07T01:00:00Z"),
@@ -106,7 +106,7 @@ fn artifact_cursor_rejects_changed_source_revision_and_equal_revision_generation
         } else if change == 0 {
             query_identity_change::advance(&case, &case_id, &source).unwrap();
         } else {
-            store_artifacts(
+            persist_fixture_artifacts(
                 &connection,
                 &[make_artifact_at("first", "2026-12-07T02:00:00Z")],
                 &case_id.0,

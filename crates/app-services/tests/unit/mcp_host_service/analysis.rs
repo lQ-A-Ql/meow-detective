@@ -1,5 +1,6 @@
 use super::analysis_error;
-use crate::{analysis_service::AnalysisServiceError, mcp_host_service::McpHostServiceError};
+use crate::mcp_host_service::McpHostServiceError;
+use analysis_core::analysis_service::AnalysisServiceError;
 
 #[test]
 fn unsupported_platform_is_reported_as_not_applicable() {

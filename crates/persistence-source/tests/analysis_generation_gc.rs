@@ -70,6 +70,7 @@ fn generation(source: &SourceStore) -> PathBuf {
         .join(format!("source.fjall.build.{attempt}"));
     let (target, verified) = clone_verified_generation_with_control(
         source,
+        &source.database().read_snapshot(),
         "source",
         &path,
         DatabaseConfig::default(),

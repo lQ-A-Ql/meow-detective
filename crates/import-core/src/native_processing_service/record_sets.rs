@@ -19,10 +19,19 @@ pub(super) fn collect(
     let mut output = Vec::new();
     if matches!(
         request.kind,
-        NativeProcessingKind::Artifacts | NativeProcessingKind::Email
+        NativeProcessingKind::Artifacts
+            | NativeProcessingKind::Email
+            | NativeProcessingKind::Plugins
     ) {
-        let policy = analysis_core::analysis_service::analysis_extraction_policy_identity();
-        output.push(digest_pages("artifacts", policy, request, |cursor| {
+        let policy = if matches!(
+            request.kind,
+            NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
+        ) {
+            request.read_runtime.plugin_policy_identity(input.platform)
+        } else {
+            analysis_core::analysis_service::analysis_extraction_policy_identity().to_owned()
+        };
+        output.push(digest_pages("artifacts", &policy, request, |cursor| {
             let page = native.artifact_list_by_source(
                 snapshot,
                 &input.source_id.0,
@@ -37,6 +46,7 @@ pub(super) fn collect(
         request.kind,
         NativeProcessingKind::Artifacts
             | NativeProcessingKind::Email
+            | NativeProcessingKind::Plugins
             | NativeProcessingKind::Timeline
     ) {
         output.push(digest_pages(

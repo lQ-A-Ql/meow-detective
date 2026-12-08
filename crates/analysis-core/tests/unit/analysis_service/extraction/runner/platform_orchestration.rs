@@ -3,11 +3,10 @@ use std::io::{Cursor, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use app_services::analysis_service::{
-    get_evidence_classification_summary, resolve_data_source_platform, run_analysis_extraction,
-    run_analysis_extraction_with_cancel, select_evidence_scan_categories,
-    validate_analysis_categories, validate_data_source_analysis_categories, AnalysisServiceError,
-    MAX_REGISTRY_ANALYSIS_BYTES,
+use crate::analysis_service::{
+    get_evidence_classification_summary, resolve_data_source_platform,
+    select_evidence_scan_categories, validate_analysis_categories,
+    validate_data_source_analysis_categories, AnalysisServiceError, MAX_REGISTRY_ANALYSIS_BYTES,
 };
 use domain::analysis_query::AnalysisParseStatusDto;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
@@ -21,15 +20,12 @@ use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
 
-#[path = "support/native_analysis_fixture.rs"]
-mod native_analysis_fixture;
+use super::{run_analysis_extraction, run_analysis_extraction_with_cancel, SourceFixture};
 
-use native_analysis_fixture::{source_file, NativeAnalysisFixture};
+const SOURCE_ID: &str = "source-linux";
 
-const SOURCE_ID: &str = "source-test";
-
-fn source_connection() -> NativeAnalysisFixture {
-    NativeAnalysisFixture::new(SOURCE_ID, "case-analysis-platform")
+fn source_connection() -> SourceFixture {
+    super::source_connection()
 }
 
 fn empty_reader(_: &domain::FileEntryId) -> Result<Box<dyn Read>, std::io::Error> {
@@ -43,8 +39,8 @@ fn section_keys(run: &domain::analysis_query::AnalysisExtractionRunDto) -> Vec<&
         .collect()
 }
 
-fn insert_source_file(conn: &NativeAnalysisFixture, id: &str, path: &str) {
-    conn.insert_file(source_file(SOURCE_ID, id, path, 16, false));
+fn insert_source_file(conn: &SourceFixture, id: &str, path: &str) {
+    super::insert_file(conn, super::file_entry(id, path, 16, false));
 }
 
 fn analysis_artifact(id: &str, producer: &str, version: &str) -> Artifact {

@@ -3,13 +3,11 @@ mod support;
 
 use std::{io::Write, sync::Arc, time::Duration};
 
-use app_services::{
-    mcp_host_service::{
-        close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
-        McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext, McpHostServiceError,
-        MCP_FILE_READ_MAX_BYTES,
-    },
-    registry_browser_service::RegistryBrowserRegistry,
+use analysis_core::registry_browser_service::RegistryBrowserRegistry;
+use app_services::mcp_host_service::{
+    close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
+    McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext, McpHostServiceError,
+    MCP_FILE_READ_MAX_BYTES,
 };
 use domain::error::ServiceErrorCategory;
 use domain::structure::AcquisitionId;

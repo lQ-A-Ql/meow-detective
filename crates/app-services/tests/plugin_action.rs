@@ -5,13 +5,13 @@
 
 mod plugin_fixture_util;
 
-use app_services::plugin_loader::load_plugins_from_dirs;
+use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 
 fn load_one(
     names: &[&str],
 ) -> (
     tempfile::TempDir,
-    app_services::plugin_loader::PluginExtractor,
+    analysis_plugins::plugin_loader::PluginExtractor,
 ) {
     let dir = plugin_fixture_util::stage_plugins(names);
     let plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);

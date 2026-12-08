@@ -1,7 +1,5 @@
-use app_services::{
-    analysis_service, artifact_service, case_service, correlation, timeline_service,
-    v2_governance_service,
-};
+use analysis_core::analysis_service;
+use app_services::{case_service, correlation, timeline_service, v2_governance_service};
 use domain::file_catalog::FileRowsRequest;
 use evidence_access::datasource_service;
 use evidence_access::file_service;
@@ -17,8 +15,16 @@ use std::sync::Arc;
 use std::time::Instant;
 use tempfile::TempDir;
 
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
+#[path = "support/catalog_reference.rs"]
+mod catalog_reference;
 #[path = "support/ntfs_catalog.rs"]
 mod ntfs_catalog;
+#[path = "support/sample_artifact_candidates.rs"]
+mod sample_artifacts;
+#[path = "support/sample_e01_revision.rs"]
+mod sample_e01_revision;
 #[path = "support/source_connection.rs"]
 mod source_connection;
 #[path = "support/source_generation.rs"]
@@ -96,6 +102,13 @@ fn liuyang_e01_mft_enumeration_surfaces_expected_path() {
             )?;
 
             let source = source_connection::open(conn, &active, &data_source_id);
+            let revision = sample_e01_revision::register(
+                conn,
+                &source,
+                &case_id,
+                &data_source_id,
+                &fixture_path,
+            );
             let conn = &source;
             let stats = ntfs_catalog::enumerate(
                 conn,
@@ -104,7 +117,6 @@ fn liuyang_e01_mft_enumeration_surfaces_expected_path() {
                 ntfs.offset,
                 0,
             )?;
-
             assert!(stats.file_count > 1000, "Should enumerate many Liu Yang files");
             assert!(stats.dir_count > 10, "Should enumerate Liu Yang directories");
 
@@ -119,7 +131,8 @@ fn liuyang_e01_mft_enumeration_surfaces_expected_path() {
                 "expected an enumerated path/name containing '{expected_fragment}'; set FORENSICS_LIUYANG_EXPECTED_PATH to the sample-specific value if needed"
             );
 
-            let tree = file_service::get_file_tree_real(conn)
+            let generation = catalog_reference::from_published(conn, &revision);
+            let tree = file_service::get_file_tree_real(conn, &generation)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(!tree.is_empty(), "MFT enumeration should build a browsable tree");
 
@@ -884,6 +897,13 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
             )?;
 
             let source = source_connection::open(conn, &active, &data_source_id);
+            let revision = sample_e01_revision::register(
+                conn,
+                &source,
+                &case_id,
+                &data_source_id,
+                &fixture_path,
+            );
             let conn = &source;
             let stats = ntfs_catalog::enumerate(
                 conn,
@@ -895,7 +915,8 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
             assert!(stats.file_count > 1000, "Should enumerate many Liu Yang files");
             assert!(stats.dir_count > 10, "Should enumerate many Liu Yang directories");
 
-            let visible_root = file_service::get_file_tree_real_with_visibility(conn, false)
+            let generation = catalog_reference::from_published(conn, &revision);
+            let visible_root = file_service::get_file_tree_real_with_visibility(conn, false, &generation)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?
                 .into_iter()
                 .find(|node| node.id == "mft:5")
@@ -906,6 +927,7 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
                 0,
                 500,
                 false,
+                &generation,
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(
@@ -916,7 +938,7 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
                 "show_hidden=false should hide System Volume Information from the tree"
             );
 
-            let all_root = file_service::get_file_tree_real_with_visibility(conn, true)
+            let all_root = file_service::get_file_tree_real_with_visibility(conn, true, &generation)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?
                 .into_iter()
                 .find(|node| node.id == "mft:5")
@@ -927,6 +949,7 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
                 0,
                 500,
                 true,
+                &generation,
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let repo = FileRepo::new(conn);
@@ -954,6 +977,7 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
                     show_hidden: false,
                     ..Default::default()
                 },
+                &generation,
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(
@@ -973,6 +997,7 @@ fn liuyang_e01_visibility_filters_surface_hidden_system_entries_only_when_reques
                     show_hidden: true,
                     ..Default::default()
                 },
+                &generation,
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(
@@ -1297,38 +1322,34 @@ fn liuyang_e01_artifact_extraction_and_correlation_rules() {
             let boxed: Box<dyn EvidenceReader> =
                 Box::new(E01Reader::open(&fixture_path).unwrap());
             let fs = fs_ntfs::NtfsReader::open(boxed, ntfs.offset).unwrap();
-            let registry = artifact_service::create_registry();
-
             let mut sink = artifacts_core::VecSink::new();
             let registry_paths = [
                 "Windows/System32/config/SYSTEM",
                 "Windows/System32/config/SOFTWARE",
             ];
             for path in &registry_paths {
-                let bytes = match read_fs_file_optional(&fs, path) {
-                    Ok(b) => b,
-                    Err(e) => { eprintln!("  skip {path}: {e}"); continue; }
-                };
-                let reader: Box<dyn std::io::Read> = Box::new(std::io::Cursor::new(bytes));
-                match artifact_service::run_extractors_on_file(
-                    &registry, &domain::FileEntryId("SYSTEM".into()), path, reader, &mut sink,
-                ) { Ok(_) => eprintln!("  extracted Registry from {path}"), Err(e) => eprintln!("  error: {e}") }
+                let bytes = read_fs_file(&fs, path);
+                let candidate = sample_artifacts::candidate(
+                    conn, &data_source_id, 0, path, "Registry", "registry.hive", &bytes,
+                )?;
+                sample_artifacts::append(
+                    analysis_service::extract_registry_candidate(&candidate, &bytes, None, None, None),
+                    &mut sink,
+                );
             }
 
             let evtx_path = "Windows/System32/winevt/Logs/System.evtx";
-            match read_fs_file_optional(&fs, evtx_path) {
-                Ok(bytes) => {
-                    let reader: Box<dyn std::io::Read> = Box::new(std::io::Cursor::new(bytes));
-                    artifact_service::run_extractors_on_file(
-                        &registry, &domain::FileEntryId("system_evtx".into()), evtx_path, reader, &mut sink,
-                    ).ok();
-                    eprintln!("  extracted EVTX from {evtx_path}");
-                }
-                Err(e) => eprintln!("  skip {evtx_path}: {e}")
-            }
+            let bytes = read_fs_file(&fs, evtx_path);
+            let candidate = sample_artifacts::candidate(
+                conn, &data_source_id, 0, evtx_path, "EventLogs", "evtx.structured", &bytes,
+            )?;
+            sample_artifacts::append(
+                analysis_service::extract_evtx_candidate(&candidate, &bytes).unwrap(),
+                &mut sink,
+            );
 
             if !sink.artifacts.is_empty() {
-                artifact_service::store_artifacts(conn, &sink.artifacts, &case_id.0, &data_source_id.0).unwrap();
+                ArtifactRepo::new(conn).insert_batch(&sink.artifacts, &case_id.0, &data_source_id.0).unwrap();
                 eprintln!("  stored {} artifacts (Registry + EVTX)", sink.artifacts.len());
             }
 
@@ -1464,7 +1485,6 @@ fn liuyang_e01_lnk_extraction_and_correlation() {
             let boxed: Box<dyn EvidenceReader> =
                 Box::new(E01Reader::open(&fixture_path).unwrap());
             let fs = fs_ntfs::NtfsReader::open(boxed, ntfs.offset).unwrap();
-            let registry = artifact_service::create_registry();
             let mut sink = artifacts_core::VecSink::new();
             let mut found = 0u32;
 
@@ -1483,13 +1503,15 @@ fn liuyang_e01_lnk_extraction_and_correlation() {
                     if child.is_dir && pending.len() < 500 {
                         pending.push(path);
                     } else if child.name.to_lowercase().ends_with(".lnk") && found < 20 {
-                        let buf = match read_fs_file_optional(&fs, &path) {
-                            Ok(b) => b,
-                            Err(_) => continue,
-                        };
-                        let reader: Box<dyn Read> = Box::new(std::io::Cursor::new(buf));
-                        let id = domain::FileEntryId(format!("lnk-{found}"));
-                        artifact_service::run_extractors_on_file(&registry, &id, &path, reader, &mut sink).ok();
+                        let buf = read_fs_file(&fs, &path);
+                        let candidate = sample_artifacts::candidate(
+                            conn, &data_source_id, 0, &path,
+                            "UserActivity", "windows.native.activity.lnk", &buf,
+                        )?;
+                        sample_artifacts::append(
+                            analysis_service::extract_windows_candidate(&candidate, &buf),
+                            &mut sink,
+                        );
                         found += 1;
                     }
                 }
@@ -1501,8 +1523,7 @@ fn liuyang_e01_lnk_extraction_and_correlation() {
             );
 
             // Step 4: Store artifacts
-            artifact_service::store_artifacts(
-                conn,
+            ArtifactRepo::new(conn).insert_batch(
                 &sink.artifacts,
                 &case_id.0,
                 &data_source_id.0,
@@ -1654,29 +1675,8 @@ fn liuyang_e01_browser_history_extraction() {
                     username
                 );
                 if let Ok(bytes) = read_fs_file_optional(&fs, &chrome_history_path) {
-                    let fe = domain::FileEntry {
-                        id: domain::FileEntryId(format!("chrome-history-{}", username)),
-                        parent_id: None,
-                        data_source_id: data_source_id.clone(),
-                        path: chrome_history_path.clone(),
-                        name: "History".to_string(),
-                        entry_type: domain::EntryType::File,
-                        size: Some(bytes.len() as u64),
-                        ext: None,
-                        deleted: false,
-                        hidden: false,
-                        system: false,
-                        encrypted: false,
-                        read_only: false,
-                        archive: false,
-                        unix_mode: None,
-                        created_at: None,
-                        modified_at: None,
-                        accessed_at: None,
-                        changed_at: None,
-                        hash_sha256: None,
-                    };
-                    match artifacts_windows::parse_chrome_history(&bytes, "Chrome", Some("Default"))
+                    let fe = sample_artifacts::entry(conn, &data_source_id, 0, &chrome_history_path)?;
+                    match artifacts_browser::parse_chrome_history(&bytes, "Chrome", Some("Default"))
                     {
                         Ok(visits) => {
                             eprintln!(
@@ -1699,29 +1699,8 @@ fn liuyang_e01_browser_history_extraction() {
                     username
                 );
                 if let Ok(bytes) = read_fs_file_optional(&fs, &edge_history_path) {
-                    let fe = domain::FileEntry {
-                        id: domain::FileEntryId(format!("edge-history-{}", username)),
-                        parent_id: None,
-                        data_source_id: data_source_id.clone(),
-                        path: edge_history_path.clone(),
-                        name: "History".to_string(),
-                        entry_type: domain::EntryType::File,
-                        size: Some(bytes.len() as u64),
-                        ext: None,
-                        deleted: false,
-                        hidden: false,
-                        system: false,
-                        encrypted: false,
-                        read_only: false,
-                        archive: false,
-                        unix_mode: None,
-                        created_at: None,
-                        modified_at: None,
-                        accessed_at: None,
-                        changed_at: None,
-                        hash_sha256: None,
-                    };
-                    match artifacts_windows::parse_chrome_history(&bytes, "Edge", Some("Default")) {
+                    let fe = sample_artifacts::entry(conn, &data_source_id, 0, &edge_history_path)?;
+                    match artifacts_browser::parse_chrome_history(&bytes, "Edge", Some("Default")) {
                         Ok(visits) => {
                             eprintln!(
                                 "  Edge: {} visits from {}",
@@ -1749,32 +1728,8 @@ fn liuyang_e01_browser_history_extraction() {
                             firefox_profiles_path, profile_dir.name
                         );
                         if let Ok(bytes) = read_fs_file_optional(&fs, &places_path) {
-                            let fe = domain::FileEntry {
-                                id: domain::FileEntryId(format!(
-                                    "firefox-places-{}-{}",
-                                    username, profile_dir.name
-                                )),
-                                parent_id: None,
-                                data_source_id: data_source_id.clone(),
-                                path: places_path.clone(),
-                                name: "places.sqlite".to_string(),
-                                entry_type: domain::EntryType::File,
-                                size: Some(bytes.len() as u64),
-                                ext: None,
-                                deleted: false,
-                                hidden: false,
-                                system: false,
-                                encrypted: false,
-                                read_only: false,
-                                archive: false,
-                                unix_mode: None,
-                                created_at: None,
-                                modified_at: None,
-                                accessed_at: None,
-                                changed_at: None,
-                                hash_sha256: None,
-                            };
-                            match artifacts_windows::parse_firefox_history(&bytes) {
+                            let fe = sample_artifacts::entry(conn, &data_source_id, 0, &places_path)?;
+                            match artifacts_browser::parse_firefox_history(&bytes) {
                                 Ok(visits) => {
                                     eprintln!(
                                         "  Firefox: {} visits from {}",
@@ -1805,8 +1760,7 @@ fn liuyang_e01_browser_history_extraction() {
             );
 
             // Step 4: Store artifacts
-            artifact_service::store_artifacts(
-                conn,
+            ArtifactRepo::new(conn).insert_batch(
                 &all_artifacts,
                 &case_id.0,
                 &data_source_id.0,
@@ -1963,31 +1917,20 @@ fn liuyang_e01_prefetch_extraction() {
             );
 
             // Step 3: Read and parse .pf files with PrefetchExtractor
-            let registry = artifact_service::create_registry();
             let mut sink = artifacts_core::VecSink::new();
 
             for node in &pf_nodes {
                 let pf_path = &node.path;
                 eprintln!("  opening Prefetch file via NTFS path: {pf_path}");
-                match fs.open_file(pf_path) {
-                    Ok(mut file_reader) => {
-                        let mut buf = Vec::new();
-                        if file_reader.read_to_end(&mut buf).is_ok() {
-                            let reader: Box<dyn Read> = Box::new(std::io::Cursor::new(buf));
-                            match artifact_service::run_extractors_on_file(
-                                &registry,
-                                &domain::FileEntryId(format!("prefetch:{}", node.name)),
-                                pf_path,
-                                reader,
-                                &mut sink,
-                            ) {
-                                Ok(_) => eprintln!("  extracted Prefetch: {}", pf_path),
-                                Err(e) => eprintln!("  extraction error {}: {e}", pf_path),
-                            }
-                        }
-                    }
-                    Err(e) => eprintln!("  skip Prefetch {}: {e}", pf_path),
-                }
+                let buf = read_fs_file(&fs, pf_path);
+                let candidate = sample_artifacts::candidate(
+                    conn, &data_source_id, 0, pf_path,
+                    "ProgramExecution", "windows.native.execution.prefetch", &buf,
+                )?;
+                sample_artifacts::append(
+                    analysis_service::extract_windows_candidate(&candidate, &buf),
+                    &mut sink,
+                );
             }
 
             eprintln!(
@@ -2001,8 +1944,7 @@ fn liuyang_e01_prefetch_extraction() {
             );
 
             // Step 4: Store artifacts
-            artifact_service::store_artifacts(
-                conn,
+            ArtifactRepo::new(conn).insert_batch(
                 &sink.artifacts,
                 &case_id.0,
                 &data_source_id.0,
@@ -2166,38 +2108,18 @@ fn liuyang_e01_recycle_bin_extraction() {
             println!("Found {} Recycle Bin $I files via NtfsReader directory scan", recycle_bin_paths.len());
 
             // Step 3: Read each $I file and extract with RecycleBinExtractor
-            let registry = artifact_service::create_registry();
             let mut sink = artifacts_core::VecSink::new();
-            let repo = FileRepo::new(conn);
-
             for path in &recycle_bin_paths {
                 eprintln!("  opening Recycle Bin $I file: {path}");
-                let file_entry = repo
-                    .find_by_partition_and_path(&data_source_id, 0, path)?;
-                match file_entry {
-                    Some(entry) => {
-                        match fs.open_file(path) {
-                            Ok(mut file_reader) => {
-                                let mut buf = Vec::new();
-                                if file_reader.read_to_end(&mut buf).is_ok() {
-                                    let reader: Box<dyn Read> = Box::new(std::io::Cursor::new(buf));
-                                    match artifact_service::run_extractors_on_file(
-                                        &registry,
-                                        &entry.id,
-                                        &entry.path,
-                                        reader,
-                                        &mut sink,
-                                    ) {
-                                        Ok(_) => eprintln!("  extracted RecycleBin: {path}"),
-                                        Err(e) => eprintln!("  extraction error {path}: {e}"),
-                                    }
-                                }
-                            }
-                            Err(e) => eprintln!("  skip RecycleBin {path}: {e}"),
-                        }
-                    }
-                    None => eprintln!("  skip RecycleBin {path}: no matching file entry in DB"),
-                }
+                let buf = read_fs_file(&fs, path);
+                let candidate = sample_artifacts::candidate(
+                    conn, &data_source_id, 0, path,
+                    "RecycleBin", "windows.native.recycle_bin", &buf,
+                )?;
+                sample_artifacts::append(
+                    analysis_service::extract_windows_candidate(&candidate, &buf),
+                    &mut sink,
+                );
             }
 
             eprintln!(
@@ -2213,8 +2135,7 @@ fn liuyang_e01_recycle_bin_extraction() {
             );
 
             // Step 4: Store artifacts
-            artifact_service::store_artifacts(
-                conn,
+            ArtifactRepo::new(conn).insert_batch(
                 &sink.artifacts,
                 &case_id.0,
                 &data_source_id.0,
@@ -2302,7 +2223,14 @@ fn liuyang_e01_email_extraction_regression() {
     active
         .with_conn(|conn| {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            DataSourceRepo::new(conn).insert(
+            let mut storage =
+                persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
+                    &data_source_id.0,
+                    Some("windows"),
+                    None,
+                );
+            storage.import_state = "ready".to_owned();
+            DataSourceRepo::new(conn).insert_with_storage(
                 &case_id,
                 &domain::DataSource {
                     id: data_source_id.clone(),
@@ -2312,9 +2240,48 @@ fn liuyang_e01_email_extraction_regression() {
                     imported_at: chrono::Utc::now(),
                     provenance: domain::DataSourceProvenance::unknown(),
                 },
+                &storage,
             )?;
 
+            let content = evidence_access::source_runtime::content::capture(
+                &fixture_path,
+                &domain::DataSourceKind::E01,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            let revision =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+                    .bind(
+                        &case_id.0,
+                        &data_source_id.0,
+                        &domain::structure::SourceRevisionContent::observed(
+                            domain::structure::AcquisitionId::new("liuyang-email-fixture").unwrap(),
+                            content.logical_size,
+                            Some(content.metadata_identity()),
+                        ),
+                        true,
+                    )
+                    .unwrap();
+            let case_connection = conn;
             let source = source_connection::open(conn, &active, &data_source_id);
+            evidence_access::source_runtime::content::persist_registered_content(
+                &source,
+                &revision,
+                &content,
+            )
+            .unwrap();
+            let partition_storage = source_kernel::source_db::open_fjall_source_for_build(
+                &source,
+                &data_source_id,
+            )
+            .unwrap();
+            evidence_access::partition_storage_service::replace_from_probe(
+                &partition_storage,
+                &data_source_id,
+                &probe.partitions,
+                probe.gpt_disk_guid.as_deref(),
+            )
+            .unwrap();
             let conn = &source;
             let stats = ntfs_catalog::enumerate(
                 conn,
@@ -2323,6 +2290,7 @@ fn liuyang_e01_email_extraction_regression() {
                 ntfs.offset,
                 0,
             )?;
+            source_generation::seal(conn, &data_source_id);
             eprintln!(
                 "[BENCH-OUTPUT] scenario=email_mft_import dataset_level=large p95_ms={} file_count={}",
                 start.elapsed().as_millis(),
@@ -2340,53 +2308,28 @@ fn liuyang_e01_email_extraction_regression() {
                 );
             }
 
-            // Build a file-id -> path map so the reader closure does not need to
-            // borrow the connection while run_analysis_extraction is using it.
-            let entries = FileRepo::new(conn).find_by_data_source(&data_source_id)?;
-            let entry_map: std::collections::HashMap<String, String> = entries
-                .into_iter()
-                .map(|entry| (entry.id.0, entry.path))
-                .collect();
-            let entry_map = Arc::new(entry_map);
-
-            let fixture_for_reader = fixture_path.clone();
-            let offset = ntfs.offset;
-            let run = analysis_service::run_analysis_extraction_with_reader_limits(
-                conn,
-                &case_id.0,
-                domain::DataSourcePlatform::Windows,
-                &["Email"],
-                |file_id, read_limit| -> Result<Box<dyn Read>, std::io::Error> {
-                    let path = entry_map
-                        .get(&file_id.0)
-                        .cloned()
-                        .ok_or_else(|| {
-                            std::io::Error::new(
-                                std::io::ErrorKind::NotFound,
-                                format!("missing file entry for {}", file_id.0),
-                            )
-                        })?;
-                    let boxed: Box<dyn EvidenceReader> =
-                        Box::new(E01Reader::open(&fixture_for_reader)?);
-                    let fs = fs_ntfs::NtfsReader::open(boxed, offset)?;
-                    // Catalog paths carry the display-only partition marker.
-                    // Mirror the production image reader's path candidates:
-                    // try the raw filesystem path, then the inode-local id.
-                    let raw_path = path
-                        .strip_prefix("[P0]/")
-                        .or_else(|| path.strip_prefix("[P0]\\"))
-                        .unwrap_or(&path);
-                    let reader = fs
-                        .open_file(raw_path)
-                        .or_else(|_| fs.open_file(&file_id.0))?;
-                    let mut bytes = Vec::new();
-                    reader
-                        .take(read_limit as u64)
-                        .read_to_end(&mut bytes)?;
-                    Ok(Box::new(std::io::Cursor::new(bytes)))
-                },
+            let prepared = bound_analysis::PreparedAnalysis::new(
+                case_connection,
+                &active.case_root,
+                &case_id,
+                &data_source_id,
             )
-            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            .unwrap();
+            let baseline = prepared.baseline().unwrap();
+            let run = analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
+                    categories: &["Email"],
+                    runtime: &analysis_service::AnalysisSourceReadRuntime::default(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    run_id: "liuyang-email-analysis",
+                    browser_password: None,
+                },
+                |_| {},
+            )
+            .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?
+            .dto;
 
             eprintln!(
                 "email extraction: status={:?} scanned={} artifacts={} timeline_events={} warnings={}",
@@ -2487,7 +2430,7 @@ fn field_value(field: Option<&artifacts_windows::ParsedRegistryField>) -> Option
 
 /// Convert Chrome/Edge `BrowserVisit` results into `domain::Artifact` entries.
 fn chromium_visits_to_artifacts(
-    visits: &[artifacts_windows::BrowserVisit],
+    visits: &[artifacts_browser::BrowserVisit],
     entry: &domain::FileEntry,
     data_source_id: &domain::DataSourceId,
 ) -> Vec<domain::Artifact> {
@@ -2558,7 +2501,7 @@ fn chromium_visits_to_artifacts(
 
 /// Convert Firefox `BrowserVisit` results into `domain::Artifact` entries.
 fn firefox_visits_to_artifacts(
-    visits: &[artifacts_windows::BrowserVisit],
+    visits: &[artifacts_browser::BrowserVisit],
     entry: &domain::FileEntry,
     data_source_id: &domain::DataSourceId,
 ) -> Vec<domain::Artifact> {

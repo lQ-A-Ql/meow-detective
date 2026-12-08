@@ -92,6 +92,7 @@ fn linux_candidates_cross_activity_windows_empty_pages_and_exact_full_final_page
             max_workers: None,
             projection_policy: Default::default(),
         },
+        Default::default(),
         None,
     )
     .unwrap();

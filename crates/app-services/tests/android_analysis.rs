@@ -1,8 +1,8 @@
 use std::fs;
 
-use app_services::analysis_service::{
-    get_source_android_device_info, get_source_android_package_summary,
-    run_source_android_analysis, AnalysisSourceReadRuntime,
+use analysis_core::analysis_service::{
+    get_source_android_device_info, get_source_android_package_summary, run_bound_android_analysis,
+    AnalysisSourceReadRuntime,
 };
 use domain::{
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType,
@@ -15,6 +15,8 @@ use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
 
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
 #[path = "support/android_fjall_regression.rs"]
 mod fjall_regression;
 
@@ -35,12 +37,17 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
     );
     let runtime = AnalysisSourceReadRuntime::default();
     let before = source_manifest(case_root.path(), &source.id);
-    let run = run_source_android_analysis(
+    let prepared = bound_analysis::PreparedAnalysis::new(
         &case_connection,
         case_root.path(),
         &case_id,
         &source.id,
+    )
+    .unwrap();
+    let run = run_bound_android_analysis(
+        &prepared.input().unwrap(),
         &runtime,
+        &std::sync::atomic::AtomicBool::new(false),
     )
     .expect("run Android analysis");
     assert_eq!(run.device_fact_count, 7, "{:?}", run.warnings);
@@ -80,12 +87,10 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         .iter()
         .any(|package| package.package_name == "org.example.listonly"));
 
-    run_source_android_analysis(
-        &case_connection,
-        case_root.path(),
-        &case_id,
-        &source.id,
+    run_bound_android_analysis(
+        &prepared.input().unwrap(),
         &runtime,
+        &std::sync::atomic::AtomicBool::new(false),
     )
     .expect("rerun Android analysis");
     let fjall = source_kernel::source_db::open_registered_fjall_source_read_only(
@@ -154,14 +159,10 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
         .join("source.fjall");
     fs::remove_file(generation.join(persistence_source::fjall::SOURCE_GENERATION_MANIFEST_FILE))
         .unwrap();
-    let error = run_source_android_analysis(
-        &connection,
-        case_root.path(),
-        &case_id,
-        &source.id,
-        &AnalysisSourceReadRuntime::default(),
-    )
-    .expect_err("missing publication must fail");
+    let error =
+        bound_analysis::PreparedAnalysis::new(&connection, case_root.path(), &case_id, &source.id)
+            .err()
+            .expect("missing publication must fail");
     assert!(error.to_string().contains("manifest"));
     let source_connection = source_kernel::source_db::open_registered_source_db_read_only(
         &connection,

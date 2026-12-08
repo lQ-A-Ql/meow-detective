@@ -79,7 +79,7 @@ pub(super) struct CephFsLineageEvidence<'a> {
     pub namespace_input_sha256: &'a str,
     pub namespace_projection_sha256: &'a str,
     pub namespace_assembly_sha256: &'a str,
-    pub source_capability: super::CephFsSourceCapability,
+    pub source_capability: domain::cephfs::CephFsSourceCapability,
     pub journal_boundary_sha256: Option<&'a str>,
     pub expected_replica_count: usize,
 }

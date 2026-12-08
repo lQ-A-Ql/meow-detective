@@ -39,7 +39,7 @@ impl ArtifactExtractor for RecycleBinExtractor {
 
     fn run(
         &self,
-        ctx: ArtifactContext,
+        ctx: ArtifactContext<'_>,
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {
         let mut bytes = Vec::new();

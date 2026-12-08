@@ -183,6 +183,7 @@ impl SourceDatabase {
     }
 
     pub fn read_snapshot(&self) -> SourceReadSnapshot {
+        let immutable_epoch = self.immutable_epoch();
         SourceReadSnapshot {
             snapshot: read_view::ReadView::Snapshot(self.inner.engine.read_tx()),
             keyspaces: Arc::clone(&self.inner.keyspaces),
@@ -191,6 +192,7 @@ impl SourceDatabase {
                 .catalog
                 .as_ref()
                 .map(|base| Box::new(base.database().read_snapshot())),
+            immutable_epoch,
             _owner: self.clone(),
         }
     }
@@ -297,10 +299,31 @@ pub struct SourceReadSnapshot {
     pub(crate) snapshot: read_view::ReadView,
     pub(crate) keyspaces: Arc<HashMap<KeyspaceName, Keyspace>>,
     pub(crate) catalog: Option<Box<SourceReadSnapshot>>,
+    immutable_epoch: u64,
     _owner: SourceDatabase,
 }
 
 impl SourceReadSnapshot {
+    pub(crate) fn require_database(&self, database: &SourceDatabase) -> Result<()> {
+        if !Arc::ptr_eq(&self._owner.inner, &database.inner) {
+            return Err(FjallStorageError::InvalidEnvelope(
+                "read snapshot belongs to another source database".into(),
+            ));
+        }
+        if self.immutable_epoch != database.immutable_epoch() {
+            return Err(FjallStorageError::InvalidEnvelope(
+                "read snapshot catalog changed after capture".into(),
+            ));
+        }
+        match (&self.catalog, &database.inner.catalog) {
+            (Some(snapshot), Some(base)) => snapshot.require_database(base.database()),
+            (None, None) => Ok(()),
+            _ => Err(FjallStorageError::InvalidEnvelope(
+                "read snapshot catalog belongs to another source database".into(),
+            )),
+        }
+    }
+
     pub fn get(&self, keyspace: KeyspaceName, key: &[u8]) -> Result<Option<Vec<u8>>> {
         if immutable_keyspace(keyspace) {
             if let Some(catalog) = &self.catalog {

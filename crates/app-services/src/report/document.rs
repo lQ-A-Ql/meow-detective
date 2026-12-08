@@ -83,6 +83,7 @@ fn read_source(
     }
     if let Some((_, lineage)) = &mut lineage {
         lineage.begin_source(
+            context.connection,
             scope.clone(),
             source_kernel::source_runtime::object_version::for_revision(
                 context.connection,

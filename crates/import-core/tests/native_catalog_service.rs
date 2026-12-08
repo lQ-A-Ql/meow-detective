@@ -878,6 +878,7 @@ fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             projection_policy: Default::default(),
             max_workers: Some(1),
+            read_runtime: Default::default(),
             run_id: "published-catalog-postprocessing",
             progress: None,
         })

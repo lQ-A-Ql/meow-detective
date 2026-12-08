@@ -78,10 +78,13 @@ pub fn registry(mode: ImportAnalysisMode, max_workers: Option<usize>) -> Executa
     register_selected_native_processing(
         &mut registry,
         vec![],
-        mode,
-        max_workers,
-        Default::default(),
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+            analysis_mode: mode,
+            max_workers,
+            projection_policy: Default::default(),
+        },
         NativeProcessingSelection::All,
+        Default::default(),
         None,
     )
     .unwrap();

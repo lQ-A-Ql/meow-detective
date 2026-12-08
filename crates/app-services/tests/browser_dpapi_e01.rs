@@ -1,6 +1,6 @@
+use artifacts_browser::BrowserDecryptionStatus;
 use artifacts_windows::browser::{
     parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
-    BrowserDecryptionStatus,
 };
 use artifacts_windows::dpapi::{
     decrypt_master_key_file, derive_user_prekeys, derive_user_prekeys_from_password_sha1,

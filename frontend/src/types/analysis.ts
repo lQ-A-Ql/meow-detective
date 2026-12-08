@@ -1,5 +1,7 @@
 import type * as Common from '@/gen/proto/meow/analysis/v1/common_pb';
 import type * as System from '@/gen/proto/meow/analysis/v1/system_pb';
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import type { PluginRunRequestSchema } from '@/gen/proto/meow/analysis/v1/plugin_pb';
 import type { Projected, ParseStatusName } from '@/lib/api/analysis-projection';
 import type {
   AnalysisExtractionProgress as ProtoExtractionProgress,
@@ -16,10 +18,7 @@ export type EvidenceClassificationSummary = Projected<System.EvidenceClassificat
 export type EvidenceClassificationTotals = Projected<System.EvidenceClassificationTotals>;
 export type EvidenceCategory = Projected<System.EvidenceCategory>;
 export type EvidenceSource = Projected<System.EvidenceSource>;
-export type PluginExtractionRequest = Omit<Common.SourceRequest, '$typeName' | '$unknown'>;
-export type AnalysisExtractionRun = Projected<Common.ExtractionRun>;
-export type AnalysisDiagnosticCounts = Projected<Common.DiagnosticCounts>;
-export type AnalysisExtractionSectionRun = Projected<Common.ExtractionSectionRun>;
+export type PluginExtractionRequest = MessageInitShape<typeof PluginRunRequestSchema>;
 export type AnalysisExtractionPageRequest = Omit<
   Common.SourcePageRequest,
   '$typeName' | '$unknown' | 'offset' | 'limit'

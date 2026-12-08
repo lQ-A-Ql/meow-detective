@@ -1,8 +1,6 @@
 //! Opt-in service/Docker acceptance and Release timing against real Linux E01 evidence.
-use app_services::{
-    analysis_service::{self, AnalysisExtractionProgressContext, AnalysisSourceReadRuntime},
-    structure_run_capabilities::StructureRunCapabilityPort,
-};
+use analysis_core::analysis_service::{self, AnalysisSourceReadRuntime};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{CaseId, DataSourceId};
 use evidence_access::file_service;
 use import_core::import_analysis::ImportAnalysisMode;
@@ -19,6 +17,10 @@ use std::{
 
 #[path = "support/linux_service_docker_acceptance.rs"]
 mod acceptance;
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
+#[path = "support/confirmed_analysis.rs"]
+mod confirmed_analysis;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
@@ -120,13 +122,23 @@ fn linux_e01_service_docker_acceptance_and_performance() {
             source.execute_batch("DELETE FROM artifacts; DELETE FROM timeline_events; DELETE FROM source_meta WHERE key LIKE 'analysis_candidate_scan:%';")?;
             let started = Instant::now();
             let runtime = AnalysisSourceReadRuntime::default();
-            let context = AnalysisExtractionProgressContext::new(&runtime, "linux-service-acceptance");
             let counters = acceptance::process_counters();
-            let run = analysis_service::run_source_analysis_extraction_with_progress(
+            let prepared = bound_analysis::PreparedAnalysis::new(
                 connection, &active.case_root, &active.meta.id, &source_id,
-                &["LinuxSystemConfig"], context,
+            ).unwrap();
+            let baseline = prepared.baseline().unwrap();
+            let run = analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
+                    categories: &["LinuxSystemConfig"],
+                    runtime: &runtime,
+                    cancel: cancel.clone(),
+                    run_id: "linux-service-acceptance",
+                    browser_password: None,
+                },
                 |progress| sink.analysis(&progress),
-            ).map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            ).map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?.dto;
             let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
             let read_transfer_bytes = acceptance::process_counters().0.saturating_sub(counters.0);
             let digest = acceptance::artifact_digest(&source);
@@ -146,11 +158,30 @@ fn linux_e01_service_docker_acceptance_and_performance() {
             trials.push(record);
         }
         let verified = verify_views(connection, &source, &active.case_root, &active.meta.id, &source_id);
+        confirmed_analysis::artifacts(
+            connection, &active.case_root, &active.meta.id, &source_id, &cancel,
+        );
+        let confirmed_digest = acceptance::artifact_digest(&source);
         let replay_started = Instant::now();
-        let replay = analysis_service::run_source_analysis_extraction(connection, &active.case_root, &active.meta.id, &source_id, &["LinuxSystemConfig"])
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+        let prepared = bound_analysis::PreparedAnalysis::new(
+            connection, &active.case_root, &active.meta.id, &source_id,
+        ).unwrap();
+        let baseline = prepared.baseline().unwrap();
+        assert!(baseline.reference().is_some());
+        let replay = analysis_service::run_bound_analysis(
+            &prepared.input().unwrap(),
+            analysis_service::AnalysisRequest {
+                baseline: &baseline,
+                categories: &["LinuxSystemConfig"],
+                runtime: &AnalysisSourceReadRuntime::default(),
+                cancel: cancel.clone(),
+                run_id: "linux-service-replay",
+                browser_password: None,
+            },
+            |_| {},
+        ).map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?.dto;
         let replay_ms = replay_started.elapsed().as_secs_f64()*1000.0;
-        assert_eq!(acceptance::artifact_digest(&source), expected_digest.unwrap());
+        assert_eq!(acceptance::artifact_digest(&source), confirmed_digest);
         assert!(replay.checkpoint_hit_count > 0);
         assert!(source_kernel::runtime_resources::peak_rss_mb() < 2048);
         let summary = json!({

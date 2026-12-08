@@ -1,4 +1,4 @@
-use app_services::analysis_service::{
+use analysis_core::analysis_service::{
     discover_evidence_candidates, evidence_candidates_for_categories,
 };
 

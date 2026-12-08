@@ -42,7 +42,7 @@ pub struct AppState {
     pub app_settings_path: PathBuf,
     /// Source-scoped evidence runtimes and opaque preview sessions.
     pub preview_runtime: Arc<PreviewRuntimeRegistry>,
-    pub registry_browser: Arc<app_services::registry_browser_service::RegistryBrowserRegistry>,
+    pub registry_browser: Arc<analysis_core::registry_browser_service::RegistryBrowserRegistry>,
     /// Session-scoped structure run queries and opaque pagination cursors.
     pub structure_run_queries: Arc<StructureRunQueryService>,
     pub structure_run_controls: Arc<StructureRunControlService>,
@@ -92,7 +92,7 @@ impl Default for AppState {
             app_settings_path,
             preview_runtime,
             registry_browser: Arc::new(
-                app_services::registry_browser_service::RegistryBrowserRegistry::default(),
+                analysis_core::registry_browser_service::RegistryBrowserRegistry::default(),
             ),
             structure_run_queries: Arc::new(StructureRunQueryService::new()),
             structure_run_controls: Arc::new(StructureRunControlService::new(

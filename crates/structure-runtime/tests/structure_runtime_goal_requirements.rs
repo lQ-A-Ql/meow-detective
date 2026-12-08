@@ -55,6 +55,7 @@ fn registry(request: &StructureRequest, register_processing: bool) -> Executable
                 max_workers: Some(1),
                 projection_policy: Default::default(),
             },
+            Default::default(),
             None,
         )
         .unwrap();
@@ -476,6 +477,7 @@ fn a_requested_layer_profile_reuses_real_seed_and_kubernetes_parser_output() {
             max_workers: Some(1),
             projection_policy: Default::default(),
         },
+        Default::default(),
         None,
     )
     .unwrap();
@@ -538,6 +540,7 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
             max_workers: Some(1),
             projection_policy: Default::default(),
         },
+        Default::default(),
         None,
     )
     .unwrap();
@@ -893,6 +896,7 @@ fn explicit_analysis_cancellation_keeps_the_other_consumer_and_guards_late_publi
             max_workers: Some(1),
             projection_policy: Default::default(),
         },
+        Default::default(),
         None,
     )
     .unwrap();
@@ -1177,6 +1181,7 @@ fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default
             max_workers: Some(1),
             projection_policy: Default::default(),
         },
+        Default::default(),
         None,
     )
     .unwrap();

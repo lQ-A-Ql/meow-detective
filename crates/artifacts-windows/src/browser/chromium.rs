@@ -1,6 +1,5 @@
 use crate::dpapi::ChromiumDecryptor;
-pub use artifacts_browser::chromium::*;
-use artifacts_browser::BrowserSecretDecryptor;
+use artifacts_browser::{BrowserCookie, BrowserPassword, BrowserSecretDecryptor};
 
 pub fn parse_chrome_cookies_with_decryptor(
     bytes: &[u8],
@@ -29,7 +28,3 @@ pub fn parse_chrome_passwords_with_decryptor(
         decryptor.map(|value| value as &dyn BrowserSecretDecryptor),
     )
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/chromium.rs"]
-mod tests;

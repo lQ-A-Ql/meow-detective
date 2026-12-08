@@ -34,7 +34,7 @@ impl ArtifactExtractor for ThumbcacheExtractor {
 
     fn run(
         &self,
-        mut ctx: ArtifactContext,
+        mut ctx: ArtifactContext<'_>,
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {
         let mut bytes = Vec::new();

@@ -63,77 +63,6 @@ pub struct FieldProvenance {
     #[prost(string, tag = "5")]
     pub parser: ::prost::alloc::string::String,
 }
-#[allow(clippy::derive_partial_eq_without_eq)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct DiagnosticCounts {
-    #[prost(uint64, tag = "1")]
-    pub capability_limits: u64,
-    #[prost(uint64, tag = "2")]
-    pub corrupt_inputs: u64,
-    #[prost(uint64, tag = "3")]
-    pub read_failures: u64,
-    #[prost(uint64, tag = "4")]
-    pub recovered_inputs: u64,
-    #[prost(uint64, tag = "5")]
-    pub empty_inputs: u64,
-}
-#[allow(clippy::derive_partial_eq_without_eq)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ExtractionSectionRun {
-    #[prost(string, tag = "1")]
-    pub key: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub label: ::prost::alloc::string::String,
-    #[prost(enumeration = "ParseStatus", tag = "3")]
-    pub status: i32,
-    #[prost(uint64, tag = "4")]
-    pub scanned_count: u64,
-    #[prost(uint64, tag = "5")]
-    pub artifact_count: u64,
-    #[prost(uint64, tag = "6")]
-    pub timeline_event_count: u64,
-    #[prost(string, repeated, tag = "7")]
-    pub warnings: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
-#[allow(clippy::derive_partial_eq_without_eq)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ExtractionRun {
-    #[prost(enumeration = "ParseStatus", tag = "1")]
-    pub status: i32,
-    #[prost(uint64, tag = "2")]
-    pub scanned_count: u64,
-    #[prost(uint64, tag = "3")]
-    pub checkpoint_hit_count: u64,
-    #[prost(uint64, tag = "4")]
-    pub artifact_count: u64,
-    #[prost(uint64, tag = "5")]
-    pub timeline_event_count: u64,
-    #[prost(message, repeated, tag = "6")]
-    pub sections: ::prost::alloc::vec::Vec<ExtractionSectionRun>,
-    #[prost(message, optional, tag = "7")]
-    pub generated_at: ::core::option::Option<EvidenceTime>,
-    #[prost(string, repeated, tag = "8")]
-    pub warnings: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "9")]
-    pub diagnostic_counts: ::core::option::Option<DiagnosticCounts>,
-}
-#[allow(clippy::derive_partial_eq_without_eq)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ExtractionRunResponse {
-    #[prost(oneof = "extraction_run_response::Result", tags = "1, 2")]
-    pub result: ::core::option::Option<extraction_run_response::Result>,
-}
-/// Nested message and enum types in `ExtractionRunResponse`.
-pub mod extraction_run_response {
-    #[allow(clippy::derive_partial_eq_without_eq)]
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Result {
-        #[prost(message, tag = "1")]
-        Value(super::ExtractionRun),
-        #[prost(message, tag = "2")]
-        Error(super::super::super::common::v1::RpcError),
-    }
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum ParseStatus {
@@ -2419,6 +2348,14 @@ pub mod linux_artifact_summary_response {
         #[prost(message, tag = "2")]
         Error(super::super::super::common::v1::RpcError),
     }
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PluginRunRequest {
+    #[prost(message, optional, tag = "1")]
+    pub capture: ::core::option::Option<super::super::common::v1::SourceCaptureRef>,
+    #[prost(string, tag = "2")]
+    pub client_request_key: ::prost::alloc::string::String,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

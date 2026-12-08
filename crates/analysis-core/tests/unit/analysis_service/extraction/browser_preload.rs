@@ -174,9 +174,9 @@ fn temporarily_unreadable_key_input_blocks_only_secret_stores() {
 #[test]
 #[ignore = "requires FORENSICS_LIUYANG_E01_FIXTURE Liu Yang real sample"]
 fn liuyang_preload_builds_app_bound_decryptor_via_service_path() {
+    use artifacts_browser::BrowserDecryptionStatus;
     use artifacts_windows::browser::{
         parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
-        BrowserDecryptionStatus,
     };
     use evidence_core::FileSystemReader as _;
 

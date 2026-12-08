@@ -7,8 +7,6 @@ import { attributeFields } from './attributes-codec';
 type ParseMessage =
   | 'SystemInfo'
   | 'Provenance'
-  | 'ExtractionSectionRun'
-  | 'ExtractionRun'
   | 'AndroidDeviceInfo'
   | 'AndroidPackageSummary'
   | 'EvidenceSource'
@@ -29,7 +27,6 @@ export type ParseStatusName =
 const REQUIRED_MESSAGE_FIELDS = [
   'provenance',
   'totals',
-  'diagnosticCounts',
   'runtimeResults',
   'supportMatrix',
   'attrs',

@@ -47,10 +47,13 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
     register_selected_native_processing(
         &mut registry,
         vec![],
-        ImportAnalysisMode::MetadataOnly,
-        None,
-        Default::default(),
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: None,
+            projection_policy: Default::default(),
+        },
         NativeProcessingSelection::Artifacts,
+        Default::default(),
         None,
     )
     .unwrap();

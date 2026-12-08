@@ -118,9 +118,11 @@ impl Fixture {
             "case",
             DataSourcePlatform::Windows,
             &["Registry"],
+            None,
             &AtomicBool::new(false),
             None,
             None,
+            &analysis_plugins::plugin_loader::load_all_report,
             &mut |_| {},
             |candidate, _| {
                 reads.push(candidate.path.clone());
@@ -394,9 +396,11 @@ fn second_system_read_failure_does_not_complete_sam_checkpoint() {
         "case",
         DataSourcePlatform::Windows,
         &["Registry"],
+        None,
         &AtomicBool::new(false),
         None,
         None,
+        &analysis_plugins::plugin_loader::load_all_report,
         &mut |_| {},
         |candidate, _| {
             if candidate.path == system_path {

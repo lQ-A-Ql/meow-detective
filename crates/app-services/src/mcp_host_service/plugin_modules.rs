@@ -33,7 +33,7 @@ fn load_modules(
     arguments: &Value,
 ) -> Result<Vec<domain::analysis_query::PluginModuleDto>, McpHostServiceError> {
     let id = DataSourceId(required_string(arguments, "dataSourceId")?.into());
-    crate::analysis_service::get_source_plugin_modules(
+    analysis_core::analysis_service::get_source_plugin_modules(
         context.connection,
         context.case_root,
         &context.case_meta.id,

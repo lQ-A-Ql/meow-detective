@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
 use app_services::{
-    analysis_service::run_source_analysis_extraction,
     case_service,
     ceph_reconstruction::{
         materialize_cephfs_source, CephFsDescriptor, CephFsDescriptorState,
@@ -496,7 +497,7 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
     assert_eq!(storage.profile.as_deref(), Some("ceph_fs"));
     assert_eq!(
         result.capability,
-        app_services::ceph_reconstruction::CephFsSourceCapability::BoundedPreview
+        domain::cephfs::CephFsSourceCapability::BoundedPreview
     );
 
     let source_path =
@@ -520,8 +521,7 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
         .expect("source capability exists");
     assert_eq!(
         capability.capability,
-        persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapability::
-            BoundedPreview
+        domain::cephfs::CephFsSourceCapability::BoundedPreview
     );
     assert!(
         source_kernel::source_db::source_db_path(fixture.root.path(), &result.data_source.id)
@@ -622,14 +622,17 @@ fn complete_cephfs_source_publishes_tree_and_bounded_preview() {
     );
     assert!(extraction.size_verified);
 
-    let analysis_error = run_source_analysis_extraction(
+    let prepared = bound_analysis::PreparedAnalysis::new(
         &fixture.case_conn,
         fixture.root.path(),
         &fixture.case_id,
         &result.data_source.id,
-        &[],
     )
-    .expect_err("CephFS must not enter host artifact extraction");
+    .unwrap();
+    let analysis_error = prepared
+        .input()
+        .err()
+        .expect("CephFS must not enter host artifact extraction");
     assert!(analysis_error
         .to_string()
         .contains("does not run host-platform artifact extraction"));
@@ -655,7 +658,7 @@ fn metadata_browseable_source_keeps_tree_but_rejects_file_preview() {
 
     assert_eq!(
         result.capability,
-        app_services::ceph_reconstruction::CephFsSourceCapability::MetadataBrowseable
+        domain::cephfs::CephFsSourceCapability::MetadataBrowseable
     );
     let tree = get_file_tree_for_case(
         &fixture.case_conn,
@@ -892,7 +895,7 @@ fn incomplete_cephfs_namespace_is_retained_without_file_rows_or_ready_access() {
     assert!(!result.published);
     assert_eq!(
         result.capability,
-        app_services::ceph_reconstruction::CephFsSourceCapability::MetadataOnly
+        domain::cephfs::CephFsSourceCapability::MetadataOnly
     );
 
     let storage = DataSourceRepo::new(&fixture.case_conn)
@@ -951,8 +954,7 @@ fn incomplete_cephfs_namespace_is_retained_without_file_rows_or_ready_access() {
         .expect("metadata-only capability exists");
     assert_eq!(
         capability.capability,
-        persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapability::
-            MetadataOnly
+        domain::cephfs::CephFsSourceCapability::MetadataOnly
     );
     assert!(source_kernel::source_db::open_ready_source_by_id(
         &fixture.case_conn,

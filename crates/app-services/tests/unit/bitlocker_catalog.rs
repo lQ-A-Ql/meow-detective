@@ -38,6 +38,69 @@ struct Fixture {
     cancel: Arc<AtomicBool>,
 }
 
+#[test]
+#[ignore = "requires explicit real Liu Yang E01 and recovery-password oracle"]
+fn unlocked_catalog_analysis_uses_registered_readers_and_confirms_result() {
+    let fixture = Fixture::new();
+    let (_, catalog_state) = fixture.execute_common();
+    assert!(matches!(
+        catalog_state,
+        RunState::Succeeded | RunState::Partial
+    ));
+
+    let mut request = fixture.request(vec![]);
+    request.goals = BTreeSet::from([StructureGoal::Analyze]);
+    request.analysis_profiles = BTreeSet::from(["native-artifacts".into()]);
+    let owner = fixture.queued(&request);
+    let capabilities = fixture.capabilities();
+    let state = structure_runtime::structure_run_service::execute_structure_run(
+        structure_runtime::structure_run_service::StructureRunExecution {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            active_case_id: &fixture.case,
+            owner: &owner,
+            cancel: &fixture.cancel,
+            capabilities: &capabilities,
+        },
+    )
+    .unwrap();
+    assert!(matches!(state, RunState::Succeeded | RunState::Partial));
+    let capability =
+        persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
+            &fixture.connection,
+        )
+        .get(&fixture.case.0, &fixture.source.id.0, "artifacts")
+        .unwrap()
+        .unwrap();
+    let receipt_id = capability.result_receipt_id.as_deref().unwrap();
+    let receipt =
+        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
+            &fixture.connection,
+        )
+        .confirmed_snapshot(&fixture.case.0, receipt_id)
+        .unwrap()
+        .unwrap();
+    let result = persistence_source::analysis_results::read_analysis_result(
+        fixture.root.path(),
+        &fixture.identity.capture.source,
+        receipt_id,
+    )
+    .unwrap();
+    assert_eq!(result.receipt, receipt);
+    assert_eq!(receipt.attempt.attempt_id, owner.attempt_id);
+    assert_eq!(receipt.attempt.owner, owner.owner_id);
+    assert!(result.output["counts"]["scannedInputs"].as_u64().unwrap() > 0);
+    assert_eq!(result.output["counts"]["retryableFailures"], 0);
+    assert!(!result.output["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|warning| warning
+            .as_str()
+            .unwrap()
+            .contains("BitLocker volume is locked")));
+}
+
 impl Fixture {
     fn new() -> Self {
         let image =

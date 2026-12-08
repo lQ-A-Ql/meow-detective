@@ -438,6 +438,34 @@ fn lnk_public_xp_fixture_preserves_target_and_file_times() {
 }
 
 #[test]
+fn registry_runs_a_native_parser_with_borrowed_evidence_bytes() {
+    let data = parser_fixtures::bytes("notepad-xp.lnk");
+    let original = data.as_slice();
+    let mut registry = ExtractorRegistry::new();
+    registry.register(Box::new(LnkExtractor));
+    let extractors = registry.find_for_path("notepad-xp.lnk");
+    assert_eq!(extractors.len(), 1);
+    for extractor in extractors {
+        let context = ArtifactContext {
+            file_id: t("borrowed-lnk"),
+            file_path: "notepad-xp.lnk".into(),
+            reader: Box::new(std::io::Cursor::new(original)),
+        };
+        let mut sink = VecSink::new();
+        let report = extractor
+            .run(context, &mut sink)
+            .expect("parse borrowed LNK");
+        assert_eq!(report.artifacts_found, 1);
+        assert_eq!(report.timeline_events, 3);
+        assert_eq!(sink.artifacts[0].source_object_id, Some(t("borrowed-lnk")),);
+        assert_eq!(
+            sink.artifacts[0].attrs["target_path"],
+            "C:\\WINDOWS\\system32\\notepad.exe"
+        );
+    }
+}
+
+#[test]
 fn lnk_wrong_clsid_and_truncated_fixed_header_are_rejected() {
     let valid = build_lnk(None, None, None, 1);
     let mut wrong_clsid = valid.clone();

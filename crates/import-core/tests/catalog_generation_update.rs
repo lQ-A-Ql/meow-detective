@@ -105,6 +105,7 @@ fn catalog_update_from_analysis_generation_copies_catalog_and_current_mutable_re
     let directory = source.database().path().parent().unwrap();
     let (analysis, verified) = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         id,
         directory.join("source.fjall.build.analysis-test"),
         DatabaseConfig::default(),

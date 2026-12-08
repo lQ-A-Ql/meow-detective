@@ -1,7 +1,5 @@
-use app_services::{
-    analysis_service, case_service, mcp_host_service::McpHostServiceError,
-    registry_browser_service::RegistryBrowserError,
-};
+use analysis_core::{analysis_service, registry_browser_service::RegistryBrowserError};
+use app_services::{case_service, mcp_host_service::McpHostServiceError};
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
@@ -11,6 +9,8 @@ use persistence_sqlite::repositories::{
 use std::sync::{atomic::AtomicBool, Arc};
 use tracing_subscriber::prelude::*;
 
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 
@@ -63,13 +63,26 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
         .remove(0)
         .id;
     std::fs::remove_file(evidence.join(format!("{software}.LOG1"))).unwrap();
-    let execution = analysis_service::run_source_analysis_extraction_execution_with_cancel(
+    let prepared = bound_analysis::PreparedAnalysis::new(
         &connection,
         &active.case_root,
         &active.meta.id,
         &source,
-        &["Registry"],
-        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    let baseline = prepared.baseline().unwrap();
+    let runtime = analysis_service::AnalysisSourceReadRuntime::default();
+    let execution = analysis_service::run_bound_analysis(
+        &prepared.input().unwrap(),
+        analysis_service::AnalysisRequest {
+            baseline: &baseline,
+            categories: &["Registry"],
+            runtime: &runtime,
+            cancel: Arc::new(AtomicBool::new(false)),
+            run_id: "registry-diagnostics",
+            browser_password: None,
+        },
+        |_| {},
     )
     .unwrap();
     assert_eq!(execution.retryable_failure_count, 1);

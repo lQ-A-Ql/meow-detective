@@ -1,4 +1,5 @@
-use app_services::{analysis_service, cluster_service};
+use analysis_core::analysis_service;
+use app_services::cluster_service;
 use domain::DataSourceKind;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use sha2::{Digest, Sha256};
@@ -8,6 +9,10 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
+#[path = "support/confirmed_analysis.rs"]
+mod confirmed_analysis;
 #[path = "support/kubernetes_import_log.rs"]
 #[allow(dead_code)]
 mod kubernetes_import_log;
@@ -33,13 +38,20 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
     for source in sources {
         let before = source_db::ready_source_artifact_count(&root, &source.id).unwrap();
         let output = kubernetes_import_log::timed_stage("reanalyze_artifacts", || {
-            analysis_service::run_source_analysis_extraction_execution_with_cancel(
-                &conn,
-                &root,
-                &case,
-                &source.id,
-                &["LinuxArtifacts"],
-                Arc::new(AtomicBool::new(false)),
+            let prepared =
+                bound_analysis::PreparedAnalysis::new(&conn, &root, &case, &source.id).unwrap();
+            let baseline = prepared.baseline().unwrap();
+            analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
+                    categories: &["LinuxArtifacts"],
+                    runtime: &analysis_service::AnalysisSourceReadRuntime::default(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    run_id: "kubernetes-artifact-analysis",
+                    browser_password: None,
+                },
+                |_| {},
             )
             .unwrap()
         });
@@ -49,17 +61,32 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
             output.dto.warnings
         );
         assert!(output.dto.scanned_count > 0);
+        confirmed_analysis::artifacts(
+            &conn,
+            &root,
+            &case,
+            &source.id,
+            &Arc::new(AtomicBool::new(false)),
+        );
         let after = source_db::ready_source_artifact_count(&root, &source.id).unwrap();
         let published = artifact_inventory(&conn, &root, &source.id);
         assert_eq!(published.0, after);
         let repeated = kubernetes_import_log::timed_stage("reuse_artifact_checkpoints", || {
-            analysis_service::run_source_analysis_extraction_execution_with_cancel(
-                &conn,
-                &root,
-                &case,
-                &source.id,
-                &["LinuxArtifacts"],
-                Arc::new(AtomicBool::new(false)),
+            let prepared =
+                bound_analysis::PreparedAnalysis::new(&conn, &root, &case, &source.id).unwrap();
+            let baseline = prepared.baseline().unwrap();
+            assert!(baseline.reference().is_some());
+            analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
+                    categories: &["LinuxArtifacts"],
+                    runtime: &analysis_service::AnalysisSourceReadRuntime::default(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    run_id: "kubernetes-artifact-replay",
+                    browser_password: None,
+                },
+                |_| {},
             )
             .unwrap()
         });

@@ -61,6 +61,7 @@ pub fn register_requested_analysis(
     profiles: &BTreeSet<String>,
     inputs: Vec<NativeProcessingInput>,
     settings: NativeProcessingSettings,
+    read_runtime: analysis_core::analysis_service::AnalysisSourceReadRuntime,
     progress: Option<Arc<dyn NativeProcessingProgress>>,
 ) -> Result<(), RuntimeError> {
     let plan = validate_analysis_profiles(goals, profiles)?;
@@ -71,10 +72,9 @@ pub fn register_requested_analysis(
         register_selected_native_processing(
             registry,
             inputs,
-            settings.analysis_mode,
-            settings.max_workers,
-            settings.projection_policy,
+            settings,
             selection,
+            read_runtime,
             progress,
         )?;
     }

@@ -88,7 +88,7 @@ pub struct PluginRejection {
 
 /// Outcome of one plugin discovery pass: the plugins that loaded plus the
 /// DLLs that were refused. Per-plugin failures are never fatal (§5.4).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct PluginLoadReport {
     pub plugins: Vec<PluginExtractor>,
     pub rejections: Vec<PluginRejection>,

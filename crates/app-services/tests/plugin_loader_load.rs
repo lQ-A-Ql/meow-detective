@@ -4,7 +4,7 @@
 
 mod plugin_fixture_util;
 
-use app_services::plugin_loader::load_plugins_from_dirs;
+use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::ArtifactExtractor;
 
 #[test]
@@ -28,15 +28,4 @@ fn loads_fixture_plugin_and_matches_declared_patterns() {
     assert!(!extractor.supports_path("C:/Evidence/FOO.PF"));
     assert!(!extractor.supports_path("D:/data/other.bin"));
     assert!(!extractor.supports_path("D:/data/fixture-exact.bin.bak"));
-}
-
-#[test]
-fn create_registry_runs_plugin_discovery_without_failures() {
-    // The test host has no exe-adjacent plugins directory, so discovery must
-    // degrade to the built-ins without failing.
-    let registry = app_services::artifact_service::create_registry();
-    assert!(
-        registry.families().len() >= 6,
-        "built-in extractors must remain registered"
-    );
 }

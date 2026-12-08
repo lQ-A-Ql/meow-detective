@@ -1,4 +1,5 @@
-use app_services::{analysis_service, case_service, registry_browser_service};
+use analysis_core::{analysis_service, registry_browser_service};
+use app_services::case_service;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::registry_browser::{RegistryHiveOpenRequest, RegistryHiveView};
 use domain::DataSourcePlatform;
@@ -14,6 +15,8 @@ use std::{
 };
 use tracing_subscriber::prelude::*;
 
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 
@@ -68,13 +71,26 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
     );
     let _entered = span.enter();
     let extraction_started = Instant::now();
-    let execution = analysis_service::run_source_analysis_extraction_execution_with_cancel(
+    let prepared = bound_analysis::PreparedAnalysis::new(
         &connection,
         &active.case_root,
         &active.meta.id,
         &source,
-        &["Registry"],
-        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap();
+    let baseline = prepared.baseline().unwrap();
+    let runtime = analysis_service::AnalysisSourceReadRuntime::default();
+    let execution = analysis_service::run_bound_analysis(
+        &prepared.input().unwrap(),
+        analysis_service::AnalysisRequest {
+            baseline: &baseline,
+            categories: &["Registry"],
+            runtime: &runtime,
+            cancel: Arc::new(AtomicBool::new(false)),
+            run_id: "registry-diagnostics",
+            browser_password: None,
+        },
+        |_| {},
     )
     .inspect_err(|_| logs.flush().unwrap())
     .unwrap();

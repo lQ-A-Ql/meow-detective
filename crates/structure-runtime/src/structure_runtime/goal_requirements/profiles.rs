@@ -30,6 +30,7 @@ pub fn validate_analysis_profiles(
         let selection = match id.as_str() {
             "native-import" => Some(NativeProcessingSelection::All),
             "native-artifacts" => Some(NativeProcessingSelection::Artifacts),
+            "native-plugins" => Some(NativeProcessingSelection::Plugins),
             "native-search" => Some(NativeProcessingSelection::Search),
             "native-timeline" => Some(NativeProcessingSelection::Timeline),
             "ceph-osd-metadata" => {

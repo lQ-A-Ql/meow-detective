@@ -20,14 +20,19 @@ pub fn execute(
     source: &DataSourceId,
     cancel: &Arc<AtomicBool>,
 ) {
+    let (revision, content) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+            .current(&case.0, &source.0)
+            .unwrap();
+    let capture =
+        domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     let job = JobRepo::new(connection)
         .create(&case.0, "Native source processing")
         .unwrap();
     let created = submit_structure_processing(StructureProcessingRequest {
         connection,
         case_root: root,
-        case_id: case,
-        source_id: source,
+        capture: &capture,
         job_id: &job,
         request_key: &format!("native-processing:{}", job.0),
         selection: NativeProcessingSelection::All,

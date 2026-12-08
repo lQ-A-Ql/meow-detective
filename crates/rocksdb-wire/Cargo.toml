@@ -6,6 +6,7 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+crc32c.workspace = true
 lz4_flex = { workspace = true }
 thiserror = { workspace = true }
 xxhash-rust = { workspace = true }

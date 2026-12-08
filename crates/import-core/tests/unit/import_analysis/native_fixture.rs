@@ -197,6 +197,7 @@ impl Fixture {
             analysis_mode,
             projection_policy: Default::default(),
             max_workers: Some(1),
+            read_runtime: Default::default(),
             run_id: "private-native-analysis",
             progress: None,
         }

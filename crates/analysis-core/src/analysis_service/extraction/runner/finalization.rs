@@ -163,8 +163,7 @@ pub(super) fn load_run_plugins(
     let plugin_loads = plugins
         .iter()
         .map(|plugin| PluginLoadRecord {
-            plugin_id: plugin.id().to_string(),
-            plugin_version: plugin.plugin_version().to_string(),
+            module: plugin.module_meta(),
         })
         .collect::<Vec<_>>();
     (plugins, plugin_loads, plugin_report.rejections)

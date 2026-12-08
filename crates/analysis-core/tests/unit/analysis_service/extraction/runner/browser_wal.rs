@@ -1,15 +1,10 @@
-use app_services::analysis_service::run_analysis_extraction;
+use super::{run_analysis_extraction, SourceFixture};
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use rusqlite::Connection;
 use std::{cell::Cell, io::Read, path::Path};
 
-#[path = "support/native_analysis_fixture.rs"]
-mod native_analysis_fixture;
-
-use native_analysis_fixture::NativeAnalysisFixture;
-
-const SOURCE: &str = "browser-source";
+const SOURCE: &str = "source-linux";
 const HISTORY: &str = "[P1]/Users/A/AppData/Local/Google/Chrome/User Data/Default/History";
 
 fn entry(root: &Path, id: &str, path: String) -> FileEntry {
@@ -48,7 +43,7 @@ fn history(connection: &Connection, first: i64, last: i64) {
     transaction.commit().unwrap();
 }
 
-fn ids(connection: &NativeAnalysisFixture) -> Vec<String> {
+fn ids(connection: &SourceFixture) -> Vec<String> {
     let mut artifacts = ArtifactRepo::new(connection)
         .list_by_family(Some("BrowserHistory"))
         .unwrap();
@@ -76,9 +71,15 @@ fn wal_discovery_full_streaming_checkpoint_reuse_and_failed_replacement_are_atom
     let wal = std::fs::read(workspace.path().join("input.sqlite-wal")).unwrap();
     std::fs::write(workspace.path().join("history"), &main).unwrap();
     std::fs::write(workspace.path().join("wal"), &wal).unwrap();
-    let connection = NativeAnalysisFixture::new(SOURCE, "case-browser");
-    connection.insert_file(entry(workspace.path(), "history", HISTORY.into()));
-    connection.insert_file(entry(workspace.path(), "wal", format!("{HISTORY}-wal")));
+    let connection = super::source_connection();
+    super::insert_file(
+        &connection,
+        entry(workspace.path(), "history", HISTORY.into()),
+    );
+    super::insert_file(
+        &connection,
+        entry(workspace.path(), "wal", format!("{HISTORY}-wal")),
+    );
     let reads = Cell::new(0);
     let mut reader = |id: &FileEntryId| -> Result<Box<dyn Read>, std::io::Error> {
         reads.set(reads.get() + 1);
@@ -126,10 +127,9 @@ fn wal_discovery_full_streaming_checkpoint_reuse_and_failed_replacement_are_atom
     history(&writer, 2108, 2200);
     let updated = std::fs::read(workspace.path().join("input.sqlite-wal")).unwrap();
     std::fs::write(workspace.path().join("wal"), &updated).unwrap();
-    connection.update_file_metadata(
-        "wal",
-        updated.len() as u64,
-        infrastructure::hashing::sha256_bytes(&updated),
+    super::publish_catalog_change(
+        &connection,
+        entry(workspace.path(), "wal", format!("{HISTORY}-wal")),
     );
     connection
         .execute_batch(

@@ -67,6 +67,38 @@ fn report_scope_freezes_only_actual_selected_artifacts_and_their_parent_files() 
             .count(),
         1
     );
+    let source = DataSourceRepo::new(&connection)
+        .find_by_case(&active.meta.id)
+        .unwrap()
+        .remove(0)
+        .id;
+    let capability =
+        persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
+            &connection,
+        )
+        .get(&active.meta.id.0, &source.0, "artifacts")
+        .unwrap()
+        .unwrap();
+    let receipt =
+        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
+            &connection,
+        )
+        .confirmed_snapshot(
+            &active.meta.id.0,
+            capability.result_receipt_id.as_deref().unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+    let analysis_assertion = EvidenceLineageRepo::new(&connection)
+        .analysis_output_assertion(&receipt)
+        .unwrap()
+        .unwrap();
+    assert!(inputs.contains(&&analysis_assertion));
+    assert!(facts.iter().all(|fact| fact
+        .definition()
+        .fixed_inputs
+        .iter()
+        .all(|input| { input.kind() != EvidenceKind::Receipt })));
     assert!(facts.iter().all(
         |fact| fact.definition().subject.generation() == root.definition().subject.generation()
     ));
@@ -89,8 +121,12 @@ fn report_scope_freezes_only_actual_selected_artifacts_and_their_parent_files() 
     assert_eq!(group.definition().payload["inputRecords"], 0);
     assert!(group.definition().fixed_inputs.iter().all(|input| matches!(
         input.kind(),
-        EvidenceKind::SourceRevision | EvidenceKind::Receipt
+        EvidenceKind::SourceRevision | EvidenceKind::Assertion
     )));
+    assert!(group
+        .definition()
+        .fixed_inputs
+        .contains(&analysis_assertion));
 }
 
 #[test]

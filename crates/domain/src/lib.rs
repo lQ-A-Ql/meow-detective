@@ -5,6 +5,7 @@ pub mod bitlocker;
 pub mod capability;
 pub mod carving;
 pub mod case;
+pub mod cephfs;
 pub mod datasource;
 pub mod deleted_recovery;
 pub mod digest;

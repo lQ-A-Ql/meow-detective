@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use app_services::{
-    analysis_service::{self, AnalysisSourceReadRuntime},
-    mcp_host_service::{execute_analysis_tool, McpHostAnalysisQueryContext, McpHostQueryContext},
+use analysis_core::analysis_service::{self, AnalysisSourceReadRuntime};
+use app_services::mcp_host_service::{
+    execute_analysis_tool, McpHostAnalysisQueryContext, McpHostQueryContext,
 };
 use domain::{CaseMeta, DataSourceId};
 use serde_json::json;

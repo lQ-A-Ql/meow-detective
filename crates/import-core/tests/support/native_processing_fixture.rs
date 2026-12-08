@@ -138,6 +138,7 @@ impl Fixture {
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             projection_policy: Default::default(),
             max_workers: None,
+            read_runtime: Default::default(),
             run_id: "native-processing-test",
             progress: None,
         }

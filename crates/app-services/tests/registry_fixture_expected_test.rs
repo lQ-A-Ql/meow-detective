@@ -4,7 +4,7 @@
 //! that `extract_registry_candidate` produces the promised artifacts and
 //! warnings for the tiny synthetic hives.
 
-use app_services::analysis_service::{extract_registry_candidate, EvidenceCandidate};
+use analysis_core::analysis_service::{extract_registry_candidate, EvidenceCandidate};
 use domain::FileEntryId;
 use serde::Deserialize;
 use std::collections::HashMap;

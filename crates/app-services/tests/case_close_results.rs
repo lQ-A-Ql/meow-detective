@@ -53,11 +53,18 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
     let job = JobRepo::new(&connection)
         .create(&case.meta.id.0, "Source processing")
         .unwrap();
+    let (revision, content) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &connection,
+        )
+        .current(&case.meta.id.0, &source.id.0)
+        .unwrap();
+    let capture =
+        domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     let created = submit_structure_processing(StructureProcessingRequest {
         connection: &connection,
         case_root: &case.case_root,
-        case_id: &case.meta.id,
-        source_id: &source.id,
+        capture: &capture,
         job_id: &job,
         request_key: "close-rebuild",
         selection: NativeProcessingSelection::Artifacts,

@@ -8,59 +8,40 @@ use domain::{CaseId, DataSourceId};
 use rusqlite::Connection;
 
 use super::runtime::AnalysisSourceReadRuntime;
-use super::source::{open_ready_analysis_source, open_ready_analysis_source_read_only};
+use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::android;
-use crate::analysis_service::{validate_analysis_categories, AnalysisServiceError};
+use crate::analysis_service::{validate_analysis_categories, AnalysisInput, AnalysisServiceError};
 use evidence_access::file_service::SourceReadContext;
 
-pub fn run_source_android_analysis(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    runtime: &AnalysisSourceReadRuntime,
-) -> Result<AndroidAnalysisRunDto, AnalysisServiceError> {
-    let scope = super::source::catalog_scope(case_conn, case_root, case_id, data_source_id)?;
-    run_source_android_analysis_with_cancel(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        scope,
-        runtime,
-        &AtomicBool::new(false),
-    )
-}
-
-pub fn run_source_android_analysis_with_cancel(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+pub fn run_bound_android_analysis(
+    input: &AnalysisInput<'_>,
     runtime: &AnalysisSourceReadRuntime,
     cancel_token: &AtomicBool,
 ) -> Result<AndroidAnalysisRunDto, AnalysisServiceError> {
     super::super::cancellation::ensure_not_cancelled(cancel_token)?;
-    runtime.validate_publication()?;
-    let _budget = runtime.admit_extraction(cancel_token)?;
-    let source = open_ready_analysis_source(case_conn, case_root, case_id, data_source_id)?;
-    let _source_fence = runtime.fence(&source.connection);
-    let _case_fence = runtime.fence(case_conn);
-    validate_analysis_categories(source.platform, &["AndroidDevice", "AndroidPackages"])?;
+    input.validate()?;
+    validate_analysis_categories(input.platform(), &["AndroidDevice", "AndroidPackages"])?;
+    let _budget = input.admit_extraction(cancel_token)?;
+    let _source_fence = input.fence_source();
+    let _case_fence = input.fence_case();
     let mut reader = runtime.bind(
-        SourceReadContext::new_bound(&source.connection, case_conn, case_root, scope)
-            .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
+        SourceReadContext::new_bound(
+            input.source_connection(),
+            input.case_connection(),
+            input.case_root(),
+            input.scope().clone(),
+        )
+        .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
     );
     let result = android::run_android_source_analysis(
-        &source.connection,
-        case_root,
+        input.source_connection(),
+        input.case_root(),
         &mut reader,
-        data_source_id,
+        input.source_id(),
         cancel_token,
     )?;
     super::super::cancellation::ensure_not_cancelled(cancel_token)?;
-    runtime.validate_publication()?;
+    input.validate()?;
     Ok(result)
 }
 

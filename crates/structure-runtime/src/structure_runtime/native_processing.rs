@@ -8,9 +8,10 @@ mod settings;
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use analysis_core::analysis_service::AnalysisSourceReadRuntime;
 use domain::{structure::SourceCaptureRef, DataSourcePlatform};
 use import_core::import_analysis::ImportAnalysisMode;
-use import_core::native_processing_service::{NativeProcessingProgress, TimelineProjectionPolicy};
+use import_core::native_processing_service::NativeProcessingProgress;
 
 use super::{ExecutableRegistry, RuntimeError};
 
@@ -30,45 +31,45 @@ pub struct NativeProcessingInput {
 pub fn register_selected_native_processing(
     registry: &mut ExecutableRegistry,
     inputs: Vec<NativeProcessingInput>,
-    analysis_mode: ImportAnalysisMode,
-    max_workers: Option<usize>,
-    projection_policy: TimelineProjectionPolicy,
+    settings: NativeProcessingSettings,
     selection: NativeProcessingSelection,
+    read_runtime: AnalysisSourceReadRuntime,
     progress: Option<Arc<dyn NativeProcessingProgress>>,
 ) -> Result<(), RuntimeError> {
-    if max_workers == Some(0) {
+    if settings.max_workers == Some(0) {
         return Err(RuntimeError::InvalidRegistration);
     }
     if selection
         .kinds()
         .contains(&import_core::native_processing_service::NativeProcessingKind::Timeline)
-        && projection_policy.validate().is_err()
+        && settings.projection_policy.validate().is_err()
     {
         return Err(RuntimeError::InvalidRegistration);
     }
-    let mut settings = BTreeMap::new();
+    let mut input_settings = BTreeMap::new();
     for input in inputs {
         input
             .capture
             .validate()
             .map_err(|_| RuntimeError::InvalidRegistration)?;
         if input.max_workers == Some(0)
-            || settings
+            || input_settings
                 .insert(input.capture.source.source_id.clone(), input)
                 .is_some()
         {
             return Err(RuntimeError::InvalidRegistration);
         }
     }
-    let settings = std::sync::Arc::new(settings);
+    let inputs = std::sync::Arc::new(input_settings);
     for &kind in selection.kinds() {
         registry.register(Box::new(binding::ProcessingOperation {
             kind,
             selection,
-            inputs: settings.clone(),
-            analysis_mode,
-            max_workers,
-            projection_policy,
+            inputs: inputs.clone(),
+            analysis_mode: settings.analysis_mode,
+            max_workers: settings.max_workers,
+            projection_policy: settings.projection_policy,
+            read_runtime: read_runtime.clone(),
             progress: progress.clone(),
         }))?;
     }

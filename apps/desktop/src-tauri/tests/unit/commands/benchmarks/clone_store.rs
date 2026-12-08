@@ -58,6 +58,7 @@ pub(super) fn run(config: &RunConfig) -> serde_json::Value {
             let mut progress = None;
             let (target, verified) = clone_verified_generation_with_control(
                 &source,
+                &source.database().read_snapshot(),
                 "benchmark-source",
                 &targets[next],
                 DatabaseConfig::default(),

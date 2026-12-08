@@ -11,5 +11,6 @@ fn ceph_crc32c_uses_running_remainder_without_final_xor() {
 #[test]
 fn crc32c_can_be_continued_across_fragments() {
     let first = crc32c(CEPH_CRC32C_INITIAL, b"blue");
+    assert_eq!(crc32c(first, b""), first);
     assert_eq!(crc32c(first, b"store"), ceph_crc32c(b"bluestore"));
 }

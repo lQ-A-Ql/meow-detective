@@ -1,5 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
+use analysis_core::registry_browser_service::RegistryBrowserRegistry;
 use app_services::{
     case_service,
     mcp_host_service::{
@@ -7,7 +8,6 @@ use app_services::{
         McpFileReadRequest, McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
         McpHostServiceError,
     },
-    registry_browser_service::RegistryBrowserRegistry,
 };
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;

@@ -496,6 +496,7 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
             max_workers: None,
             projection_policy: Default::default(),
         },
+        Default::default(),
         None,
     )
     .unwrap();

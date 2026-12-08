@@ -38,14 +38,14 @@ fn registry_input(
     let EvidenceTaskRequest::RegistrySearch(request) = request else {
         return Ok(None);
     };
-    let context = app_services::registry_browser_service::RegistryBrowserContext {
+    let context = analysis_core::registry_browser_service::RegistryBrowserContext {
         case_conn: connection,
         case_root: &active.case_root,
         case_id: &active.meta.id,
         bitlocker: &state.bitlocker_runtime,
         preview: &state.preview_runtime,
     };
-    let (session, scope) = app_services::registry_browser_service::task_input_for_session(
+    let (session, scope) = analysis_core::registry_browser_service::task_input_for_session(
         &state.registry_browser,
         &context,
         &request.session_id,

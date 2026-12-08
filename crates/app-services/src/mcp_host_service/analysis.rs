@@ -3,7 +3,7 @@ use transport::analysis::mcp as requests;
 
 use super::arguments::validate_arguments;
 use super::{McpHostQueryContext, McpHostServiceError};
-use crate::analysis_service::AnalysisSourceReadRuntime;
+use analysis_core::analysis_service::AnalysisSourceReadRuntime;
 mod case;
 mod report;
 pub use report::read_analysis_report;
@@ -90,7 +90,7 @@ fn classification_board(
     {
         return Err(McpHostServiceError::InvalidInput);
     }
-    let board = crate::analysis_service::get_file_classification_board(
+    let board = analysis_core::analysis_service::get_file_classification_board(
         context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
@@ -118,7 +118,7 @@ fn execute_summary_tool(
             let request = requests::source(&context.query.case_meta.id.0, arguments)
                 .map_err(request_error)?;
             let source_id = request.data_source_id;
-            let result = crate::analysis_service::get_source_system_info(
+            let result = analysis_core::analysis_service::get_source_system_info(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -131,7 +131,7 @@ fn execute_summary_tool(
             let request = requests::source(&context.query.case_meta.id.0, arguments)
                 .map_err(request_error)?;
             let source_id = request.data_source_id;
-            let result = crate::analysis_service::get_source_evidence_summary(
+            let result = analysis_core::analysis_service::get_source_evidence_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -143,7 +143,7 @@ fn execute_summary_tool(
             let request = requests::source(&context.query.case_meta.id.0, arguments)
                 .map_err(request_error)?;
             let source_id = request.data_source_id;
-            let result = crate::analysis_service::get_source_registry_structured_summary(
+            let result = analysis_core::analysis_service::get_source_registry_structured_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -165,7 +165,7 @@ fn execute_paged_tool(
             let request =
                 requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.source.data_source_id;
-            let result = crate::analysis_service::get_source_registry_summary(
+            let result = analysis_core::analysis_service::get_source_registry_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -179,7 +179,7 @@ fn execute_paged_tool(
             let request =
                 requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.source.data_source_id;
-            let result = crate::analysis_service::get_source_browser_summary(
+            let result = analysis_core::analysis_service::get_source_browser_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -193,7 +193,7 @@ fn execute_paged_tool(
             let request =
                 requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.source.data_source_id;
-            let result = crate::analysis_service::get_source_email_summary(
+            let result = analysis_core::analysis_service::get_source_email_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -207,7 +207,7 @@ fn execute_paged_tool(
             let request =
                 requests::evtx(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.page.source.data_source_id;
-            let result = crate::analysis_service::get_source_evtx_summary(
+            let result = analysis_core::analysis_service::get_source_evtx_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -222,7 +222,7 @@ fn execute_paged_tool(
             let request =
                 requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.source.data_source_id;
-            let result = crate::analysis_service::get_source_linux_summary(
+            let result = analysis_core::analysis_service::get_source_linux_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -253,7 +253,7 @@ fn linux_system_config(
         "forensics.list_docker_images" => "dockerImage",
         _ => unreachable!(),
     };
-    let result = crate::analysis_service::get_source_linux_system_config_page(
+    let result = analysis_core::analysis_service::get_source_linux_system_config_page(
         context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
@@ -275,7 +275,7 @@ fn execute_source_detail_tool(
             let request = requests::source(&context.query.case_meta.id.0, arguments)
                 .map_err(request_error)?;
             let source_id = request.data_source_id;
-            let result = crate::analysis_service::get_source_android_device_info(
+            let result = analysis_core::analysis_service::get_source_android_device_info(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -287,7 +287,7 @@ fn execute_source_detail_tool(
             let request =
                 requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.source.data_source_id;
-            let result = crate::analysis_service::get_source_android_package_summary(
+            let result = analysis_core::analysis_service::get_source_android_package_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -302,7 +302,7 @@ fn execute_source_detail_tool(
             let request = requests::plugin(&context.query.case_meta.id.0, arguments)
                 .map_err(request_error)?;
             let source_id = request.page.source.data_source_id;
-            let result = crate::analysis_service::get_source_plugin_family_entries(
+            let result = analysis_core::analysis_service::get_source_plugin_family_entries(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
@@ -323,14 +323,16 @@ fn request_error(error: transport::CommandError) -> McpHostServiceError {
 }
 
 fn to_value<T: serde::Serialize>(
-    result: Result<T, crate::analysis_service::AnalysisServiceError>,
+    result: Result<T, analysis_core::analysis_service::AnalysisServiceError>,
 ) -> Result<Value, McpHostServiceError> {
     let value = result.map_err(analysis_error)?;
     serde_json::to_value(value).map_err(McpHostServiceError::from)
 }
 
-fn analysis_error(error: crate::analysis_service::AnalysisServiceError) -> McpHostServiceError {
-    use crate::analysis_service::AnalysisServiceError;
+fn analysis_error(
+    error: analysis_core::analysis_service::AnalysisServiceError,
+) -> McpHostServiceError {
+    use analysis_core::analysis_service::AnalysisServiceError;
     match error {
         AnalysisServiceError::Unsupported(message) => {
             McpHostServiceError::UnsupportedPlatform(message)

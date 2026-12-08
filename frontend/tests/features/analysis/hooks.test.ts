@@ -17,7 +17,6 @@ const mocks = vi.hoisted(() => ({
   getSystemInfo: vi.fn(),
   getFileClassificationBoard: vi.fn(),
   getEvidenceClassificationSummary: vi.fn(),
-  runPluginExtraction: vi.fn(),
   getRegistryExtractionSummary: vi.fn(),
   getRegistryStructuredSummary: vi.fn(),
   getBrowserHistorySummary: vi.fn(),
@@ -37,7 +36,6 @@ vi.mock('@/lib/api/analysis', () => ({
   getSystemInfo: mocks.getSystemInfo,
   getFileClassificationBoard: mocks.getFileClassificationBoard,
   getEvidenceClassificationSummary: mocks.getEvidenceClassificationSummary,
-  runPluginExtraction: mocks.runPluginExtraction,
   getRegistryExtractionSummary: mocks.getRegistryExtractionSummary,
   getRegistryStructuredSummary: mocks.getRegistryStructuredSummary,
   getBrowserHistorySummary: mocks.getBrowserHistorySummary,
@@ -62,7 +60,6 @@ import {
   usePluginModules,
   useRegistryExtractionSummary,
   useRegistryStructuredSummary,
-  useRunPluginExtraction,
 } from '@/features/analysis/hooks';
 
 function createQueryClient() {
@@ -181,33 +178,6 @@ describe('analysis hooks', () => {
         totalSize: 0n,
         artifactCount: 0n,
       },
-    });
-    mocks.runPluginExtraction.mockResolvedValue({
-      status: 'parsed',
-      scannedCount: 3n,
-      checkpointHitCount: 0n,
-      artifactCount: 2n,
-      timelineEventCount: 1n,
-      sections: [
-        {
-          key: 'PluginArtifacts',
-          label: 'Plugin artifacts',
-          status: 'parsed',
-          scannedCount: 3n,
-          artifactCount: 2n,
-          timelineEventCount: 1n,
-          warnings: [],
-        },
-      ],
-      diagnosticCounts: {
-        capabilityLimits: 0n,
-        corruptInputs: 0n,
-        readFailures: 0n,
-        recoveredInputs: 0n,
-        emptyInputs: 0n,
-      },
-      generatedAt: '2026-06-01T10:15:00Z',
-      warnings: [],
     });
     mocks.getRegistryExtractionSummary.mockResolvedValue({
       status: 'parsed',
@@ -546,32 +516,6 @@ describe('analysis hooks', () => {
       limit: 200,
     });
     expect(result.current.hasNextPage).toBe(false);
-  });
-
-  it('runs plugin extraction for the selected data source', async () => {
-    mocks.useCurrentCase.mockReturnValue({
-      isSuccess: true,
-      data: { id: 'case-1' },
-    });
-
-    const queryClient = createQueryClient();
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
-    const { result } = renderHook(() => useRunPluginExtraction(), {
-      wrapper: createWrapper(queryClient),
-    });
-
-    await result.current.mutateAsync({
-      dataSourceId: 'ds-1',
-    });
-
-    expect(mocks.runPluginExtraction).toHaveBeenCalledWith({
-      caseId: 'case-1',
-      dataSourceId: 'ds-1',
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ['analysis', 'case-overview', 'case-1'],
-      refetchType: 'active',
-    });
   });
 
   it('loads the case overview only when an active case exists', async () => {

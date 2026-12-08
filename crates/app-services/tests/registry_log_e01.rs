@@ -1,7 +1,7 @@
 //! Private opt-in log replay validation; controlled copies are explicitly labelled.
 #[path = "support/registry_browser_case.rs"]
 mod fixture;
-use app_services::registry_browser_service::*;
+use analysis_core::registry_browser_service::*;
 use artifacts_windows::registry::log_replay::{
     prepare_log_replay, HiveLog, LogSlot, RecoveryState,
 };

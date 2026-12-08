@@ -4,8 +4,6 @@
 
 import type { GenEnum, GenFile, GenMessage } from '@bufbuild/protobuf/codegenv2';
 import { enumDesc, fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
-import type { RpcError } from '../../common/v1/error_pb';
-import { file_meow_common_v1_error } from '../../common/v1/error_pb';
 import type { Message } from '@bufbuild/protobuf';
 
 /**
@@ -14,8 +12,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_analysis_v1_common: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1tZW93L2FuYWx5c2lzL3YxL2NvbW1vbi5wcm90bxIQbWVvdy5hbmFseXNpcy52MSIeCgtDYXNlUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJIjgKDVNvdXJjZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCSJbChFTb3VyY2VQYWdlUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEg4KBm9mZnNldBgDIAEoBBINCgVsaW1pdBgEIAEoDSJGCgxFdmlkZW5jZVRpbWUSDAoEdGV4dBgBIAEoCRIYCgt1bml4X21pbGxpcxgCIAEoEkgAiAEBQg4KDF91bml4X21pbGxpcyK/AQoKUHJvdmVuYW5jZRIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRIVCg1hcnRpZmFjdF9wYXRoGAIgASgJEg4KBnBhcnNlchgDIAEoCRIxCglwYXJzZWRfYXQYBCABKAsyHi5tZW93LmFuYWx5c2lzLnYxLkV2aWRlbmNlVGltZRItCgZzdGF0dXMYBSABKA4yHS5tZW93LmFuYWx5c2lzLnYxLlBhcnNlU3RhdHVzEhAKCHdhcm5pbmdzGAYgAygJImkKD0ZpZWxkUHJvdmVuYW5jZRINCgVmaWVsZBgBIAEoCRISCgp2YWx1ZV9uYW1lGAIgASgJEhAKCGtleV9wYXRoGAMgASgJEhEKCWhpdmVfcGF0aBgEIAEoCRIOCgZwYXJzZXIYBSABKAkijAEKEERpYWdub3N0aWNDb3VudHMSGQoRY2FwYWJpbGl0eV9saW1pdHMYASABKAQSFgoOY29ycnVwdF9pbnB1dHMYAiABKAQSFQoNcmVhZF9mYWlsdXJlcxgDIAEoBBIYChByZWNvdmVyZWRfaW5wdXRzGAQgASgEEhQKDGVtcHR5X2lucHV0cxgFIAEoBCLAAQoURXh0cmFjdGlvblNlY3Rpb25SdW4SCwoDa2V5GAEgASgJEg0KBWxhYmVsGAIgASgJEi0KBnN0YXR1cxgDIAEoDjIdLm1lb3cuYW5hbHlzaXMudjEuUGFyc2VTdGF0dXMSFQoNc2Nhbm5lZF9jb3VudBgEIAEoBBIWCg5hcnRpZmFjdF9jb3VudBgFIAEoBBIcChR0aW1lbGluZV9ldmVudF9jb3VudBgGIAEoBBIQCgh3YXJuaW5ncxgHIAMoCSLqAgoNRXh0cmFjdGlvblJ1bhItCgZzdGF0dXMYASABKA4yHS5tZW93LmFuYWx5c2lzLnYxLlBhcnNlU3RhdHVzEhUKDXNjYW5uZWRfY291bnQYAiABKAQSHAoUY2hlY2twb2ludF9oaXRfY291bnQYAyABKAQSFgoOYXJ0aWZhY3RfY291bnQYBCABKAQSHAoUdGltZWxpbmVfZXZlbnRfY291bnQYBSABKAQSOAoIc2VjdGlvbnMYBiADKAsyJi5tZW93LmFuYWx5c2lzLnYxLkV4dHJhY3Rpb25TZWN0aW9uUnVuEjQKDGdlbmVyYXRlZF9hdBgHIAEoCzIeLm1lb3cuYW5hbHlzaXMudjEuRXZpZGVuY2VUaW1lEhAKCHdhcm5pbmdzGAggAygJEj0KEWRpYWdub3N0aWNfY291bnRzGAkgASgLMiIubWVvdy5hbmFseXNpcy52MS5EaWFnbm9zdGljQ291bnRzIn4KFUV4dHJhY3Rpb25SdW5SZXNwb25zZRIwCgV2YWx1ZRgBIAEoCzIfLm1lb3cuYW5hbHlzaXMudjEuRXh0cmFjdGlvblJ1bkgAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQq8AEKC1BhcnNlU3RhdHVzEhwKGFBBUlNFX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1BBUlNFX1NUQVRVU19QQVJTRUQQARIYChRQQVJTRV9TVEFUVVNfUEFSVElBTBACEhsKF1BBUlNFX1NUQVRVU19OT1RfUEFSU0VEEAMSHAoYUEFSU0VfU1RBVFVTX1VOQVZBSUxBQkxFEAQSIAocUEFSU0VfU1RBVFVTX0NBTkRJREFURV9GT1VORBAFEhoKFlBBUlNFX1NUQVRVU19OT1RfRk9VTkQQBhIXChNQQVJTRV9TVEFUVVNfRkFJTEVEEAdiBnByb3RvMw',
-    [file_meow_common_v1_error],
+    'Ch1tZW93L2FuYWx5c2lzL3YxL2NvbW1vbi5wcm90bxIQbWVvdy5hbmFseXNpcy52MSIeCgtDYXNlUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJIjgKDVNvdXJjZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCSJbChFTb3VyY2VQYWdlUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEg4KBm9mZnNldBgDIAEoBBINCgVsaW1pdBgEIAEoDSJGCgxFdmlkZW5jZVRpbWUSDAoEdGV4dBgBIAEoCRIYCgt1bml4X21pbGxpcxgCIAEoEkgAiAEBQg4KDF91bml4X21pbGxpcyK/AQoKUHJvdmVuYW5jZRIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRIVCg1hcnRpZmFjdF9wYXRoGAIgASgJEg4KBnBhcnNlchgDIAEoCRIxCglwYXJzZWRfYXQYBCABKAsyHi5tZW93LmFuYWx5c2lzLnYxLkV2aWRlbmNlVGltZRItCgZzdGF0dXMYBSABKA4yHS5tZW93LmFuYWx5c2lzLnYxLlBhcnNlU3RhdHVzEhAKCHdhcm5pbmdzGAYgAygJImkKD0ZpZWxkUHJvdmVuYW5jZRINCgVmaWVsZBgBIAEoCRISCgp2YWx1ZV9uYW1lGAIgASgJEhAKCGtleV9wYXRoGAMgASgJEhEKCWhpdmVfcGF0aBgEIAEoCRIOCgZwYXJzZXIYBSABKAkq8AEKC1BhcnNlU3RhdHVzEhwKGFBBUlNFX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1BBUlNFX1NUQVRVU19QQVJTRUQQARIYChRQQVJTRV9TVEFUVVNfUEFSVElBTBACEhsKF1BBUlNFX1NUQVRVU19OT1RfUEFSU0VEEAMSHAoYUEFSU0VfU1RBVFVTX1VOQVZBSUxBQkxFEAQSIAocUEFSU0VfU1RBVFVTX0NBTkRJREFURV9GT1VORBAFEhoKFlBBUlNFX1NUQVRVU19OT1RfRk9VTkQQBhIXChNQQVJTRV9TVEFUVVNfRkFJTEVEEAdiBnByb3RvMw',
   );
 
 /**
@@ -189,183 +186,6 @@ export type FieldProvenance = Message<'meow.analysis.v1.FieldProvenance'> & {
 export const FieldProvenanceSchema: GenMessage<FieldProvenance> =
   /*@__PURE__*/
   messageDesc(file_meow_analysis_v1_common, 5);
-
-/**
- * @generated from message meow.analysis.v1.DiagnosticCounts
- */
-export type DiagnosticCounts = Message<'meow.analysis.v1.DiagnosticCounts'> & {
-  /**
-   * @generated from field: uint64 capability_limits = 1;
-   */
-  capabilityLimits: bigint;
-
-  /**
-   * @generated from field: uint64 corrupt_inputs = 2;
-   */
-  corruptInputs: bigint;
-
-  /**
-   * @generated from field: uint64 read_failures = 3;
-   */
-  readFailures: bigint;
-
-  /**
-   * @generated from field: uint64 recovered_inputs = 4;
-   */
-  recoveredInputs: bigint;
-
-  /**
-   * @generated from field: uint64 empty_inputs = 5;
-   */
-  emptyInputs: bigint;
-};
-
-/**
- * Describes the message meow.analysis.v1.DiagnosticCounts.
- * Use `create(DiagnosticCountsSchema)` to create a new message.
- */
-export const DiagnosticCountsSchema: GenMessage<DiagnosticCounts> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_common, 6);
-
-/**
- * @generated from message meow.analysis.v1.ExtractionSectionRun
- */
-export type ExtractionSectionRun = Message<'meow.analysis.v1.ExtractionSectionRun'> & {
-  /**
-   * @generated from field: string key = 1;
-   */
-  key: string;
-
-  /**
-   * @generated from field: string label = 2;
-   */
-  label: string;
-
-  /**
-   * @generated from field: meow.analysis.v1.ParseStatus status = 3;
-   */
-  status: ParseStatus;
-
-  /**
-   * @generated from field: uint64 scanned_count = 4;
-   */
-  scannedCount: bigint;
-
-  /**
-   * @generated from field: uint64 artifact_count = 5;
-   */
-  artifactCount: bigint;
-
-  /**
-   * @generated from field: uint64 timeline_event_count = 6;
-   */
-  timelineEventCount: bigint;
-
-  /**
-   * @generated from field: repeated string warnings = 7;
-   */
-  warnings: string[];
-};
-
-/**
- * Describes the message meow.analysis.v1.ExtractionSectionRun.
- * Use `create(ExtractionSectionRunSchema)` to create a new message.
- */
-export const ExtractionSectionRunSchema: GenMessage<ExtractionSectionRun> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_common, 7);
-
-/**
- * @generated from message meow.analysis.v1.ExtractionRun
- */
-export type ExtractionRun = Message<'meow.analysis.v1.ExtractionRun'> & {
-  /**
-   * @generated from field: meow.analysis.v1.ParseStatus status = 1;
-   */
-  status: ParseStatus;
-
-  /**
-   * @generated from field: uint64 scanned_count = 2;
-   */
-  scannedCount: bigint;
-
-  /**
-   * @generated from field: uint64 checkpoint_hit_count = 3;
-   */
-  checkpointHitCount: bigint;
-
-  /**
-   * @generated from field: uint64 artifact_count = 4;
-   */
-  artifactCount: bigint;
-
-  /**
-   * @generated from field: uint64 timeline_event_count = 5;
-   */
-  timelineEventCount: bigint;
-
-  /**
-   * @generated from field: repeated meow.analysis.v1.ExtractionSectionRun sections = 6;
-   */
-  sections: ExtractionSectionRun[];
-
-  /**
-   * @generated from field: meow.analysis.v1.EvidenceTime generated_at = 7;
-   */
-  generatedAt?: EvidenceTime | undefined;
-
-  /**
-   * @generated from field: repeated string warnings = 8;
-   */
-  warnings: string[];
-
-  /**
-   * @generated from field: meow.analysis.v1.DiagnosticCounts diagnostic_counts = 9;
-   */
-  diagnosticCounts?: DiagnosticCounts | undefined;
-};
-
-/**
- * Describes the message meow.analysis.v1.ExtractionRun.
- * Use `create(ExtractionRunSchema)` to create a new message.
- */
-export const ExtractionRunSchema: GenMessage<ExtractionRun> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_common, 8);
-
-/**
- * @generated from message meow.analysis.v1.ExtractionRunResponse
- */
-export type ExtractionRunResponse = Message<'meow.analysis.v1.ExtractionRunResponse'> & {
-  /**
-   * @generated from oneof meow.analysis.v1.ExtractionRunResponse.result
-   */
-  result:
-    | {
-        /**
-         * @generated from field: meow.analysis.v1.ExtractionRun value = 1;
-         */
-        value: ExtractionRun;
-        case: 'value';
-      }
-    | {
-        /**
-         * @generated from field: meow.common.v1.RpcError error = 2;
-         */
-        value: RpcError;
-        case: 'error';
-      }
-    | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message meow.analysis.v1.ExtractionRunResponse.
- * Use `create(ExtractionRunResponseSchema)` to create a new message.
- */
-export const ExtractionRunResponseSchema: GenMessage<ExtractionRunResponse> =
-  /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_common, 9);
 
 /**
  * @generated from enum meow.analysis.v1.ParseStatus

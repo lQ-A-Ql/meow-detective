@@ -46,7 +46,7 @@ fn case_family_facets_use_type_counts_and_preserve_source_platforms() {
                 artifact
             })
             .collect::<Vec<_>>();
-        store_artifacts(connection, &records, "case-1", source_id).unwrap();
+        persist_fixture_artifacts(connection, &records, "case-1", source_id).unwrap();
     }
     instrumentation::enable();
     instrumentation::reset();
@@ -99,7 +99,7 @@ fn nonempty_source_without_counts_is_rejected() {
     let root = tempfile::tempdir().unwrap();
     let case_conn = in_memory_case_db();
     let source = open_fixture_source(root.path(), &DataSourceId("ds-1".into()));
-    store_artifacts(
+    persist_fixture_artifacts(
         &source,
         &[make_artifact("EventLog", "event")],
         "case-1",

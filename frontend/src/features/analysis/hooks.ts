@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   getBrowserHistorySummary,
   getEmailExtractionSummary,
@@ -12,10 +12,8 @@ import {
   getSystemInfo,
   getV3GovernanceSnapshot,
   getCaseOverviewSnapshot,
-  runPluginExtraction,
 } from '@/lib/api/analysis';
 import { useCurrentCase } from '@/features/case/hooks';
-import { PluginExtractionRequest } from '@/types/models';
 import type { EvtxEventSummary, EvtxEventView } from '@/types/models';
 import type { PluginFamilyEntries } from '@/types/models';
 import type { AnalysisSource, OptionalAnalysisPageRequest } from './hooks/types';
@@ -38,33 +36,6 @@ function mergeEvtxPages(pages: EvtxEventSummary[]): EvtxEventSummary | undefined
     applicationEvents: pages.flatMap((page) => page.applicationEvents ?? []),
     warnings: [...new Set(pages.flatMap((page) => page.warnings ?? []))],
   };
-}
-
-async function refreshPluginQueries(
-  queryClient: QueryClient,
-  caseId: string | null,
-  request: Pick<PluginExtractionRequest, 'dataSourceId'>,
-): Promise<void> {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: ['artifacts'], refetchType: 'active' }),
-    queryClient.invalidateQueries({ queryKey: ['timeline'], refetchType: 'active' }),
-    queryClient.invalidateQueries({
-      queryKey: caseOverviewQueryKey(caseId),
-      refetchType: 'active',
-    }),
-    queryClient.invalidateQueries({
-      queryKey: ['graph', 'snapshot', caseId],
-      refetchType: 'active',
-    }),
-    queryClient.invalidateQueries({
-      queryKey: ['analysis', 'plugin-modules', caseId, request.dataSourceId],
-      refetchType: 'active',
-    }),
-    queryClient.invalidateQueries({
-      queryKey: ['analysis', 'plugin-family-entries', caseId, request.dataSourceId],
-      refetchType: 'active',
-    }),
-  ]);
 }
 
 export function useAnalysisSystemInfo(source?: AnalysisSource) {
@@ -369,18 +340,7 @@ export function useCaseOverviewSnapshot() {
   });
 }
 
-export function useRunPluginExtraction() {
-  const qc = useQueryClient();
-  const currentCase = useCurrentCase();
-  return useMutation({
-    mutationFn: (request: Pick<PluginExtractionRequest, 'dataSourceId'>) => {
-      const caseId = currentCase.data?.id;
-      if (!caseId) throw new Error('An active case is required for plugin extraction');
-      return runPluginExtraction({ caseId, dataSourceId: request.dataSourceId });
-    },
-    onSuccess: (_data, variables) => refreshPluginQueries(qc, currentCase.data?.id ?? null, variables),
-  });
-}
+export { useRunPluginExtraction } from './hooks/use-plugin-run';
 
 export { useAndroidDeviceInfo, useAndroidPackageSummary } from './hooks/android';
 

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use app_services::analysis_service::{classify_source_files, AnalysisServiceError};
+use analysis_core::analysis_service::{classify_source_files, AnalysisServiceError};
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::{

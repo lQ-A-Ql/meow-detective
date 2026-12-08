@@ -11,11 +11,11 @@
 //!   $env:FORENSICS_PVE_CLUSTER_ROOT='<path-to-private-pve-cluster>'
 //!   cargo test -p app-services --test linux_e01_integration -- --ignored
 
+use analysis_core::analysis_service::{
+    evidence_candidates_for_categories, get_linux_artifact_summary, run_bound_analysis,
+    AnalysisRequest, AnalysisSourceReadRuntime,
+};
 use app_services::{
-    analysis_service::{
-        evidence_candidates_for_categories, get_linux_artifact_summary,
-        run_analysis_extraction_with_reader_limits,
-    },
     cluster_service::{
         discover_linux_evidence_set_mdraid, open_mdraid_reader, plan_linux_evidence_set_import,
         MdRaidMemberOrigin,
@@ -43,6 +43,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
+#[path = "support/catalog_reference.rs"]
+mod catalog_reference;
+#[path = "support/source_generation.rs"]
+mod source_generation;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -1123,6 +1130,39 @@ struct LinuxFixtureSource {
     _root: tempfile::TempDir,
     connection: Connection,
     partition_storage: source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
+    case_connection: Connection,
+    case_root: PathBuf,
+    case_id: CaseId,
+    source_id: DataSourceId,
+    revision: domain::structure::SourceRevisionRef,
+}
+
+impl LinuxFixtureSource {
+    fn analyze(&self) -> AnalysisExtractionRunDto {
+        source_generation::seal(&self.connection, &self.source_id);
+        let prepared = bound_analysis::PreparedAnalysis::new(
+            &self.case_connection,
+            &self.case_root,
+            &self.case_id,
+            &self.source_id,
+        )
+        .unwrap();
+        let baseline = prepared.baseline().unwrap();
+        run_bound_analysis(
+            &prepared.input().unwrap(),
+            AnalysisRequest {
+                baseline: &baseline,
+                categories: &["LinuxArtifacts"],
+                runtime: &AnalysisSourceReadRuntime::default(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                run_id: "linux-e01-catalog-analysis",
+                browser_password: None,
+            },
+            |_| {},
+        )
+        .unwrap()
+        .dto
+    }
 }
 
 impl std::ops::Deref for LinuxFixtureSource {
@@ -1137,14 +1177,75 @@ fn setup_linux_fixture_case(case_id: &str, ds_id: &DataSourceId) -> LinuxFixture
     let root = tempfile::TempDir::new().unwrap();
     let case_root = root.path().join(case_id);
     std::fs::create_dir_all(&case_root).unwrap();
+    let case_connection = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
+    persistence_sqlite::runner::run_all(&case_connection).unwrap();
+    let case = CaseId(case_id.to_owned());
+    persistence_sqlite::repositories::case_repo::CaseRepo::new(&case_connection)
+        .create(&domain::CaseMeta {
+            id: case.clone(),
+            name: case_id.to_owned(),
+            number: None,
+            examiner: None,
+            notes: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        })
+        .unwrap();
+    let source = DataSource {
+        id: ds_id.clone(),
+        name: "Linux E01".to_owned(),
+        kind: DataSourceKind::E01,
+        source_path: fixture_path(),
+        imported_at: chrono::Utc::now(),
+        provenance: domain::DataSourceProvenance::unknown(),
+    };
+    let mut storage =
+        persistence_sqlite::repositories::datasource_repo::DataSourceStorage::source_db(
+            &ds_id.0,
+            Some("linux"),
+            None,
+        );
+    storage.import_state = "ready".to_owned();
+    DataSourceRepo::new(&case_connection)
+        .insert_with_storage(&case, &source, &storage)
+        .unwrap();
+    let content = evidence_access::source_runtime::content::capture(
+        &source.source_path,
+        &source.kind,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let revision = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+        &case_connection,
+    )
+    .bind(
+        &case.0,
+        &ds_id.0,
+        &domain::structure::SourceRevisionContent::observed(
+            domain::structure::AcquisitionId::new("linux-e01-fixture").unwrap(),
+            content.logical_size,
+            Some(content.metadata_identity()),
+        ),
+        true,
+    )
+    .unwrap();
     let conn = source_kernel::source_db::open_source_db(&case_root, ds_id).unwrap();
     create_linux_test_data_source(&conn, case_id, ds_id);
+    evidence_access::source_runtime::content::persist_registered_content(
+        &conn, &revision, &content,
+    )
+    .unwrap();
     let partition_storage =
         source_kernel::source_db::open_fjall_source_read_write(&case_root, &ds_id.0).unwrap();
     LinuxFixtureSource {
         _root: root,
         connection: conn,
         partition_storage,
+        case_connection,
+        case_root,
+        case_id: case,
+        source_id: ds_id.clone(),
+        revision,
     }
 }
 
@@ -1864,7 +1965,7 @@ fn assert_linux_paths_preview_readable(conn: &Connection, ds_id: &DataSourceId, 
 }
 
 fn assert_linux_artifact_candidates_include_system_info_paths(
-    candidates: &[app_services::analysis_service::EvidenceCandidate],
+    candidates: &[analysis_core::analysis_service::EvidenceCandidate],
 ) {
     let candidate_paths = candidates
         .iter()
@@ -1881,7 +1982,7 @@ fn assert_linux_artifact_candidates_include_system_info_paths(
 }
 
 fn assert_linux_artifact_candidates_cover_critical_paths(
-    candidates: &[app_services::analysis_service::EvidenceCandidate],
+    candidates: &[analysis_core::analysis_service::EvidenceCandidate],
 ) {
     let candidate_paths = candidates
         .iter()
@@ -2152,17 +2253,7 @@ fn linux_e01_analysis_summary_reports_candidate_coverage_and_unsupported_sources
         pre_summary.coverage_notes
     );
 
-    let run = run_analysis_extraction_with_reader_limits(
-        &conn,
-        case_id,
-        domain::DataSourcePlatform::Linux,
-        &["LinuxArtifacts"],
-        |file_id, read_limit| {
-            file_service::read_file_header_by_id(&conn, file_id, read_limit)
-                .map(|bytes| Box::new(std::io::Cursor::new(bytes)) as Box<dyn Read>)
-        },
-    )
-    .expect("LinuxArtifacts extraction should run against real root LV candidates");
+    let run = conn.analyze();
     assert!(run.scanned_count > 0);
     assert!(run.artifact_count > 0);
 
@@ -2356,7 +2447,8 @@ fn linux_e01_enumerates_file_tree_and_reconstructs_paths() {
     assert_liuyang_root_lv_tree_is_complete(&conn, &ds_id, &stats);
 
     // Query the file tree to verify path reconstruction
-    let tree = file_service::get_file_tree_real(&conn).unwrap();
+    let generation = catalog_reference::from_published(&conn, &conn.revision);
+    let tree = file_service::get_file_tree_real(&conn, &generation).unwrap();
     eprintln!("File tree root count: {}", tree.len());
     for node in &tree {
         eprintln!(
@@ -2812,17 +2904,7 @@ fn linux_e01_analysis_extraction_produces_linux_artifacts() {
     );
     assert_linux_artifact_candidates_cover_critical_paths(&candidates);
 
-    let run = run_analysis_extraction_with_reader_limits(
-        &conn,
-        "linux-e01-analysis",
-        domain::DataSourcePlatform::Linux,
-        &["LinuxArtifacts"],
-        |file_id, read_limit| {
-            file_service::read_file_header_by_id(&conn, file_id, read_limit)
-                .map(|bytes| Box::new(std::io::Cursor::new(bytes)) as Box<dyn Read>)
-        },
-    )
-    .expect("analysis extraction should succeed");
+    let run = conn.analyze();
 
     eprintln!(
         "Linux artifact extraction: scanned={} artifacts={} timeline_events={} warnings={:?}",
@@ -4007,7 +4089,8 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
         stats.dir_count
     );
 
-    let tree = file_service::get_file_tree_real_with_visibility(&conn, false).unwrap();
+    let generation = catalog_reference::from_published(&conn, &conn.revision);
+    let tree = file_service::get_file_tree_real_with_visibility(&conn, false, &generation).unwrap();
     let visible_roots = tree
         .iter()
         .map(|node| node.name.as_str())
@@ -4025,6 +4108,7 @@ fn assert_lvm_root_lv_visible_without_expanded_pool_root(
         0,
         100,
         false,
+        &generation,
     )
     .unwrap();
     let root_lv_child_names = root_lv_children

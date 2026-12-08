@@ -1,4 +1,5 @@
-use app_services::{analysis_service, case_service};
+use analysis_core::analysis_service;
+use app_services::case_service;
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::fjall::{CatalogRecordStore, ScanDirection};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
@@ -12,6 +13,8 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
     time::{Duration, Instant},
 };
+#[path = "bound_analysis.rs"]
+mod bound_analysis;
 
 pub(super) fn run() {
     let (active, source, platform, output) = open_diagnostic();
@@ -114,24 +117,23 @@ fn run_diagnostic(
     let mut progress_events = 0u64;
     let result = active
         .with_conn(|connection| {
-            let reference =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    connection,
-                ).current(&active.meta.id.0, &source_id.0)?.0;
-            let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-                connection, &active.case_root, &reference,
-            )?;
-            Ok(analysis_service::run_import_source_extraction(
-                analysis_service::ImportSourceExtractionRequest {
-                    scope: &scope,
-                    case_conn: connection,
-                    case_root: &active.case_root,
-                    case_id: &active.meta.id,
-                    source: source_id,
+            let prepared = bound_analysis::PreparedAnalysis::new(
+                connection,
+                &active.case_root,
+                &active.meta.id,
+                source_id,
+            )
+            .unwrap();
+            let baseline = prepared.baseline().unwrap();
+            Ok(analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
                     categories,
                     runtime: &runtime,
-                    cancel_token: Arc::new(AtomicBool::new(false)),
+                    cancel: Arc::new(AtomicBool::new(false)),
                     run_id,
+                    browser_password: None,
                 },
                 |update| {
                     assert_eq!(update.case_id, active.meta.id.0);

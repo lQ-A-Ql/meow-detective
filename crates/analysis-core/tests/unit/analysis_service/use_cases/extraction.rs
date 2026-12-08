@@ -1,6 +1,7 @@
 use super::*;
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::repositories::audit_repo::AuditRepo;
+use std::sync::{atomic::AtomicBool, Arc};
 crate::native_source_test_support!();
 
 fn case_connection() -> Connection {
@@ -13,8 +14,13 @@ fn case_connection() -> Connection {
 fn plugin_audit_trail_records_load_reject_and_extract_failure() {
     let connection = case_connection();
     let loads = vec![PluginLoadRecord {
-        plugin_id: "meow.fixture.good".to_string(),
-        plugin_version: "0.1.0".to_string(),
+        module: analysis_plugins::plugin_loader::PluginModuleMeta {
+            plugin_id: "meow.fixture.good".to_string(),
+            plugin_version: "0.1.0".to_string(),
+            display_name: "Fixture Good".to_string(),
+            evidence_platform: "windows".to_string(),
+            families: vec!["Fixture".to_string()],
+        },
     }];
     let rejections = vec![PluginRejection {
         path: std::path::PathBuf::from("plugins/bad.dll"),
@@ -79,16 +85,6 @@ fn empty_plugin_audit_trail_writes_nothing() {
         .count(Some("case-1"))
         .expect("count audit entries");
     assert_eq!(count, 0);
-}
-
-#[test]
-fn cancellation_during_resource_admission_remains_a_cancelled_error() {
-    let runtime = AnalysisSourceReadRuntime::default();
-    let cancel = Arc::new(AtomicBool::new(true));
-    assert!(matches!(
-        runtime.admit_extraction(&cancel),
-        Err(AnalysisServiceError::Cancelled)
-    ));
 }
 
 #[test]
@@ -196,18 +192,47 @@ fn progress_cancellation_observes_the_callers_live_token() {
             true,
         )
         .unwrap();
-    drop(connection);
-    let runtime = AnalysisSourceReadRuntime::default();
-    let cancel = Arc::new(AtomicBool::new(false));
-    let request_cancel = cancel.clone();
-    let result = run_source_analysis_extraction_with_progress_and_cancel(
+    let scope =
+        super::super::source::catalog_scope(&case_conn, &case_root, &case_id, &source_id).unwrap();
+    let publication =
+        source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
+            scope.clone(),
+        )
+        .unwrap();
+    let input = crate::analysis_service::AnalysisInput::new(
+        &case_conn,
+        &connection,
+        &case_root,
+        scope,
+        publication,
+        domain::DataSourcePlatform::Windows,
+    )
+    .unwrap();
+    let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    assert!(matches!(
+        input.admit_extraction(&cancelled),
+        Err(AnalysisServiceError::Cancelled)
+    ));
+    let runtime = crate::analysis_service::AnalysisSourceReadRuntime::default();
+    let baseline = crate::analysis_service::AnalysisBaseline::resolve(
         &case_conn,
         &case_root,
-        &case_id,
-        &source_id,
-        &["Email"],
-        AnalysisExtractionProgressContext::new(&runtime, "cancel-run"),
-        cancel,
+        input.scope(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let request_cancel = cancel.clone();
+    let result = run_bound_analysis(
+        &input,
+        crate::analysis_service::AnalysisRequest {
+            baseline: &baseline,
+            categories: &["Email"],
+            runtime: &runtime,
+            cancel,
+            run_id: "cancel-run",
+            browser_password: None,
+        },
         move |_| request_cancel.store(true, Ordering::Release),
     );
     assert!(matches!(result, Err(AnalysisServiceError::Cancelled)));

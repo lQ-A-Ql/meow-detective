@@ -69,6 +69,7 @@ fn reopening_a_real_case_discovers_retired_generations_without_a_prior_gc_reques
                 .join(format!("source.fjall.build.{attempt}"));
             let (copy, verified) = clone_verified_generation_with_control(
                 &store,
+                &store.database().read_snapshot(),
                 &source.id.0,
                 &old,
                 DatabaseConfig::default(),

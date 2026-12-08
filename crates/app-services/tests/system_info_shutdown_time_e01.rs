@@ -1,7 +1,7 @@
 //! Verify extract_system_info_for_case surfaces the registry ShutdownTime as
 //! the data source's last shutdown time on the liuyang sample.
 
-use app_services::analysis_service::extract_system_info_for_case;
+use analysis_core::analysis_service::extract_system_info_for_case;
 use domain::FileEntryId;
 use evidence_access::datasource_service::detect_image_filesystem;
 use evidence_core::{EvidenceReader, FileSystemReader};

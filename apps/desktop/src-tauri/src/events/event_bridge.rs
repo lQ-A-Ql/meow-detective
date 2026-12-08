@@ -1,4 +1,4 @@
-use domain::analysis_query::{AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto};
+use domain::analysis_query::AnalysisExtractionProgressDto;
 use domain::import::{
     ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult, PerformanceReport,
 };
@@ -108,39 +108,6 @@ pub fn emit_file_extraction_progress(
     value: &transport::proto::meow::events::analysis::v1::FileExtractionProgress,
 ) {
     publish(app, Payload::FileExtractProgress(value.clone()));
-}
-
-pub fn emit_analysis_extraction_failed(
-    app: &AppHandle,
-    run_id: &str,
-    case_id: &str,
-    data_source_id: &str,
-    category: &str,
-    detail: &str,
-) {
-    emit_analysis_extraction_progress(
-        app,
-        &AnalysisExtractionProgressDto {
-            run_id: run_id.into(),
-            case_id: case_id.into(),
-            data_source_id: data_source_id.into(),
-            category: category.into(),
-            label: category.into(),
-            phase: AnalysisExtractionPhaseDto::Failed,
-            total_candidates: 0,
-            processed_candidates: 0,
-            structured_candidates: 0,
-            unsupported_candidates: 0,
-            text_fallback_candidates: 0,
-            warning_candidates: 1,
-            checkpoint_hit_count: 0,
-            artifact_count: 0,
-            timeline_event_count: 0,
-            current_path: None,
-            detail: detail.into(),
-            work: None,
-        },
-    );
 }
 
 pub fn emit_data_source_imported(

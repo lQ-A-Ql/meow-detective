@@ -98,7 +98,7 @@ fn admit_kind(
     platform: DataSourcePlatform,
 ) -> Result<(), NativeProcessingError> {
     let admitted = match kind {
-        NativeProcessingKind::Artifacts => {
+        NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins => {
             matches!(
                 platform,
                 DataSourcePlatform::Windows | DataSourcePlatform::Linux

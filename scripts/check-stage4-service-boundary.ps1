@@ -376,28 +376,28 @@ Assert-MaskedPattern `
   'length\s*\.\s*min\s*\(\s*domain::evidence_io::MAX_FILE_RANGE_LENGTH\s*\)' `
   'public preview byte reads must clamp unvalidated lengths to MAX_FILE_RANGE_LENGTH'
 
-$artifactExtraction = Get-MaskedRust (
-  Read-StrictUtf8 (
-    Join-Path $repoRoot 'crates/app-services/src/artifact_service/extraction.rs'
-  )
-)
-foreach ($pattern in @(
-  'PARALLEL_EXTRACTION_BATCH_SIZE\s*:\s*usize\s*=\s*2',
-  'candidates\s*\.\s*chunks\s*\(\s*PARALLEL_EXTRACTION_BATCH_SIZE\s*\)',
-  'map\s*\(\s*\|file\|\s*prepare_extraction\s*\(\s*file\s*,\s*&file_reader\s*\)\s*\)',
-  'prepared\s*\.\s*into_par_iter\s*\(\s*\)',
-  'collect\s*::\s*<\s*Vec\s*<\s*_\s*>\s*>\s*\(\s*\)'
+foreach ($relativePath in @(
+  'crates/app-services/src/artifact_service/registry.rs',
+  'crates/app-services/src/artifact_service/extraction.rs',
+  'crates/app-services/src/artifact_service/persistence.rs',
+  'crates/app-services/src/analysis_service.rs',
+  'crates/app-services/src/registry_browser_service.rs',
+  'crates/app-services/src/plugin_loader.rs',
+  'crates/app-services/src/plugin_action_service.rs'
 )) {
-  if ($artifactExtraction -notmatch $pattern) {
-    $errors.Add('parallel artifact extraction must use bounded serial evidence reads before CPU-only Rayon work')
-    break
+  if (Test-Path -LiteralPath (Join-Path $repoRoot $relativePath)) {
+    $errors.Add("application service duplicates its capability owner: $relativePath")
   }
 }
 
 Assert-MaskedPattern `
-  'crates/app-services/src/artifact_service/persistence.rs' `
-  'if\s+let\s+Err\s*\(\s*error\s*\)\s*=\s*populate_artifact_graph' `
-  'artifact graph population must remain a non-fatal import side effect'
+  'crates/analysis-core/src/analysis_service/extraction/scheduler.rs' `
+  '\bmax_in_flight_bytes\b' `
+  'analysis scheduling must retain bounded prepared input memory'
+Assert-MaskedPattern `
+  'crates/analysis-core/src/analysis_service/use_cases/extraction.rs' `
+  '\brun_bound_analysis\b' `
+  'artifact extraction must enter through the bound analysis operation'
 
 $correlationMasked = (
   Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/app-services/src/correlation') `

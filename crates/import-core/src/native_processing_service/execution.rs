@@ -11,14 +11,55 @@ pub fn execute_native_processing(
 ) -> Result<NativeProcessingResult, NativeProcessingError> {
     let _budget = request.run_budget.enter();
     let input = admission::open(&request)?;
+    let artifact_processing = matches!(
+        request.kind,
+        NativeProcessingKind::Artifacts
+            | NativeProcessingKind::Email
+            | NativeProcessingKind::Plugins
+    );
+    let baseline = artifact_processing
+        .then(|| {
+            analysis_core::analysis_service::AnalysisBaseline::resolve(
+                request.case_conn,
+                request.case_root,
+                &request.scope,
+                &request.cancel,
+            )
+        })
+        .transpose()?;
+    let plugin_policy = matches!(
+        request.kind,
+        NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
+    )
+    .then(|| request.read_runtime.plugin_policy_identity(input.platform));
     let native =
         persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
     let before = native.verified_catalog_manifest(&input.source_id.0, &request.cancel)?;
     drop(native);
-    let output = execute_kind(&request, &input);
+    let output = execute_kind(&request, &input, baseline.as_ref());
     admission::check_cancel(&request.cancel)?;
-    let mut output = output?;
+    let output = output?;
+    if plugin_policy.as_ref().is_some_and(|expected| {
+        output
+            .details
+            .get("pluginPolicy")
+            .and_then(serde_json::Value::as_str)
+            != Some(expected.as_str())
+    }) {
+        return Err(NativeProcessingError::GenerationChanged);
+    }
     input.publication.validate()?;
+    finish_result(&request, input, baseline, output, before, plugin_policy)
+}
+
+fn finish_result(
+    request: &NativeProcessingRequest<'_>,
+    input: ProcessingInput,
+    baseline: Option<analysis_core::analysis_service::AnalysisBaseline>,
+    mut output: WorkOutput,
+    before: persistence_source::fjall::SourceGenerationManifest,
+    plugin_policy: Option<String>,
+) -> Result<NativeProcessingResult, NativeProcessingError> {
     let native =
         persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
     let catalog = native.verified_catalog_manifest(&input.source_id.0, &request.cancel)?;
@@ -32,11 +73,23 @@ pub fn execute_native_processing(
         native.timeline_count_by_time(&snapshot, &input.source_id.0, None, None)?;
     let artifact_revision = native.artifact_cursor_revision(&snapshot)?;
     let timeline_revision = native.timeline_cursor_revision(&snapshot)?;
-    let record_sets = record_sets::collect(&request, &input, &native, &snapshot)?;
+    let record_sets = record_sets::collect(request, &input, &native, &snapshot)?;
+    let selected_categories = selected_categories(request.kind, input.platform)?;
+    let mut covered_categories = baseline
+        .as_ref()
+        .map(|baseline| baseline.covered_categories().clone())
+        .unwrap_or_default();
+    covered_categories.retain(|category| !selected_categories.contains(category));
+    if output.counts.failed_inputs == 0 && output.counts.retryable_failures == 0 {
+        covered_categories.extend(selected_categories.iter().cloned());
+    }
     if request.kind == NativeProcessingKind::Android {
         output.counts.parser_records = record_sets[0].record_count;
     }
     let generation = persistence_source::detail::generation_name(&input.source)?;
+    if let Some(baseline) = &baseline {
+        baseline.require_reused_generation(&generation)?;
+    }
     let bound_root =
         persistence_source::runtime::source_storage_root(request.case_root, &input.source_id.0)?;
     if bound_root.canonicalize()? != native.source_root().canonicalize()? {
@@ -51,6 +104,10 @@ pub fn execute_native_processing(
         artifact_revision,
         timeline_revision,
         &record_sets,
+        &selected_categories,
+        &covered_categories,
+        baseline.as_ref().and_then(|baseline| baseline.reference()),
+        &plugin_policy,
         &output.counts,
         &output.details,
         &output.diagnostics,
@@ -69,15 +126,41 @@ pub fn execute_native_processing(
             artifact_revision,
             timeline_revision,
             record_sets,
+            selected_categories,
+            covered_categories,
+            baseline: baseline
+                .as_ref()
+                .and_then(|baseline| baseline.reference().cloned()),
+            plugin_policy,
             summary_sha256: infrastructure::hashing::sha256_bytes(&summary),
         },
         details: output.details,
     })
 }
 
+fn selected_categories(
+    kind: NativeProcessingKind,
+    platform: domain::DataSourcePlatform,
+) -> Result<std::collections::BTreeSet<String>, NativeProcessingError> {
+    let categories: &[&str] = match kind {
+        NativeProcessingKind::Plugins => &["PluginArtifacts"],
+        NativeProcessingKind::Email => &["Email"],
+        NativeProcessingKind::Artifacts => {
+            crate::import_pipeline::artifact_extraction_categories(platform)
+                .ok_or(NativeProcessingError::UnsupportedInput { kind })?
+        }
+        _ => &[],
+    };
+    Ok(categories
+        .iter()
+        .map(|category| (*category).to_owned())
+        .collect())
+}
+
 fn execute_kind(
     request: &NativeProcessingRequest<'_>,
     input: &ProcessingInput,
+    baseline: Option<&analysis_core::analysis_service::AnalysisBaseline>,
 ) -> Result<WorkOutput, NativeProcessingError> {
     match request.kind {
         NativeProcessingKind::Graph => {
@@ -85,9 +168,13 @@ fn execute_kind(
             graph::project(&input.source, &input.source_id, &request.cancel)
         }
         NativeProcessingKind::Platform => Ok(platform::inspect(input.platform)),
-        NativeProcessingKind::Artifacts | NativeProcessingKind::Email => {
-            artifacts::execute(request, input)
-        }
+        NativeProcessingKind::Artifacts
+        | NativeProcessingKind::Email
+        | NativeProcessingKind::Plugins => artifacts::execute(
+            request,
+            input,
+            baseline.ok_or(NativeProcessingError::InvalidRequest("analysis baseline"))?,
+        ),
         NativeProcessingKind::Search => search::execute(request, input),
         NativeProcessingKind::Timeline => {
             let _fence = input.publication.fence_connection(&input.source);

@@ -34,7 +34,7 @@ impl ArtifactExtractor for PrefetchExtractor {
 
     fn run(
         &self,
-        mut ctx: ArtifactContext,
+        mut ctx: ArtifactContext<'_>,
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {
         let mut raw = Vec::new();
@@ -82,7 +82,7 @@ impl ArtifactExtractor for PrefetchExtractor {
 }
 
 fn write_timeline_events(
-    ctx: &ArtifactContext,
+    ctx: &ArtifactContext<'_>,
     sink: &mut dyn ArtifactSink,
     executable: &str,
     run_times: &[chrono::DateTime<chrono::Utc>],

@@ -1,129 +1,147 @@
-use app_services::analysis_service::{
-    run_analysis_extraction_execution_with_cancel, AnalysisExtractionExecution,
-    AnalysisServiceError,
+use analysis_core::analysis_service::{
+    run_bound_analysis, AnalysisExtractionExecution, AnalysisRequest, AnalysisServiceError,
+    AnalysisSourceReadRuntime,
 };
-use chrono::Utc;
-use domain::{
-    CaseId, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
-    EntryType, FileEntry, FileEntryId,
-};
+use domain::{CaseId, DataSourceId, DataSourcePlatform, EntryType, FileEntry};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use rusqlite::Connection;
-use std::fs::{self, File};
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-#[path = "support/catalog_generation.rs"]
-mod catalog_generation;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{atomic::AtomicBool, Arc},
+};
+
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
+#[path = "support/confirmed_analysis.rs"]
+mod confirmed_analysis;
+#[path = "support/unified_import_fixture.rs"]
+mod unified_import;
 
 struct NativeSource {
-    connection: Connection,
+    connection: rusqlite::Connection,
+    root: PathBuf,
     input: PathBuf,
+    case: CaseId,
+    source: DataSourceId,
     entry: FileEntry,
     _directory: tempfile::TempDir,
 }
 
 impl NativeSource {
     fn new() -> Self {
-        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/work");
-        fs::create_dir_all(&workspace).expect("create test workspace");
-        let directory = tempfile::tempdir_in(workspace).expect("create test case");
-        let root = directory.path();
-        let source_id = DataSourceId("native-source".into());
-        let connection =
-            source_kernel::source_db::open_source_db(root, &source_id).expect("open source");
-        let input = root.join("notepad.lnk");
+        let workspace =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/native-windows");
+        fs::create_dir_all(&workspace).unwrap();
+        let directory = tempfile::tempdir_in(workspace).unwrap();
+        let evidence = directory.path().join("evidence");
+        let relative = "Users/alice/AppData/Roaming/Microsoft/Windows/Recent/notepad.lnk";
+        let input = evidence.join(relative);
+        fs::create_dir_all(input.parent().unwrap()).unwrap();
         fs::copy(
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../testdata/fixtures/public-small/windows-parsers/notepad-xp.lnk"),
             &input,
         )
-        .expect("copy published Windows link fixture");
-        DataSourceRepo::new(&connection)
-            .upsert_source_local_metadata(
-                &CaseId("native-case".into()),
-                &DataSource {
-                    id: source_id.clone(),
-                    name: "Native Windows fixture".into(),
-                    kind: DataSourceKind::LogicalDirectory,
-                    source_path: root.to_path_buf(),
-                    imported_at: Utc::now(),
-                    provenance: DataSourceProvenance::unknown(),
-                },
-            )
-            .expect("register source");
-        let entry = FileEntry {
-            id: FileEntryId("native-link".into()),
-            parent_id: None,
-            data_source_id: source_id,
-            path: "Users/alice/AppData/Roaming/Microsoft/Windows/Recent/notepad.lnk".into(),
-            name: "notepad.lnk".into(),
-            entry_type: EntryType::File,
-            size: Some(fs::metadata(&input).expect("input metadata").len()),
-            ext: Some("lnk".into()),
-            deleted: false,
-            hidden: false,
-            system: false,
-            encrypted: false,
-            read_only: false,
-            archive: false,
-            unix_mode: None,
-            created_at: None,
-            modified_at: None,
-            accessed_at: None,
-            changed_at: None,
-            hash_sha256: None,
-        };
-        FileRepo::new(&connection)
-            .insert_batch(std::slice::from_ref(&entry))
-            .expect("insert file");
-        let source = Self {
-            connection,
-            input,
-            entry,
-            _directory: directory,
-        };
-        source.seal();
-        source
-    }
-
-    fn seal(&self) {
-        let store = persistence_source::detail::open_store_for_write(&self.connection)
-            .expect("open native store")
-            .expect("native store exists");
-        persistence_source::fjall::replace_source_generation(
-            &store,
-            &self.entry.data_source_id.0,
-            "native-parser-fixture",
-            &"a".repeat(64),
+        .unwrap();
+        let active = app_services::case_service::create_case(
+            &directory.path().join("cases"),
+            "native-windows",
+            None,
         )
-        .expect("seal native store");
-    }
-
-    fn run(
-        &self,
-        cancel: &AtomicBool,
-    ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
-        run_analysis_extraction_execution_with_cancel(
-            &self.connection,
-            "native-case",
+        .unwrap();
+        let connection =
+            persistence_sqlite::open_existing(&active.case_root.join("app.db")).unwrap();
+        let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
+            .create(&active.meta.id.0, "Native Windows catalog")
+            .unwrap();
+        let config = import_core::import_precheck::prepare_import_source_config_from_path(
+            evidence.to_str().unwrap(),
             DataSourcePlatform::Windows,
-            &["UserActivity"],
-            cancel,
-            |id, _limit| {
-                assert_eq!(id, &self.entry.id);
-                File::open(&self.input).map(|file| Box::new(file) as Box<dyn Read>)
+        )
+        .unwrap();
+        unified_import::execute(
+            &connection,
+            &active.meta.id,
+            &active.case_root,
+            config,
+            &job,
+            unified_import::ImportSettings {
+                cancel: &Arc::new(AtomicBool::new(false)),
+                max_import_workers: Some(1),
+                max_analysis_workers: Some(1),
+                analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+                capabilities:
+                    &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(
+                    ),
             },
         )
+        .unwrap();
+        let source = DataSourceRepo::new(&connection)
+            .find_by_case(&active.meta.id)
+            .unwrap()
+            .remove(0)
+            .id;
+        let control = source_kernel::source_db::open_registered_source_db(
+            &connection,
+            &active.case_root,
+            &source,
+        )
+        .unwrap();
+        let entry = FileRepo::new(&control)
+            .find_by_data_source(&source)
+            .unwrap()
+            .into_iter()
+            .find(|entry| entry.entry_type == EntryType::File && entry.name == "notepad.lnk")
+            .unwrap();
+        Self {
+            connection,
+            root: active.case_root.clone(),
+            input,
+            case: active.meta.id.clone(),
+            source,
+            entry,
+            _directory: directory,
+        }
+    }
+
+    fn run(&self, cancelled: bool) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+        let prepared = bound_analysis::PreparedAnalysis::new(
+            &self.connection,
+            &self.root,
+            &self.case,
+            &self.source,
+        )?;
+        let baseline = prepared.baseline()?;
+        run_bound_analysis(
+            &prepared.input()?,
+            AnalysisRequest {
+                baseline: &baseline,
+                categories: &["UserActivity"],
+                runtime: &AnalysisSourceReadRuntime::default(),
+                cancel: Arc::new(AtomicBool::new(cancelled)),
+                run_id: "native-windows-link",
+                browser_password: None,
+            },
+            |_| {},
+        )
+    }
+
+    fn source_connection(&self) -> rusqlite::Connection {
+        source_kernel::source_db::open_registered_source_db(
+            &self.connection,
+            &self.root,
+            &self.source,
+        )
+        .unwrap()
     }
 
     fn artifact_ids(&self) -> Vec<String> {
-        let mut ids = ArtifactRepo::new(&self.connection)
+        let mut ids = ArtifactRepo::new(&self.source_connection())
             .list_by_family(Some("LNK"))
-            .expect("read links")
+            .unwrap()
             .into_iter()
             .map(|artifact| artifact.id.0)
             .collect::<Vec<_>>();
@@ -135,11 +153,13 @@ impl NativeSource {
 #[test]
 fn published_link_produces_attributed_artifact_and_canonical_timeline() {
     let source = NativeSource::new();
-    let execution = source.run(&AtomicBool::new(false)).expect("parse link");
+    let original = fs::read(&source.input).unwrap();
+    let execution = source.run(false).unwrap();
     assert_eq!(execution.dto.artifact_count, 1);
     assert_eq!(execution.retryable_failure_count, 0);
     assert!(execution.dto.warnings.is_empty());
-    let artifacts = ArtifactRepo::new(&source.connection)
+    let connection = source.source_connection();
+    let artifacts = ArtifactRepo::new(&connection)
         .list_by_family(Some("LNK"))
         .unwrap();
     assert_eq!(
@@ -154,7 +174,7 @@ fn published_link_produces_attributed_artifact_and_canonical_timeline() {
         .as_str()
         .unwrap()
         .ends_with("notepad.exe"));
-    let events = TimelineRepo::new(&source.connection)
+    let events = TimelineRepo::new(&connection)
         .query_filtered(0, 20, None, None, None)
         .unwrap();
     assert_eq!(events.len(), 3);
@@ -166,20 +186,32 @@ fn published_link_produces_attributed_artifact_and_canonical_timeline() {
                 "FILE_CREATED" | "FILE_MODIFIED" | "FILE_ACCESSED"
             )
     }));
+    let unconfirmed = source.run(false).unwrap();
+    assert_eq!(unconfirmed.dto.checkpoint_hit_count, 0);
+    confirmed_analysis::artifacts(
+        &source.connection,
+        &source.root,
+        &source.case,
+        &source.source,
+        &Arc::new(AtomicBool::new(false)),
+    );
     let original_ids = source.artifact_ids();
-    let repeated = source.run(&AtomicBool::new(false)).expect("repeat parse");
+    let repeated = source.run(false).unwrap();
     assert_eq!(repeated.dto.checkpoint_hit_count, 1);
     assert_eq!(source.artifact_ids(), original_ids);
+    assert_eq!(fs::read(&source.input).unwrap(), original);
 }
 
 #[test]
 fn cancelled_run_does_not_publish_native_output() {
     let source = NativeSource::new();
+    let original_ids = source.artifact_ids();
+    assert_eq!(original_ids.len(), 1);
     assert!(matches!(
-        source.run(&AtomicBool::new(true)),
+        source.run(true),
         Err(AnalysisServiceError::Cancelled)
     ));
-    assert!(source.artifact_ids().is_empty());
+    assert_eq!(source.artifact_ids(), original_ids);
 }
 
 #[test]
@@ -188,42 +220,23 @@ fn sharing_failure_preserves_output_and_successful_retry_replaces_it() {
     use std::fs::OpenOptions;
     use std::os::windows::fs::OpenOptionsExt;
 
-    let mut source = NativeSource::new();
-    source.run(&AtomicBool::new(false)).expect("first run");
-    let previous = source.artifact_ids();
-    assert_eq!(previous.len(), 1);
-    let modified = std::time::SystemTime::now();
-    File::options()
-        .write(true)
-        .open(&source.input)
-        .unwrap()
-        .set_modified(modified)
-        .unwrap();
-    source.entry.modified_at = Some(modified.into());
-    catalog_generation::prepare_update(&source.connection);
-    FileRepo::new(&source.connection)
-        .insert_batch(std::slice::from_ref(&source.entry))
-        .expect("update input identity");
-    source.seal();
-
+    let source = NativeSource::new();
+    let original = fs::read(&source.input).unwrap();
+    let original_ids = source.artifact_ids();
+    assert_eq!(original_ids.len(), 1);
     let locked = OpenOptions::new()
         .read(true)
         .share_mode(0)
         .open(&source.input)
-        .expect("hold exclusive input handle");
-    let failed = source
-        .run(&AtomicBool::new(false))
-        .expect("record sharing failure");
+        .unwrap();
+    let failed = source.run(false).unwrap();
     assert_eq!(failed.retryable_failure_count, 1);
     assert!(!failed.dto.warnings.is_empty());
-    assert_eq!(source.artifact_ids(), previous);
+    assert_eq!(source.artifact_ids(), original_ids);
     drop(locked);
-
-    let retried = source
-        .run(&AtomicBool::new(false))
-        .expect("retry unlocked input");
+    let retried = source.run(false).unwrap();
     assert_eq!(retried.retryable_failure_count, 0);
     assert_eq!(retried.dto.scanned_count, 1);
-    assert_ne!(source.artifact_ids(), previous);
     assert_eq!(source.artifact_ids().len(), 1);
+    assert_eq!(fs::read(&source.input).unwrap(), original);
 }

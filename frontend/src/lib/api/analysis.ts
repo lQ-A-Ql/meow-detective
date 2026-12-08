@@ -13,9 +13,9 @@ import {
   CaseRequestSchema,
   SourceRequestSchema,
   SourcePageRequestSchema,
-  ExtractionRunSchema,
-  ExtractionRunResponseSchema,
 } from '@/gen/proto/meow/analysis/v1/common_pb';
+import { RunReferenceResponseSchema } from '@/gen/proto/meow/structure/v1/run_pb';
+import { runReference } from './structure-codec';
 import * as System from '@/gen/proto/meow/analysis/v1/system_pb';
 import * as Registry from '@/gen/proto/meow/analysis/v1/registry_pb';
 import * as Browser from '@/gen/proto/meow/analysis/v1/browser_pb';
@@ -82,11 +82,11 @@ export async function getEvidenceClassificationSummary(caseId: string, dataSourc
 export async function runPluginExtraction(request: PluginExtractionRequest) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.RUN_PLUGIN_EXTRACTION,
-    SourceRequestSchema,
+    Plugin.PluginRunRequestSchema,
     request,
-    ExtractionRunResponseSchema,
+    RunReferenceResponseSchema,
   );
-  return analysisProjection(ExtractionRunSchema, protobufValue(response.result));
+  return runReference(protobufValue(response.result));
 }
 
 export async function getRegistryExtractionSummary(request: AnalysisExtractionPageRequest) {

@@ -62,6 +62,7 @@ pub(crate) struct TransactionReadView(SourceReadSnapshot);
 
 impl TransactionReadView {
     pub(super) fn new(database: &SourceDatabase, transaction: SharedTransaction) -> Self {
+        let immutable_epoch = database.immutable_epoch();
         Self(SourceReadSnapshot {
             snapshot: ReadView::Transaction(transaction),
             keyspaces: database.inner.keyspaces.clone(),
@@ -70,6 +71,7 @@ impl TransactionReadView {
                 .catalog
                 .as_ref()
                 .map(|base| Box::new(base.database().read_snapshot())),
+            immutable_epoch,
             _owner: database.clone(),
         })
     }

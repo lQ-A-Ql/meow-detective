@@ -4,7 +4,7 @@
 
 mod plugin_fixture_util;
 
-use app_services::plugin_loader::load_plugins_from_dirs;
+use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
 use domain::FileEntryId;
 
@@ -12,7 +12,7 @@ fn load_single(
     name: &str,
 ) -> (
     tempfile::TempDir,
-    app_services::plugin_loader::PluginExtractor,
+    analysis_plugins::plugin_loader::PluginExtractor,
 ) {
     let dir = plugin_fixture_util::stage_plugins(&[name]);
     let mut plugins = load_plugins_from_dirs(&[dir.path().to_path_buf()]);
@@ -20,7 +20,7 @@ fn load_single(
     (dir, plugins.remove(0))
 }
 
-fn ctx(path: &str) -> ArtifactContext {
+fn ctx(path: &str) -> ArtifactContext<'static> {
     ArtifactContext {
         file_id: FileEntryId("ds:1:7".to_string()),
         file_path: path.to_string(),

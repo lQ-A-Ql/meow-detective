@@ -24,6 +24,7 @@ fn publish_analysis_clone(fixture: &Fixture, name: &str) -> fjall::SourceGenerat
     let cancel = AtomicBool::new(false);
     let (cloned, receipt) = fjall::clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         &fixture.source.source_id,
         &target,
         fjall::DatabaseConfig::default(),

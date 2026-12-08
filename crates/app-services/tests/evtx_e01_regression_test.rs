@@ -1,4 +1,4 @@
-use app_services::analysis_service::{extract_evtx_candidate, get_evtx_event_summary};
+use analysis_core::analysis_service::{extract_evtx_candidate, get_evtx_event_summary};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
@@ -38,8 +38,8 @@ fn read_fs_file(fs: &mut fs_ntfs::NtfsReader, path: &str) -> Vec<u8> {
 fn make_evtx_candidate(
     path: &str,
     file_id: &str,
-) -> app_services::analysis_service::EvidenceCandidate {
-    app_services::analysis_service::EvidenceCandidate {
+) -> analysis_core::analysis_service::EvidenceCandidate {
+    analysis_core::analysis_service::EvidenceCandidate {
         file_id: domain::FileEntryId(file_id.to_string()),
         data_source_id: "evtx-ds".to_string(),
         partition_index: None,

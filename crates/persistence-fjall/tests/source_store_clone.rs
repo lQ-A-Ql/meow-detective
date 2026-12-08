@@ -47,6 +47,7 @@ fn controlled_clone_shares_catalog_and_keeps_results_independent() {
     std::fs::create_dir_all(&clone_path).unwrap();
     let (clone, _verified) = clone_verified_generation_with_control(
         &source,
+        &source.database().read_snapshot(),
         "source",
         &clone_path,
         DatabaseConfig::default(),

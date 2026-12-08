@@ -1,4 +1,4 @@
-use app_services::analysis_service;
+use analysis_core::analysis_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
@@ -28,8 +28,8 @@ fn read_fs_file(fs: &mut dyn FileSystemReader, path: &str) -> Vec<u8> {
     buf
 }
 
-fn make_candidate(path: &str, file_id: &str) -> app_services::analysis_service::EvidenceCandidate {
-    app_services::analysis_service::EvidenceCandidate {
+fn make_candidate(path: &str, file_id: &str) -> analysis_core::analysis_service::EvidenceCandidate {
+    analysis_core::analysis_service::EvidenceCandidate {
         file_id: domain::FileEntryId(file_id.to_string()),
         data_source_id: "jc2-ds".to_string(),
         partition_index: None,

@@ -1,12 +1,10 @@
 //! Opt-in read-only MCP regression against an already imported private case.
 use std::{path::PathBuf, sync::Arc};
 
-use app_services::{
-    mcp_host_service::{
-        close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
-        McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
-    },
-    registry_browser_service::RegistryBrowserRegistry,
+use analysis_core::registry_browser_service::RegistryBrowserRegistry;
+use app_services::mcp_host_service::{
+    close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
+    McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
 };
 use domain::{CaseMeta, FileEntryId};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;

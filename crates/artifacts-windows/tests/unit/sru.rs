@@ -3,7 +3,7 @@ use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
 
 use crate::tests::parser_fixtures as fixtures;
 
-fn context(data: Vec<u8>) -> ArtifactContext {
+fn context(data: Vec<u8>) -> ArtifactContext<'static> {
     ArtifactContext {
         file_id: domain::FileEntryId("sru".into()),
         file_path: "Windows/System32/sru/SRUDB.dat".into(),

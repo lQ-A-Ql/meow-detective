@@ -7,8 +7,10 @@
 
 mod fixture_builder;
 
-use app_services::analysis_service::EvidenceCandidate;
-use app_services::{analysis_service::extract_registry_candidate, artifact_service};
+#[path = "../../import-core/tests/support/native_processing_fixture.rs"]
+mod native_fixture;
+
+use analysis_core::analysis_service::{extract_registry_candidate, EvidenceCandidate};
 use artifacts_core::VecSink;
 use chrono::{TimeZone, Utc};
 use domain::FileEntryId;
@@ -16,6 +18,35 @@ use fixture_builder::{build_lnk, build_prefetch_v30, build_recycle_bin_i};
 
 fn fid(s: &str) -> FileEntryId {
     FileEntryId(s.to_string())
+}
+
+fn extract_native(path: &str, bytes: &[u8]) -> (FileEntryId, VecSink) {
+    let mut fixture = native_fixture::Fixture::new();
+    fixture.write(path, bytes);
+    fixture.import(domain::DataSourcePlatform::Windows);
+    let result = fixture
+        .run(import_core::native_processing_service::NativeProcessingKind::Artifacts)
+        .unwrap();
+    assert_eq!(result.counts.retryable_failures, 0);
+    let connection = fixture.source_connection();
+    let entry = persistence_source::repositories::file_repo::FileRepo::new(&connection)
+        .find_by_partition_and_path(&fixture.source().id, 0, path)
+        .unwrap()
+        .unwrap();
+    let artifacts = persistence_source::repositories::artifact_repo::ArtifactRepo::new(&connection)
+        .list_by_family(None)
+        .unwrap();
+    let timeline_events =
+        persistence_source::repositories::timeline_repo::TimelineRepo::new(&connection)
+            .query_filtered(0, 100, None, None, None)
+            .unwrap();
+    (
+        entry.id,
+        VecSink {
+            artifacts,
+            timeline_events,
+        },
+    )
 }
 
 fn assert_source_object_id(sink: &VecSink, file_id: &FileEntryId, extractor: &str) {
@@ -63,18 +94,8 @@ fn assert_outcome_source_object_id(
 
 #[test]
 fn prefetch_extractor_sets_source_object_id() {
-    let file_id = fid("pf-src-001");
     let data = build_prefetch_v30("CMD.EXE", 5, &[]);
-    let registry = artifact_service::create_registry();
-    let mut sink = VecSink::new();
-    artifact_service::run_extractors_on_file(
-        &registry,
-        &file_id,
-        "C:/Windows/Prefetch/CMD.EXE-DEADBEEF.pf",
-        Box::new(std::io::Cursor::new(data)),
-        &mut sink,
-    )
-    .unwrap();
+    let (file_id, sink) = extract_native("Windows/Prefetch/CMD.EXE-DEADBEEF.pf", &data);
 
     assert!(
         !sink.artifacts.is_empty() || !sink.timeline_events.is_empty(),
@@ -85,7 +106,6 @@ fn prefetch_extractor_sets_source_object_id() {
 
 #[test]
 fn lnk_extractor_sets_source_object_id() {
-    let file_id = fid("lnk-src-001");
     let ct = Utc.with_ymd_and_hms(2024, 1, 15, 12, 0, 0).unwrap();
     let wt = Utc.with_ymd_and_hms(2024, 1, 16, 8, 0, 0).unwrap();
     let data = build_lnk(
@@ -94,16 +114,10 @@ fn lnk_extractor_sets_source_object_id() {
         Some(wt),
         1024,
     );
-    let registry = artifact_service::create_registry();
-    let mut sink = VecSink::new();
-    artifact_service::run_extractors_on_file(
-        &registry,
-        &file_id,
-        "C:/Users/alice/Desktop/shortcut.lnk",
-        Box::new(std::io::Cursor::new(data)),
-        &mut sink,
-    )
-    .unwrap();
+    let (file_id, sink) = extract_native(
+        "Users/alice/AppData/Roaming/Microsoft/Windows/Recent/shortcut.lnk",
+        &data,
+    );
 
     assert!(
         !sink.artifacts.is_empty(),
@@ -114,19 +128,9 @@ fn lnk_extractor_sets_source_object_id() {
 
 #[test]
 fn recycle_bin_extractor_sets_source_object_id() {
-    let file_id = fid("rb-src-001");
     let dt = Utc.with_ymd_and_hms(2024, 6, 15, 10, 30, 0).unwrap();
     let data = build_recycle_bin_i("C:\\Users\\alice\\Documents\\secret.docx", 65536, dt);
-    let registry = artifact_service::create_registry();
-    let mut sink = VecSink::new();
-    artifact_service::run_extractors_on_file(
-        &registry,
-        &file_id,
-        "C:/$Recycle.Bin/$IA1B2C3D4E5.exe",
-        Box::new(std::io::Cursor::new(data)),
-        &mut sink,
-    )
-    .unwrap();
+    let (file_id, sink) = extract_native("$Recycle.Bin/$IA1B2C3D4E5.exe", &data);
 
     assert!(
         !sink.artifacts.is_empty() || !sink.timeline_events.is_empty(),

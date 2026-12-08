@@ -3,7 +3,7 @@ mod fixture;
 #[path = "support/registry_budget_hive.rs"]
 mod hive_fixture;
 
-use app_services::registry_browser_service::{
+use analysis_core::registry_browser_service::{
     list_subkeys, list_values, open_hive, search_hive, RegistryBrowserError,
     RegistryBrowserRegistry,
 };
@@ -19,7 +19,7 @@ fn with_hive(
     bytes: Vec<u8>,
     operation: impl FnOnce(
         &RegistryBrowserRegistry,
-        &app_services::registry_browser_service::RegistryBrowserContext<'_>,
+        &analysis_core::registry_browser_service::RegistryBrowserContext<'_>,
         &domain::registry_browser::RegistryHiveSession,
     ),
 ) {

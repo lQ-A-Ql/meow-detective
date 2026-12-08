@@ -6,7 +6,7 @@
 //! command layer and the domain/infrastructure crates, and owns the SQLite
 //! case database schema through `persistence-sqlite`.
 
-pub mod analysis_service;
+pub mod analysis;
 pub mod application_log_service;
 pub mod artifact_service;
 pub mod bitlocker_service;
@@ -40,10 +40,7 @@ pub mod ledger_service;
 pub mod mcp_host_service;
 pub mod nested_evidence_service;
 pub mod notebook_service;
-pub mod plugin_action_service;
-pub mod plugin_loader;
 pub mod post_import_service;
-pub mod registry_browser_service;
 pub mod report;
 pub mod search_service;
 pub mod settings_service;

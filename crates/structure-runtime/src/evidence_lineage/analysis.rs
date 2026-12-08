@@ -8,7 +8,9 @@ use persistence_source::{
     fjall::{ArtifactRecord, FjallStorageError, SourceReadSnapshot},
     runtime::{open_source_read_only, ReadOnlySourceStorageHandle, StorageRuntimeError},
 };
-use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
+use persistence_sqlite::repositories::evidence_lineage_repo::{
+    EvidenceLineageRepo, SnapshotExecutionEvidence,
+};
 
 use super::{
     definition::{append, Fact},
@@ -26,6 +28,31 @@ pub(super) fn prepare(
 ) -> LineagePublicationResult<()> {
     let mut evidence =
         SnapshotExecutionEvidence::analysis(&result.receipt, &result.profile_id, &result.details)?;
+    let mut inputs = vec![];
+    let mut baseline_reference = None;
+    if result.profile_id == crate::structure_runtime::native_processing::NATIVE_PROCESSING_ADAPTER {
+        let processing: import_core::native_processing_service::NativeProcessingResult =
+            serde_json::from_value(result.details.clone())?;
+        if let Some(baseline) = processing.manifest.baseline {
+            let stored = persistence_source::analysis_results::read_analysis_result(
+                root,
+                &result.source_revision,
+                &baseline.receipt_id,
+            )?;
+            let confirmed = persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(connection)
+                .confirmed_snapshot(&result.source_revision.case_id, &baseline.receipt_id)?
+                .ok_or(LineagePublicationError::Binding)?;
+            if stored.reference != baseline || stored.receipt != confirmed {
+                return Err(LineagePublicationError::Binding);
+            }
+            inputs.push(
+                EvidenceLineageRepo::new(connection)
+                    .analysis_output_assertion(&confirmed)?
+                    .ok_or(LineagePublicationError::Binding)?,
+            );
+            baseline_reference = Some(baseline);
+        }
+    }
     append(
         prepared,
         Fact {
@@ -33,18 +60,25 @@ pub(super) fn prepare(
             predicate: "native-analysis-output",
             native_identity: None,
             scope: EvidenceScope::subject(),
-            inputs: vec![],
+            inputs,
             support_groups: vec![],
             native_versions: vec![],
             confidence: Confidence::Candidate,
             rule: "explicit-analysis-output-v1",
-            relation: LineageRelationKind::Observation,
+            relation: if baseline_reference.is_some() {
+                LineageRelationKind::ContentDependency
+            } else {
+                LineageRelationKind::Observation
+            },
             verification: VerificationKind::MetadataAnalysis,
             coverage: None,
             payload: serde_json::json!({"profile":result.profile_id,
                 "processingKind":result.details["kind"],
                 "sourceRevision":result.source_revision}),
-            record: Some(serde_json::json!({"outputSha256":result.receipt.output_sha256})),
+            record: Some(serde_json::json!({
+                "outputSha256":result.receipt.output_sha256,
+                "baseline":baseline_reference,
+            })),
         },
     )?;
     if result.profile_id == crate::structure_runtime::native_topology::NATIVE_TOPOLOGY_ADAPTER {

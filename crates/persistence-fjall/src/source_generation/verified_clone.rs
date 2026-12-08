@@ -89,6 +89,7 @@ impl VerifiedGenerationClone {
 
 pub fn clone_verified_generation_with_control(
     source: &SourceStore,
+    snapshot: &SourceReadSnapshot,
     expected_source: &str,
     path: impl AsRef<Path>,
     config: DatabaseConfig,
@@ -97,6 +98,7 @@ pub fn clone_verified_generation_with_control(
 ) -> Result<(SourceStore, VerifiedGenerationClone)> {
     ensure_not_cancelled(cancel)?;
     let manifest = pin_verified_immutable_catalog(source, expected_source, cancel)?;
+    snapshot.require_database(source.database())?;
     let base = catalog_owner(source);
     let path = path.as_ref();
     if path.exists() && std::fs::read_dir(path)?.next().is_some() {
@@ -110,7 +112,7 @@ pub fn clone_verified_generation_with_control(
         &manifest.immutable_data_digest,
     )?;
     let target = SourceStore::open(path, config)?;
-    copy_keyspaces(source, &target, false, cancel, progress)?;
+    copy_keyspaces(source, snapshot, &target, false, cancel, progress)?;
     let verified = VerifiedGenerationClone {
         target: Arc::downgrade(&target.database().inner),
         immutable_epoch: target.database().immutable_epoch(),
@@ -130,17 +132,19 @@ pub fn clone_catalog_generation_with_control(
     progress: impl FnMut(SourceCloneProgress),
 ) -> Result<SourceStore> {
     pin_verified_immutable_catalog(source, expected_source, cancel)?;
+    let snapshot = source.database().read_snapshot();
     let path = path.as_ref();
     if path.exists() && std::fs::read_dir(path)?.next().is_some() {
         return Err(FjallStorageError::PublicationConflict(path.to_owned()));
     }
     let target = SourceStore::open(path, config)?;
-    copy_keyspaces(source, &target, true, cancel, progress)?;
+    copy_keyspaces(source, &snapshot, &target, true, cancel, progress)?;
     Ok(target)
 }
 
 fn copy_keyspaces(
     source: &SourceStore,
+    snapshot: &SourceReadSnapshot,
     target: &SourceStore,
     include_catalog: bool,
     cancel: &AtomicBool,
@@ -149,7 +153,6 @@ fn copy_keyspaces(
     let session = target
         .database()
         .begin_write_session(WriteSessionConfig::default())?;
-    let snapshot = source.database().read_snapshot();
     let mut remaining = source
         .database()
         .keyspace_names()
@@ -169,7 +172,7 @@ fn copy_keyspaces(
     progress(state);
     for space in spaces {
         state.keyspace = Some(space);
-        copy_space(&snapshot, &session, cancel, &mut state, &mut progress)?;
+        copy_space(snapshot, &session, cancel, &mut state, &mut progress)?;
         state.completed_keyspaces += 1;
         progress(state);
     }

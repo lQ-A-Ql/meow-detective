@@ -1,5 +1,5 @@
 use crate::state::AppState;
-use app_services::registry_browser_service::{
+use analysis_core::registry_browser_service::{
     RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
 };
 use tauri::ipc::{Request, Response};

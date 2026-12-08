@@ -38,6 +38,19 @@ pub fn plugin(value: wire::PluginFamilyRequest) -> Result<model::PluginFamilyQue
     })
 }
 
+pub fn plugin_run(value: wire::PluginRunRequest) -> Result<model::PluginRunRequest, CommandError> {
+    required(&value.client_request_key, "clientRequestKey")?;
+    let capture = value
+        .capture
+        .ok_or_else(|| CommandError::invalid_input("capture is required"))?;
+    let capture = crate::binding::capture_from_proto(&capture)
+        .map_err(|_| CommandError::invalid_input("capture is invalid"))?;
+    Ok(model::PluginRunRequest {
+        capture,
+        client_request_key: value.client_request_key,
+    })
+}
+
 pub fn evtx(value: wire::EvtxEventRequest) -> Result<model::EvtxQuery, CommandError> {
     let view = value
         .view

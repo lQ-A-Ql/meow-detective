@@ -1,14 +1,17 @@
-use app_services::{artifact_service, case_service, correlation, timeline_service};
+use analysis_core::analysis_service::extract_windows_candidate;
+use app_services::{case_service, correlation, timeline_service};
 use evidence_access::datasource_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use std::io::Read;
 use std::time::Instant;
 use tempfile::TempDir;
 #[path = "support/ntfs_catalog.rs"]
 mod ntfs_catalog;
+#[path = "support/sample_artifact_candidates.rs"]
+mod sample_artifacts;
 #[path = "support/source_connection.rs"]
 mod source_connection;
 
@@ -147,77 +150,29 @@ fn real_e01_lnk_browser_prefetch_artifact_extraction() {
                 Box::new(E01Reader::open(&fixture_path).unwrap());
             let fs = fs_ntfs::NtfsReader::open(boxed, ntfs.offset).unwrap();
 
-            let registry = artifact_service::create_registry();
             let mut sink = artifacts_core::VecSink::new();
             let mut families_with_artifacts = std::collections::HashSet::new();
 
-            // ── Extract LNK artifacts ───────────────────────────────────
-            for entry in &lnk {
-                match fs.open_file(&entry.path) {
-                    Ok(mut reader) => {
-                        let mut buf = Vec::new();
-                        if reader.read_to_end(&mut buf).is_ok() {
-                            let file_reader: Box<dyn Read> = Box::new(std::io::Cursor::new(buf));
-                            let _ = artifact_service::run_extractors_on_file(
-                                &registry,
-                                &entry.id,
-                                &entry.path,
-                                file_reader,
-                                &mut sink,
-                            );
-                            families_with_artifacts.insert("lnk".to_string());
-                        }
-                    }
-                    Err(e) => eprintln!("  skip LNK {}: {e}", entry.path),
-                }
-            }
-
-            // ── Extract Prefetch artifacts ──────────────────────────────
-            for entry in &prefetch {
-                match fs.open_file(&entry.path) {
-                    Ok(mut reader) => {
-                        let mut buf = Vec::new();
-                        if reader.read_to_end(&mut buf).is_ok() {
-                            let file_reader: Box<dyn Read> = Box::new(std::io::Cursor::new(buf));
-                            let _ = artifact_service::run_extractors_on_file(
-                                &registry,
-                                &entry.id,
-                                &entry.path,
-                                file_reader,
-                                &mut sink,
-                            );
-                            families_with_artifacts.insert("prefetch".to_string());
-                        }
-                    }
-                    Err(e) => eprintln!("  skip Prefetch {}: {e}", entry.path),
-                }
-            }
-
-            // ── Extract RecycleBin artifacts ────────────────────────────
-            for entry in &recycle_bin {
-                match fs.open_file(&entry.path) {
-                    Ok(mut reader) => {
-                        let mut buf = Vec::new();
-                        if reader.read_to_end(&mut buf).is_ok() {
-                            let file_reader: Box<dyn Read> = Box::new(std::io::Cursor::new(buf));
-                            let _ = artifact_service::run_extractors_on_file(
-                                &registry,
-                                &entry.id,
-                                &entry.path,
-                                file_reader,
-                                &mut sink,
-                            );
-                            families_with_artifacts.insert("recyclebin".to_string());
-                        }
-                    }
-                    Err(e) => eprintln!("  skip RecycleBin {}: {e}", entry.path),
+            for (category, parser, family, entries) in [
+                ("UserActivity", "windows.native.activity.lnk", "lnk", &lnk),
+                ("ProgramExecution", "windows.native.execution.prefetch", "prefetch", &prefetch),
+                ("RecycleBin", "windows.native.recycle_bin", "recyclebin", &recycle_bin),
+            ] {
+                for entry in entries {
+                    let mut reader = fs.open_file(&entry.id.0)?;
+                    let mut bytes = Vec::new();
+                    reader.read_to_end(&mut bytes)?;
+                    let candidate = sample_artifacts::from_entry(entry, category, parser, &bytes);
+                    sample_artifacts::append(
+                        extract_windows_candidate(&candidate, &bytes), &mut sink,
+                    );
+                    families_with_artifacts.insert(family.to_string());
                 }
             }
 
             // ── Store artifacts and build timeline ──────────────────────
             if !sink.artifacts.is_empty() {
-                artifact_service::store_artifacts(
-                    conn,
+                ArtifactRepo::new(conn).insert_batch(
                     &sink.artifacts,
                     &case_id.0,
                     &data_source_id.0,

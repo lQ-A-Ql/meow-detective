@@ -22,6 +22,8 @@ use persistence_sqlite::repositories::{
 use source_kernel::source_db::{self, GlobalFileId};
 use tempfile::TempDir;
 
+#[path = "../../../../crates/app-services/tests/support/bound_analysis.rs"]
+mod bound_analysis;
 #[path = "../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
 mod unified_import;
 
@@ -127,12 +129,21 @@ fn run_platform_analysis(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) {
-    app_services::analysis_service::run_source_analysis_extraction(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        &[],
+    let prepared =
+        bound_analysis::PreparedAnalysis::new(case_conn, case_root, case_id, data_source_id)
+            .unwrap();
+    let baseline = prepared.baseline().unwrap();
+    analysis_core::analysis_service::run_bound_analysis(
+        &prepared.input().unwrap(),
+        analysis_core::analysis_service::AnalysisRequest {
+            baseline: &baseline,
+            categories: &[],
+            runtime: &analysis_core::analysis_service::AnalysisSourceReadRuntime::default(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            run_id: "dual-source-analysis",
+            browser_password: None,
+        },
+        |_| {},
     )
     .expect("run platform-scoped real-sample analysis");
 }

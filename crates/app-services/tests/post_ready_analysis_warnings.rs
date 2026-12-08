@@ -1,8 +1,9 @@
-use app_services::{
-    analysis_service, case_service, post_import_service, structure_run_capabilities,
-};
+use analysis_core::analysis_service;
+use app_services::{case_service, post_import_service, structure_run_capabilities};
 use domain::DataSourcePlatform;
 use import_core::application_events::ApplicationEvent;
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo,
@@ -159,13 +160,25 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
 
     active
         .with_conn(|connection| {
-            let execution = analysis_service::run_source_analysis_extraction_execution_with_cancel(
+            let prepared = bound_analysis::PreparedAnalysis::new(
                 connection,
                 &active.case_root,
                 &active.meta.id,
                 &source,
-                &["Registry"],
-                Arc::new(AtomicBool::new(false)),
+            )
+            .unwrap();
+            let baseline = prepared.baseline().unwrap();
+            let execution = analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
+                    categories: &["Registry"],
+                    runtime: &analysis_service::AnalysisSourceReadRuntime::default(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    run_id: "registry-diagnostic-replay",
+                    browser_password: None,
+                },
+                |_| {},
             )
             .unwrap();
             assert_eq!(execution.retryable_failure_count, 0);

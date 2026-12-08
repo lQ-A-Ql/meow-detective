@@ -57,11 +57,11 @@ pub enum McpHostServiceError {
     #[error("读取数据源信息失败")]
     DataSource(#[from] evidence_access::file_service::FileServiceError),
     #[error("读取分析数据失败")]
-    Analysis(#[source] crate::analysis_service::AnalysisServiceError),
+    Analysis(#[source] analysis_core::analysis_service::AnalysisServiceError),
     #[error("读取报告摘要失败")]
     Report(#[from] crate::report::ReportError),
     #[error("registry browser request failed: {0}")]
-    Registry(#[from] crate::registry_browser_service::RegistryBrowserError),
+    Registry(#[from] analysis_core::registry_browser_service::RegistryBrowserError),
     #[error("读取数据源 {data_source_id} 失败：{source}")]
     SourceRead {
         data_source_id: String,

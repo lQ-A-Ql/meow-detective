@@ -1,4 +1,4 @@
-use super::{parallel_reads::ParallelArtifactReads, source::AnalysisSource};
+use super::parallel_reads::ParallelArtifactReads;
 use crate::analysis_service::{
     extraction::{
         encrypted_candidate_warning, run_analysis_extraction_with_source_and_progress,
@@ -13,12 +13,14 @@ use std::{
 };
 
 pub(super) struct CandidateExecutionRequest<'a> {
-    pub source: &'a AnalysisSource,
+    pub baseline: &'a crate::analysis_service::AnalysisBaseline,
+    pub source: &'a rusqlite::Connection,
+    pub platform: domain::DataSourcePlatform,
     pub case_id: &'a str,
     pub categories: &'a [&'a str],
     pub cancel: &'a AtomicBool,
     pub password: Option<&'a str>,
-    pub max_workers: Option<usize>,
+    pub runtime: &'a crate::analysis_service::AnalysisSourceReadRuntime,
     pub parallel: Option<&'a ParallelArtifactReads>,
 }
 
@@ -50,13 +52,15 @@ pub(super) fn run(
             }
         };
         run_analysis_extraction_with_source_and_progress(
-            &request.source.connection,
+            request.source,
             request.case_id,
-            request.source.platform,
+            request.platform,
             request.categories,
+            Some(request.baseline),
             request.cancel,
             request.password,
-            request.max_workers,
+            request.runtime.max_workers(),
+            &|| request.runtime.plugin_report(),
             &mut forward,
             |candidate, limit| -> Result<CandidateSource, FileServiceError> {
                 if let Some(warning) = encrypted_candidate_warning(candidate) {

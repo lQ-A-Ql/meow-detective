@@ -29,12 +29,20 @@ fn retained_rbd_candidates_reuse_worker_sessions_and_match_source_bytes() {
     let candidates = (0..96)
         .map(|index| eligible[index * eligible.len() / 96].clone())
         .collect::<Vec<_>>();
+    let scope =
+        super::super::super::source::catalog_scope(&case, &root, &case_id, &source.id).unwrap();
+    let publication =
+        source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
+            scope.clone(),
+        )
+        .unwrap();
     let reads = ParallelArtifactReads::new(
         &case,
         &root,
         &AnalysisSourceReadRuntime::default(),
+        publication,
         Arc::new(AtomicBool::new(false)),
-        super::super::super::source::catalog_scope(&case, &root, &case_id, &source.id).unwrap(),
+        scope,
     )
     .unwrap();
     let mut serial = reads

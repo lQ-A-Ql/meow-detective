@@ -9,15 +9,6 @@ pub mod registry;
 pub mod sru;
 pub mod thumbcache;
 
-pub use browser::chromium::{
-    parse_chrome_cookies, parse_chrome_history, parse_chrome_session, BrowserCookie,
-    BrowserDownload, BrowserSessionTab, BrowserVisit,
-};
-pub use browser::firefox::{
-    parse_firefox_cookies, parse_firefox_downloads, parse_firefox_extensions,
-    parse_firefox_history, parse_firefox_session, BrowserExtension,
-};
-pub use browser::profile_detect::{detect_browser_profiles, BrowserProfile};
 pub use evtx::capability::{evtx_capability, EvtxCapability, EVTX_PARSER_ID, SUPPORTED_EVENT_IDS};
 pub use evtx::parser::{
     extract_boot_shutdown_events, extract_boot_shutdown_events_from_json_records,

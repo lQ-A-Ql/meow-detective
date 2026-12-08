@@ -3,9 +3,9 @@
 //! Every expected value below is an independently documented ground truth for
 //! the Liu Yang sample (TBAL LSA secret path, no memory forensics involved).
 
+use artifacts_browser::BrowserDecryptionStatus;
 use artifacts_windows::browser::{
     parse_chrome_cookies_with_decryptor, parse_chrome_passwords_with_decryptor,
-    BrowserDecryptionStatus,
 };
 use artifacts_windows::dpapi::{
     decrypt_master_key_file, derive_user_prekeys_from_password_sha1, parse_cng_system_key_file,

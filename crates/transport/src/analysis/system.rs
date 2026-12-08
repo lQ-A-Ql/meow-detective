@@ -20,18 +20,6 @@ message!(AnalysisProvenanceDto => Provenance {
 message!(AnalysisFieldProvenanceDto => FieldProvenance {
     field: direct, value_name: direct, key_path: direct, hive_path: direct, parser: direct,
 });
-message!(AnalysisDiagnosticCountsDto => DiagnosticCounts {
-    capability_limits: direct, corrupt_inputs: direct, read_failures: direct,
-    recovered_inputs: direct, empty_inputs: direct,
-});
-message!(AnalysisExtractionSectionRunDto => ExtractionSectionRun {
-    key: direct, label: direct, status: status, scanned_count: direct, artifact_count: direct,
-    timeline_event_count: direct, warnings: direct,
-});
-message!(AnalysisExtractionRunDto => ExtractionRun {
-    status: status, scanned_count: direct, checkpoint_hit_count: direct, artifact_count: direct,
-    timeline_event_count: direct, sections: list, generated_at: time, warnings: direct, diagnostic_counts: required,
-});
 message!(AndroidDeviceInfoDto => AndroidDeviceInfo {
     status: status, model: direct, manufacturer: direct, android_version: direct, sdk_int: direct,
     build_id: direct, build_fingerprint: direct, serial_number: direct, android_id: direct,

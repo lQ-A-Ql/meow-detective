@@ -157,18 +157,25 @@ impl Fixture {
     }
 
     fn reads(&self, cancel: Arc<AtomicBool>) -> ParallelArtifactReads {
+        let scope = super::super::source::catalog_scope(
+            &self.conn,
+            self.root.path(),
+            &self.case,
+            &self.source,
+        )
+        .unwrap();
+        let publication =
+            source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
+                scope.clone(),
+            )
+            .unwrap();
         ParallelArtifactReads::new(
             &self.conn,
             self.root.path(),
             &AnalysisSourceReadRuntime::default(),
+            publication,
             cancel,
-            super::super::source::catalog_scope(
-                &self.conn,
-                self.root.path(),
-                &self.case,
-                &self.source,
-            )
-            .unwrap(),
+            scope,
         )
         .unwrap()
     }
@@ -178,6 +185,7 @@ impl Fixture {
     ) -> (
         source_kernel::resource_budget::Workspace,
         AnalysisSourceReadRuntime,
+        source_kernel::source_runtime::SourcePublicationLease,
     ) {
         let budget = source_kernel::resource_budget::global_pool()
             .bounded_scope(
@@ -205,10 +213,8 @@ impl Fixture {
             source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(scope)
                 .unwrap();
         publication.bind_pool(pool);
-        let runtime = AnalysisSourceReadRuntime::default()
-            .with_publication(publication)
-            .with_max_workers(Some(1));
-        (budget, runtime)
+        let runtime = AnalysisSourceReadRuntime::default().with_max_workers(Some(1));
+        (budget, runtime, publication)
     }
 }
 
@@ -216,6 +222,88 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         drop(persistence_source::runtime::close_case_source_stores(self.root.path()).unwrap());
     }
+}
+
+#[test]
+fn bound_analysis_input_rejects_another_sources_connection_before_creating_output() {
+    let expected = Fixture::new();
+    let other = Fixture::new();
+    let source = source_kernel::source_db::open_registered_source_db(
+        &other.conn,
+        other.root.path(),
+        &other.source,
+    )
+    .unwrap();
+    let generation = persistence_source::detail::generation_name(&source).unwrap();
+    let scope = super::super::source::catalog_scope(
+        &expected.conn,
+        expected.root.path(),
+        &expected.case,
+        &expected.source,
+    )
+    .unwrap();
+    let publication =
+        source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
+            scope.clone(),
+        )
+        .unwrap();
+    let result = crate::analysis_service::AnalysisInput::new(
+        &expected.conn,
+        &source,
+        expected.root.path(),
+        scope,
+        publication,
+        domain::DataSourcePlatform::Linux,
+    );
+    assert!(matches!(result, Err(AnalysisServiceError::InvalidInput(_))));
+    assert_eq!(
+        persistence_source::detail::generation_name(&source).unwrap(),
+        generation
+    );
+    assert_eq!(
+        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source)
+            .count()
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn bound_analysis_input_rejects_another_sources_publication_lease() {
+    let expected = Fixture::new();
+    let other = Fixture::new();
+    let source = source_kernel::source_db::open_registered_source_db(
+        &expected.conn,
+        expected.root.path(),
+        &expected.source,
+    )
+    .unwrap();
+    let scope = super::super::source::catalog_scope(
+        &expected.conn,
+        expected.root.path(),
+        &expected.case,
+        &expected.source,
+    )
+    .unwrap();
+    let other_scope = super::super::source::catalog_scope(
+        &other.conn,
+        other.root.path(),
+        &other.case,
+        &other.source,
+    )
+    .unwrap();
+    let publication =
+        source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(other_scope)
+            .unwrap();
+    assert!(crate::analysis_service::AnalysisInput::new(
+        &expected.conn,
+        &source,
+        expected.root.path(),
+        scope,
+        publication,
+        domain::DataSourcePlatform::Linux,
+    )
+    .is_err());
 }
 
 #[test]
@@ -317,11 +405,33 @@ fn sequential_candidates_reuse_connections_and_bound_descriptor_metadata_session
 #[test]
 fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
     let fixture = Fixture::new();
-    let (budget, runtime) = fixture.bounded_runtime();
+    let (budget, runtime, publication) = fixture.bounded_runtime();
     let pool = budget.pool();
     let _routing = pool.enter();
     let cancel = Arc::new(AtomicBool::new(false));
-    let buffers = runtime.admit_extraction(&cancel).unwrap();
+    let source_connection = source_kernel::source_db::open_registered_source_db(
+        &fixture.conn,
+        fixture.root.path(),
+        &fixture.source,
+    )
+    .unwrap();
+    let scope = super::super::source::catalog_scope(
+        &fixture.conn,
+        fixture.root.path(),
+        &fixture.case,
+        &fixture.source,
+    )
+    .unwrap();
+    let input = crate::analysis_service::AnalysisInput::new(
+        &fixture.conn,
+        &source_connection,
+        fixture.root.path(),
+        scope.clone(),
+        publication.clone(),
+        domain::DataSourcePlatform::Linux,
+    )
+    .unwrap();
+    let buffers = input.admit_extraction(&cancel).unwrap();
     assert!(pool.snapshot().0.bytes >= 384 * MIB);
     assert_eq!(pool.snapshot().0.workers, 0);
     assert_eq!(pool.snapshot().0.cpu, 0);
@@ -329,14 +439,9 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
         &fixture.conn,
         fixture.root.path(),
         &runtime,
+        publication,
         cancel,
-        super::super::source::catalog_scope(
-            &fixture.conn,
-            fixture.root.path(),
-            &fixture.case,
-            &fixture.source,
-        )
-        .unwrap(),
+        scope,
     )
     .unwrap();
     let mut reader: Box<dyn Read> = match reads
@@ -364,6 +469,8 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
     assert!(pool.snapshot().0.bytes >= 384 * MIB);
     drop(reads);
     drop(buffers);
+    drop(input);
+    drop(source_connection);
     drop(runtime);
     assert_eq!(pool.snapshot().0, Resources::default());
     assert_eq!(pool.snapshot().1.workers, 1);
@@ -372,24 +479,51 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
 #[test]
 fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
     let fixture = Fixture::new();
-    let (budget, runtime) = fixture.bounded_runtime();
+    let (budget, runtime, publication) = fixture.bounded_runtime();
     let pool = budget.pool();
     let _routing = pool.enter();
-    let execution =
-        crate::analysis_service::run_source_analysis_extraction_execution_with_progress_and_cancel(
-            &fixture.conn,
-            fixture.root.path(),
-            &fixture.case,
-            &fixture.source,
-            &["LinuxArtifacts"],
-            crate::analysis_service::AnalysisExtractionProgressContext::new(
-                &runtime,
-                "one-native-worker",
-            ),
-            Arc::new(AtomicBool::new(false)),
-            |_| {},
-        )
-        .unwrap();
+    let source_connection = source_kernel::source_db::open_registered_source_db(
+        &fixture.conn,
+        fixture.root.path(),
+        &fixture.source,
+    )
+    .unwrap();
+    let scope = super::super::source::catalog_scope(
+        &fixture.conn,
+        fixture.root.path(),
+        &fixture.case,
+        &fixture.source,
+    )
+    .unwrap();
+    let input = crate::analysis_service::AnalysisInput::new(
+        &fixture.conn,
+        &source_connection,
+        fixture.root.path(),
+        scope,
+        publication,
+        domain::DataSourcePlatform::Linux,
+    )
+    .unwrap();
+    let baseline = crate::analysis_service::AnalysisBaseline::resolve(
+        &fixture.conn,
+        fixture.root.path(),
+        input.scope(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let execution = crate::analysis_service::run_bound_analysis(
+        &input,
+        crate::analysis_service::AnalysisRequest {
+            baseline: &baseline,
+            categories: &["LinuxArtifacts"],
+            runtime: &runtime,
+            run_id: "one-native-worker",
+            cancel: Arc::new(AtomicBool::new(false)),
+            browser_password: None,
+        },
+        |_| {},
+    )
+    .unwrap();
     assert_eq!(
         execution.retryable_failure_count, 0,
         "{:?}",
@@ -423,6 +557,8 @@ fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
         512
     );
     drop(control);
+    drop(input);
+    drop(source_connection);
     drop(runtime);
     assert_eq!(pool.snapshot().0, Resources::default());
 }
@@ -439,16 +575,54 @@ fn cached_read_session_rejects_source_revocation_before_the_next_candidate() {
 }
 
 #[test]
-fn production_parallel_extraction_publishes_every_log_line_and_reuses_complete_checkpoints() {
+fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirmed_checkpoints() {
     let fixture = Fixture::new();
     let run = || {
-        crate::analysis_service::run_source_analysis_extraction_execution_with_cancel(
+        let control = source_kernel::source_db::open_registered_source_db(
+            &fixture.conn,
+            fixture.root.path(),
+            &fixture.source,
+        )
+        .unwrap();
+        let scope = super::super::source::catalog_scope(
             &fixture.conn,
             fixture.root.path(),
             &fixture.case,
             &fixture.source,
-            &["LinuxArtifacts"],
-            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        let publication =
+            source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
+                scope.clone(),
+            )
+            .unwrap();
+        let input = crate::analysis_service::AnalysisInput::new(
+            &fixture.conn,
+            &control,
+            fixture.root.path(),
+            scope,
+            publication,
+            domain::DataSourcePlatform::Linux,
+        )
+        .unwrap();
+        let baseline = crate::analysis_service::AnalysisBaseline::resolve(
+            &fixture.conn,
+            fixture.root.path(),
+            input.scope(),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        crate::analysis_service::run_bound_analysis(
+            &input,
+            crate::analysis_service::AnalysisRequest {
+                baseline: &baseline,
+                categories: &["LinuxArtifacts"],
+                runtime: &AnalysisSourceReadRuntime::default(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                run_id: "parallel-checkpoints",
+                browser_password: None,
+            },
+            |_| {},
         )
         .unwrap()
     };
@@ -459,7 +633,8 @@ fn production_parallel_extraction_publishes_every_log_line_and_reuses_complete_c
     assert_eq!(first.dto.checkpoint_hit_count, 0);
     let second = run();
     assert_eq!(second.retryable_failure_count, 0);
-    assert_eq!(second.dto.checkpoint_hit_count, 4);
+    assert_eq!(second.dto.checkpoint_hit_count, 0);
+    assert_eq!(second.dto.scanned_count, 4);
     let control = source_kernel::source_db::open_registered_source_db_read_only(
         &fixture.conn,
         fixture.root.path(),

@@ -4,7 +4,7 @@ use persistence_source::repositories::ceph_fs_namespace_repo::{
     CephFsFileLayoutRecord, CephFsNamespaceProjection,
 };
 
-use super::CephFsSourceCapability;
+use domain::cephfs::CephFsSourceCapability;
 
 pub(super) fn derive_source_capability(
     assembly: &ceph_wire::CephFsNamespaceAssembly,

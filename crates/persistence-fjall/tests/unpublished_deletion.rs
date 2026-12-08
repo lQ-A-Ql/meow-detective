@@ -69,6 +69,7 @@ fn fixture() -> (
     .unwrap();
     let (target, generation) = clone_verified_generation_with_control(
         &original,
+        &original.database().read_snapshot(),
         SOURCE,
         root.path().join("staging"),
         DatabaseConfig::default(),

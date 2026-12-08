@@ -55,15 +55,15 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 |---|---:|
 | Rust workspace crate | 53 |
 | Tauri commands | 171 |
-| app-services source modules | 37 |
+| app-services source modules | 33 |
 | SQLite repositories | 78 logical repositories |
 | SQLite migration scripts | 97 |
-| frontend test files | 194 |
+| frontend test files | 195 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
-| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 194 |
+| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 195 |
 | `apps/desktop/src-tauri/src/command_handler.rs` | 171 |
 
 能力边界由模块可见性、依赖方向和资源所有权约束。源码体积由模块与函数守卫检查；资源预算由运行时准入管理。

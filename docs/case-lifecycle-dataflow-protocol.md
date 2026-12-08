@@ -1,7 +1,7 @@
 # 案件生命周期统一数据流协议与开发方案
 
-> 版本：1.5
-> 日期：2026-12-08
+> 版本：1.6
+> 日期：2026-12-09
 > 代码基线：`3f9d76f58`、`3232c27d7`、`35a270872`、`cadce5915`、`c9a69c06d`、`9568be128`、`ac967bd5c`、`a21a1280d`、`5899c6e8a`
 > 依据文档：《Meow Protobuf 选型与数据流协议修订评审》0.3、《Meow 案件生命周期统一数据流协议评审修订稿》0.2、能力封装评审
 > 编写方式：代码核对、受影响模块的 Nextest 并行验证与前端真实二进制验证；阶段六通过验收
@@ -874,6 +874,7 @@ pub struct NativeProcessingRequest<'a> {
     pub analysis_mode: ImportAnalysisMode,
     pub projection_policy: TimelineProjectionPolicy,
     pub max_workers: Option<usize>,
+    pub read_runtime: analysis_core::analysis_service::AnalysisSourceReadRuntime,
     pub run_id: &'a str,
     pub progress: Option<&'a dyn NativeProcessingProgress>,
 }
@@ -885,6 +886,39 @@ pub struct NativeProcessingRequest<'a> {
 - 执行前比较 `binding_for_scope(&request.scope).capture()` 与 `request.capture`，同时比较来源修订和采集标识；范围与采集引用不一致时禁止产生副作用。
 - 通过既有 `SourcePublicationLease::acquire_verified_scope` 完成范围验证并建立发布租约；不在同一入口重复执行具有相同验证内容的 `validate_full()`。
 - 执行后的来源修订比较、目录清单比较、实际输出代次检查、取消检查与 publication fence 继续保留。
+
+**已绑定分析能力**
+
+`analysis-core::analysis_service::AnalysisInput` 借用本次处理的案件与来源连接，保存既有读取范围、发布许可和平台。字段私有，构造时检查连接的规范路径、来源归属、平台与读取许可。`run_bound_analysis` 接收该输入和 `AnalysisRequest`，后者包含确认基线、类别、运行标识、取消信号和运行资源。候选发现、资源准入与代次创建均使用这份已验证输入。
+
+`AnalysisSourceReadRuntime` 共享当前 BitLocker 解锁 registry 和实际 `PluginLoadReport`，并保存 worker 设置。应用能力入口、Runtime 操作和原生处理直接传递该对象；分析循环复用已加载的 DLL 句柄与读取资源。
+
+`ArtifactContext<'input>` 的 `reader` 为 `Box<dyn Read + 'input>`。同步解析器借用已读取字节，Windows 原生分析使用 `Cursor<&[u8]>`。插件 C ABI 保留其缓冲、编码及释放规则。
+
+**插件专项运行**
+
+```protobuf
+message PluginRunRequest {
+  meow.common.v1.SourceCaptureRef capture = 1;
+  string client_request_key = 2;
+}
+```
+
+- `run_plugin_extraction` 解码请求后调用 `app_services::analysis::AnalysisService::start`，响应复用 `meow.structure.v1.RunReferenceResponse`。
+- 提交事务登记请求、Job 与 Run；案件和来源身份从 capture 派生。重复请求使用相同输入摘要时返回原运行，输入不同返回冲突。新请求在同一登记事务中验证原 capture，来源换版返回输入错误。
+- 执行选择为 `NativeProcessingSelection::Plugins`，profile 为 `native-plugins`，类别限定为 `PluginArtifacts`。运行复用来源队列、Interactive 优先级、预算、取消与共享状态事件。
+- 活动参数保存实际插件策略身份。执行使用同一份已加载插件报告，结果中的 `pluginPolicy` 从实际执行集合生成；原生处理与 Runtime 在封存前检查该身份。
+- 前端提交后使用共享运行状态、取消和重试接口，按运行及 attempt 接收进度，终态刷新相关查询。
+
+**确认基线与类别覆盖**
+
+- `AnalysisBaseline::resolve` 从来源 Artifacts 能力的确认回执读取 `AnalysisResultRef`，检查来源修订、采集标识、目录身份和结果代次。对象保存完整 `SourceBinding`、规范案件目录与只读 generation handle。
+- `run_bound_analysis` 在资源准入和候选发现之前比较 baseline 与 AnalysisInput 的绑定及案件目录；旧修订和同号不同工作目录组合立即失败。
+- 基线准备使用前次确认结果的集合验证器，按 512 条和 4 MiB 的分页分别校验 Artifact 与 Timeline 数量及摘要；使用当前预算预留 12 MiB，并在逐页、逐条处理时检查取消。校验保留同一个 `SourceReadSnapshot`，后续克隆直接使用该快照。
+- 增量输出克隆已确认基线，并记录其 `AnalysisResultRef`。谱系依赖指向该已确认结果对应的语义 Assertion，执行记录保存完整结果引用。没有确认结果时使用原目录代次，清除 Artifact、Timeline、相关索引与计数；保留独立的 Parser 记录。当前可见的未确认分析结果不进入继承集合。
+- `NativeProcessingManifest` 保存 `selected_categories`、`covered_categories`、`baseline` 和 `plugin_policy`。本次选择的类别先从继承覆盖中移除；本次执行完整成功时重新加入。Artifacts 能力按全部必要类别的实际覆盖发布 ready 或 partial。
+- 没有候选且没有平台目录输出时，已确认且仍为当前的基线复用原 generation；实际运行、attempt、回执和策略信息继续生成。插件已加载但没有匹配文件时采用相同规则，并保留插件加载审计。
+- 复用当前代次时比较已验证快照的可见序列；准备后数据发生变化立即返回输入错误。该比较不重新扫描集合。新增回执和谱系保存仍产生其自身必要写入，数据 generation 不复制、不写入。
 
 **确认与结果保存**
 
@@ -903,7 +937,8 @@ pub struct NativeProcessingRequest<'a> {
 - 调用 `persistence_source::analysis_results::read_analysis_result`，核对返回回执、结果摘要与所选引用。正文按 `NativeProcessingResult` 解析，核对其来源修订、处理类型与制品集合；缺省选择还需核对能力记录的全部 `result_*` 字段。
 - 按 `NativeProcessingResult.manifest.generation` 打开制品，比较所选目录身份与该代次的目录清单，并使用同一个有界快照完成报告扫描。
 - 正式报告扫描的实际记录必须通过原 collection 验证器，再应用报告章节过滤。缺失结果、未确认结果、来源变化、代次缺失或集合摘要不符均返回错误。
-- `ReportLineage` 的固定输入增加 `EvidenceRef::receipt`，继续记录实际选中制品和父文件。报告记录保存来源修订、分析回执、结果摘要、制品代次和报告逐条摘要。
+- Artifacts、Email 与 Plugins 的确认结果均可作为报告输入；插件增量保留的原生分析记录由同一份结果清单、代次和集合摘要证明。
+- `ReportLineage` 的固定输入使用已确认分析对应的语义 Assertion，继续记录实际选中制品和父文件；每个来源只查询一次该 Assertion。报告记录保存完整分析回执引用、来源修订、结果摘要、制品代次和报告逐条摘要。
 - 报告封存继续复用现有事务、来源范围和 publication fence，复核所选成功回执及来源输入。后续新分析不改变已经选择的回执；所选输入失效时终止导出。
 
 **按代次读取与回收**
@@ -1838,12 +1873,17 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 | MCP 会话 | `crates/app-services/tests/mcp_host_session.rs` |
 | 搜索标记 | `crates/app-services/tests/content_index.rs` |
 | 分析执行前绑定 | `crates/import-core/tests/native_processing_service.rs`、`crates/structure-runtime/tests/structure_runtime_native_processing.rs` |
+| 分析基线身份与集合完整性 | `crates/app-services/tests/analysis_baseline_identity.rs`、`crates/app-services/tests/analysis_baseline_integrity.rs` |
+| 固定快照与目录身份 | `crates/persistence-fjall/tests/verified_generation_clone.rs` |
+| 插件运行确认与资源 | `crates/app-services/tests/plugin_runtime_confirmation.rs`、`crates/app-services/tests/plugin_empty_generation.rs`、`crates/app-services/tests/structure_analysis_resources.rs` |
+| 确认代次与 Linux 缓存复用 | `crates/app-services/tests/analysis_generation_reuse.rs` |
 | 分析结果与代次 | `crates/persistence-source/tests/snapshot_analysis_results.rs`、`crates/analysis-core/tests/unit/analysis_service/extraction/native_output.rs` |
 | 能力结果与代次保留 | `crates/persistence-sqlite/tests/source_capability_repo.rs`、`crates/persistence-source/tests/unit/analysis_gc_intent.rs` |
 | 报告已确认输入 | `crates/app-services/tests/unit/report`、`crates/app-services/tests/report_export_acceptance.rs` |
 | 嵌套来源 | `crates/app-services/tests/nested_evidence.rs` |
 | 挂载与仿真 | `crates/source-reconstruction/tests/unit/mount_service` |
 | 前端二进制 | `frontend/tests/lib/api/viewer-protobuf.test.ts` |
+| 插件 Protobuf 请求与共享运行引用 | `crates/transport/tests/plugin_run_protocol.rs`、`frontend/tests/plugin-run-protocol.test.ts` |
 | 前端图谱跳转 | `frontend/tests/features/infrastructure` |
 
 ## 15. 风险与处置

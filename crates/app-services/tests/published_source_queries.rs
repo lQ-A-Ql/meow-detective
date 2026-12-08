@@ -1,4 +1,4 @@
-use app_services::analysis_service::{
+use analysis_core::analysis_service::{
     get_browser_history_summary, get_email_extraction_summary, get_evtx_event_summary,
     get_registry_extraction_summary,
 };

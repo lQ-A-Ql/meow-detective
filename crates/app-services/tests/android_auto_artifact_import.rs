@@ -1,10 +1,7 @@
-use app_services::{
-    analysis_service::{
-        get_source_android_device_info, get_source_android_package_summary,
-        AnalysisSourceReadRuntime,
-    },
-    case_service, structure_run_capabilities,
+use analysis_core::analysis_service::{
+    get_source_android_device_info, get_source_android_package_summary, AnalysisSourceReadRuntime,
 };
+use app_services::{case_service, structure_run_capabilities};
 use domain::analysis_query::AnalysisParseStatusDto;
 use domain::{DataSourceKind, DataSourcePlatform, FileEntryId};
 use import_core::{

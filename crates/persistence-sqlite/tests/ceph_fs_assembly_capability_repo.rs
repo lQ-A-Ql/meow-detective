@@ -1,8 +1,7 @@
+use domain::cephfs::CephFsSourceCapability;
 use persistence_sqlite::{
     repositories::{
-        ceph_fs_capability_repo::{
-            CephFsSourceCapability, CephFsSourceCapabilityRecord, CephFsSourceCapabilityRepo,
-        },
+        ceph_fs_capability_repo::{CephFsSourceCapabilityRecord, CephFsSourceCapabilityRepo},
         ceph_fs_namespace_assembly_repo::{
             CephFsNamespaceAssemblyRecord, CephFsNamespaceAssemblyRepo,
         },
@@ -116,4 +115,26 @@ fn inconsistent_freeze_state_and_stale_capability_are_rejected() {
     let mut stale = expected;
     stale.namespace_projection_sha256 = "e".repeat(64);
     assert!(capability_repo.verify(&stale).is_err());
+}
+
+#[test]
+fn every_domain_capability_round_trips_through_the_same_storage_mapping() {
+    let connection = connection();
+    let repository = CephFsSourceCapabilityRepo::new(&connection);
+    for capability in [
+        CephFsSourceCapability::MetadataOnly,
+        CephFsSourceCapability::MetadataBrowseable,
+        CephFsSourceCapability::BoundedPreview,
+    ] {
+        let mut expected = self::capability();
+        expected.capability = capability;
+        repository.replace(&expected).expect("persist capability");
+        assert_eq!(
+            repository
+                .find(FILESYSTEM_IDENTITY, DATA_SOURCE_ID)
+                .expect("read capability")
+                .expect("stored capability"),
+            expected
+        );
+    }
 }

@@ -150,7 +150,7 @@ fn browseable_namespace_without_file_content_keeps_volume_binding_unavailable() 
     .unwrap();
     assert_eq!(
         result.capability,
-        app_services::ceph_reconstruction::CephFsSourceCapability::MetadataBrowseable
+        domain::cephfs::CephFsSourceCapability::MetadataBrowseable
     );
     let workload_source = import_workload_observations(&fixture, CLUSTER_ID);
     let graph = source_reconstruction::structure_facts::get_structure_fact_graph(

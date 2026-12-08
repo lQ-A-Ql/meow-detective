@@ -96,6 +96,7 @@ pub(crate) fn parse_families(json: &str) -> Result<Vec<String>, String> {
 
 /// An `ArtifactExtractor` backed by a plugin DLL. The loaded library and
 /// metadata and call gate are shared across every loaded instance of a DLL.
+#[derive(Clone)]
 pub struct PluginExtractor {
     pub(crate) shared: std::sync::Arc<SharedPlugin>,
 }
@@ -428,7 +429,7 @@ impl ArtifactExtractor for PluginExtractor {
 
     fn run(
         &self,
-        ctx: ArtifactContext,
+        ctx: ArtifactContext<'_>,
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {
         self.run_with_companions(ctx, &[], sink)
@@ -436,7 +437,7 @@ impl ArtifactExtractor for PluginExtractor {
 
     fn run_with_companions(
         &self,
-        mut ctx: ArtifactContext,
+        mut ctx: ArtifactContext<'_>,
         companions: &[ArtifactCompanion],
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {

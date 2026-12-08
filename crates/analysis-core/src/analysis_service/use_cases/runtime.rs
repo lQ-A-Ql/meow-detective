@@ -1,6 +1,7 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use crate::analysis_service::AnalysisServiceError;
+use analysis_plugins::plugin_loader::{load_all_report, PluginLoadReport};
+use domain::DataSourcePlatform;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::SourceReadContext;
 
@@ -11,8 +12,8 @@ use evidence_access::file_service::SourceReadContext;
 #[derive(Clone, Default)]
 pub struct AnalysisSourceReadRuntime {
     bitlocker_runtime: Option<Arc<BitLockerUnlockRegistry>>,
-    publication: Option<evidence_access::source_runtime::SourcePublicationLease>,
     max_workers: Option<usize>,
+    plugins: Arc<OnceLock<PluginLoadReport>>,
 }
 
 impl AnalysisSourceReadRuntime {
@@ -24,62 +25,31 @@ impl AnalysisSourceReadRuntime {
         }
     }
 
-    /// Attaches the publication lease of the source being analysed so reads
-    /// are fenced against concurrent generation replacement.
-    pub fn with_publication(
-        mut self,
-        lease: evidence_access::source_runtime::SourcePublicationLease,
-    ) -> Self {
-        self.publication = Some(lease);
-        self
-    }
-
     #[must_use]
     pub fn with_max_workers(mut self, max_workers: Option<usize>) -> Self {
         self.max_workers = max_workers;
         self
     }
 
-    pub(super) fn max_workers(&self) -> Option<usize> {
-        self.max_workers
+    #[must_use]
+    pub fn with_plugins(mut self, plugins: PluginLoadReport) -> Self {
+        self.plugins = Arc::new(OnceLock::from(plugins));
+        self
     }
 
-    pub(crate) fn resource_pool(&self) -> source_kernel::resource_budget::ResourcePool {
-        source_kernel::resource_budget::pool_for(self.publication.as_ref())
+    pub fn plugin_policy_identity(&self, platform: DataSourcePlatform) -> String {
+        super::super::plugin_identity::plugin_policy_identity(
+            platform,
+            self.plugins.get_or_init(load_all_report),
+        )
     }
-    /// Reserve extraction buffers; native readers retain their own worker permits.
-    pub(crate) fn admit_extraction(
-        &self,
-        cancel: &std::sync::atomic::AtomicBool,
-    ) -> Result<source_kernel::resource_budget::ResourcePermit, AnalysisServiceError> {
-        self.resource_pool()
-            .wait_for(
-                source_kernel::resource_budget::Resources {
-                    bytes: 384 * source_kernel::resource_budget::MIB,
-                    ..Default::default()
-                },
-                cancel,
-            )
-            .map_err(|error| match error {
-                source_kernel::resource_budget::ResourceError::Cancelled => {
-                    AnalysisServiceError::Cancelled
-                }
-                error => AnalysisServiceError::Io(error.into_io()),
-            })
+
+    pub(crate) fn plugin_report(&self) -> PluginLoadReport {
+        self.plugins.get_or_init(load_all_report).clone()
     }
-    pub(crate) fn validate_publication(&self) -> std::io::Result<()> {
-        if let Some(lease) = &self.publication {
-            lease.validate()?;
-        }
-        Ok(())
-    }
-    pub(crate) fn fence<'a>(
-        &self,
-        conn: &'a rusqlite::Connection,
-    ) -> Option<evidence_access::source_runtime::lease::SourcePublicationFence<'a>> {
-        self.publication
-            .as_ref()
-            .map(|lease| lease.fence_connection(conn))
+
+    pub(super) fn max_workers(&self) -> Option<usize> {
+        self.max_workers
     }
 
     /// Binds the runtime-only BitLocker capabilities to a source read context.

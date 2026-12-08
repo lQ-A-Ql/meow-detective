@@ -147,16 +147,5 @@ pub(super) fn capture(value: &model::SourceCaptureRef) -> common::SourceCaptureR
 pub(super) fn capture_input(
     value: common::SourceCaptureRef,
 ) -> Result<model::SourceCaptureRef, CommandError> {
-    let source = super::required(value.source, "source")?;
-    let result = model::SourceCaptureRef {
-        source: model::SourceRevisionRef {
-            case_id: source.case_id,
-            source_id: source.source_id,
-            revision: source.revision,
-        },
-        acquisition_id: model::AcquisitionId::new(value.acquisition_id)
-            .map_err(|_| super::invalid())?,
-    };
-    result.validate().map_err(|_| super::invalid())?;
-    Ok(result)
+    crate::binding::capture_from_proto(&value).map_err(|_| super::invalid())
 }

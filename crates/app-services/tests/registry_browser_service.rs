@@ -4,7 +4,7 @@ mod fixture;
 mod hive_entry_fixture;
 #[path = "support/registry_browser_hive.rs"]
 mod hive_fixture;
-use app_services::registry_browser_service::*;
+use analysis_core::registry_browser_service::*;
 use domain::registry_browser::*;
 
 #[test]

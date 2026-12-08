@@ -164,7 +164,7 @@ struct CatalogRun<'a> {
     namespace: &'a ceph_wire::CephFsNamespaceAssembly,
     lineage: &'a CephFsDerivedLineageAggregate,
     lineage_fingerprint: &'a str,
-    capability: super::CephFsSourceCapability,
+    capability: domain::cephfs::CephFsSourceCapability,
 }
 
 fn run_catalog_attempt(
@@ -351,7 +351,10 @@ pub fn verify_published_source_for_presence(
     source: &domain::DataSource,
     presence: &crate::ceph_reconstruction::CephFsPresenceAssessment,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
-    let lineage = persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRepo::new(case_conn)
+    let lineage =
+        persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRepo::new(
+            case_conn,
+        )
         .find_by_data_source(&source.id.0)?
         .ok_or_else(|| CephFsSourceError::InconsistentState("CephFS lineage is missing".into()))?;
     let descriptor = super::lineage::descriptor_from_lineage(&lineage)?;
@@ -430,7 +433,7 @@ pub(super) fn read_capability_record(
     connection: &rusqlite::Connection,
     lineage: &persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRecord,
     data_source_id: &str,
-) -> CephFsSourceResult<super::CephFsSourceCapability> {
+) -> CephFsSourceResult<domain::cephfs::CephFsSourceCapability> {
     let record =
         persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapabilityRepo::new(
             connection,
@@ -448,14 +451,7 @@ pub(super) fn read_capability_record(
     {
         return Err(CephFsSourceError::StalePublication);
     }
-    Ok(match record.capability {
-        persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapability::
-            MetadataOnly => super::CephFsSourceCapability::MetadataOnly,
-        persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapability::
-            MetadataBrowseable => super::CephFsSourceCapability::MetadataBrowseable,
-        persistence_sqlite::repositories::ceph_fs_capability_repo::CephFsSourceCapability::
-            BoundedPreview => super::CephFsSourceCapability::BoundedPreview,
-    })
+    Ok(record.capability)
 }
 
 fn validate_ceph_scope(request: &CephFsSourceMaterializationRequest<'_>) -> CephFsSourceResult<()> {

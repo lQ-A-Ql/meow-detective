@@ -1,4 +1,4 @@
-use app_services::analysis_service::{
+use analysis_core::analysis_service::{
     extract_system_info_for_case, get_evidence_classification_summary,
 };
 use domain::analysis_query::AnalysisParseStatusDto;

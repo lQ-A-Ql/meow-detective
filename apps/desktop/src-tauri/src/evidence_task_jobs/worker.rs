@@ -19,7 +19,7 @@ pub(super) struct TaskContext {
     pub case: domain::CaseId,
     pub app: AppHandle,
     pub plan: evidence_tasks::EvidenceTaskPlan,
-    pub registry: Arc<app_services::registry_browser_service::RegistryBrowserRegistry>,
+    pub registry: Arc<analysis_core::registry_browser_service::RegistryBrowserRegistry>,
     pub bitlocker: Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
     pub preview: Arc<app_services::evidence::PreviewRuntimeRegistry>,
     pub capabilities: Arc<app_services::structure_run_capabilities::StructureRunCapabilityPort>,
@@ -168,7 +168,7 @@ fn dispatch(
         )
         .map(EvidenceTaskResult::ContentIndex),
         EvidenceTaskRequest::RegistrySearch(request) => {
-            let context = app_services::registry_browser_service::RegistryBrowserContext {
+            let context = analysis_core::registry_browser_service::RegistryBrowserContext {
                 case_conn: conn,
                 case_root: &ctx.root,
                 case_id: &ctx.case,
@@ -180,7 +180,7 @@ fn dispatch(
                     "Registry task input is not session bound",
                 ));
             };
-            let (actual, _) = app_services::registry_browser_service::task_input_for_session(
+            let (actual, _) = analysis_core::registry_browser_service::task_input_for_session(
                 &ctx.registry,
                 &context,
                 &request.session_id,
@@ -191,7 +191,7 @@ fn dispatch(
                     "Registry search source differs from its session",
                 ));
             }
-            app_services::registry_browser_service::search_hive_with_cancel(
+            analysis_core::registry_browser_service::search_hive_with_cancel(
                 &ctx.registry,
                 &context,
                 domain::registry_browser::RegistrySearchRequest {

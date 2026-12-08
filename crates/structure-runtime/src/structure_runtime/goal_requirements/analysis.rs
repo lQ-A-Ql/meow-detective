@@ -58,8 +58,13 @@ pub(super) fn evaluate(
             );
             return finish(context, result, profile);
         };
-        if selection == NativeProcessingSelection::Artifacts
-            && platform == DataSourcePlatform::Unknown
+        if (selection == NativeProcessingSelection::Artifacts
+            && platform == DataSourcePlatform::Unknown)
+            || (selection == NativeProcessingSelection::Plugins
+                && !matches!(
+                    platform,
+                    DataSourcePlatform::Windows | DataSourcePlatform::Linux
+                ))
         {
             outputs::fail(
                 &mut result,
@@ -161,6 +166,7 @@ fn required_kinds(
         .flatten()
         .collect(),
         NativeProcessingSelection::Artifacts => guest.into_iter().collect(),
+        NativeProcessingSelection::Plugins => vec![NativeProcessingKind::Plugins],
         NativeProcessingSelection::Search => vec![NativeProcessingKind::Search],
         NativeProcessingSelection::Timeline => vec![NativeProcessingKind::Timeline],
     }

@@ -13,7 +13,7 @@ import { useStructureTargetLineage } from './use-structure-target-lineage';
 import { structureResultPage, type StructureResultPosition } from '../structure-result-page';
 import { LineagePageError } from '../lineage-page';
 
-export function useStructureRunStatus(runId: string, expanded: boolean) {
+export function useStructureRunStatus(runId: string | undefined, expanded: boolean) {
   const { t } = useTranslation();
   const [resultGeneration, setResultGeneration] = useState(0);
   const currentCase = useCurrentCase();
@@ -23,7 +23,7 @@ export function useStructureRunStatus(runId: string, expanded: boolean) {
   const summary = useQuery({
     queryKey: ['structure-run', caseId, runId, sessionVersion],
     queryFn: () => getStructureRun({ caseId, runId }),
-    enabled: !!caseId,
+    enabled: !!caseId && !!runId,
     retry: false,
     structuralSharing: mergeStructureRunSummary,
     refetchOnWindowFocus: true,
@@ -35,7 +35,7 @@ export function useStructureRunStatus(runId: string, expanded: boolean) {
   const version = summary.data?.queryVersion;
   const actions = useStructureRunActions(caseId, runId, summary.data?.attemptId);
   const queryScope =
-    caseId && summary.data
+    caseId && runId && summary.data
       ? {
           caseId,
           runId,
@@ -57,10 +57,10 @@ export function useStructureRunStatus(runId: string, expanded: boolean) {
         pageBytes: 1024 * 1024,
       });
       signal.throwIfAborted();
-      return structureResultPage(runId, summary.data!.attemptId, pageParam, page);
+      return structureResultPage(runId!, summary.data!.attemptId, pageParam, page);
     },
     getNextPageParam: (page) => page.nextPosition,
-    enabled: expanded && !!caseId && !!version,
+    enabled: expanded && !!caseId && !!runId && !!version,
     retry: false,
   });
   const activities = useInfiniteQuery({
@@ -75,10 +75,10 @@ export function useStructureRunStatus(runId: string, expanded: boolean) {
         pageBytes: 1024 * 1024,
       });
       signal.throwIfAborted();
-      return structureResultPage(runId, summary.data!.attemptId, pageParam, page);
+      return structureResultPage(runId!, summary.data!.attemptId, pageParam, page);
     },
     getNextPageParam: (page) => page.nextPosition,
-    enabled: expanded && !!caseId && !!version,
+    enabled: expanded && !!caseId && !!runId && !!version,
     retry: false,
   });
   const error = summary.error ?? targets.error ?? activities.error;

@@ -106,6 +106,7 @@ fn publishing_results_preserves_the_namespace_target_and_previous_scope() {
     let path = original.database().path().parent().unwrap().join(&name);
     let (results, seal) = persistence_source::fjall::clone_verified_generation_with_control(
         &original,
+        &original.database().read_snapshot(),
         "namespace",
         path,
         persistence_source::fjall::DatabaseConfig::default(),

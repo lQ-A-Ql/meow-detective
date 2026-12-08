@@ -4,7 +4,7 @@ mod fixture;
 mod hive_fixture;
 #[path = "support/registry_logs.rs"]
 mod logs;
-use app_services::registry_browser_service::*;
+use analysis_core::registry_browser_service::*;
 use domain::registry_browser::*;
 use prost::Message;
 

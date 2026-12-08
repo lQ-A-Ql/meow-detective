@@ -60,9 +60,14 @@ pub(super) fn persist(
     if artifacts.is_empty() {
         return Ok(output);
     }
-    let mut staged =
-        crate::analysis_service::stage_native_records(conn, case_root, &source.0, &artifacts, &[])
-            .map_err(|error| CommandError::internal(error.to_string()))?;
+    let mut staged = analysis_core::analysis_service::stage_native_records(
+        conn,
+        case_root,
+        &source.0,
+        &artifacts,
+        &[],
+    )
+    .map_err(|error| CommandError::internal(error.to_string()))?;
     let transaction = conn
         .unchecked_transaction()
         .map_err(CommandError::from_service_error)?;

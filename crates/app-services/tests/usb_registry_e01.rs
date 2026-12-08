@@ -1,5 +1,5 @@
 //! Opt-in USB parser -> artifact persistence -> USB-tab summary regression.
-use app_services::analysis_service::{self, EvidenceCandidate};
+use analysis_core::analysis_service::{self, EvidenceCandidate};
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;

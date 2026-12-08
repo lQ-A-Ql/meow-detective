@@ -2,26 +2,33 @@
 //! Run with `FORENSICS_JC2_E01_FIXTURE` and `cargo test -p app-services --test
 //! jc2_pipeline -- --ignored --nocapture`.
 
-use app_services::{
-    analysis_service::{extract_registry_candidate, EvidenceCandidate},
-    artifact_service, case_service, correlation, timeline_service, v2_governance_service,
-};
+use analysis_core::analysis_service::{extract_evtx_candidate, extract_registry_candidate};
+use app_services::{case_service, correlation, timeline_service, v2_governance_service};
 use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use import_core::import_analysis;
+use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tempfile::TempDir;
+#[path = "support/catalog_reference.rs"]
+mod catalog_reference;
 #[path = "support/ntfs_catalog.rs"]
 mod ntfs_catalog;
+#[path = "support/sample_artifact_candidates.rs"]
+mod sample_artifacts;
+#[path = "support/sample_e01_revision.rs"]
+mod sample_e01_revision;
 #[path = "support/source_connection.rs"]
 mod source_connection;
+#[path = "support/source_generation.rs"]
+mod source_generation;
 
 const SAMPLE_ENV: &str = "FORENSICS_JC2_E01_FIXTURE";
 
@@ -142,6 +149,13 @@ fn jc2_full_pipeline() {
             // Phase 1: Import MFT
             let t0 = Instant::now();
             let source = source_connection::open(conn, &active, &ds_id);
+            let revision = sample_e01_revision::register(
+                conn,
+                &source,
+                &case_id,
+                &ds_id,
+                path,
+            );
             let conn = &source;
             let stats = ntfs_catalog::enumerate(
                 conn,
@@ -158,7 +172,6 @@ fn jc2_full_pipeline() {
 
             // Phase 2: Extract artifacts
             let t1 = Instant::now();
-            let registry = artifact_service::create_registry();
             let boxed: Box<dyn evidence_core::EvidenceReader> =
                 Box::new(E01Reader::open(path).unwrap());
             let fs = fs_ntfs::NtfsReader::open(boxed, MAIN_NTFS_OFFSET).unwrap();
@@ -190,20 +203,9 @@ fn jc2_full_pipeline() {
                     .and_then(|mut f| f.read_to_end(&mut buf))
                     .is_ok()
                 {
-                    let candidate = EvidenceCandidate {
-                        file_id: domain::FileEntryId(format!("jc2-{name}")),
-                        data_source_id: ds_id.0.clone(),
-                        partition_index: None,
-                        path: hive_path.to_string(),
-                        size: buf.len() as u64,
-                        encrypted: false,
-                        content_identity: format!("test:{name}"),
-                        companions: Vec::new(),
-                        modified_at: None,
-                        evidence_kind: "registry_hive".to_string(),
-                        parser: "registry.hive".to_string(),
-                        category: "Registry".to_string(),
-                    };
+                    let candidate = sample_artifacts::candidate(
+                        conn, &ds_id, 0, hive_path, "Registry", "registry.hive", &buf,
+                    )?;
                     let outcome = extract_registry_candidate(
                         &candidate,
                         &buf,
@@ -212,8 +214,7 @@ fn jc2_full_pipeline() {
                         None,
                     );
                     if !outcome.artifacts.is_empty() {
-                        artifact_service::store_artifacts(
-                            conn,
+                        ArtifactRepo::new(conn).insert_batch(
                             &outcome.artifacts,
                             &case_id.0,
                             &ds_id.0,
@@ -237,30 +238,22 @@ fn jc2_full_pipeline() {
                     .and_then(|mut f| f.read_to_end(&mut buf))
                     .is_ok()
                 {
-                    let mut sink = artifacts_core::VecSink::new();
-                    let reader: Box<dyn std::io::Read> = Box::new(std::io::Cursor::new(buf));
-                    if artifact_service::run_extractors_on_file(
-                        &registry,
-                        &domain::FileEntryId("jc2-events".into()),
-                        evtx_path,
-                        reader,
-                        &mut sink,
-                    )
-                    .is_ok()
-                        && !sink.artifacts.is_empty()
-                    {
-                        artifact_service::store_artifacts(
-                            conn,
-                            &sink.artifacts,
+                    let candidate = sample_artifacts::candidate(
+                        conn, &ds_id, 0, evtx_path, "EventLogs", "evtx.structured", &buf,
+                    )?;
+                    let outcome = extract_evtx_candidate(&candidate, &buf).unwrap();
+                    if !outcome.artifacts.is_empty() {
+                        ArtifactRepo::new(conn).insert_batch(
+                            &outcome.artifacts,
                             &case_id.0,
                             &ds_id.0,
                         )
                         .unwrap();
-                        total_artifacts += sink.artifacts.len() as u32;
+                        total_artifacts += outcome.artifacts.len() as u32;
                         println!(
                             "  extracted EVTX {}: {} artifacts",
                             evtx_path,
-                            sink.artifacts.len()
+                            outcome.artifacts.len()
                         );
                     }
                 }
@@ -273,9 +266,10 @@ fn jc2_full_pipeline() {
             );
 
             // Phase 3: File tree expand (warm)
-            let _warm_tree = file_service::get_file_tree_real(conn).ok();
+            let generation = catalog_reference::from_published(conn, &revision);
+            let _warm_tree = file_service::get_file_tree_real(conn, &generation).ok();
             let t_tree = Instant::now();
-            let tree = file_service::get_file_tree_real(conn).unwrap();
+            let tree = file_service::get_file_tree_real(conn, &generation).unwrap();
             let tree_ms = t_tree.elapsed().as_millis();
             println!(
                 "[BENCH-OUTPUT] scenario=file_tree_expand dataset_level=large p95_ms={tree_ms} rss_mb={rss_after_artifacts} node_count={}",
@@ -695,6 +689,9 @@ fn jc2_artifact_extraction() {
 
             // Alias system ds_id for registry/EVTX extraction below
             let ds_id = domain::DataSourceId(ds_ids[system_idx].0.clone());
+            let case_connection = conn;
+            let system_source = source_connection::open(conn, &active, &ds_id);
+            let conn = &system_source;
 
             // ── Open system filesystem for registry/EVTX ───────────────────
             let boxed: Box<dyn evidence_core::EvidenceReader> =
@@ -729,20 +726,9 @@ fn jc2_artifact_extraction() {
                     .and_then(|mut f| f.read_to_end(&mut buf))
                     .is_ok()
                 {
-                    let candidate = EvidenceCandidate {
-                        file_id: domain::FileEntryId(format!("jc2-art-{name}")),
-                        data_source_id: ds_id.0.clone(),
-                        partition_index: None,
-                        path: hive_path.to_string(),
-                        size: buf.len() as u64,
-                        encrypted: false,
-                        content_identity: format!("test:{name}"),
-                        companions: Vec::new(),
-                        modified_at: None,
-                        evidence_kind: "registry_hive".to_string(),
-                        parser: "registry.hive".to_string(),
-                        category: "Registry".to_string(),
-                    };
+                    let candidate = sample_artifacts::candidate(
+                        conn, &ds_id, system_idx, hive_path, "Registry", "registry.hive", &buf,
+                    )?;
                     let outcome = extract_registry_candidate(
                         &candidate,
                         &buf,
@@ -751,8 +737,7 @@ fn jc2_artifact_extraction() {
                         None,
                     );
                     if !outcome.artifacts.is_empty() {
-                        artifact_service::store_artifacts(
-                            conn,
+                        ArtifactRepo::new(conn).insert_batch(
                             &outcome.artifacts,
                             &case_id.0,
                             &ds_id.0,
@@ -778,65 +763,20 @@ fn jc2_artifact_extraction() {
                     .and_then(|mut f| f.read_to_end(&mut buf))
                     .is_ok()
                 {
-                    if let Ok(extraction) =
-                        artifacts_windows::extract_boot_shutdown_events(&buf, evtx_path)
-                    {
-                        println!(
-                            "  EVTX {}: {} events, {} warnings",
-                            evtx_path,
-                            extraction.events.len(),
-                            extraction.warnings.len()
-                        );
-                        for event in &extraction.events {
-                        let mut attrs = BTreeMap::new();
-                        attrs.insert(
-                            "eventId".to_string(),
-                            serde_json::Value::Number(event.event_id.into()),
-                        );
-                        attrs.insert(
-                            "eventKind".to_string(),
-                            serde_json::Value::String(event.kind.as_str().to_string()),
-                        );
-                        attrs.insert(
-                            "provider".to_string(),
-                            serde_json::Value::String(
-                                event.provider.clone().unwrap_or_default(),
-                            ),
-                        );
-                        attrs.insert(
-                            "sourcePath".to_string(),
-                            serde_json::Value::String(event.source_path.clone()),
-                        );
-                        attrs.insert(
-                            "note".to_string(),
-                            serde_json::Value::String(event.note.clone()),
-                        );
-                        evtx_artifacts.push(domain::Artifact {
-                            id: domain::ArtifactId(uuid::Uuid::new_v4().to_string()),
-                            family: "EvtxBootShutdown".to_string(),
-                            title: format!(
-                                "EVTX {} event {} ({})",
-                                evtx_path, event.event_id, event.kind.as_str()
-                            ),
-                            summary: event.note.clone(),
-                            source_object_id: Some(domain::FileEntryId(format!(
-                                "jc2-evtx-{}",
-                                event.event_id
-                            ))),
-                            extractor_id: Some("evtx.boot_shutdown".to_string()),
-                            extractor_version: Some("1.0".to_string()),
-                            confidence: Some(0.9),
-                            source_attribution: Some(evtx_path.to_string()),
-                            created_at: chrono::Utc::now(),
-                            attrs,
-                        });
-                    }
-                }
+                    let candidate = sample_artifacts::candidate(
+                        conn, &ds_id, system_idx, evtx_path,
+                        "EventLogs", "evtx.structured", &buf,
+                    )?;
+                    let extraction = extract_evtx_candidate(&candidate, &buf).unwrap();
+                    println!(
+                        "  EVTX {}: {} artifacts, {} warnings",
+                        evtx_path, extraction.artifacts.len(), extraction.warnings.len(),
+                    );
+                    evtx_artifacts.extend(extraction.artifacts);
                 }
             }
             if !evtx_artifacts.is_empty() {
-                artifact_service::store_artifacts(
-                    conn,
+                ArtifactRepo::new(conn).insert_batch(
                     &evtx_artifacts,
                     &case_id.0,
                     &ds_id.0,
@@ -851,6 +791,8 @@ fn jc2_artifact_extraction() {
 
             // Scan each NTFS partition for user browser databases
             for (part_idx, candidate) in ntfs_candidates.iter().enumerate() {
+                let part_source_id = &ds_ids[part_idx];
+                let part_source = source_connection::open(case_connection, &active, part_source_id);
                 let part_fs = match fs_ntfs::NtfsReader::open(
                     Box::new(E01Reader::open(path).unwrap()) as Box<dyn evidence_core::EvidenceReader>,
                     candidate.offset,
@@ -888,10 +830,14 @@ fn jc2_artifact_extraction() {
                         .is_ok()
                     {
                         if let Ok(visits) =
-                            artifacts_windows::parse_chrome_history(&buf, "Chrome", Some("Default"))
+                            artifacts_browser::parse_chrome_history(&buf, "Chrome", Some("Default"))
                         {
+                            let entry = sample_artifacts::entry(
+                                &part_source, part_source_id, part_idx, &chrome_history,
+                            )?;
                             for visit in &visits {
                                 let mut attrs = BTreeMap::new();
+                                attrs.insert("dataSourceId".into(), part_source_id.0.clone().into());
                                 attrs.insert(
                                     "url".to_string(),
                                     serde_json::Value::String(visit.url.clone()),
@@ -929,9 +875,7 @@ fn jc2_artifact_extraction() {
                                         "{} ({} visits)",
                                         visit.url, visit.visit_count
                                     ),
-                                    source_object_id: Some(domain::FileEntryId(
-                                        format!("jc2-part{part_idx}-browser-chrome"),
-                                    )),
+                                    source_object_id: Some(entry.id.clone()),
                                     extractor_id: Some("browser.chromium.history".to_string()),
                                     extractor_version: Some("1.0".to_string()),
                                     confidence: Some(0.85),
@@ -962,10 +906,14 @@ fn jc2_artifact_extraction() {
                         .is_ok()
                     {
                         if let Ok(visits) =
-                            artifacts_windows::parse_chrome_history(&buf, "Edge", Some("Default"))
+                            artifacts_browser::parse_chrome_history(&buf, "Edge", Some("Default"))
                         {
+                            let entry = sample_artifacts::entry(
+                                &part_source, part_source_id, part_idx, &edge_history,
+                            )?;
                             for visit in &visits {
                                 let mut attrs = BTreeMap::new();
+                                attrs.insert("dataSourceId".into(), part_source_id.0.clone().into());
                                 attrs.insert(
                                     "url".to_string(),
                                     serde_json::Value::String(visit.url.clone()),
@@ -1003,9 +951,7 @@ fn jc2_artifact_extraction() {
                                         "{} ({} visits)",
                                         visit.url, visit.visit_count
                                     ),
-                                    source_object_id: Some(domain::FileEntryId(
-                                        format!("jc2-part{part_idx}-browser-edge"),
-                                    )),
+                                    source_object_id: Some(entry.id.clone()),
                                     extractor_id: Some("browser.chromium.history".to_string()),
                                     extractor_version: Some("1.0".to_string()),
                                     confidence: Some(0.85),
@@ -1035,13 +981,14 @@ fn jc2_artifact_extraction() {
             }
 
             if !browser_artifacts.is_empty() {
-                artifact_service::store_artifacts(
-                    conn,
-                    &browser_artifacts,
-                    &case_id.0,
-                    &ds_id.0,
-                )
-                .unwrap();
+                for source_id in &ds_ids {
+                    let owned = browser_artifacts.iter().filter(|artifact| {
+                        artifact.attrs.get("dataSourceId").and_then(serde_json::Value::as_str)
+                            == Some(source_id.0.as_str())
+                    }).cloned().collect::<Vec<_>>();
+                    let source = source_connection::open(case_connection, &active, source_id);
+                    ArtifactRepo::new(&source).insert_batch(&owned, &case_id.0, &source_id.0)?;
+                }
                 total_artifacts += browser_artifacts.len() as u32;
                 println!(
                     "  stored {} browser history artifacts",

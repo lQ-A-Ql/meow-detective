@@ -27,6 +27,7 @@ pub struct RunTaskEvent<'run> {
 pub trait RuntimeCapabilityPort: Send + Sync {
     fn run_task_event(&self, event: RunTaskEvent<'_>) -> std::io::Result<()>;
     fn timeline_policy(&self) -> import_core::native_processing_service::TimelineProjectionPolicy;
+    fn analysis_runtime(&self) -> analysis_core::analysis_service::AnalysisSourceReadRuntime;
 
     fn import_profiler(&self) -> Option<import_core::import_pipeline::ImportProfiler>;
 

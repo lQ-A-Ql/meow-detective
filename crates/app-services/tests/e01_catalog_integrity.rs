@@ -41,6 +41,8 @@ use std::{
 use tempfile::TempDir;
 use volume_bitlocker::{MetadataFingerprint, Passphrase, PersistedKeyBlob};
 
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
 #[path = "support/e01_catalog_integrity/extraction_benchmark.rs"]
 mod extraction_benchmark;
 
@@ -607,8 +609,8 @@ fn assert_bitlocker_analysis_and_recovery(
         "DELETE FROM file_entries WHERE partition_index <> ?1",
         [analysis_partition],
     )?;
-    let locked_runtime = app_services::analysis_service::AnalysisSourceReadRuntime::default();
-    let locked = app_services::analysis_service::get_file_classification_board(
+    let locked_runtime = analysis_core::analysis_service::AnalysisSourceReadRuntime::default();
+    let locked = analysis_core::analysis_service::get_file_classification_board(
         case_conn,
         case_root,
         case_id,
@@ -625,10 +627,11 @@ fn assert_bitlocker_analysis_and_recovery(
         "{env_name}: analysis without the verified runtime must reject BitLocker content"
     );
 
-    let runtime = app_services::analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-        Arc::clone(bitlocker_runtime),
-    );
-    let unlocked = app_services::analysis_service::get_file_classification_board(
+    let runtime =
+        analysis_core::analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
+            Arc::clone(bitlocker_runtime),
+        );
+    let unlocked = analysis_core::analysis_service::get_file_classification_board(
         case_conn,
         case_root,
         case_id,
@@ -729,14 +732,14 @@ fn assert_bitlocker_extraction(
     case_id: &domain::CaseId,
     data_source_id: &DataSourceId,
     source_conn: &Connection,
-    runtime: &app_services::analysis_service::AnalysisSourceReadRuntime,
+    runtime: &analysis_core::analysis_service::AnalysisSourceReadRuntime,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
     let categories = ["Registry", "BrowserHistory", "Email", "EventLogs"];
     let selected = categories
         .iter()
         .filter_map(|category| {
-            app_services::analysis_service::evidence_candidates_for_categories(
+            analysis_core::analysis_service::evidence_candidates_for_categories(
                 source_conn,
                 &[*category],
             )
@@ -750,21 +753,26 @@ fn assert_bitlocker_extraction(
         return Ok(());
     };
 
-    let locked_runtime = app_services::analysis_service::AnalysisSourceReadRuntime::default();
+    let locked_runtime = analysis_core::analysis_service::AnalysisSourceReadRuntime::default();
     let locked_run_id = format!("{env_name}-bitlocker-locked");
-    let locked = app_services::analysis_service::run_source_analysis_extraction_with_progress(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        &[category],
-        app_services::analysis_service::AnalysisExtractionProgressContext::new(
-            &locked_runtime,
-            &locked_run_id,
-        ),
+    let prepared =
+        bound_analysis::PreparedAnalysis::new(case_conn, case_root, case_id, data_source_id)
+            .unwrap();
+    let baseline = prepared.baseline().unwrap();
+    let locked = analysis_core::analysis_service::run_bound_analysis(
+        &prepared.input().unwrap(),
+        analysis_core::analysis_service::AnalysisRequest {
+            baseline: &baseline,
+            categories: &[category],
+            runtime: &locked_runtime,
+            cancel: Arc::new(AtomicBool::new(false)),
+            run_id: &locked_run_id,
+            browser_password: None,
+        },
         |_| {},
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+    let locked = locked.dto;
     assert!(
         locked
             .warnings
@@ -774,19 +782,24 @@ fn assert_bitlocker_extraction(
     );
 
     let unlocked_run_id = format!("{env_name}-bitlocker-unlocked");
-    let unlocked = app_services::analysis_service::run_source_analysis_extraction_with_progress(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        &[category],
-        app_services::analysis_service::AnalysisExtractionProgressContext::new(
+    let prepared =
+        bound_analysis::PreparedAnalysis::new(case_conn, case_root, case_id, data_source_id)
+            .unwrap();
+    let baseline = prepared.baseline().unwrap();
+    let unlocked = analysis_core::analysis_service::run_bound_analysis(
+        &prepared.input().unwrap(),
+        analysis_core::analysis_service::AnalysisRequest {
+            baseline: &baseline,
+            categories: &[category],
             runtime,
-            &unlocked_run_id,
-        ),
+            cancel: Arc::new(AtomicBool::new(false)),
+            run_id: &unlocked_run_id,
+            browser_password: None,
+        },
         |_| {},
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+    let unlocked = unlocked.dto;
     assert!(unlocked.scanned_count > 0);
     assert_eq!(
         unlocked.checkpoint_hit_count, 0,

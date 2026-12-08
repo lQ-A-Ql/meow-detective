@@ -2,7 +2,7 @@ use std::path::Path;
 
 use domain::{
     structure::{RunOwner, RunState, StructureInputRef, StructureSubmission},
-    CaseId, DataSourceId,
+    CaseId,
 };
 use persistence_sqlite::repositories::{
     job_repo::JobRepo,
@@ -83,13 +83,15 @@ pub(super) fn prepare(
         }
     }
     let jobs = JobRepo::new(connection);
+    let (revision, content) = SourceRevisionRepo::new(connection).current(&case.0, source)?;
+    let capture = domain::structure::SourceCaptureRef::new(revision, content.acquisition_id)
+        .map_err(|_| PostImportError::Interrupted)?;
     let job = jobs.create(&case.0, "Source processing")?;
     let key = format!("source-processing:{}", uuid::Uuid::new_v4());
     let created = submit_structure_processing(StructureProcessingRequest {
         connection,
         case_root: root,
-        case_id: case,
-        source_id: &DataSourceId(source.into()),
+        capture: &capture,
         job_id: &job,
         request_key: &key,
         selection: kind.selection(),

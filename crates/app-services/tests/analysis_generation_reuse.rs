@@ -1,4 +1,5 @@
-use app_services::{analysis_service, case_service, structure_run_capabilities};
+use analysis_core::analysis_service;
+use app_services::{case_service, structure_run_capabilities};
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::fjall::instrumentation;
@@ -10,37 +11,133 @@ use std::{
 };
 use structure_run_capabilities::StructureRunCapabilityPort;
 
+#[path = "support/analysis_baseline_case.rs"]
+mod baseline_case;
+#[path = "support/bound_analysis.rs"]
+mod bound_analysis;
+#[path = "support/confirmed_analysis.rs"]
+mod confirmed_analysis;
 #[path = "support/managed_capabilities.rs"]
 mod managed_capabilities;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
-fn catalog_scope(
-    connection: &rusqlite::Connection,
-    root: &Path,
-    case: &domain::CaseId,
-    source: &DataSourceId,
-) -> source_kernel::source_runtime::read_scope::SourceReadScope {
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
-            .current(&case.0, &source.0)
-            .unwrap()
-            .0;
-    evidence_access::source_runtime::content::acquire_catalog_scope(connection, root, &reference)
-        .unwrap()
-}
-
 fn init_test_tracing() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
         tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
+            .with_max_level(tracing::Level::INFO)
             .with_thread_ids(true)
             .with_thread_names(true)
             .with_ansi(false)
             .with_test_writer()
             .init();
     });
+}
+
+#[test]
+fn repeated_runtime_linux_artifacts_preserve_confirmed_generation_and_cached_summary() {
+    let workspace = baseline_case::workspace();
+    let case = baseline_case::AnalysisCase::new(
+        &workspace.path().join("case"),
+        &workspace.path().join("evidence"),
+        &uuid::Uuid::new_v4().to_string(),
+    );
+    let cancel = Arc::new(AtomicBool::new(false));
+    let first = confirmed_analysis::artifacts(
+        &case.connection,
+        &case.root,
+        &case.case_id,
+        &case.source_id,
+        &cancel,
+    );
+    let receipt = || {
+        persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
+            &case.connection,
+        )
+        .get(&case.case_id.0, &case.source_id.0, "artifacts")
+        .unwrap()
+        .unwrap()
+        .result_receipt_id
+        .unwrap()
+    };
+    let first_receipt = receipt();
+    let source = source_db::open_registered_source_db_read_only(
+        &case.connection,
+        &case.root,
+        &case.source_id,
+    )
+    .unwrap();
+    let summary = analysis_service::get_linux_artifact_summary(&source, 0, 200).unwrap();
+    assert_eq!(summary.bash_command_count, 2);
+    let sequence = persistence_source::detail::require_source_store(&source)
+        .unwrap()
+        .catalog_update_sequence()
+        .unwrap();
+    drop(source);
+    let next = confirmed_analysis::artifacts(
+        &case.connection,
+        &case.root,
+        &case.case_id,
+        &case.source_id,
+        &cancel,
+    );
+    let next_receipt = receipt();
+    assert_ne!(next_receipt, first_receipt);
+    assert_eq!(next.manifest.generation, first.manifest.generation);
+    assert_eq!(
+        next.manifest.artifact_revision,
+        first.manifest.artifact_revision
+    );
+    assert_eq!(
+        next.manifest.timeline_revision,
+        first.manifest.timeline_revision
+    );
+    assert_eq!(next.counts.artifact_records, first.counts.artifact_records);
+    assert_eq!(next.counts.timeline_records, first.counts.timeline_records);
+    assert!(next.counts.checkpoint_hits > 0);
+    assert_eq!(
+        next.manifest.baseline.as_ref().unwrap().receipt_id,
+        first_receipt
+    );
+    let source = source_db::open_registered_source_db_read_only(
+        &case.connection,
+        &case.root,
+        &case.source_id,
+    )
+    .unwrap();
+    let after = analysis_service::get_linux_artifact_summary(&source, 0, 200).unwrap();
+    assert_eq!(after.generated_at, summary.generated_at);
+    assert_eq!(after.bash_command_count, summary.bash_command_count);
+    assert_eq!(
+        persistence_source::detail::require_source_store(&source)
+            .unwrap()
+            .catalog_update_sequence()
+            .unwrap(),
+        sequence,
+    );
+    let (revision, _) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+            &case.connection,
+        )
+        .current(&case.case_id.0, &case.source_id.0)
+        .unwrap();
+    let stored = persistence_source::analysis_results::read_analysis_result(
+        &case.root,
+        &revision,
+        &next_receipt,
+    )
+    .unwrap();
+    assert_eq!(stored.receipt.source_revision, revision);
+    assert_eq!(
+        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
+            &case.connection,
+        )
+        .confirmed_snapshot(&case.case_id.0, &next_receipt)
+        .unwrap()
+        .as_ref(),
+        Some(&stored.receipt),
+    );
 }
 
 #[test]
@@ -94,6 +191,13 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
                 .find_by_case(&active.meta.id)?
                 .remove(0)
                 .id;
+            confirmed_analysis::artifacts(
+                connection,
+                &active.case_root,
+                &active.meta.id,
+                &source_id,
+                &cancel,
+            );
             let source = source_db::open_registered_source_db_read_only(
                 connection,
                 &active.case_root,
@@ -109,22 +213,27 @@ fn unchanged_real_linux_analysis_preserves_generation_without_copy_or_writes() {
             instrumentation::reset();
             let runtime = analysis_service::AnalysisSourceReadRuntime::default();
             let mut updates = Vec::new();
-            let run = analysis_service::run_import_source_extraction(
-                analysis_service::ImportSourceExtractionRequest {
-                    scope: &catalog_scope(
-                        connection,
-                        &active.case_root,
-                        &active.meta.id,
-                        &source_id,
-                    ),
-                    case_conn: connection,
-                    case_root: &active.case_root,
-                    case_id: &active.meta.id,
-                    source: &source_id,
+            let prepared = bound_analysis::PreparedAnalysis::new(
+                connection,
+                &active.case_root,
+                &active.meta.id,
+                &source_id,
+            )
+            .unwrap();
+            let baseline = prepared.baseline().unwrap();
+            assert!(
+                baseline.reference().is_some(),
+                "reuse requires confirmed analysis"
+            );
+            let run = analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
                     categories: &["LinuxArtifacts"],
                     runtime: &runtime,
-                    cancel_token: Arc::new(AtomicBool::new(false)),
+                    cancel: Arc::new(AtomicBool::new(false)),
                     run_id: "reuse-timing",
+                    browser_password: None,
                 },
                 |update| updates.push(update),
             )
@@ -303,17 +412,24 @@ fn cancelled_real_analysis_never_emits_a_buffered_completion() {
     let mut updates = Vec::new();
     let result = active
         .with_conn(|connection| {
-            Ok(analysis_service::run_import_source_extraction(
-                analysis_service::ImportSourceExtractionRequest {
-                    scope: &catalog_scope(connection, &active.case_root, &active.meta.id, &source),
-                    case_conn: connection,
-                    case_root: &active.case_root,
-                    case_id: &active.meta.id,
-                    source: &source,
+            let prepared = bound_analysis::PreparedAnalysis::new(
+                connection,
+                &active.case_root,
+                &active.meta.id,
+                &source,
+            )
+            .unwrap();
+            let baseline = prepared.baseline().unwrap();
+            assert!(baseline.reference().is_none());
+            Ok(analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
                     categories: &["LinuxArtifacts"],
                     runtime: &runtime,
-                    cancel_token: cancel.clone(),
+                    cancel: cancel.clone(),
                     run_id: "cancel-terminal",
+                    browser_password: None,
                 },
                 |update| {
                     if update.work.as_ref().is_some_and(|work| {
@@ -350,17 +466,24 @@ fn failed_real_source_read_has_one_failed_terminal_per_category() {
     let mut updates = Vec::new();
     let run = active
         .with_conn(|connection| {
-            Ok(analysis_service::run_import_source_extraction(
-                analysis_service::ImportSourceExtractionRequest {
-                    scope: &catalog_scope(connection, &active.case_root, &active.meta.id, &source),
-                    case_conn: connection,
-                    case_root: &active.case_root,
-                    case_id: &active.meta.id,
-                    source: &source,
+            let prepared = bound_analysis::PreparedAnalysis::new(
+                connection,
+                &active.case_root,
+                &active.meta.id,
+                &source,
+            )
+            .unwrap();
+            let baseline = prepared.baseline().unwrap();
+            assert!(baseline.reference().is_none());
+            Ok(analysis_service::run_bound_analysis(
+                &prepared.input().unwrap(),
+                analysis_service::AnalysisRequest {
+                    baseline: &baseline,
                     categories: &["LinuxArtifacts"],
                     runtime: &runtime,
-                    cancel_token: Arc::new(AtomicBool::new(false)),
+                    cancel: Arc::new(AtomicBool::new(false)),
                     run_id: "failed-terminal",
+                    browser_password: None,
                 },
                 |update| updates.push(update),
             )

@@ -31,13 +31,16 @@ pub(super) fn execute(
         analysis_mode: parameters.settings.analysis_mode,
         projection_policy: parameters.settings.projection_policy,
         max_workers: parameters.settings.max_workers,
+        read_runtime: operation.read_runtime.clone(),
         run_id: &owner.key.run_id,
         progress: operation.progress.as_deref(),
     });
     context.check_active()?;
     context.require_running_activity(&writer, activity)?;
     let result = result.map_err(control::processing_error)?;
-    if result.source_revision != parameters.capture.source {
+    if result.source_revision != parameters.capture.source
+        || result.manifest.plugin_policy != parameters.plugin_policy
+    {
         return Err(RuntimeError::InvalidOutput);
     }
     let platform = result.platform;

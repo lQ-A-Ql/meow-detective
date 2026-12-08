@@ -31,10 +31,13 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
     register_selected_native_processing(
         &mut registry,
         vec![],
-        ImportAnalysisMode::MetadataOnly,
-        None,
-        Default::default(),
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: None,
+            projection_policy: Default::default(),
+        },
         NativeProcessingSelection::Artifacts,
+        Default::default(),
         None,
     )
     .unwrap();
@@ -163,10 +166,13 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
     register_selected_native_processing(
         &mut registry,
         vec![],
-        ImportAnalysisMode::MetadataOnly,
-        None,
-        Default::default(),
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: None,
+            projection_policy: Default::default(),
+        },
         NativeProcessingSelection::Artifacts,
+        Default::default(),
         None,
     )
     .unwrap();

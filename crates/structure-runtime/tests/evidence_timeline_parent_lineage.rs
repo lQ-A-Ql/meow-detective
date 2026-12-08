@@ -40,10 +40,13 @@ fn actual_timeline_events_keep_unique_file_parents_and_exact_record_set_receipts
     register_selected_native_processing(
         &mut registry,
         vec![],
-        ImportAnalysisMode::MetadataOnly,
-        None,
-        Default::default(),
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: None,
+            projection_policy: Default::default(),
+        },
         NativeProcessingSelection::All,
+        Default::default(),
         None,
     )
     .unwrap();

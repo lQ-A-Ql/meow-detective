@@ -2,8 +2,6 @@ syntax = "proto3";
 
 package meow.analysis.v1;
 
-import "meow/common/v1/error.proto";
-
 message CaseRequest { string case_id = 1; }
 message SourceRequest {
   string case_id = 1;
@@ -43,37 +41,4 @@ message FieldProvenance {
   string key_path = 3;
   string hive_path = 4;
   string parser = 5;
-}
-message DiagnosticCounts {
-  uint64 capability_limits = 1;
-  uint64 corrupt_inputs = 2;
-  uint64 read_failures = 3;
-  uint64 recovered_inputs = 4;
-  uint64 empty_inputs = 5;
-}
-message ExtractionSectionRun {
-  string key = 1;
-  string label = 2;
-  ParseStatus status = 3;
-  uint64 scanned_count = 4;
-  uint64 artifact_count = 5;
-  uint64 timeline_event_count = 6;
-  repeated string warnings = 7;
-}
-message ExtractionRun {
-  ParseStatus status = 1;
-  uint64 scanned_count = 2;
-  uint64 checkpoint_hit_count = 3;
-  uint64 artifact_count = 4;
-  uint64 timeline_event_count = 5;
-  repeated ExtractionSectionRun sections = 6;
-  EvidenceTime generated_at = 7;
-  repeated string warnings = 8;
-  DiagnosticCounts diagnostic_counts = 9;
-}
-message ExtractionRunResponse {
-  oneof result {
-    ExtractionRun value = 1;
-    meow.common.v1.RpcError error = 2;
-  }
 }

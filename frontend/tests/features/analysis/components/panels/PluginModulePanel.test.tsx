@@ -85,7 +85,7 @@ describe('PluginModulePanel', () => {
     mocks.usePluginFamilyEntries.mockReturnValue(queryState([]));
     mocks.useRunPluginExtraction.mockReturnValue({
       mutateAsync: vi.fn().mockResolvedValue(undefined),
-      isPending: false,
+      running: false,
       isSuccess: false,
       error: null,
       reset: vi.fn(),
@@ -94,14 +94,14 @@ describe('PluginModulePanel', () => {
 
   it('runs enabled plugins for the data source from the plugin workspace action', () => {
     const mutate = vi.fn();
-    mocks.useRunPluginExtraction.mockReturnValue({ mutate, isPending: false, error: null });
+    mocks.useRunPluginExtraction.mockReturnValue({ mutate, running: false, error: null });
     render(createElement(PluginWorkspaceContainer, { dataSourceId: 'source-one', loadContextKey: 'source-one' }));
     fireEvent.click(screen.getByRole('button', { name: '运行已启用插件' }));
     expect(mutate).toHaveBeenCalledWith({ dataSourceId: 'source-one' });
   });
 
   it('disables the plugin workspace action while enabled plugins are running', () => {
-    mocks.useRunPluginExtraction.mockReturnValue({ mutate: vi.fn(), isPending: true, error: null });
+    mocks.useRunPluginExtraction.mockReturnValue({ mutate: vi.fn(), running: true, error: null });
     render(createElement(PluginWorkspaceContainer, { dataSourceId: 'source-one', loadContextKey: 'source-one' }));
     expect(screen.getByRole('button', { name: '运行中…' })).toBeDisabled();
   });

@@ -32,7 +32,7 @@ impl ArtifactExtractor for JumpListExtractor {
 
     fn run(
         &self,
-        mut ctx: ArtifactContext,
+        mut ctx: ArtifactContext<'_>,
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {
         let mut data = Vec::new();
@@ -63,7 +63,7 @@ impl ArtifactExtractor for JumpListExtractor {
 }
 
 fn extract_automatic(
-    ctx: &ArtifactContext,
+    ctx: &ArtifactContext<'_>,
     bytes: &[u8],
     sink: &mut dyn ArtifactSink,
 ) -> Result<ExtractorReport, String> {
@@ -127,7 +127,7 @@ fn extract_automatic(
 }
 
 fn extract_custom(
-    ctx: &ArtifactContext,
+    ctx: &ArtifactContext<'_>,
     bytes: &[u8],
     sink: &mut dyn ArtifactSink,
 ) -> Result<ExtractorReport, String> {
@@ -171,7 +171,7 @@ fn extract_custom(
 }
 
 fn append_link(
-    ctx: &ArtifactContext,
+    ctx: &ArtifactContext<'_>,
     link: &shell::lnk::Link,
     entry: &str,
     sink: &mut dyn ArtifactSink,
@@ -185,7 +185,7 @@ fn append_link(
 }
 
 fn write_summary(
-    ctx: &ArtifactContext,
+    ctx: &ArtifactContext<'_>,
     sink: &mut dyn ArtifactSink,
     file_size: usize,
     format: &str,

@@ -51,12 +51,25 @@ impl CheckpointScans {
 pub(super) fn load_checkpoint_scans(
     conn: &Connection,
     progress: &mut ExtractionProgressReporter<'_>,
+    baseline: Option<&super::super::AnalysisBaseline>,
 ) -> Result<CheckpointScans, AnalysisServiceError> {
     let started = Instant::now();
-    let scans = CheckpointScans {
-        clean: existing_clean_scan_keys(conn)?,
-        diagnostic: existing_diagnostic_scan_keys(conn)?,
-        complete: existing_complete_scan_keys(conn)?,
+    let scans = if baseline
+        .map(|baseline| baseline.permits_checkpoints(conn))
+        .transpose()?
+        .unwrap_or(true)
+    {
+        CheckpointScans {
+            clean: existing_clean_scan_keys(conn)?,
+            diagnostic: existing_diagnostic_scan_keys(conn)?,
+            complete: existing_complete_scan_keys(conn)?,
+        }
+    } else {
+        CheckpointScans {
+            clean: Default::default(),
+            diagnostic: Default::default(),
+            complete: Default::default(),
+        }
     };
     let records = scans.clean.len() + scans.diagnostic.len() + scans.complete.len();
     progress.report_work(
@@ -150,10 +163,11 @@ pub(super) fn begin_streamed_output(
     conn: &Connection,
     cancel_token: &AtomicBool,
     progress: &mut ExtractionProgressReporter<'_>,
+    baseline: Option<&super::super::AnalysisBaseline>,
 ) -> Result<native_output::StreamingGeneration, AnalysisServiceError> {
     let output_source_id = resolve_output_data_source_id(conn)?;
     let started = Instant::now();
-    let output = native_output::begin_streaming(conn, &output_source_id, cancel_token, |copy| {
+    let report = |copy: persistence_source::fjall::SourceCloneProgress| {
         progress.report_work(
             AnalysisWorkStageDto::GenerationClone,
             started,
@@ -161,6 +175,16 @@ pub(super) fn begin_streamed_output(
             copy.bytes_copied,
             copy.durable,
         );
-    })?;
+    };
+    let output = match baseline {
+        Some(baseline) => native_output::baseline::begin_streaming_from_baseline(
+            conn,
+            &output_source_id,
+            baseline,
+            cancel_token,
+            report,
+        ),
+        None => native_output::begin_streaming(conn, &output_source_id, cancel_token, report),
+    }?;
     Ok(output)
 }

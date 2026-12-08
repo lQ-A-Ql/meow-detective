@@ -23,35 +23,6 @@ pub(crate) struct AnalysisTaskRequest<'a> {
     pub(crate) kind: &'a str,
 }
 
-/// Register a long-running analysis writer with the case lifecycle manager and
-/// preserve its terminal state in the durable job table.
-pub(crate) fn run_with_outcome<T, F>(
-    state: &AppState,
-    app: &AppHandle,
-    request: AnalysisTaskRequest<'_>,
-    operation: F,
-) -> Result<T, CommandError>
-where
-    T: Send + 'static,
-    F: FnOnce(
-            &rusqlite::Connection,
-            Arc<AtomicBool>,
-        ) -> Result<AnalysisTaskOutcome<T>, CommandError>
-        + Send
-        + 'static,
-{
-    let result = run_task_with_outcome(state, app, request, operation)?;
-    schedule_projection_best_effort(request.case_id, || {
-        crate::case_projection_jobs::schedule(
-            &state.task_manager,
-            app,
-            request.case_id,
-            request.case_root,
-        )
-    });
-    Ok(result)
-}
-
 pub(crate) fn run_task_with_outcome<T, F>(
     state: &AppState,
     app: &AppHandle,
@@ -119,19 +90,6 @@ where
         .recv()
         .map_err(|_| CommandError::internal("Analysis task ended without a result"))??;
     Ok(result)
-}
-
-fn schedule_projection_best_effort<T, F>(case_id: &str, schedule: F)
-where
-    F: FnOnce() -> Result<T, CommandError>,
-{
-    if let Err(error) = schedule() {
-        tracing::warn!(
-            case_id,
-            error = %error,
-            "Analysis completed, but scheduling the follow-up case projection failed"
-        );
-    }
 }
 
 fn execute_with_outcome<T, F>(

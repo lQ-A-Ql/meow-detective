@@ -1,12 +1,13 @@
 use std::path::Path;
 
 use ceph_wire::CephFsFileLayout;
+use domain::cephfs::CephFsSourceCapability;
 use domain::{CaseId, DataSourceId};
 
 use super::{
     lineage::load_runtime,
     materialization::{read_capability_record, validate_assembly_record},
-    CephFsSourceCapability, CephFsSourceError, CephFsSourceResult,
+    CephFsSourceError, CephFsSourceResult,
 };
 use crate::ceph_reconstruction::{
     CephFsDataRangeReader, CephFsFileDataContent, CephFsFileDataDescriptor,

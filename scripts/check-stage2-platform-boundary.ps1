@@ -150,8 +150,6 @@ if (Test-Path -LiteralPath $analysisCommandPath -PathType Leaf) {
     }
   }
   foreach ($required in @(
-    'source_request(state.inner(), &request)',
-    'analysis_task_jobs::run_with_outcome(',
     'analysis_service::get_source_system_info('
   )) {
     if (-not $analysisCommand.Contains($required)) {
@@ -160,16 +158,17 @@ if (Test-Path -LiteralPath $analysisCommandPath -PathType Leaf) {
   }
   foreach ($required in @(
     'pub fn run_plugin_extraction(',
-    'SourceQuery',
-    'analysis_service::run_source_analysis_extraction_execution_with_progress_and_cancel(',
-    'PLUGIN_CATEGORIES,'
+    'PluginRunRequest',
+    'AnalysisService::new()',
+    'structure_runs::reference_response('
   )) {
     if (-not $analysisCommand.Contains($required)) {
       $errors.Add("plugin extraction command is missing its bounded delegation: $required")
     }
   }
-  if ($analysisCommand -notmatch 'PLUGIN_CATEGORIES\s*:\s*&\s*\[\s*&str\s*\]\s*=\s*&\[\s*"PluginArtifacts"\s*\]') {
-    $errors.Add('plugin extraction command must select only PluginArtifacts')
+  if ($analysisCommand.Contains('analysis_task_jobs::') -or
+      $analysisCommand.Contains('run_source_analysis_extraction_execution')) {
+    $errors.Add('plugin extraction command must submit a structure run through the analysis capability')
   }
   foreach ($forbidden in @(
     'pub async fn run_analysis_extraction(',
@@ -278,8 +277,14 @@ $relativePath = 'crates/import-core/src/source_processing/artifact_execution.rs'
 $absolutePath = Join-Path $repoRoot $relativePath
 if (Test-Path -LiteralPath $absolutePath -PathType Leaf) {
   $content = Read-StrictUtf8 $absolutePath
-  if (-not $content.Contains('crate::import_pipeline::artifact_extraction_categories(platform).ok_or_else(')) {
-    $errors.Add("native artifact execution bypasses the shared platform policy: $relativePath")
+  foreach ($required in @(
+    'input: &AnalysisInput',
+    'crate::import_pipeline::artifact_extraction_categories(input.platform())',
+    'analysis_service::run_bound_analysis(input, request, progress)'
+  )) {
+    if (-not $content.Contains($required)) {
+      $errors.Add("native artifact execution bypasses its bound platform input: $relativePath ($required)")
+    }
   }
   if ($content.Contains('artifact_service::create_registry()')) {
     $errors.Add("native artifact execution constructs a Windows registry directly: $relativePath")

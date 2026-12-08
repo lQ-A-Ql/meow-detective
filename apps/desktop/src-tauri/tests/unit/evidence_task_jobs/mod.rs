@@ -4,7 +4,8 @@ mod fixture;
 
 use std::time::Duration;
 
-use app_services::{evidence_tasks, registry_browser_service};
+use analysis_core::registry_browser_service;
+use app_services::evidence_tasks;
 use domain::{
     evidence_task::{EvidenceTaskResult, EvidenceTaskState},
     registry_browser::RegistryHiveCloseRequest,

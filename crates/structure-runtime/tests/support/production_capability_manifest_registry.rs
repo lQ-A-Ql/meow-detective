@@ -381,10 +381,13 @@ fn real_runtime_registry_factories_publish_exactly_the_recorded_operation_sets()
             "runtime.native-processing" => register_selected_native_processing(
                 &mut actual,
                 vec![],
-                ImportAnalysisMode::MetadataOnly,
-                None,
-                Default::default(),
+                structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    max_workers: None,
+                    projection_policy: Default::default(),
+                },
                 NativeProcessingSelection::All,
+                Default::default(),
                 None,
             )
             .unwrap(),

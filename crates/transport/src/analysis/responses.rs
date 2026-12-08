@@ -41,12 +41,6 @@ response!(
     evidence_classification_summary_response
 );
 response!(
-    extraction_run,
-    model::AnalysisExtractionRunDto,
-    ExtractionRunResponse,
-    extraction_run_response
-);
-response!(
     registry_summary,
     model::RegistryExtractionSummaryDto,
     RegistryExtractionSummaryResponse,

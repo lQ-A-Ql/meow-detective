@@ -2,16 +2,13 @@ use super::*;
 use chrono::Utc;
 use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
-    EntryType, FileEntry, FileEntryId,
+    FileEntryId,
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use std::{
     collections::BTreeMap,
-    io::Read,
     sync::atomic::{AtomicUsize, Ordering},
     sync::Arc,
-    sync::Barrier,
-    time::Duration,
 };
 
 #[path = "artifact_family_facets.rs"]
@@ -169,46 +166,14 @@ fn delete_native_artifact(connection: &rusqlite::Connection, artifact_id: &str) 
         .unwrap();
 }
 
-fn make_file(id: &str, path: &str) -> FileEntry {
-    FileEntry {
-        id: FileEntryId(id.to_string()),
-        parent_id: None,
-        data_source_id: DataSourceId("ds-1".to_string()),
-        path: path.to_string(),
-        name: path.rsplit(['/', '\\']).next().unwrap_or(path).to_string(),
-        entry_type: EntryType::File,
-        size: Some(1),
-        ext: None,
-        deleted: false,
-        hidden: false,
-        system: false,
-        encrypted: false,
-        read_only: false,
-        archive: false,
-        unix_mode: None,
-        created_at: None,
-        modified_at: None,
-        accessed_at: None,
-        changed_at: None,
-        hash_sha256: None,
-    }
-}
-
-#[test]
-fn registry_and_unmatched_extraction_are_stable() {
-    let registry = create_registry();
-    assert!(registry.all().len() >= 6);
-    let mut sink = artifacts_core::VecSink::new();
-    let stats = run_extractors_on_file(
-        &registry,
-        &FileEntryId("f1".to_string()),
-        "/some/random/file.xyz",
-        Box::new(std::io::Cursor::new(b"hello world".to_vec())),
-        &mut sink,
-    )
-    .unwrap();
-    assert_eq!(stats, ArtifactExtractionStats::default());
-    assert!(sink.artifacts.is_empty());
+fn persist_fixture_artifacts(
+    connection: &rusqlite::Connection,
+    artifacts: &[Artifact],
+    case_id: &str,
+    source_id: &str,
+) -> Result<(), persistence_sqlite::DbError> {
+    persistence_source::repositories::artifact_repo::ArtifactRepo::new(connection)
+        .insert_batch(artifacts, case_id, source_id)
 }
 
 #[test]
@@ -220,7 +185,7 @@ fn artifact_persistence_and_queries_preserve_family_data() {
         make_artifact("Prefetch", "pf-2"),
         make_artifact("LNK", "lnk-1"),
     ];
-    store_artifacts(&conn, &artifacts, "case-1", "ds-1").unwrap();
+    persist_fixture_artifacts(&conn, &artifacts, "case-1", "ds-1").unwrap();
 
     assert_eq!(get_artifact_rows_from_db(&conn, None).unwrap().len(), 3);
     assert_eq!(
@@ -243,7 +208,7 @@ fn artifact_persistence_and_queries_preserve_family_data() {
 fn empty_artifact_batch_is_a_noop() {
     let root = tempfile::TempDir::new().unwrap();
     let conn = open_fixture_source(root.path(), &DataSourceId("ds-1".into()));
-    store_artifacts(&conn, &[], "case-1", "ds-1").unwrap();
+    persist_fixture_artifacts(&conn, &[], "case-1", "ds-1").unwrap();
     assert!(get_artifact_rows_from_db(&conn, None).unwrap().is_empty());
 }
 
@@ -253,7 +218,7 @@ fn case_queries_route_ready_sources_and_scope_ids() {
     let case_conn = in_memory_case_db();
     let source_id = DataSourceId("ds-1".to_string());
     let source_conn = open_fixture_source(temp.path(), &source_id);
-    store_artifacts(
+    persist_fixture_artifacts(
         &source_conn,
         &[make_artifact("LinuxBashCommand", "bash-history")],
         "case-1",
@@ -320,7 +285,7 @@ fn case_artifact_pages_merge_sources_with_stable_order_and_offsets() {
     let first_source = DataSourceId("ds-1".to_string());
     let first_conn = open_fixture_source(temp.path(), &first_source);
     let second_conn = register_ready_source(&case_conn, temp.path(), "ds-2");
-    store_artifacts(
+    persist_fixture_artifacts(
         &first_conn,
         &[
             make_artifact_at("same-time", "2026-06-04T00:00:00Z"),
@@ -330,7 +295,7 @@ fn case_artifact_pages_merge_sources_with_stable_order_and_offsets() {
         "ds-1",
     )
     .unwrap();
-    store_artifacts(
+    persist_fixture_artifacts(
         &second_conn,
         &[
             make_artifact_at("same-time", "2026-06-04T00:00:00Z"),
@@ -393,7 +358,7 @@ fn legacy_case_artifact_rows_keep_the_existing_thousand_row_cap() {
             )
         })
         .collect::<Vec<_>>();
-    store_artifacts(&source, &artifacts, "case-1", "ds-1").unwrap();
+    persist_fixture_artifacts(&source, &artifacts, "case-1", "ds-1").unwrap();
     drop(source);
 
     let rows = get_artifact_rows_for_case(
@@ -414,7 +379,7 @@ fn case_artifact_cursor_rejects_new_rows_after_the_snapshot() {
     let first_source = DataSourceId("ds-1".to_string());
     let first_conn = open_fixture_source(temp.path(), &first_source);
     let second_conn = register_ready_source(&case_conn, temp.path(), "ds-2");
-    store_artifacts(
+    persist_fixture_artifacts(
         &first_conn,
         &[
             make_artifact_at("same-a", "2026-06-04T00:00:00Z"),
@@ -425,7 +390,7 @@ fn case_artifact_cursor_rejects_new_rows_after_the_snapshot() {
         "ds-1",
     )
     .unwrap();
-    store_artifacts(
+    persist_fixture_artifacts(
         &second_conn,
         &[make_artifact_at("same-a", "2026-06-04T00:00:00Z")],
         "case-1",
@@ -460,7 +425,7 @@ fn case_artifact_cursor_rejects_new_rows_after_the_snapshot() {
         .expect("cursor for remaining snapshot rows");
 
     let second_conn = open_fixture_source(temp.path(), &DataSourceId("ds-2".to_string()));
-    store_artifacts(
+    persist_fixture_artifacts(
         &second_conn,
         &[make_artifact_at("inserted-later", "2026-06-05T00:00:00Z")],
         "case-1",
@@ -541,7 +506,7 @@ fn case_artifact_cursor_rejects_offset_and_deleted_unconsumed_rows() {
     let case_conn = in_memory_case_db();
     let source_id = DataSourceId("ds-1".to_string());
     let source_conn = open_fixture_source(temp.path(), &source_id);
-    store_artifacts(
+    persist_fixture_artifacts(
         &source_conn,
         &[
             make_artifact_at("newest", "2026-06-03T00:00:00Z"),
@@ -619,7 +584,7 @@ fn case_artifact_cursor_rejects_equal_count_replacement() {
         artifact.source_object_id = Some(FileEntryId("shared-source".to_string()));
         artifact.extractor_id = Some("test.artifact".to_string());
     }
-    store_artifacts(&source_conn, &originals, "case-1", "ds-1").unwrap();
+    persist_fixture_artifacts(&source_conn, &originals, "case-1", "ds-1").unwrap();
     drop(source_conn);
 
     let case_id = domain::CaseId("case-1".to_string());
@@ -700,8 +665,8 @@ fn case_artifact_page_refills_each_source_across_multiple_batches() {
             )
         })
         .collect::<Vec<_>>();
-    store_artifacts(&first_conn, &first, "case-1", "ds-1").unwrap();
-    store_artifacts(&second_conn, &second, "case-1", "ds-2").unwrap();
+    persist_fixture_artifacts(&first_conn, &first, "case-1", "ds-1").unwrap();
+    persist_fixture_artifacts(&second_conn, &second, "case-1", "ds-2").unwrap();
     drop(first_conn);
     drop(second_conn);
 
@@ -746,113 +711,4 @@ fn case_lookup_rejects_a_file_reference_before_opening_storage() {
     assert!(error
         .to_string()
         .contains("artifactRef must identify an artifact"));
-}
-
-#[test]
-fn parallel_extraction_filters_before_reading_and_honors_limit() {
-    let registry = create_registry();
-    let files = vec![
-        make_file("txt-1", "/notes/readme.txt"),
-        make_file("pf-1", "/Windows/Prefetch/A.EXE-DEADBEEF.pf"),
-        make_file("pf-2", "/Windows/Prefetch/B.EXE-DEADBEEF.pf"),
-    ];
-    let reads = AtomicUsize::new(0);
-    let _ = run_extractors_parallel(
-        &registry,
-        &files,
-        |_| {
-            reads.fetch_add(1, Ordering::Relaxed);
-            Ok(Box::new(std::io::Cursor::new(Vec::<u8>::new())) as Box<dyn Read>)
-        },
-        1,
-    );
-    assert_eq!(reads.load(Ordering::Relaxed), 1);
-}
-
-#[test]
-fn parallel_extraction_reader_error_is_non_fatal() {
-    let registry = create_registry();
-    let files = vec![make_file("pf-1", "/Windows/Prefetch/CMD.EXE-DEADBEEF.pf")];
-    let (artifacts, stats) = run_extractors_parallel(
-        &registry,
-        &files,
-        |_| Err(ArtifactServiceError::other("reader unavailable")),
-        10,
-    );
-    assert!(artifacts.is_empty());
-    assert_eq!(stats.warning_count, 1);
-    assert_eq!(stats.skipped_count, 1);
-}
-
-#[test]
-fn parallel_extraction_reads_evidence_serially_before_cpu_work() {
-    let registry = create_registry();
-    let files = vec![
-        make_file("pf-1", "/Windows/Prefetch/A.EXE-DEADBEEF.pf"),
-        make_file("pf-2", "/Windows/Prefetch/B.EXE-DEADBEEF.pf"),
-        make_file("pf-3", "/Windows/Prefetch/C.EXE-DEADBEEF.pf"),
-    ];
-    let active = Arc::new(AtomicUsize::new(0));
-    let max_active = Arc::new(AtomicUsize::new(0));
-    let active_for_reader = Arc::clone(&active);
-    let max_for_reader = Arc::clone(&max_active);
-
-    let _ = run_extractors_parallel(
-        &registry,
-        &files,
-        move |_| {
-            let current = active_for_reader.fetch_add(1, Ordering::SeqCst) + 1;
-            max_for_reader.fetch_max(current, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(5));
-            active_for_reader.fetch_sub(1, Ordering::SeqCst);
-            Ok(Box::new(std::io::Cursor::new(Vec::<u8>::new())) as Box<dyn Read>)
-        },
-        files.len(),
-    );
-
-    assert_eq!(max_active.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn parallel_extraction_bounds_prepared_evidence_to_one_batch() {
-    let registry = create_registry();
-    let files = (0..5)
-        .map(|index| {
-            make_file(
-                &format!("pf-{index}"),
-                &format!("/Windows/Prefetch/{index}.EXE-DEADBEEF.pf"),
-            )
-        })
-        .collect::<Vec<_>>();
-    let reads = Arc::new(AtomicUsize::new(0));
-    let reads_for_thread = Arc::clone(&reads);
-    let first_batch_ready = Arc::new(Barrier::new(2));
-    let release_first_batch = Arc::new(Barrier::new(2));
-    let first_batch_ready_for_thread = Arc::clone(&first_batch_ready);
-    let release_first_batch_for_thread = Arc::clone(&release_first_batch);
-
-    let worker = std::thread::spawn(move || {
-        run_extractors_parallel(
-            &registry,
-            &files,
-            move |_| {
-                let count = reads_for_thread.fetch_add(1, Ordering::SeqCst) + 1;
-                if count == extraction::PARALLEL_EXTRACTION_BATCH_SIZE {
-                    first_batch_ready_for_thread.wait();
-                    release_first_batch_for_thread.wait();
-                }
-                Ok(Box::new(std::io::Cursor::new(Vec::<u8>::new())) as Box<dyn Read>)
-            },
-            files.len(),
-        )
-    });
-
-    first_batch_ready.wait();
-    assert_eq!(
-        reads.load(Ordering::SeqCst),
-        extraction::PARALLEL_EXTRACTION_BATCH_SIZE
-    );
-    release_first_batch.wait();
-    let _ = worker.join().unwrap();
-    assert_eq!(reads.load(Ordering::SeqCst), 5);
 }

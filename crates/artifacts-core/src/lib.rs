@@ -29,12 +29,12 @@ pub trait ArtifactExtractor: Send + Sync {
     fn supports_path(&self, file_path: &str) -> bool;
     fn run(
         &self,
-        ctx: ArtifactContext,
+        ctx: ArtifactContext<'_>,
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String>;
     fn run_with_companions(
         &self,
-        ctx: ArtifactContext,
+        ctx: ArtifactContext<'_>,
         _companions: &[ArtifactCompanion],
         sink: &mut dyn ArtifactSink,
     ) -> Result<ExtractorReport, String> {

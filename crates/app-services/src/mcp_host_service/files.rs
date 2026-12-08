@@ -13,7 +13,7 @@ use super::{
     arguments::validate_arguments, McpFileExtractionRequest, McpHostQueryContext,
     McpHostServiceError,
 };
-use crate::registry_browser_service::{RegistryBrowserContext, RegistryBrowserRegistry};
+use analysis_core::registry_browser_service::{RegistryBrowserContext, RegistryBrowserRegistry};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 
@@ -82,7 +82,7 @@ fn execute_registry_tool(
                 arguments.clone(),
             )?;
             let request = case_request(codec::resolve_key(request), &context.query.case_meta.id.0)?;
-            let result = crate::registry_browser_service::resolve_key(
+            let result = analysis_core::registry_browser_service::resolve_key(
                 context.registry_browser,
                 &registry_context,
                 request,
@@ -99,7 +99,7 @@ fn execute_registry_tool(
                 arguments.clone(),
             )?;
             let request = case_request(codec::subkeys(request), &context.query.case_meta.id.0)?;
-            let result = crate::registry_browser_service::list_subkeys(
+            let result = analysis_core::registry_browser_service::list_subkeys(
                 context.registry_browser,
                 &registry_context,
                 request,
@@ -117,7 +117,7 @@ fn execute_registry_tool(
                 arguments.clone(),
             )?;
             let request = case_request(codec::values(request), &context.query.case_meta.id.0)?;
-            let result = crate::registry_browser_service::list_values(
+            let result = analysis_core::registry_browser_service::list_values(
                 context.registry_browser,
                 &registry_context,
                 request,
@@ -135,7 +135,7 @@ fn execute_registry_tool(
                 arguments.clone(),
             )?;
             let request = case_request(codec::range(request), &context.query.case_meta.id.0)?;
-            let result = crate::registry_browser_service::read_value_range(
+            let result = analysis_core::registry_browser_service::read_value_range(
                 context.registry_browser,
                 &registry_context,
                 request,
@@ -160,7 +160,7 @@ fn close_registry_hive(
         arguments.clone(),
     )?;
     let request = case_request(codec::close(request), &context.query.case_meta.id.0)?;
-    crate::registry_browser_service::close_hive(
+    analysis_core::registry_browser_service::close_hive(
         context.registry_browser,
         &context.query.case_meta.id.0,
         request,
@@ -209,7 +209,7 @@ fn open_registry_hive(
         arguments.clone(),
     )?;
     let request = case_request(codec::open_hive(request), &context.query.case_meta.id.0)?;
-    let result = crate::registry_browser_service::open_hive(
+    let result = analysis_core::registry_browser_service::open_hive(
         context.registry_browser,
         registry_context,
         request,
