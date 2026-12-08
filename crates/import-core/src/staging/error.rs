@@ -41,33 +41,39 @@ impl From<&str> for StagingError {
     }
 }
 
-impl transport::ServiceErrorCategory for StagingError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for StagingError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Io(error) if error.kind() == std::io::ErrorKind::TimedOut => {
-                transport::ErrorCategory::Timeout
+                domain::error::ErrorCategory::Timeout
             }
             Self::Io(error) if error.kind() == std::io::ErrorKind::Interrupted => {
-                transport::ErrorCategory::Cancelled
+                domain::error::ErrorCategory::Cancelled
             }
-            Self::Db(_) | Self::Io(_) => transport::ErrorCategory::Io,
+            Self::Db(_) | Self::Io(_) => domain::error::ErrorCategory::Io,
             Self::Persistence(error) => match error.category() {
-                persistence_sqlite::DbErrorCategory::Timeout => transport::ErrorCategory::Timeout,
-                persistence_sqlite::DbErrorCategory::Cancelled => {
-                    transport::ErrorCategory::Cancelled
+                persistence_sqlite::DbErrorCategory::Timeout => {
+                    domain::error::ErrorCategory::Timeout
                 }
-                persistence_sqlite::DbErrorCategory::Io => transport::ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Internal => transport::ErrorCategory::Internal,
+                persistence_sqlite::DbErrorCategory::Cancelled => {
+                    domain::error::ErrorCategory::Cancelled
+                }
+                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
+                persistence_sqlite::DbErrorCategory::Internal => {
+                    domain::error::ErrorCategory::Internal
+                }
             },
-            Self::Json(_) => transport::ErrorCategory::Parser,
-            Self::MergeConflict(_) | Self::InvalidState(_) => transport::ErrorCategory::Validation,
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
+            Self::Json(_) => domain::error::ErrorCategory::Parser,
+            Self::MergeConflict(_) | Self::InvalidState(_) => {
+                domain::error::ErrorCategory::Validation
+            }
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
             Self::Projection(error) => match error.category.as_str() {
-                "timeout" => transport::ErrorCategory::Timeout,
-                "cancelled" => transport::ErrorCategory::Cancelled,
-                _ => transport::ErrorCategory::Internal,
+                "timeout" => domain::error::ErrorCategory::Timeout,
+                "cancelled" => domain::error::ErrorCategory::Cancelled,
+                _ => domain::error::ErrorCategory::Internal,
             },
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 }

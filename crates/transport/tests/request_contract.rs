@@ -343,7 +343,7 @@ fn timeline_cursor_rejects_offset_and_oversized_values() {
     assert!(transport::timeline::rows_request(with_offset).is_err());
 
     let oversized = GetTimelineEventsRequest {
-        cursor: Some("x".repeat(transport::paging::MAX_OPAQUE_CURSOR_LENGTH + 1)),
+        cursor: Some("x".repeat(infrastructure::paging::MAX_OPAQUE_CURSOR_LENGTH + 1)),
         ..Default::default()
     };
     assert!(transport::timeline::rows_request(oversized).is_err());
@@ -359,7 +359,7 @@ fn artifact_cursor_rejects_offset_and_oversized_values() {
     assert!(transport::artifacts::rows_request(with_offset).is_err());
 
     let oversized = GetArtifactRowsRequest {
-        cursor: Some("x".repeat(transport::paging::MAX_OPAQUE_CURSOR_LENGTH + 1)),
+        cursor: Some("x".repeat(infrastructure::paging::MAX_OPAQUE_CURSOR_LENGTH + 1)),
         ..Default::default()
     };
     assert!(transport::artifacts::rows_request(oversized).is_err());
@@ -391,7 +391,7 @@ fn search_cursor_rejects_offset_and_oversized_values() {
         sort_direction: Default::default(),
         offset: 0,
         limit: Some(50),
-        cursor: Some("x".repeat(transport::paging::MAX_OPAQUE_CURSOR_LENGTH + 1)),
+        cursor: Some("x".repeat(infrastructure::paging::MAX_OPAQUE_CURSOR_LENGTH + 1)),
     };
     assert!(transport::search::request(oversized).is_err());
 }

@@ -21,7 +21,7 @@ pub(crate) fn start_existing(
     }
     let case_id = case.id.0.clone();
     let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let job = domain::JobId(task_id);
     let case = case.clone();
     let root = root.to_owned();

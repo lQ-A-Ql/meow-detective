@@ -4,9 +4,9 @@ use app_services::analysis_service::{
     evidence_candidates_for_categories, extract_linux_candidate, run_analysis_extraction,
     AnalysisServiceError, EvidenceCandidate,
 };
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 fn candidate(path: &str) -> EvidenceCandidate {
     EvidenceCandidate {

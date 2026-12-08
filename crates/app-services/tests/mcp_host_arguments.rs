@@ -103,7 +103,7 @@ fn timeline_queries_bind_the_active_case_and_preserve_the_offset_limit() {
     let value = execute_tool(
         query(),
         "forensics.get_timeline_events",
-        &json!({"offset":transport::paging::MAX_PAGE_OFFSET.to_string(),"limit":1}),
+        &json!({"offset":infrastructure::paging::MAX_PAGE_OFFSET.to_string(),"limit":1}),
     )
     .unwrap();
     let page: transport::proto::meow::timeline::v1::TimelinePage =
@@ -113,13 +113,13 @@ fn timeline_queries_bind_the_active_case_and_preserve_the_offset_limit() {
     let error = execute_tool(
         query(),
         "forensics.get_timeline_events",
-        &json!({"offset":transport::paging::MAX_PAGE_OFFSET + 1,"limit":1}),
+        &json!({"offset":infrastructure::paging::MAX_PAGE_OFFSET + 1,"limit":1}),
     )
     .unwrap_err();
     let error = transport::CommandError::from_typed_service_error(error);
     assert_eq!(
         error.category,
-        transport::ErrorCategory::Validation.as_str()
+        domain::error::ErrorCategory::Validation.as_str()
     );
     assert!(error.message.contains("nextCursor"));
     for (tool, arguments) in [

@@ -45,18 +45,18 @@ impl From<source_kernel::source_db::ReadySourceError> for GraphServiceError {
     }
 }
 
-impl transport::ServiceErrorCategory for GraphServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for GraphServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Storage(persistence_source::runtime::StorageRuntimeError::SourceNotReady(_)) => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Db(_) | Self::Storage(_) => transport::ErrorCategory::Io,
-            Self::Json(_) | Self::Provenance(_) => transport::ErrorCategory::Parser,
-            Self::NotFound(_) | Self::InvalidInput(_) => transport::ErrorCategory::Validation,
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Db(_) | Self::Storage(_) => domain::error::ErrorCategory::Io,
+            Self::Json(_) | Self::Provenance(_) => domain::error::ErrorCategory::Parser,
+            Self::NotFound(_) | Self::InvalidInput(_) => domain::error::ErrorCategory::Validation,
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 }

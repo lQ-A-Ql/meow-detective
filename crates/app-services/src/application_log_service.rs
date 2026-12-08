@@ -1,10 +1,8 @@
 use infrastructure::logging::{LogDirection, LogFilter, LogLevel, LogRuntime};
+use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use transport::{
-    paging::{decode_opaque_cursor, encode_opaque_cursor},
-    CommandError,
-};
+use transport::CommandError;
 mod model;
 pub use model::{ApplicationLogPage, ApplicationLogRequest, ApplicationLogSnapshot};
 

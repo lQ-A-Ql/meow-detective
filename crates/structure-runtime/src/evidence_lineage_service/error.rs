@@ -1,7 +1,7 @@
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use persistence_sqlite::{
     repositories::evidence_lineage_repo::LineageRepoError, DbError, DbErrorCategory,
 };
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EvidenceLineageQueryError {

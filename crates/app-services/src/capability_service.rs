@@ -38,13 +38,15 @@ pub enum CapabilityServiceError {
     SourceNotFound(String),
 }
 
-impl transport::ServiceErrorCategory for CapabilityServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CapabilityServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::SourceNotFound(_) | Self::Reference(_) => transport::ErrorCategory::Validation,
-            Self::Database(_) => transport::ErrorCategory::Io,
+            Self::SourceNotFound(_) | Self::Reference(_) => {
+                domain::error::ErrorCategory::Validation
+            }
+            Self::Database(_) => domain::error::ErrorCategory::Io,
             Self::Timeline(_) | Self::Run(_) | Self::Search(_) | Self::Receipt(_) => {
-                transport::ErrorCategory::Internal
+                domain::error::ErrorCategory::Internal
             }
         }
     }

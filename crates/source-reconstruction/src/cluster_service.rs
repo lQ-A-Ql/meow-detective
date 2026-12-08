@@ -74,11 +74,11 @@ pub use kubernetes_parser_error::KubernetesParserError;
 pub use kubernetes_read::read_and_parse;
 pub use linux_import::{
     plan_linux_evidence_set_import, register_linux_evidence_set_import,
-    render_linux_evidence_set_manifest,
-    update_linux_evidence_set_import_state, update_linux_evidence_set_manifest_hash,
-    validate_linux_evidence_set_manifest, write_linux_evidence_set_manifest,
-    write_linux_evidence_set_manifest_bytes, write_linux_evidence_set_manifest_payload,
-    LinuxEvidenceSetImportPlan, LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
+    render_linux_evidence_set_manifest, update_linux_evidence_set_import_state,
+    update_linux_evidence_set_manifest_hash, validate_linux_evidence_set_manifest,
+    write_linux_evidence_set_manifest, write_linux_evidence_set_manifest_bytes,
+    write_linux_evidence_set_manifest_payload, LinuxEvidenceSetImportPlan,
+    LinuxEvidenceSetMemberPlan, LinuxEvidenceSetSkippedEntry,
 };
 pub use lvm_materialization::{
     materialize_lvm_source_catalog, materialize_lvm_source_catalog_with_cancel,
@@ -147,26 +147,26 @@ impl From<rusqlite::Error> for ClusterServiceError {
     }
 }
 
-impl transport::ServiceErrorCategory for ClusterServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ClusterServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::ImportConfig(error) => error.category(),
             Self::CollectionPlan(error) => error.category(),
             Self::KubernetesParser(error) => error.category(),
             Self::FileRead(error) => error.category(),
-            Self::Unsupported => transport::ErrorCategory::Unsupported,
+            Self::Unsupported => domain::error::ErrorCategory::Unsupported,
             Self::InsufficientSources
             | Self::IncompleteImportSet
             | Self::InvalidClusterRoot
             | Self::InvalidClusterId
             | Self::InvalidMemberIndex
-            | Self::NoSupportedImages => transport::ErrorCategory::Validation,
-            Self::Io(_) | Self::Db(_) => transport::ErrorCategory::Io,
+            | Self::NoSupportedImages => domain::error::ErrorCategory::Validation,
+            Self::Io(_) | Self::Db(_) => domain::error::ErrorCategory::Io,
             Self::Classification(e) => e.category(),
             Self::Step(error) => error.category(),
-            Self::Json(_) => transport::ErrorCategory::Internal,
+            Self::Json(_) => domain::error::ErrorCategory::Internal,
             Self::CephFsPresence(error) => error.category(),
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
         }
     }
 }

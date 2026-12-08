@@ -31,14 +31,14 @@ pub enum McpHostError {
     Policy(#[from] app_services::mcp_host_service::McpHostServiceError),
 }
 
-impl transport::ServiceErrorCategory for McpHostError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for McpHostError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Bind(_) | Self::Io(_) => transport::ErrorCategory::Io,
+            Self::Bind(_) | Self::Io(_) => domain::error::ErrorCategory::Io,
             Self::Json(_) | Self::ProtoJson(_) | Self::Policy(_) | Self::SettingsTooLarge => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::State => transport::ErrorCategory::Internal,
+            Self::State => domain::error::ErrorCategory::Internal,
         }
     }
 }

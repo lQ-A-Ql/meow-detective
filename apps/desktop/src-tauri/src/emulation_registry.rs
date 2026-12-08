@@ -94,15 +94,17 @@ pub enum EmulationRegistryError {
     Bypass(#[from] app_services::emulation_bypass::EmulationBypassError),
 }
 
-impl transport::ServiceErrorCategory for EmulationRegistryError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for EmulationRegistryError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::LockPoisoned => transport::ErrorCategory::Internal,
-            Self::NotFound(_) | Self::AlreadyActive { .. } => transport::ErrorCategory::Validation,
+            Self::LockPoisoned => domain::error::ErrorCategory::Internal,
+            Self::NotFound(_) | Self::AlreadyActive { .. } => {
+                domain::error::ErrorCategory::Validation
+            }
             Self::Source(error) => error.category(),
-            Self::Block(_) | Self::Disk(_) | Self::Workspace(_) => transport::ErrorCategory::Io,
-            Self::RecoveryMedia(_) => transport::ErrorCategory::Validation,
-            Self::Backend(_) | Self::Vmware(_) => transport::ErrorCategory::External,
+            Self::Block(_) | Self::Disk(_) | Self::Workspace(_) => domain::error::ErrorCategory::Io,
+            Self::RecoveryMedia(_) => domain::error::ErrorCategory::Validation,
+            Self::Backend(_) | Self::Vmware(_) => domain::error::ErrorCategory::External,
             Self::Bypass(error) => error.category(),
         }
     }

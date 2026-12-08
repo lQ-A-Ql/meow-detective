@@ -1,8 +1,7 @@
 use std::path::Path;
 
-use domain::{artifact_query::ArtifactRow, CaseId};
+use domain::{artifact_query::ArtifactRow, CaseId, QueryPage};
 use rusqlite::Connection;
-use transport::paging::PageResponse;
 
 use super::{query_cursor_page, ArtifactServiceError, MAX_PAGE_LOOKAHEAD};
 
@@ -13,10 +12,10 @@ pub(super) fn query_page(
     family: Option<&str>,
     offset: u64,
     limit: u32,
-) -> Result<PageResponse<ArtifactRow>, ArtifactServiceError> {
+) -> Result<QueryPage<ArtifactRow>, ArtifactServiceError> {
     let initial = query_cursor_page(case_conn, case_root, case_id, family, 0, None)?;
     if limit == 0 || offset >= initial.total {
-        return Ok(PageResponse {
+        return Ok(QueryPage {
             total: initial.total,
             items: Vec::new(),
             next_cursor: None,
@@ -57,15 +56,15 @@ pub(super) fn query_page(
         limit,
         cursor.as_deref(),
     )?;
-    Ok(PageResponse {
+    Ok(QueryPage {
         total: initial.total,
         items: page.items,
         next_cursor: None,
     })
 }
 
-fn empty_page(total: u64) -> PageResponse<ArtifactRow> {
-    PageResponse {
+fn empty_page(total: u64) -> QueryPage<ArtifactRow> {
+    QueryPage {
         total,
         items: Vec::new(),
         next_cursor: None,

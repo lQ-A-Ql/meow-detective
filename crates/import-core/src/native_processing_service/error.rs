@@ -55,9 +55,9 @@ impl From<rusqlite::Error> for NativeProcessingError {
     }
 }
 
-impl transport::ServiceErrorCategory for NativeProcessingError {
-    fn category(&self) -> transport::ErrorCategory {
-        use transport::ErrorCategory;
+impl domain::error::ServiceErrorCategory for NativeProcessingError {
+    fn category(&self) -> domain::error::ErrorCategory {
+        use domain::error::ErrorCategory;
         match self {
             Self::Cancelled => ErrorCategory::Cancelled,
             Self::SourceScope => ErrorCategory::Security,
@@ -73,12 +73,12 @@ impl transport::ServiceErrorCategory for NativeProcessingError {
                 persistence_sqlite::DbErrorCategory::Internal => ErrorCategory::Internal,
             },
             Self::Io(_) | Self::Storage(_) | Self::ArtifactReadFailures { .. } => ErrorCategory::Io,
-            Self::Analysis(error) => transport::ServiceErrorCategory::category(error),
-            Self::Evidence(error) => transport::ServiceErrorCategory::category(error),
+            Self::Analysis(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::Evidence(error) => domain::error::ServiceErrorCategory::category(error),
             Self::Index(_) => ErrorCategory::Internal,
-            Self::Resource(error) => transport::ServiceErrorCategory::category(error),
-            Self::Search(error) => transport::ServiceErrorCategory::category(error),
-            Self::Timeline(error) => transport::ServiceErrorCategory::category(error),
+            Self::Resource(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::Search(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::Timeline(error) => domain::error::ServiceErrorCategory::category(error),
             Self::CountOverflow | Self::OutputUnavailable(_) | Self::Json(_) => {
                 ErrorCategory::Internal
             }

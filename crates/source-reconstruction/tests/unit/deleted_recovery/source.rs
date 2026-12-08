@@ -77,7 +77,7 @@ fn locked_bitlocker_runtime_maps_to_an_actionable_typed_error() {
     );
     assert!(matches!(error, DeletedRecoveryError::BitLockerLocked));
     assert_eq!(
-        transport::ServiceErrorCategory::code(&error),
+        domain::error::ServiceErrorCategory::code(&error),
         Some("RECOVERY_BITLOCKER_LOCKED")
     );
 }

@@ -1,12 +1,12 @@
 use std::path::Path;
 
 use app_services::analysis_service::{classify_source_files, AnalysisServiceError};
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 fn register_source(
     case_conn: &rusqlite::Connection,

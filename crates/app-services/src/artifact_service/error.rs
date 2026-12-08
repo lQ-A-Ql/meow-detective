@@ -28,21 +28,21 @@ pub enum ArtifactServiceError {
     Other(String),
 }
 
-impl transport::ServiceErrorCategory for ArtifactServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ArtifactServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
             Self::Binding(error) => error.category(),
-            Self::Session(_) => transport::ErrorCategory::Validation,
+            Self::Session(_) => domain::error::ErrorCategory::Validation,
             Self::Bolt(error) => error.category(),
-            Self::Db(_) | Self::Io(_) => transport::ErrorCategory::Io,
-            Self::Extractor(_) => transport::ErrorCategory::Parser,
-            Self::NotFound(_) | Self::InvalidInput(_) => transport::ErrorCategory::Validation,
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Db(_) | Self::Io(_) => domain::error::ErrorCategory::Io,
+            Self::Extractor(_) => domain::error::ErrorCategory::Parser,
+            Self::NotFound(_) | Self::InvalidInput(_) => domain::error::ErrorCategory::Validation,
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 

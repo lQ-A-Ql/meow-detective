@@ -31,31 +31,31 @@ pub enum MountServiceError {
     Catalog(String),
 }
 
-impl transport::ServiceErrorCategory for MountServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for MountServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Preflight(error) => error.category(),
             Self::OsRelease(artifacts_linux::LinuxArtifactError::Io(_)) => {
-                transport::ErrorCategory::Io
+                domain::error::ErrorCategory::Io
             }
             Self::OsRelease(artifacts_linux::LinuxArtifactError::Unsupported { .. }) => {
-                transport::ErrorCategory::Unsupported
+                domain::error::ErrorCategory::Unsupported
             }
-            Self::OsRelease(_) => transport::ErrorCategory::Parser,
+            Self::OsRelease(_) => domain::error::ErrorCategory::Parser,
             Self::DerivedVolume(evidence_emulation::EmulationError::InvalidDerivedVolume(_)) => {
-                transport::ErrorCategory::Unsupported
+                domain::error::ErrorCategory::Unsupported
             }
             Self::DerivedVolume(evidence_emulation::EmulationError::InvalidMediaMapping(_)) => {
-                transport::ErrorCategory::Unsupported
+                domain::error::ErrorCategory::Unsupported
             }
-            Self::DerivedVolume(_) | Self::Block(_) => transport::ErrorCategory::Io,
+            Self::DerivedVolume(_) | Self::Block(_) => domain::error::ErrorCategory::Io,
             Self::Database(_) | Self::SourceMetadata(_) | Self::Reader(_) | Self::Catalog(_) => {
-                transport::ErrorCategory::Io
+                domain::error::ErrorCategory::Io
             }
-            Self::SourceIdentityMismatch { .. } => transport::ErrorCategory::Security,
-            Self::SourceNotReady(_) | Self::NotFound(_) => transport::ErrorCategory::Validation,
+            Self::SourceIdentityMismatch { .. } => domain::error::ErrorCategory::Security,
+            Self::SourceNotReady(_) | Self::NotFound(_) => domain::error::ErrorCategory::Validation,
             Self::Unsupported(_) | Self::DirectVolumeRecoveryRequired => {
-                transport::ErrorCategory::Unsupported
+                domain::error::ErrorCategory::Unsupported
             }
         }
     }

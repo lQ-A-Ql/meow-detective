@@ -36,17 +36,17 @@ pub enum ImportAnalysisError {
     Other(String),
 }
 
-impl transport::ServiceErrorCategory for ImportAnalysisError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ImportAnalysisError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::UnsupportedPlatform(_) => transport::ErrorCategory::Unsupported,
+            Self::UnsupportedPlatform(_) => domain::error::ErrorCategory::Unsupported,
             Self::Db(_)
             | Self::Persistence(_)
             | Self::Storage(_)
             | Self::Io(_)
-            | Self::Evidence(_) => transport::ErrorCategory::Io,
-            Self::Staging(_) => transport::ErrorCategory::Validation,
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            | Self::Evidence(_) => domain::error::ErrorCategory::Io,
+            Self::Staging(_) => domain::error::ErrorCategory::Validation,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 }

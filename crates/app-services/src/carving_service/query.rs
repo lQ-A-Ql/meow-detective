@@ -1,5 +1,6 @@
 use domain::carving::{CarvedArtifactPage, CarvedSearchRequest};
 use domain::{CaseId, DataSourceId};
+use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::source_meta_repo::{
     SourceMetaRepo, ARTIFACT_CURSOR_REVISION_KEY,
@@ -7,7 +8,6 @@ use persistence_sqlite::repositories::source_meta_repo::{
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use transport::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use transport::CommandError;
 
 #[derive(Serialize, Deserialize)]

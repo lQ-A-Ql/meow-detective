@@ -28,12 +28,12 @@ pub enum SettingsError {
     Json(#[from] serde_json::Error),
 }
 
-impl transport::ServiceErrorCategory for SettingsError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for SettingsError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Invalid(_) => transport::ErrorCategory::Validation,
-            Self::Io(_) => transport::ErrorCategory::Io,
-            Self::Json(_) => transport::ErrorCategory::Parser,
+            Self::Invalid(_) => domain::error::ErrorCategory::Validation,
+            Self::Io(_) => domain::error::ErrorCategory::Io,
+            Self::Json(_) => domain::error::ErrorCategory::Parser,
         }
     }
 }

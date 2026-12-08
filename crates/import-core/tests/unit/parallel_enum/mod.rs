@@ -23,6 +23,7 @@ use super::{
     partition_work::enumerate_single_partition,
 };
 use crate::staging;
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::DataSourceId;
 use evidence_core::filesystem::root_node;
 use evidence_core::{EvidenceReader, FileSystemReader, FsNode, PartitionWindowReader};
@@ -36,7 +37,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use transport::{ErrorCategory, ServiceErrorCategory};
 use volume_bitlocker::{unlock_volume_with_recovery_password, Passphrase};
 
 struct FakeFsReader {

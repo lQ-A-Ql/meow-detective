@@ -21,7 +21,7 @@ pub fn get(
     }
     persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
         .require_current(reference)
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
         connection, root, reference,
     )

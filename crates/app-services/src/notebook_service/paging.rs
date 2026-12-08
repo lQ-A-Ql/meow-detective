@@ -1,6 +1,6 @@
+use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_sqlite::repositories::notebook_repo::{NotebookPageKey, NotebookRepo};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use transport::paging::{decode_opaque_cursor, encode_opaque_cursor};
 
 use super::NotebookError;
 

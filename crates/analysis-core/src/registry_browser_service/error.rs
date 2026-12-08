@@ -1,6 +1,6 @@
 use artifacts_windows::registry::browser::BrowserError;
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use thiserror::Error;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[derive(Debug, Error)]
 pub enum RegistryBrowserError {

@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use app_services::import::{
     ImportAnalysisMode, ImportError, ImportRequest, ImportService, ImportSettings, ImportSourceKind,
 };
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{structure::RunState, CaseId, DataSourcePlatform};
 use persistence_sqlite::repositories::{job_repo::JobRepo, structure_run_repo::StructureRunRepo};
 use source_kernel::active_case::ActiveCase;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 struct ImportCase {
     active: ActiveCase,

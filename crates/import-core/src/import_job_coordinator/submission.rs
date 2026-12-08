@@ -1,9 +1,6 @@
 use domain::{CaseId, JobId};
 use persistence_sqlite::repositories::job_repo::JobRepo;
-use source_kernel::{
-    connection::command_error_from_db,
-    task_runtime::{TaskManager, TaskScope},
-};
+use source_kernel::task_runtime::{TaskManager, TaskScope};
 use std::sync::{atomic::AtomicBool, Arc};
 use transport::CommandError;
 
@@ -37,9 +34,9 @@ where
     let repo = JobRepo::new(request.connection);
     let job = repo
         .create(&request.case_id.0, request.kind)
-        .map_err(command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     repo.update_progress(&job, 1, request.detail)
-        .map_err(command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     if let Some(events) = request.events {
         events.created(&job, request.kind);
     }
@@ -48,7 +45,7 @@ where
         Ok(prepared) => prepared,
         Err(error) => {
             repo.fail(&job, &error.message)
-                .map_err(command_error_from_db)?;
+                .map_err(CommandError::from_typed_service_error)?;
             return Err(error);
         }
     };

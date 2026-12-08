@@ -22,17 +22,17 @@ pub enum SearchError {
     Other(String),
 }
 
-impl transport::ServiceErrorCategory for SearchError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for SearchError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(_) | Self::Io(_) | Self::Storage(_) => transport::ErrorCategory::Io,
-            Self::Index(_) => transport::ErrorCategory::Parser,
+            Self::Db(_) | Self::Io(_) | Self::Storage(_) => domain::error::ErrorCategory::Io,
+            Self::Index(_) => domain::error::ErrorCategory::Parser,
             Self::NotFound(_) | Self::InvalidInput(_) | Self::InputChanged => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Resources(error) => transport::ServiceErrorCategory::category(error),
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Resources(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 }

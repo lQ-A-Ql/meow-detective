@@ -213,21 +213,21 @@ impl From<crate::source_runtime::content::ContentError> for LvmPlanError {
     }
 }
 
-impl transport::ServiceErrorCategory for LvmPlanError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for LvmPlanError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Io(_) | Self::Lvm(_) | Self::Database(_) | Self::Storage(_) => {
-                transport::ErrorCategory::Io
+                domain::error::ErrorCategory::Io
             }
             Self::Classification(error) => error.category(),
             Self::Collection(error) => error.category(),
-            Self::Json(_) => transport::ErrorCategory::Parser,
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
+            Self::Json(_) => domain::error::ErrorCategory::Parser,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
             Self::Generation(_)
             | Self::InvalidPublication
             | Self::InvalidContentIdentity
-            | Self::SourceContentChanged => transport::ErrorCategory::Parser,
-            Self::Busy => transport::ErrorCategory::Validation,
+            | Self::SourceContentChanged => domain::error::ErrorCategory::Parser,
+            Self::Busy => domain::error::ErrorCategory::Validation,
         }
     }
 }

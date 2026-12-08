@@ -37,21 +37,23 @@ pub(crate) enum MountRegistryError {
     Session(#[from] source_reconstruction::mount_service::MountServiceError),
 }
 
-impl transport::ServiceErrorCategory for MountRegistryError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for MountRegistryError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::LockPoisoned => transport::ErrorCategory::Internal,
+            Self::LockPoisoned => domain::error::ErrorCategory::Internal,
             Self::Session(error) => error.category(),
-            Self::NotFound(_) | Self::AlreadyMounted => transport::ErrorCategory::Validation,
+            Self::NotFound(_) | Self::AlreadyMounted => domain::error::ErrorCategory::Validation,
             #[cfg(not(windows))]
             Self::Backend(MountBackendError::UnsupportedPlatform) => {
-                transport::ErrorCategory::Unsupported
+                domain::error::ErrorCategory::Unsupported
             }
             Self::Backend(MountBackendError::InvalidMountPoint(_)) => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Backend(MountBackendError::StartupTimeout) => transport::ErrorCategory::Timeout,
-            Self::Backend(MountBackendError::Backend(_)) => transport::ErrorCategory::External,
+            Self::Backend(MountBackendError::StartupTimeout) => {
+                domain::error::ErrorCategory::Timeout
+            }
+            Self::Backend(MountBackendError::Backend(_)) => domain::error::ErrorCategory::External,
         }
     }
 }

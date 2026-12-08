@@ -32,7 +32,7 @@ pub enum BoltReadError {
     Budget(#[from] crate::resource_budget::ResourceError),
 }
 
-impl transport::ServiceErrorCategory for BoltReadError {
+impl domain::error::ServiceErrorCategory for BoltReadError {
     fn recoverable(&self) -> Option<bool> {
         matches!(
             self,
@@ -42,8 +42,8 @@ impl transport::ServiceErrorCategory for BoltReadError {
         )
         .then_some(true)
     }
-    fn category(&self) -> transport::ErrorCategory {
-        use transport::ErrorCategory;
+    fn category(&self) -> domain::error::ErrorCategory {
+        use domain::error::ErrorCategory;
         match self {
             Self::Cancelled => ErrorCategory::Cancelled,
             Self::Timeout => ErrorCategory::Timeout,

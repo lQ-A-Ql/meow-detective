@@ -60,7 +60,7 @@ async fn execute(
         let drain_started = Instant::now();
         drain_source_tasks(&worker_state, &case_id.0, &data_source_id, timeout)?;
         let conn = source_kernel::connection::open_existing_case_db(&db_path)
-            .map_err(source_kernel::connection::command_error_from_db)?;
+            .map_err(CommandError::from_typed_service_error)?;
         if let Err(error) = structure_runtime::structure_run_control_service::cancel_source_runs(
             &conn,
             &case_root,

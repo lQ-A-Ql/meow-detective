@@ -13,11 +13,11 @@ pub enum ImportStateError {
     Serde(#[from] serde_json::Error),
 }
 
-impl transport::ServiceErrorCategory for ImportStateError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ImportStateError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Io(_) => transport::ErrorCategory::Io,
-            Self::Serde(_) => transport::ErrorCategory::Parser,
+            Self::Io(_) => domain::error::ErrorCategory::Io,
+            Self::Serde(_) => domain::error::ErrorCategory::Parser,
         }
     }
 }

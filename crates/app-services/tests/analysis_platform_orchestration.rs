@@ -10,6 +10,7 @@ use app_services::analysis_service::{
     MAX_REGISTRY_ANALYSIS_BYTES,
 };
 use domain::analysis_query::AnalysisParseStatusDto;
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{
     Artifact, ArtifactId, CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind,
     DataSourcePlatform, DataSourceProvenance, FileEntryId, TimelineEvent, TimelineEventId,
@@ -19,7 +20,6 @@ use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[path = "support/native_analysis_fixture.rs"]
 mod native_analysis_fixture;

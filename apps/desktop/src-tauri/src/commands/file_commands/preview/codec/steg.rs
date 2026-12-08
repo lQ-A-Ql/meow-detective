@@ -5,32 +5,32 @@ use image_inspection::{
 };
 use prost::Message;
 
-use crate::{
+use transport::{
     proto::meow::preview::{image::v1::IssueSeverity, steg::v1 as wire},
     CommandError,
 };
 
-pub fn response(result: Result<BoundFilePreview<StegReport>, CommandError>) -> Vec<u8> {
+pub(crate) fn response(result: Result<BoundFilePreview<StegReport>, CommandError>) -> Vec<u8> {
     use wire::image_steg_response::Result;
     wire::ImageStegResponse {
         result: Some(
             match result.and_then(|value| {
                 let mut response = report(value.value);
                 response.binding = Some(
-                    crate::binding::to_proto(&value.binding)
-                        .map_err(CommandError::from_service_error)?,
+                    transport::binding::to_proto(&value.binding)
+                        .map_err(|_| CommandError::internal("Invalid image inspection binding"))?,
                 );
                 Ok(response)
             }) {
                 Ok(value) => Result::Value(value),
-                Err(error) => Result::Error(crate::rpc::error(error)),
+                Err(error) => Result::Error(transport::rpc::error(error)),
             },
         ),
     }
     .encode_to_vec()
 }
 
-pub fn report(value: StegReport) -> wire::ImageSteg {
+pub(crate) fn report(value: StegReport) -> wire::ImageSteg {
     wire::ImageSteg {
         status: match value.status {
             StegStatus::Completed => wire::Status::Completed,

@@ -126,13 +126,13 @@ impl ResourceError {
         std::io::Error::new(kind, self)
     }
 }
-impl transport::ServiceErrorCategory for ResourceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ResourceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::DeadlineExceeded => transport::ErrorCategory::Timeout,
-            Self::Busy => transport::ErrorCategory::Io,
-            Self::Limit { .. } => transport::ErrorCategory::Validation,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::DeadlineExceeded => domain::error::ErrorCategory::Timeout,
+            Self::Busy => domain::error::ErrorCategory::Io,
+            Self::Limit { .. } => domain::error::ErrorCategory::Validation,
         }
     }
 

@@ -89,23 +89,23 @@ impl From<source_kernel::source_db::ReadySourceError> for CaseServiceError {
     }
 }
 
-impl transport::ServiceErrorCategory for CaseServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CaseServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Io(_)
             | Self::DataSourceDeleteRecoveryPending { .. }
             | Self::DataSourceDeleteCleanupPending { .. }
             | Self::DataSourceDeleteRollbackFailed { .. }
-            | Self::StorageHandlesInUse(_) => transport::ErrorCategory::Io,
-            Self::Db(_) => transport::ErrorCategory::Io,
-            Self::RunStorage(_) | Self::RunControl(_) => transport::ErrorCategory::Internal,
-            Self::Json(_) => transport::ErrorCategory::Parser,
+            | Self::StorageHandlesInUse(_) => domain::error::ErrorCategory::Io,
+            Self::Db(_) => domain::error::ErrorCategory::Io,
+            Self::RunStorage(_) | Self::RunControl(_) => domain::error::ErrorCategory::Internal,
+            Self::Json(_) => domain::error::ErrorCategory::Parser,
             Self::AlreadyExists(_) | Self::InvalidCaseDir(_) => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::UnsupportedStorageFormat(_) => transport::ErrorCategory::Unsupported,
-            Self::UnsupportedPlatform(_) => transport::ErrorCategory::Unsupported,
-            Self::NotFound(_) => transport::ErrorCategory::Validation,
+            Self::UnsupportedStorageFormat(_) => domain::error::ErrorCategory::Unsupported,
+            Self::UnsupportedPlatform(_) => domain::error::ErrorCategory::Unsupported,
+            Self::NotFound(_) => domain::error::ErrorCategory::Validation,
         }
     }
 

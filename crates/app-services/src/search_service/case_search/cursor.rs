@@ -5,11 +5,11 @@ use domain::{
     file_search::{SearchFileHit, SearchFileResultPage, SearchFilesRequest},
     structure::canonical_identity_digest,
 };
+use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use rusqlite::Connection;
 use search::FileSearchAfterKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use transport::paging::{decode_opaque_cursor, encode_opaque_cursor};
 
 use super::{
     buffer::SourceBuffer, current_sources, file_search_options, merge::MergeHeap, SearchSource,

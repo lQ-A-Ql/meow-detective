@@ -1,6 +1,7 @@
 use super::{call, request, server};
 use crate::state::AppState;
 use app_services::{case_service, evidence::EvidenceService};
+use domain::error::ServiceErrorCategory;
 use domain::mcp::HostPolicy;
 use domain::{
     evidence_io::FileRangeRequest, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
@@ -11,10 +12,7 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 use serde_json::{json, Value};
 use source_kernel::source_db::{self, GlobalFileId};
 use tokio_util::sync::CancellationToken;
-use transport::{
-    proto::meow::{evidence::v1 as evidence_wire, mcp::v1 as wire},
-    ServiceErrorCategory,
-};
+use transport::proto::meow::{evidence::v1 as evidence_wire, mcp::v1 as wire};
 
 fn extraction_arguments(
     file_ref: &evidence_wire::EvidenceRef,

@@ -5,9 +5,11 @@ use image_inspection::{
 };
 use prost::Message;
 
-use crate::{proto::meow::preview::image::v1 as wire, CommandError};
+use transport::{proto::meow::preview::image::v1 as wire, CommandError};
 
-pub fn response(result: Result<BoundFilePreview<ImageAnalysisReport>, CommandError>) -> Vec<u8> {
+pub(crate) fn response(
+    result: Result<BoundFilePreview<ImageAnalysisReport>, CommandError>,
+) -> Vec<u8> {
     use wire::image_metadata_response::Result;
     wire::ImageMetadataResponse {
         result: Some(
@@ -43,20 +45,20 @@ pub fn response(result: Result<BoundFilePreview<ImageAnalysisReport>, CommandErr
                     exif_blocks: report.exif_blocks.into_iter().map(block).collect(),
                     structure: report.structure.map(structure),
                     binding: Some(
-                        crate::binding::to_proto(&value.binding)
-                            .map_err(CommandError::from_service_error)?,
+                        transport::binding::to_proto(&value.binding)
+                            .map_err(|_| CommandError::internal("Invalid image preview binding"))?,
                     ),
                 })
             }) {
                 Ok(value) => Result::Value(value),
-                Err(error) => Result::Error(crate::rpc::error(error)),
+                Err(error) => Result::Error(transport::rpc::error(error)),
             },
         ),
     }
     .encode_to_vec()
 }
 
-pub fn severity(value: ImageIssueSeverity) -> wire::IssueSeverity {
+fn severity(value: ImageIssueSeverity) -> wire::IssueSeverity {
     match value {
         ImageIssueSeverity::Info => wire::IssueSeverity::Info,
         ImageIssueSeverity::Warning => wire::IssueSeverity::Warning,

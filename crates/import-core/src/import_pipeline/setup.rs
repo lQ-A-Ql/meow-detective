@@ -6,7 +6,6 @@ use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
     storage_control_repo::{StorageControlRepo, StorageOperationRecord, StorageOperationState},
 };
-use source_kernel::connection::command_error_from_db;
 use transport::CommandError;
 
 pub(crate) fn open_source(
@@ -27,7 +26,7 @@ pub(crate) fn open_source(
             &Utc::now().to_rfc3339(),
             None,
         )
-        .map_err(command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
         ctx.case_root,
         &source.id.0,
@@ -69,7 +68,7 @@ pub(crate) fn register_source_import_operation(
     let control = StorageControlRepo::new(connection);
     if let Some(operation) = control
         .find_operation(&operation_id)
-        .map_err(command_error_from_db)?
+        .map_err(CommandError::from_typed_service_error)?
     {
         if operation.case_id != case_id.0
             || operation.source_id.as_deref() != Some(source_id.0.as_str())
@@ -97,7 +96,7 @@ pub(crate) fn register_source_import_operation(
             updated_at: now,
             last_error_code: None,
         })
-        .map_err(command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     Ok(operation_id)
 }
 

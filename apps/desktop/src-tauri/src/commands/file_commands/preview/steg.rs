@@ -28,6 +28,6 @@ pub fn analyze_image_steg(
             }
             Err(error) => Err(error),
         };
-        Response::new(transport::preview::steg::response(result))
+        Response::new(super::codec::steg::response(result))
     }
 }

@@ -4,9 +4,7 @@ mod fixture;
 use app_services::evidence::EvidenceService;
 use domain::{DataSourceKind, FileEntryId};
 use image_inspection::{ImageAnalysisStatus, ImageFormat, StegFormat, StegStatus};
-use prost::Message;
 use std::sync::Arc;
-use transport::proto::meow::preview::{image::v1 as image, steg::v1 as steg};
 
 fn png() -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -78,17 +76,6 @@ fn real_image_session_returns_original_reports_and_preserves_the_opened_binding(
             assert_eq!(metadata.value.status, ImageAnalysisStatus::Absent);
             assert!(metadata.value.bytes_read > 0);
             assert!(metadata.value.structure.as_ref().unwrap().segment_count >= 3);
-            let encoded = transport::preview::image::response(Ok(metadata));
-            let response = image::ImageMetadataResponse::decode(encoded.as_slice()).unwrap();
-            let Some(image::image_metadata_response::Result::Value(metadata)) = response.result
-            else {
-                panic!("image metadata response");
-            };
-            assert_eq!((metadata.width, metadata.height), (Some(2), Some(3)));
-            assert_eq!(
-                transport::binding::from_proto(metadata.binding.as_ref().unwrap()).unwrap(),
-                handle.binding,
-            );
             let report = service
                 .image_steg_preview(
                     connection,
@@ -102,16 +89,6 @@ fn real_image_session_returns_original_reports_and_preserves_the_opened_binding(
             assert_eq!(report.value.format, Some(StegFormat::Png));
             assert_eq!(report.value.planes.len(), 3);
             assert!(report.value.planes.iter().all(|plane| plane.samples == 6));
-            let encoded = transport::preview::steg::response(Ok(report));
-            let response = steg::ImageStegResponse::decode(encoded.as_slice()).unwrap();
-            let Some(steg::image_steg_response::Result::Value(report)) = response.result else {
-                panic!("image statistical response");
-            };
-            assert_eq!(report.planes[0].samples, 6);
-            assert_eq!(
-                transport::binding::from_proto(report.binding.as_ref().unwrap()).unwrap(),
-                handle.binding,
-            );
             assert_eq!(std::fs::read(path.join("sample.png")).unwrap(), bytes);
             service
                 .close(&case.active.meta.id, &handle.info.handle_id)

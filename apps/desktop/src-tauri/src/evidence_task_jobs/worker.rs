@@ -81,7 +81,7 @@ fn execute(
         .validate(conn, &ctx.root, &ctx.case, &ctx.plan.request)?;
     if !persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo::new(conn)
         .start_job(&domain::JobId(ctx.plan.task.task_id.clone()))
-        .map_err(source_kernel::connection::command_error_from_db)?
+        .map_err(CommandError::from_typed_service_error)?
     {
         return Err(CommandError::cancelled(
             "Evidence task cancelled before execution",

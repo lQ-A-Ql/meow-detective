@@ -214,7 +214,7 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
         )
         .unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&error),
+        domain::error::ServiceErrorCategory::code(&error),
         Some("EVIDENCE_BINDING_CHANGED")
     );
     assert_eq!(registry.stats().unwrap().session_count, 0);
@@ -320,7 +320,7 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
         )
         .unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&error),
+        domain::error::ServiceErrorCategory::code(&error),
         Some("EVIDENCE_BINDING_CHANGED")
     );
     assert_eq!(registry.stats().unwrap().session_count, 0);

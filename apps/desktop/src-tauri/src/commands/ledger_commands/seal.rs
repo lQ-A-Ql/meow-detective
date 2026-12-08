@@ -20,7 +20,7 @@ pub fn seal_ledger_batch(
             let database = expected.db_path();
             let _access = expected._access;
             let connection = persistence_sqlite::open_existing(&database)
-                .map_err(source_kernel::connection::command_error_from_db)?;
+                .map_err(CommandError::from_typed_service_error)?;
             app_services::ledger_service::seal_next_batch(&connection, &expected.case_id)
                 .map_err(CommandError::from_typed_service_error)
         })

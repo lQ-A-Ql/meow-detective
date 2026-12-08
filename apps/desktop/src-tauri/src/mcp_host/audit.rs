@@ -114,7 +114,7 @@ fn persist_event(
     response: &Result<Value, CommandError>,
 ) -> Result<(), CommandError> {
     let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let error = response.as_ref().err();
     let details = serde_json::json!({
         "serverId":"embedded", "toolName":tool, "success":response.is_ok(),
@@ -130,6 +130,6 @@ fn persist_event(
             Some(tool),
             &details.to_string(),
         )
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     Ok(())
 }

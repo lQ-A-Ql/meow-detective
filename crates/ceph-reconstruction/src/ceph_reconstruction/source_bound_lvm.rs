@@ -75,8 +75,8 @@ pub enum SourceBoundLvmError {
     SourceIo,
 }
 
-impl transport::ServiceErrorCategory for SourceBoundLvmError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for SourceBoundLvmError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::BindingNotFound
             | Self::NeedReassociate { .. }
@@ -84,12 +84,12 @@ impl transport::ServiceErrorCategory for SourceBoundLvmError {
             | Self::PhysicalVolumeUuidMismatch { .. }
             | Self::VolumeGroupIdentityMismatch
             | Self::LogicalVolumeIdentityMismatch
-            | Self::DeviceSizeMismatch { .. } => transport::ErrorCategory::Validation,
-            Self::UnsupportedSourceKind { .. } => transport::ErrorCategory::Unsupported,
+            | Self::DeviceSizeMismatch { .. } => domain::error::ErrorCategory::Validation,
+            Self::UnsupportedSourceKind { .. } => domain::error::ErrorCategory::Unsupported,
             Self::EvidenceOpen { .. } | Self::Repository(_) | Self::SourceIo => {
-                transport::ErrorCategory::Io
+                domain::error::ErrorCategory::Io
             }
-            Self::LvmDiscovery => transport::ErrorCategory::Parser,
+            Self::LvmDiscovery => domain::error::ErrorCategory::Parser,
         }
     }
 

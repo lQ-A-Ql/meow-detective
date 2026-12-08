@@ -28,18 +28,18 @@ pub enum CephFsFileDataReadError {
     Object(#[from] CephFsObjectReadError),
 }
 
-impl transport::ServiceErrorCategory for CephFsFileDataReadError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CephFsFileDataReadError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::InvalidDescriptor(_)
             | Self::InvalidSparseExtentProof(_)
             | Self::RangeTooLarge { .. }
-            | Self::RangeOutOfBounds { .. } => transport::ErrorCategory::Validation,
-            Self::Object(error) => transport::ServiceErrorCategory::category(error),
+            | Self::RangeOutOfBounds { .. } => domain::error::ErrorCategory::Validation,
+            Self::Object(error) => domain::error::ServiceErrorCategory::category(error),
             Self::RangeOverflow
             | Self::InvalidLayout
             | Self::InvalidLocator
-            | Self::ResponseMismatch { .. } => transport::ErrorCategory::Parser,
+            | Self::ResponseMismatch { .. } => domain::error::ErrorCategory::Parser,
         }
     }
 }

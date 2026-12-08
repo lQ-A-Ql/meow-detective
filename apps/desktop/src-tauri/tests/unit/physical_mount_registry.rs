@@ -1,11 +1,11 @@
 use super::PhysicalMountRegistryError;
-use transport::ServiceErrorCategory;
+use domain::error::ServiceErrorCategory;
 
 #[test]
 fn duplicate_physical_mounts_are_validation_errors() {
     assert!(matches!(
         PhysicalMountRegistryError::AlreadyMounted.category(),
-        transport::ErrorCategory::Validation
+        domain::error::ErrorCategory::Validation
     ));
 }
 
@@ -16,7 +16,7 @@ fn unsupported_physical_backend_is_typed_as_unsupported() {
     );
     assert!(matches!(
         error.category(),
-        transport::ErrorCategory::Unsupported
+        domain::error::ErrorCategory::Unsupported
     ));
 }
 
@@ -29,7 +29,7 @@ fn physical_mount_elevation_failures_are_typed_as_security_errors() {
         let error = PhysicalMountRegistryError::Backend(backend_error);
         assert!(matches!(
             error.category(),
-            transport::ErrorCategory::Security
+            domain::error::ErrorCategory::Security
         ));
     }
 }

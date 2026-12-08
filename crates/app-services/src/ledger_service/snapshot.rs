@@ -3,12 +3,12 @@ use std::{
     sync::Mutex,
 };
 
+use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_sqlite::repositories::ledger_repo::{
     LedgerBatchVerification, LedgerHead, LedgerRepo, LedgerVerification,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use transport::paging::{decode_opaque_cursor, encode_opaque_cursor};
 
 use super::{LedgerPageRequest, LedgerServiceError, LedgerSnapshot};
 

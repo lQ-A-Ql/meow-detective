@@ -61,9 +61,9 @@ pub enum TargetAccessError {
     UnsupportedTarget,
 }
 
-impl transport::ServiceErrorCategory for TargetAccessError {
-    fn category(&self) -> transport::ErrorCategory {
-        use transport::ErrorCategory;
+impl domain::error::ServiceErrorCategory for TargetAccessError {
+    fn category(&self) -> domain::error::ErrorCategory {
+        use domain::error::ErrorCategory;
         match self {
             Self::Range(_) | Self::Demand(_) => ErrorCategory::Validation,
             Self::Collection(error) => error.category(),

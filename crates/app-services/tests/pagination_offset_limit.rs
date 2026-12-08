@@ -1,12 +1,14 @@
 use app_services::{artifact_service, case_service, mcp_host_service, timeline_service};
 use chrono::{Duration, TimeZone, Utc};
+use domain::error::ErrorCategory;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use infrastructure::paging::MAX_PAGE_OFFSET;
 use persistence_source::fjall::{ArtifactRecord, PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rusqlite::Connection;
 use source_kernel::source_db;
 use std::{collections::BTreeMap, path::Path};
-use transport::{paging::MAX_PAGE_OFFSET, CommandError, ErrorCategory};
+use transport::CommandError;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -219,7 +221,7 @@ fn maximum_offsets_match_cursor_pages_from_real_storage() {
     .unwrap();
 }
 
-fn assert_input_error(error: impl std::fmt::Display + transport::ServiceErrorCategory) {
+fn assert_input_error(error: impl std::fmt::Display + domain::error::ServiceErrorCategory) {
     let error = CommandError::from_typed_service_error(error);
     assert_eq!(error.code, "INVALID_INPUT");
     assert_eq!(error.category, ErrorCategory::Validation.as_str());

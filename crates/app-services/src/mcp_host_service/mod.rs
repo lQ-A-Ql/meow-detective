@@ -24,7 +24,7 @@ pub use file_read_types::{
     McpFileChunk, McpFileContent, McpFileExtractionRequest, McpFileReadEncoding,
     McpFileReadRequest, McpFileReadTarget, MCP_FILE_READ_MAX_BYTES,
 };
-pub use files::extract_file;
+pub use files::{analyze_image_steg, extract_file};
 pub use files::{execute_file_tool, McpHostFileQueryContext};
 pub use list_files::{file_metadata, list_files};
 pub use queries::{execute_tool, McpHostQueryContext};
@@ -96,29 +96,29 @@ pub enum McpHostServiceError {
     Extraction(String),
 }
 
-impl transport::ServiceErrorCategory for McpHostServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for McpHostServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::InvalidInput
             | Self::Invalid(_)
             | Self::NotFound
             | Self::NotFoundDetail(_)
             | Self::InvalidUtf8
-            | Self::ResultTooLarge => transport::ErrorCategory::Validation,
-            Self::Extraction(_) => transport::ErrorCategory::Io,
+            | Self::ResultTooLarge => domain::error::ErrorCategory::Validation,
+            Self::Extraction(_) => domain::error::ErrorCategory::Io,
             Self::File(error) => error.category(),
             Self::FileRead { source, .. } => source.category(),
             Self::Analysis(error) => error.category(),
             Self::Report(error) => error.category(),
             Self::Registry(error) => error.category(),
             Self::SourceRead { source, .. } => source.category(),
-            Self::UnsupportedPlatform(_) => transport::ErrorCategory::Unsupported,
+            Self::UnsupportedPlatform(_) => domain::error::ErrorCategory::Unsupported,
             Self::Timeline(error) => error.category(),
             Self::TimelineRead { source, .. } => source.category(),
             Self::Search(error) => error.category(),
-            Self::IncompleteRead => transport::ErrorCategory::Parser,
-            Self::UnsupportedFile => transport::ErrorCategory::Unsupported,
-            _ => transport::ErrorCategory::Internal,
+            Self::IncompleteRead => domain::error::ErrorCategory::Parser,
+            Self::UnsupportedFile => domain::error::ErrorCategory::Unsupported,
+            _ => domain::error::ErrorCategory::Internal,
         }
     }
 

@@ -23,7 +23,7 @@ pub(crate) fn start(
         .validate(&case.0)
         .map_err(|error| CommandError::invalid_input(error.to_string()))?;
     let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let registry = registry_input(&state, &connection, &active, &request)?;
     let plan = evidence_tasks::plan(&connection, &active.case_root, &case, request, registry)?;
     launch(state, app, active, plan)
@@ -76,7 +76,7 @@ pub(crate) fn launch(
     }
     let db_path = active.db_path();
     let connection = source_kernel::connection::open_existing_case_db(&db_path)
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let task = plan.task.clone();
     if !plan.launch || state.task_manager.is_running(&task.task_id) {
         return Ok(task);
@@ -131,7 +131,7 @@ pub(crate) fn cancel(
     let _access = active._access;
     let case = &active.meta.id;
     let connection = source_kernel::connection::open_existing_case_db(&database)
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let task = evidence_tasks::get(&connection, case, id)?;
     if !task.state.is_terminal() {
         state.task_manager.cancel(id);

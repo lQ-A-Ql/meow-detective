@@ -80,7 +80,7 @@ fn retired_case_runs_registration_cleanup_and_records_a_terminal_job() {
                 registration_failed: move || {
                     JobRepo::new(failure_connection)
                         .fail(&domain::JobId(id), "Import task registration failed")
-                        .map_err(source_kernel::connection::command_error_from_db)?;
+                        .map_err(transport::CommandError::from_typed_service_error)?;
                     registration_cleanup.store(true, Ordering::Release);
                     Ok(())
                 },

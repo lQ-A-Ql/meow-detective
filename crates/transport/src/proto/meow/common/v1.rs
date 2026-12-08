@@ -59,7 +59,7 @@ pub struct RpcError {
     #[prost(string, optional, tag = "6")]
     pub suggestion: ::core::option::Option<::prost::alloc::string::String>,
 }
-/// Mirrors transport::ErrorCategory. Keep values stable; new categories append.
+/// Mirrors domain::error::ErrorCategory. Keep values stable; new categories append.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum ErrorCategory {

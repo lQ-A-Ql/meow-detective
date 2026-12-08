@@ -46,6 +46,7 @@ infrastructure.workspace = true
 persistence-sqlite.workspace = true
 persistence-source.workspace = true
 evidence-core.workspace = true
+image-inspection.workspace = true
 volume-bitlocker.workspace = true
 fs-ntfs = { path = "../../../crates/fs-ntfs" }
 rusqlite.workspace = true

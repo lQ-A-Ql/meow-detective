@@ -74,19 +74,19 @@ impl From<crate::structure_run_service::StructureRunServiceError> for StructureI
     }
 }
 
-impl transport::ServiceErrorCategory for StructureImportError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for StructureImportError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Intake(StructureIntakeServiceError::Resource(error)) => error.category(),
             Self::EmptySources | Self::InputSettings | Self::Model(_) => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::SourceKind => transport::ErrorCategory::Unsupported,
+            Self::SourceKind => domain::error::ErrorCategory::Unsupported,
             Self::Intake(_) | Self::Catalog(_) | Self::Submission(_) | Self::Collection(_) => {
-                transport::ErrorCategory::Parser
+                domain::error::ErrorCategory::Parser
             }
             Self::Database(_) | Self::RunStorage(_) | Self::Identity(_) => {
-                transport::ErrorCategory::Internal
+                domain::error::ErrorCategory::Internal
             }
         }
     }

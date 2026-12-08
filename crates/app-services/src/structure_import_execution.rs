@@ -28,7 +28,7 @@ pub fn execute(
     started: impl FnOnce(),
 ) -> Result<RunState, CommandError> {
     let connection = source_kernel::connection::open_existing_case_db(&job.database)
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     execute_and_publish(
         StructureRunExecution {
             connection: &connection,

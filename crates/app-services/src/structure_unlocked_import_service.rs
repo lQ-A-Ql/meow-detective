@@ -77,7 +77,7 @@ pub fn schedule_unlocked_catalog(
     .map_err(CommandError::from_service_error)?;
     let job = JobRepo::new(request.connection)
         .create(&case_id.0, "Import unlocked volume")
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let creation = submit_structure_run(
         request.connection,
         case_id,
@@ -90,7 +90,7 @@ pub fn schedule_unlocked_catalog(
         Err(error) => {
             JobRepo::new(request.connection)
                 .fail(&job, "Unlocked volume request rejected")
-                .map_err(source_kernel::connection::command_error_from_db)?;
+                .map_err(CommandError::from_typed_service_error)?;
             return Err(CommandError::from_typed_service_error(error));
         }
     };
@@ -125,7 +125,7 @@ pub fn finish_unlocked_catalog(
         }
     }
     let connection = source_kernel::connection::open_existing_case_db(&request.root.join("app.db"))
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let record =
         persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&connection)
             .get(&request.owner.key)

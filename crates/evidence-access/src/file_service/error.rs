@@ -12,9 +12,9 @@ pub enum EvidenceSessionError {
     Invalid,
 }
 
-impl transport::ServiceErrorCategory for EvidenceSessionError {
-    fn category(&self) -> transport::ErrorCategory {
-        transport::ErrorCategory::Validation
+impl domain::error::ServiceErrorCategory for EvidenceSessionError {
+    fn category(&self) -> domain::error::ErrorCategory {
+        domain::error::ErrorCategory::Validation
     }
 
     fn code(&self) -> Option<&'static str> {
@@ -162,8 +162,8 @@ impl From<persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamesp
     }
 }
 
-impl transport::ServiceErrorCategory for FileServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for FileServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Session(error) => error.category(),
             Self::Binding(error) => error.category(),
@@ -172,16 +172,18 @@ impl transport::ServiceErrorCategory for FileServiceError {
                     cause.is::<source_kernel::source_runtime::SourceInvalidated>()
                 }) =>
             {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Db(_) | Self::Io(_) => transport::ErrorCategory::Io,
-            Self::NotFound(_) => transport::ErrorCategory::Validation,
-            Self::InvalidInput(_) | Self::PathTraversal(_) => transport::ErrorCategory::Validation,
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Security(_) => transport::ErrorCategory::Security,
-            Self::Integrity(_) => transport::ErrorCategory::Parser,
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::Run(_) | Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Db(_) | Self::Io(_) => domain::error::ErrorCategory::Io,
+            Self::NotFound(_) => domain::error::ErrorCategory::Validation,
+            Self::InvalidInput(_) | Self::PathTraversal(_) => {
+                domain::error::ErrorCategory::Validation
+            }
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Security(_) => domain::error::ErrorCategory::Security,
+            Self::Integrity(_) => domain::error::ErrorCategory::Parser,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::Run(_) | Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 

@@ -8,7 +8,6 @@ use evidence_access::structure_access::{
     open_verified_view, plan_target_access, AccessTarget, TargetAccessRequest,
 };
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-use source_kernel::connection::command_error_from_db;
 use transport::CommandError;
 
 pub(crate) fn persist_collection_content(
@@ -28,7 +27,7 @@ pub(crate) fn persist_collection_content(
                     revision,
                     content,
                 )
-                .map_err(command_error_from_db)?;
+                .map_err(CommandError::from_typed_service_error)?;
             }
             input @ CollectionInput::MappedVersion(_) => {
                 input
@@ -57,7 +56,7 @@ pub(crate) fn collection_revision_content(
     {
         CollectionInput::PhysicalManifest(content) => {
             if content.logical_size != factory.logical_size() {
-                return Err(command_error_from_db(
+                return Err(CommandError::from_typed_service_error(
                     persistence_sqlite::DbError::SourceRevisionChanged,
                 ));
             }
@@ -74,12 +73,12 @@ pub(crate) fn collection_revision_content(
                 .map_err(super::resource_error::command_error)?;
             let (reference, content) = SourceRevisionRepo::new(ctx.conn)
                 .current(&ctx.case_id.0, &source.id.0)
-                .map_err(command_error_from_db)?;
+                .map_err(CommandError::from_typed_service_error)?;
             if reference != mapped.capture.source
                 || content.acquisition_id != *acquisition
                 || content.logical_size != factory.logical_size()
             {
-                return Err(command_error_from_db(
+                return Err(CommandError::from_typed_service_error(
                     persistence_sqlite::DbError::SourceRevisionChanged,
                 ));
             }
@@ -144,7 +143,7 @@ pub(super) fn require_current(
             source_id: identity.data_source_id.0.clone(),
             revision: identity.revision,
         })
-        .map_err(command_error_from_db)
+        .map_err(CommandError::from_typed_service_error)
 }
 
 pub(crate) fn validate_collection_inputs(ctx: &ImportJobContext<'_>) -> Result<(), CommandError> {
@@ -193,5 +192,5 @@ pub(crate) fn record_collection_verification(
         persistence_sqlite::repositories::source_meta_repo::COLLECTION_MEMBER_VERIFICATION_KEY,
         &json,
     )
-    .map_err(command_error_from_db)
+    .map_err(CommandError::from_typed_service_error)
 }

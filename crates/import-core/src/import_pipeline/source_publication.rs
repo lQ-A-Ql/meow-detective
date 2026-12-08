@@ -253,7 +253,7 @@ fn database_error(operation: &'static str, error: DbError) -> CommandError {
         _ => None,
     };
     tracing::error!(operation, sqlite_extended_code, error = %error, "Import publication failed");
-    source_kernel::connection::command_error_from_db(error)
+    CommandError::from_typed_service_error(error)
 }
 
 fn observation_error(error: StructureObservationError) -> CommandError {

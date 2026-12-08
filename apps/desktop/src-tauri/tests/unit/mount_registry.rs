@@ -15,14 +15,14 @@ const MOUNT_POINT_ENV: &str = "FORENSICS_MOUNT_POINT";
 
 #[test]
 fn invalid_mount_points_are_validation_errors() {
-    use transport::ServiceErrorCategory;
+    use domain::error::ServiceErrorCategory;
 
     let error = MountRegistryError::Backend(MountBackendError::InvalidMountPoint(
         "drive is occupied".to_string(),
     ));
     assert!(matches!(
         error.category(),
-        transport::ErrorCategory::Validation
+        domain::error::ErrorCategory::Validation
     ));
 }
 

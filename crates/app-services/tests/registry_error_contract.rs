@@ -2,13 +2,13 @@ use app_services::{
     analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
     mcp_host_service::McpHostServiceError, registry_browser_service::RegistryBrowserError,
 };
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
 use persistence_sqlite::repositories::{
     analysis_scan_repo::AnalysisScanRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
 };
 use std::sync::{atomic::AtomicBool, Arc};
 use tracing_subscriber::prelude::*;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;

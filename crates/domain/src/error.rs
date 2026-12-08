@@ -5,6 +5,9 @@
 
 use thiserror::Error;
 
+mod classification;
+pub use classification::{ErrorCategory, ServiceErrorCategory};
+
 /// Unified error type for the Forensics application.
 ///
 /// This enum consolidates all error types into a single hierarchy,

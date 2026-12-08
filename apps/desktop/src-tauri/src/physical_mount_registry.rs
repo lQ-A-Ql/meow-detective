@@ -37,28 +37,28 @@ pub(crate) enum PhysicalMountRegistryError {
     Backend(#[from] PhysicalMountError),
 }
 
-impl transport::ServiceErrorCategory for PhysicalMountRegistryError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for PhysicalMountRegistryError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::LockPoisoned => transport::ErrorCategory::Internal,
-            Self::NotFound(_) | Self::AlreadyMounted => transport::ErrorCategory::Validation,
+            Self::LockPoisoned => domain::error::ErrorCategory::Internal,
+            Self::NotFound(_) | Self::AlreadyMounted => domain::error::ErrorCategory::Validation,
             Self::Source(error) => error.category(),
             Self::Backend(PhysicalMountError::UnsupportedPlatform) => {
-                transport::ErrorCategory::Unsupported
+                domain::error::ErrorCategory::Unsupported
             }
             Self::Backend(PhysicalMountError::TargetStartupTimeout) => {
-                transport::ErrorCategory::Timeout
+                domain::error::ErrorCategory::Timeout
             }
             Self::Backend(
                 PhysicalMountError::IscsiServiceRequiresElevation
                 | PhysicalMountError::IscsiLoginRequiresElevation,
-            ) => transport::ErrorCategory::Security,
+            ) => domain::error::ErrorCategory::Security,
             Self::Backend(
                 PhysicalMountError::IscsiServiceLeaseState
                 | PhysicalMountError::IscsiServiceCoordinatorPoisoned,
-            ) => transport::ErrorCategory::Internal,
-            Self::Backend(PhysicalMountError::BlockDevice(_)) => transport::ErrorCategory::Io,
-            Self::Backend(_) => transport::ErrorCategory::External,
+            ) => domain::error::ErrorCategory::Internal,
+            Self::Backend(PhysicalMountError::BlockDevice(_)) => domain::error::ErrorCategory::Io,
+            Self::Backend(_) => domain::error::ErrorCategory::External,
         }
     }
 }

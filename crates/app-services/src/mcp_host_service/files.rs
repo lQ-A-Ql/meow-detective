@@ -27,31 +27,31 @@ pub struct McpHostFileQueryContext<'a> {
     pub managed_destination: Option<&'a Path>,
 }
 
+pub fn analyze_image_steg(
+    context: &McpHostFileQueryContext<'_>,
+    arguments: &Value,
+) -> Result<image_inspection::StegReport, McpHostServiceError> {
+    validate_arguments("forensics.analyze_image_steg", arguments)?;
+    let file_id = super::arguments::required_string(arguments, "fileId")?;
+    file_service::image_steg_for_source_case_with_bitlocker(
+        context.bitlocker_runtime,
+        context.query.connection,
+        context.query.case_root,
+        &context.query.case_meta.id,
+        file_id,
+    )
+    .map_err(|source| McpHostServiceError::FileRead {
+        file_id: file_id.to_owned(),
+        source,
+    })
+}
+
 pub fn execute_file_tool(
     context: McpHostFileQueryContext<'_>,
     name: &str,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
     match name {
-        "forensics.analyze_image_steg" => {
-            validate_arguments(name, arguments)?;
-            let file_id = super::arguments::required_string(arguments, "fileId")?;
-            let report = file_service::image_steg_for_source_case_with_bitlocker(
-                context.bitlocker_runtime,
-                context.query.connection,
-                context.query.case_root,
-                &context.query.case_meta.id,
-                file_id,
-            )
-            .map_err(|source| McpHostServiceError::FileRead {
-                file_id: file_id.to_owned(),
-                source,
-            })?;
-            Ok(transport::proto_json::to_value(
-                "meow.preview.steg.v1.ImageSteg",
-                &transport::preview::steg::report(report),
-            )?)
-        }
         "forensics.browse_registry_key"
         | "forensics.open_registry_hive"
         | "forensics.resolve_registry_key"

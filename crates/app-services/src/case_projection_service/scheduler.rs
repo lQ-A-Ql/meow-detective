@@ -29,11 +29,11 @@ pub enum CaseProjectionScheduleError {
     Job(#[from] crate::job_service::JobServiceError),
 }
 
-impl transport::ServiceErrorCategory for CaseProjectionScheduleError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CaseProjectionScheduleError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Database(_) | Self::Runtime(_) => transport::ErrorCategory::Io,
-            Self::Registration(_) => transport::ErrorCategory::Internal,
+            Self::Database(_) | Self::Runtime(_) => domain::error::ErrorCategory::Io,
+            Self::Registration(_) => domain::error::ErrorCategory::Internal,
             Self::Job(error) => error.category(),
         }
     }

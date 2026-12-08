@@ -109,14 +109,16 @@ pub enum PostImportError {
     Interrupted,
 }
 
-impl transport::ServiceErrorCategory for PostImportError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for PostImportError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::RunControl(error) => error.category(),
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::AlreadyActive | Self::QueueFull => transport::ErrorCategory::Validation,
-            Self::Database(_) | Self::Storage(_) | Self::Event(_) => transport::ErrorCategory::Io,
-            _ => transport::ErrorCategory::Internal,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::AlreadyActive | Self::QueueFull => domain::error::ErrorCategory::Validation,
+            Self::Database(_) | Self::Storage(_) | Self::Event(_) => {
+                domain::error::ErrorCategory::Io
+            }
+            _ => domain::error::ErrorCategory::Internal,
         }
     }
 }

@@ -65,14 +65,14 @@ pub enum CephFsBindingError {
     },
 }
 
-impl transport::ServiceErrorCategory for CephFsBindingError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CephFsBindingError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::NoMapEvidence
             | Self::InvalidIdentity { .. }
             | Self::InvalidSnapshotDigest { .. }
             | Self::MissingMdsMapSnapshot { .. }
-            | Self::MdsMapSnapshotSetMismatch => transport::ErrorCategory::Validation,
+            | Self::MdsMapSnapshotSetMismatch => domain::error::ErrorCategory::Validation,
             Self::ConflictingSourceSnapshot { .. }
             | Self::ConflictingClusterIdentity { .. }
             | Self::ConflictingFsMap { .. }
@@ -80,7 +80,7 @@ impl transport::ServiceErrorCategory for CephFsBindingError {
             | Self::MissingRankDaemon { .. }
             | Self::RankDaemonMismatch { .. }
             | Self::InvalidRank { .. }
-            | Self::PoolClusterMismatch { .. } => transport::ErrorCategory::Parser,
+            | Self::PoolClusterMismatch { .. } => domain::error::ErrorCategory::Parser,
         }
     }
 }

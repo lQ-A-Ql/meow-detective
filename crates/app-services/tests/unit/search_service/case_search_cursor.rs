@@ -120,7 +120,7 @@ fn complete_128_source_identity_sets_fit_the_existing_cursor_size_limit() {
             .collect(),
     };
     let cursor = encode_cursor(payload).unwrap();
-    assert!(cursor.len() < transport::paging::MAX_OPAQUE_CURSOR_LENGTH);
+    assert!(cursor.len() < infrastructure::paging::MAX_OPAQUE_CURSOR_LENGTH);
     let decoded = validate_cursor(decode_cursor(&cursor).unwrap(), &case_id, &request).unwrap();
     assert_eq!(decoded.sources.len(), 128);
     assert_eq!(

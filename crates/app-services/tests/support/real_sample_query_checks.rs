@@ -447,7 +447,7 @@ fn header(
                         "unreadableCandidates": failures});
                 }
                 Err(error) => failures.push(json!({"fileId": global,
-                    "category": transport::ServiceErrorCategory::category(&error), "error": error.to_string()})),
+                    "category": domain::error::ServiceErrorCategory::category(&error), "error": error.to_string()})),
             }
             if tried >= 32 {
                 return json!({"status": "unreadable", "candidatesTried": tried, "failures": failures});

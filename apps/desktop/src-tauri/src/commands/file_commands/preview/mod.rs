@@ -1,3 +1,4 @@
+pub(crate) mod codec;
 mod document;
 pub(super) mod execution;
 mod image;

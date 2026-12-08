@@ -3,6 +3,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{
     storage_range::{StorageRangePlan, StorageRangeRequest},
     structure::{ByteRangeError, OperationModelError},
@@ -15,7 +16,6 @@ use evidence_access::structure_access::{
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageRangeServiceError {
@@ -165,7 +165,7 @@ fn access_category(error: &TargetAccessError) -> ErrorCategory {
 
 fn mapping_category(error: &RegisteredMappingError) -> ErrorCategory {
     match error {
-        RegisteredMappingError::Resource(error) => transport::ServiceErrorCategory::category(error),
+        RegisteredMappingError::Resource(error) => ServiceErrorCategory::category(error),
         RegisteredMappingError::Overflow => ErrorCategory::Internal,
         RegisteredMappingError::Range(_) | RegisteredMappingError::Ranges(_) => {
             ErrorCategory::Validation

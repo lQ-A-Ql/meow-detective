@@ -20,20 +20,24 @@ pub(crate) enum ResumeIdentityError {
     Io(#[from] std::io::Error),
 }
 
-impl transport::ServiceErrorCategory for ResumeIdentityError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ResumeIdentityError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Db(error) => match error.category() {
                 persistence_sqlite::DbErrorCategory::Cancelled => {
-                    transport::ErrorCategory::Cancelled
+                    domain::error::ErrorCategory::Cancelled
                 }
-                persistence_sqlite::DbErrorCategory::Timeout => transport::ErrorCategory::Timeout,
-                persistence_sqlite::DbErrorCategory::Io => transport::ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Internal => transport::ErrorCategory::Internal,
+                persistence_sqlite::DbErrorCategory::Timeout => {
+                    domain::error::ErrorCategory::Timeout
+                }
+                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
+                persistence_sqlite::DbErrorCategory::Internal => {
+                    domain::error::ErrorCategory::Internal
+                }
             },
-            Self::Io(_) => transport::ErrorCategory::Io,
-            Self::LiveDevice => transport::ErrorCategory::Unsupported,
-            Self::Changed | Self::Unbound => transport::ErrorCategory::Validation,
+            Self::Io(_) => domain::error::ErrorCategory::Io,
+            Self::LiveDevice => domain::error::ErrorCategory::Unsupported,
+            Self::Changed | Self::Unbound => domain::error::ErrorCategory::Validation,
         }
     }
 }

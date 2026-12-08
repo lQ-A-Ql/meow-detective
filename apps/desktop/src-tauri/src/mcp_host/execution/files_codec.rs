@@ -16,6 +16,13 @@ pub(super) fn execute(
     invocation: &Invocation,
 ) -> Result<Value, McpHostServiceError> {
     match name {
+        "forensics.analyze_image_steg" => {
+            let report = app_services::mcp_host_service::analyze_image_steg(&context, arguments)?;
+            Ok(transport::proto_json::to_value(
+                "meow.preview.steg.v1.ImageSteg",
+                &crate::commands::file_commands::preview::codec::steg::report(report),
+            )?)
+        }
         "forensics.read_file" => read_file(context, arguments, invocation),
         "forensics.close_file" => close_file(context, arguments),
         "forensics.list_files" => {

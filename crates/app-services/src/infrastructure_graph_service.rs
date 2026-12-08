@@ -24,11 +24,11 @@ pub enum InfrastructureProjectionError {
     Cancelled,
 }
 
-impl transport::ServiceErrorCategory for InfrastructureProjectionError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for InfrastructureProjectionError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(_) => transport::ErrorCategory::Io,
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
+            Self::Db(_) => domain::error::ErrorCategory::Io,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
         }
     }
 }

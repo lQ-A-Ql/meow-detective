@@ -1,6 +1,7 @@
 #[path = "support/structure_run_query_fixture.rs"]
 mod fixture;
 
+use domain::error::ServiceErrorCategory;
 use domain::{
     structure::{
         canonical_identity_digest, ActivityState, ResourceKind, RunState, TargetCoverage,
@@ -14,7 +15,7 @@ use std::collections::BTreeSet;
 use structure_runtime::structure_run_query_service::{
     StructureRunQueryError as Error, StructureRunQueryService,
 };
-use transport::{structure_runs as codec, ServiceErrorCategory};
+use transport::structure_runs as codec;
 
 fn run_request() -> RunRequest {
     RunRequest {

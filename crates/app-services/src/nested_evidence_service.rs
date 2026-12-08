@@ -1,10 +1,10 @@
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{CaseId, DataSourceId, NestedEvidenceLineage};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, nested_evidence_repo::NestedEvidenceRepo,
 };
 use rusqlite::Connection;
 use thiserror::Error;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 mod platform;
 mod register;

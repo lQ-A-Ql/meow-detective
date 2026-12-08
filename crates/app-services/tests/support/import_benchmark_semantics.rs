@@ -264,7 +264,7 @@ fn preview(
                     "textPreview": preview.ok().map(|p| p.content)})
             }
             Err(error) => json!({"id": normalizer.normalize(&id), "unreadable": true,
-                "category": transport::ServiceErrorCategory::category(&error)}),
+                "category": domain::error::ServiceErrorCategory::category(&error)}),
         }
     }).collect()
 }

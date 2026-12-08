@@ -30,20 +30,20 @@ pub enum ImportError {
     Identity(#[from] domain::structure::CanonicalIdentityError),
 }
 
-impl transport::ServiceErrorCategory for ImportError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ImportError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Request(_) | Self::MissingTask | Self::ForeignCase => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::UnsupportedPlatform => transport::ErrorCategory::Unsupported,
+            Self::UnsupportedPlatform => domain::error::ErrorCategory::Unsupported,
             Self::MissingJob | Self::Run(_) | Self::Identity(_) => {
-                transport::ErrorCategory::Internal
+                domain::error::ErrorCategory::Internal
             }
             Self::Source(error) => error.category(),
             Self::Cluster(error) => error.category(),
             Self::Import(error) => error.category(),
-            Self::Database(_) => transport::ErrorCategory::Io,
+            Self::Database(_) => domain::error::ErrorCategory::Io,
             Self::Job(error) => error.category(),
         }
     }

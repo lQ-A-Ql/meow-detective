@@ -81,7 +81,7 @@ pub(super) fn schedule(request: StructureImportSchedule<'_>) -> Result<RunRefere
         Err(error) => {
             let connection =
                 source_kernel::connection::open_existing_case_db(&request.active.db_path())
-                    .map_err(source_kernel::connection::command_error_from_db)?;
+                    .map_err(CommandError::from_typed_service_error)?;
             registration_failed(&connection, &owner, &job_id)
                 .map_err(CommandError::from_typed_service_error)?;
             Err(CommandError::from_service_error(error))

@@ -35,23 +35,23 @@ impl From<import_core::step_recorder::StepRecorderError> for NotebookError {
     }
 }
 
-impl transport::ServiceErrorCategory for NotebookError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for NotebookError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Db(_) | Self::Sqlite(_) => transport::ErrorCategory::Io,
+            Self::Db(_) | Self::Sqlite(_) => domain::error::ErrorCategory::Io,
             Self::NotFound(_)
             | Self::Invalid(_)
             | Self::StaleCursor
             | Self::WrongCase
-            | Self::EvidenceChanged => transport::ErrorCategory::Validation,
-            Self::File(error) => transport::ServiceErrorCategory::category(error),
-            Self::Artifact(error) => transport::ServiceErrorCategory::category(error),
-            Self::Timeline(error) => transport::ServiceErrorCategory::category(error),
-            Self::Graph(error) => transport::ServiceErrorCategory::category(error),
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            | Self::EvidenceChanged => domain::error::ErrorCategory::Validation,
+            Self::File(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::Artifact(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::Timeline(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::Graph(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 
@@ -63,10 +63,10 @@ impl transport::ServiceErrorCategory for NotebookError {
             Self::StaleCursor => Some("NOTEBOOK_CURSOR_CHANGED"),
             Self::WrongCase => Some("NOTEBOOK_CASE_CHANGED"),
             Self::EvidenceChanged => Some("EVIDENCE_BINDING_CHANGED"),
-            Self::File(error) => transport::ServiceErrorCategory::code(error),
-            Self::Artifact(error) => transport::ServiceErrorCategory::code(error),
-            Self::Timeline(error) => transport::ServiceErrorCategory::code(error),
-            Self::Graph(error) => transport::ServiceErrorCategory::code(error),
+            Self::File(error) => domain::error::ServiceErrorCategory::code(error),
+            Self::Artifact(error) => domain::error::ServiceErrorCategory::code(error),
+            Self::Timeline(error) => domain::error::ServiceErrorCategory::code(error),
+            Self::Graph(error) => domain::error::ServiceErrorCategory::code(error),
             _ => None,
         }
     }

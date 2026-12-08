@@ -1,12 +1,12 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
+use domain::error::ServiceErrorCategory;
 use domain::{
     structure::{AcquisitionId, SourceRevisionContent},
     DataSourceKind,
 };
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-use transport::ServiceErrorCategory;
 
 #[test]
 fn stale_bitlocker_revision_is_rejected_before_volume_resolution() {

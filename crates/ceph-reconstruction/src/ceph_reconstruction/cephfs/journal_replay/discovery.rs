@@ -29,14 +29,14 @@ pub enum CephFsJournalDiscoveryError {
     InvalidPointerLocator,
 }
 
-impl transport::ServiceErrorCategory for CephFsJournalDiscoveryError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CephFsJournalDiscoveryError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::InvalidRankBinding { .. } => transport::ErrorCategory::Validation,
+            Self::InvalidRankBinding { .. } => domain::error::ErrorCategory::Validation,
             Self::InvalidInventoryBinding
             | Self::MissingPointer { .. }
             | Self::DuplicatePointer { .. }
-            | Self::InvalidPointerLocator => transport::ErrorCategory::Parser,
+            | Self::InvalidPointerLocator => domain::error::ErrorCategory::Parser,
         }
     }
 }

@@ -2,6 +2,7 @@ use app_services::{
     analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
     registry_browser_service,
 };
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::registry_browser::{RegistryHiveOpenRequest, RegistryHiveView};
 use domain::DataSourcePlatform;
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
@@ -14,7 +15,6 @@ use std::{
     time::Instant,
 };
 use tracing_subscriber::prelude::*;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;

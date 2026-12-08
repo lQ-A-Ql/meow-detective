@@ -64,7 +64,7 @@ pub fn request(value: wire::SearchFilesRequest) -> Result<model::SearchFilesRequ
         ));
     }
     if let Some(cursor) = &value.cursor {
-        crate::paging::validate_opaque_cursor(cursor)
+        infrastructure::paging::validate_opaque_cursor(cursor)
             .map_err(|error| CommandError::invalid_input(error.to_string()))?;
         if value.offset != 0 {
             return Err(CommandError::invalid_input(

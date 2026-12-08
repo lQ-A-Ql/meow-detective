@@ -20,12 +20,12 @@ pub enum JobServiceError {
     Other(String),
 }
 
-impl transport::ServiceErrorCategory for JobServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for JobServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(_) => transport::ErrorCategory::Io,
-            Self::NotFound(_) | Self::InvalidState(_) => transport::ErrorCategory::Validation,
-            Self::Structure(_) | Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Db(_) => domain::error::ErrorCategory::Io,
+            Self::NotFound(_) | Self::InvalidState(_) => domain::error::ErrorCategory::Validation,
+            Self::Structure(_) | Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 

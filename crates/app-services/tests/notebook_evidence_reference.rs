@@ -4,6 +4,7 @@ mod fixture;
 mod timeline_projection;
 
 use app_services::notebook_service::{self, NotebookError};
+use domain::error::ServiceErrorCategory;
 use domain::{
     evidence_lineage::{EvidenceRef, GenerationRef},
     notebook::CitationTarget,
@@ -11,7 +12,6 @@ use domain::{
 use persistence_sqlite::repositories::{
     notebook_repo::NotebookRepo, source_revision_repo::SourceRevisionRepo,
 };
-use transport::ServiceErrorCategory;
 
 #[test]
 fn notebook_citations_keep_full_file_identity_and_reject_changed_inputs() {

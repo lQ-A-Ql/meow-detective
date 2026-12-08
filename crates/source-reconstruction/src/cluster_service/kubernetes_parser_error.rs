@@ -28,12 +28,12 @@ pub enum KubernetesParserError {
     Truncated { offset: u64, context: &'static str },
 }
 
-impl transport::ServiceErrorCategory for KubernetesParserError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for KubernetesParserError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::WorkspaceRequired => transport::ErrorCategory::Validation,
+            Self::WorkspaceRequired => domain::error::ErrorCategory::Validation,
             Self::Bolt(error) => error.category(),
-            _ => transport::ErrorCategory::Parser,
+            _ => domain::error::ErrorCategory::Parser,
         }
     }
 }

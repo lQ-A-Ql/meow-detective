@@ -108,7 +108,7 @@ fn restore_failure_status(error: &BitLockerServiceError) -> BitLockerRestoreStat
 }
 
 fn stable_error_code(error: &BitLockerServiceError) -> Option<&'static str> {
-    use transport::ServiceErrorCategory;
+    use domain::error::ServiceErrorCategory;
     error.code().or(Some("BITLOCKER_RESTORE_FAILED"))
 }
 

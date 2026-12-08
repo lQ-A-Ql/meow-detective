@@ -9,7 +9,7 @@ use crate::{
 pub fn rows_request(
     value: wire::GetTimelineEventsRequest,
 ) -> Result<TimelineRequest, CommandError> {
-    crate::paging::validate_page_offset(value.offset)
+    infrastructure::paging::validate_page_offset(value.offset)
         .map_err(|error| CommandError::invalid_input(error.to_string()))?;
     let limit = value.limit.unwrap_or(100);
     if limit == 0 || limit > 500 {
@@ -18,7 +18,7 @@ pub fn rows_request(
         ));
     }
     if let Some(cursor) = &value.cursor {
-        crate::paging::validate_opaque_cursor(cursor)
+        infrastructure::paging::validate_opaque_cursor(cursor)
             .map_err(|error| CommandError::invalid_input(error.to_string()))?;
         if value.offset != 0 {
             return Err(CommandError::invalid_input(

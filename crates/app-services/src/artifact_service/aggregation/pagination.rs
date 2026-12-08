@@ -1,14 +1,12 @@
 use std::{cmp::Ordering, collections::VecDeque, path::Path};
 
-use domain::{artifact_query::ArtifactRow, CaseId, DataSourceId};
+use domain::{artifact_query::ArtifactRow, CaseId, DataSourceId, QueryPage};
+use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor, validate_page_offset};
 use persistence_source::repositories::artifact_repo::{
     ArtifactCursorRow, ArtifactRepo, ArtifactSortKey,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use transport::paging::{
-    decode_opaque_cursor, encode_opaque_cursor, validate_page_offset, PageResponse,
-};
 
 use super::super::{source_routing::artifact_to_source_row, ArtifactServiceError};
 use crate::artifact_service::result_identity::{
@@ -130,7 +128,7 @@ pub fn get_artifact_rows_page_for_case(
     family: Option<&str>,
     offset: u64,
     limit: u32,
-) -> Result<PageResponse<ArtifactRow>, ArtifactServiceError> {
+) -> Result<QueryPage<ArtifactRow>, ArtifactServiceError> {
     get_artifact_rows_page_with_cursor_for_case(
         case_conn, case_root, case_id, family, offset, limit, None,
     )
@@ -144,7 +142,7 @@ pub fn get_artifact_rows_page_with_cursor_for_case(
     offset: u64,
     limit: u32,
     cursor: Option<&str>,
-) -> Result<PageResponse<ArtifactRow>, ArtifactServiceError> {
+) -> Result<QueryPage<ArtifactRow>, ArtifactServiceError> {
     validate_page_offset(offset)
         .map_err(|error| ArtifactServiceError::invalid_input(error.to_string()))?;
     if cursor.is_some() && offset != 0 {
@@ -165,7 +163,7 @@ fn query_cursor_page(
     family: Option<&str>,
     limit: u32,
     cursor: Option<&str>,
-) -> Result<PageResponse<ArtifactRow>, ArtifactServiceError> {
+) -> Result<QueryPage<ArtifactRow>, ArtifactServiceError> {
     let context = ArtifactCursorContext {
         family: family.map(str::to_owned),
     };
@@ -287,7 +285,7 @@ fn paginate_cursor(
     mut state: ArtifactPageCursor,
     mut sources: Vec<ArtifactSourcePage>,
     limit: u32,
-) -> Result<PageResponse<ArtifactRow>, ArtifactServiceError> {
+) -> Result<QueryPage<ArtifactRow>, ArtifactServiceError> {
     let batch_size = cursor_batch_size(limit, sources.len());
     let mut items = Vec::with_capacity(limit as usize);
     validate_artifact_revisions(case_conn, &sources)?;
@@ -325,7 +323,7 @@ fn paginate_cursor(
         .then(|| encode_opaque_cursor(&state))
         .transpose()
         .map_err(|error| ArtifactServiceError::other(error.to_string()))?;
-    Ok(PageResponse {
+    Ok(QueryPage {
         total: state.total,
         items,
         next_cursor,

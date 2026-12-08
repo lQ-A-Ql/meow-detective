@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use domain::error::ServiceErrorCategory;
 use domain::import::benchmark::ImportBenchmarkState;
 use domain::structure::{RunState, StructureSubmission};
 use import_core::{
@@ -9,7 +10,6 @@ use import_core::{
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationState,
 };
-use transport::ServiceErrorCategory;
 
 use super::{StructureRunExecution, StructureRunServiceError};
 

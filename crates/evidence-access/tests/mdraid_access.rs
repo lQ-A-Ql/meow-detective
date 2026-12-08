@@ -11,8 +11,8 @@ use evidence_access::mdraid::{
 
 #[test]
 fn mdraid_open_errors_preserve_cancellation_and_other_io_kinds() {
+    use domain::error::ServiceErrorCategory;
     use evidence_access::mdraid::MdRaidPlanError;
-    use transport::ServiceErrorCategory;
 
     let cancelled = MdRaidPlanError::from(std::io::Error::new(
         std::io::ErrorKind::Interrupted,
@@ -20,7 +20,7 @@ fn mdraid_open_errors_preserve_cancellation_and_other_io_kinds() {
     ));
     assert!(matches!(
         cancelled.category(),
-        transport::ErrorCategory::Cancelled
+        domain::error::ErrorCategory::Cancelled
     ));
     assert!(matches!(cancelled, MdRaidPlanError::Cancelled));
     let unavailable = MdRaidPlanError::from(std::io::Error::new(
@@ -29,7 +29,7 @@ fn mdraid_open_errors_preserve_cancellation_and_other_io_kinds() {
     ));
     assert!(matches!(
         unavailable.category(),
-        transport::ErrorCategory::Io
+        domain::error::ErrorCategory::Io
     ));
     assert!(matches!(
         unavailable,

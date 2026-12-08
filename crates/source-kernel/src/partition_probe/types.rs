@@ -18,14 +18,16 @@ pub enum DataSourceError {
     UnsupportedCephBlueStoreLayout { volume_count: usize },
 }
 
-impl transport::ServiceErrorCategory for DataSourceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for DataSourceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Io(_) | Self::Db(_) => transport::ErrorCategory::Io,
-            Self::Evidence(_) => transport::ErrorCategory::Validation,
+            Self::Io(_) | Self::Db(_) => domain::error::ErrorCategory::Io,
+            Self::Evidence(_) => domain::error::ErrorCategory::Validation,
             Self::UnsupportedPlatform(_)
             | Self::UnsupportedCephBlueStore
-            | Self::UnsupportedCephBlueStoreLayout { .. } => transport::ErrorCategory::Unsupported,
+            | Self::UnsupportedCephBlueStoreLayout { .. } => {
+                domain::error::ErrorCategory::Unsupported
+            }
         }
     }
 

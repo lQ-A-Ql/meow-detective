@@ -166,7 +166,7 @@ fn invalid_output_directory_returns_a_typed_error() {
     fs::write(&file, b"not a directory").unwrap();
     let failure = ImportProfiler::with_output_directory(file).unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&failure),
+        domain::error::ServiceErrorCategory::code(&failure),
         Some("IMPORT_PROFILE_OUTPUT")
     );
 }

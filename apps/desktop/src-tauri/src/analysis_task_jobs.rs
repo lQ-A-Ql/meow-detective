@@ -69,14 +69,14 @@ where
 {
     let db_path = request.case_root.join("app.db");
     let connection = source_kernel::connection::open_existing_case_db(&db_path)
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let job_repo = JobRepo::new(&connection);
     let job_id = job_repo
         .create(request.case_id, request.kind)
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     job_repo
         .update_progress(&job_id, 1, "Queued for analysis admission")
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     drop(connection);
 
     let task_id = job_id.0.clone();
@@ -153,19 +153,19 @@ where
         + 'static,
 {
     let connection = source_kernel::connection::open_existing_case_db(db_path)
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let job = domain::JobId(job_id.to_string());
     let repo = JobRepo::new(&connection);
     if !repo
         .start(&job)
-        .map_err(source_kernel::connection::command_error_from_db)?
+        .map_err(CommandError::from_typed_service_error)?
     {
         return Err(CommandError::cancelled(
             "Analysis task cancelled before execution",
         ));
     }
     repo.update_progress(&job, 2, "Analysis task admitted")
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     if let Some(app) = app {
         event_bridge::emit_job_started(app, case_id, job_id, &format!("{kind} started"));
         event_bridge::emit_job_progress(app, case_id, job_id, 2, "Analysis task admitted");
@@ -179,7 +179,7 @@ where
         Err(error) if error.category == "cancelled" => {
             let detail = error.message.clone();
             repo.cancel(&job, &detail)
-                .map_err(source_kernel::connection::command_error_from_db)?;
+                .map_err(CommandError::from_typed_service_error)?;
             if let Some(app) = app {
                 event_bridge::emit_job_cancelled(app, case_id, job_id, &detail);
             }
@@ -188,7 +188,7 @@ where
         Err(error) => {
             let detail = error.message.clone();
             repo.fail(&job, &detail)
-                .map_err(source_kernel::connection::command_error_from_db)?;
+                .map_err(CommandError::from_typed_service_error)?;
             if let Some(app) = app {
                 event_bridge::emit_job_failed(app, case_id, job_id, &detail);
             }
@@ -210,11 +210,11 @@ fn settle_registration_failure(
     error: &TaskRegistrationError,
 ) -> Result<(), CommandError> {
     let connection = source_kernel::connection::open_existing_case_db(db_path)
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let detail = format!("Analysis task registration failed: {error}");
     JobRepo::new(&connection)
         .fail(job_id, &detail)
-        .map_err(source_kernel::connection::command_error_from_db)
+        .map_err(CommandError::from_typed_service_error)
 }
 
 fn registration_error(error: TaskRegistrationError) -> CommandError {

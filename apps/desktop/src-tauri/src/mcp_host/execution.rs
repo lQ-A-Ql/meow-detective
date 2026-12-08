@@ -265,7 +265,7 @@ fn dispatch_extract_file(
     let file_request = files_codec::extraction_request(&request.arguments)
         .map_err(CommandError::from_typed_service_error)?;
     let conn = source_kernel::connection::open_existing_case_db(&active.db_path())
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let destination = if invocation.http {
         Some(
             app_services::mcp_host_service::resolve_export_destination(
@@ -356,6 +356,7 @@ fn dispatch_tool(
             | "forensics.close_file"
             | "forensics.list_files"
             | "forensics.get_file_metadata"
+            | "forensics.analyze_image_steg"
     ) {
         return files_codec::execute(
             McpHostFileQueryContext {
@@ -372,8 +373,7 @@ fn dispatch_tool(
     }
     if matches!(
         request.name.as_str(),
-        "forensics.analyze_image_steg"
-            | "forensics.browse_registry_key"
+        "forensics.browse_registry_key"
             | "forensics.open_registry_hive"
             | "forensics.resolve_registry_key"
             | "forensics.list_registry_subkeys"

@@ -37,21 +37,21 @@ pub enum CephFsSourceError {
     Io(#[from] std::io::Error),
 }
 
-impl transport::ServiceErrorCategory for CephFsSourceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CephFsSourceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::InvalidInput(_) => transport::ErrorCategory::Validation,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::InvalidInput(_) => domain::error::ErrorCategory::Validation,
             Self::IncompleteNamespace | Self::RetainedIncompleteSource => {
-                transport::ErrorCategory::Unsupported
+                domain::error::ErrorCategory::Unsupported
             }
             Self::StalePublication | Self::PresenceNotProven(_) | Self::NamespaceAssembly(_) => {
-                transport::ErrorCategory::Parser
+                domain::error::ErrorCategory::Parser
             }
-            Self::ProcessingBusy => transport::ErrorCategory::Timeout,
-            Self::InconsistentState(_) | Self::Namespace(_) => transport::ErrorCategory::Parser,
-            Self::CapabilityInsufficient { .. } => transport::ErrorCategory::Unsupported,
-            Self::Database(_) | Self::Io(_) => transport::ErrorCategory::Io,
+            Self::ProcessingBusy => domain::error::ErrorCategory::Timeout,
+            Self::InconsistentState(_) | Self::Namespace(_) => domain::error::ErrorCategory::Parser,
+            Self::CapabilityInsufficient { .. } => domain::error::ErrorCategory::Unsupported,
+            Self::Database(_) | Self::Io(_) => domain::error::ErrorCategory::Io,
         }
     }
 }

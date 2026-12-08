@@ -110,6 +110,10 @@ flowchart LR
 
 Protobuf 编解码和生成的消息类型只出现在 `transport` 与 IPC 边界。应用能力接口使用业务类型，基础设施使用内部类型。`app-services` 不承担全后端统一的 Protobuf 适配职责。
 
+业务错误分类由 `domain::error::{ErrorCategory, ServiceErrorCategory}` 定义，具体能力保留类型错误；`transport` 负责转换边界错误。业务分页统一返回 `domain::QueryPage<T>`，游标编码和范围检查由 `infrastructure::paging` 提供。
+
+NTFS、图片元数据和图片统计报告的 Protobuf 转换位于桌面的 `commands/file_commands/preview/codec`。Tauri 命令与桌面 MCP 使用相同转换；`transport` 直接消费业务模型，不依赖文件系统或图片解析器。
+
 ### 案件归属与异步执行
 
 - 案件内请求携带 `case_id`；完整证据引用已经包含案件身份的入口直接验证该引用。全局状态查询与明确改变案件的打开、创建操作按各自语义处理。

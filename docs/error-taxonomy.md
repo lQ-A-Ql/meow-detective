@@ -15,7 +15,7 @@
 
 ## 2. 当前错误分类
 
-以下分类与 `crates/transport/src/errors.rs` 中的 `ErrorCategory` 枚举完全对应（9 个变体：`Validation`, `Unsupported`, `Io`, `Parser`, `Security`, `External`, `Timeout`, `Cancelled`, `Internal`）。
+以下分类由 `crates/domain/src/error/classification.rs` 中的 `ErrorCategory` 定义（9 个变体：`Validation`, `Unsupported`, `Io`, `Parser`, `Security`, `External`, `Timeout`, `Cancelled`, `Internal`）。具体业务错误实现同一模块的 `ServiceErrorCategory`；`transport` 在跨进程边界将分类转换为生成的 `RpcError`。
 
 | 类别 | 含义 | 示例 |
 |---|---|---|

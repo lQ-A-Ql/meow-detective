@@ -38,11 +38,11 @@ pub enum ReportError {
     Identity(#[from] domain::structure::CanonicalIdentityError),
 }
 
-impl transport::ServiceErrorCategory for ReportError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ReportError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::InvalidInput(_) | Self::AnalysisUnavailable | Self::AnalysisChanged => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
             Self::Analysis(error) => match error {
                 persistence_source::analysis_results::AnalysisResultError::SourceChanged
@@ -50,25 +50,27 @@ impl transport::ServiceErrorCategory for ReportError {
                 | persistence_source::analysis_results::AnalysisResultError::GenerationMismatch
                 | persistence_source::analysis_results::AnalysisResultError::Database(
                     persistence_sqlite::DbError::SourceRevisionChanged,
-                ) => transport::ErrorCategory::Validation,
+                ) => domain::error::ErrorCategory::Validation,
                 persistence_source::analysis_results::AnalysisResultError::Io(_)
                 | persistence_source::analysis_results::AnalysisResultError::Database(_) => {
-                    transport::ErrorCategory::Io
+                    domain::error::ErrorCategory::Io
                 }
-                _ => transport::ErrorCategory::Parser,
+                _ => domain::error::ErrorCategory::Parser,
             },
-            Self::Receipt(_) | Self::Json(_) => transport::ErrorCategory::Parser,
-            Self::Storage(_) => transport::ErrorCategory::Io,
+            Self::Receipt(_) | Self::Json(_) => domain::error::ErrorCategory::Parser,
+            Self::Storage(_) => domain::error::ErrorCategory::Io,
             Self::Db(error) => match error.category() {
-                persistence_sqlite::connection::DbErrorCategory::Io => transport::ErrorCategory::Io,
+                persistence_sqlite::connection::DbErrorCategory::Io => {
+                    domain::error::ErrorCategory::Io
+                }
                 persistence_sqlite::connection::DbErrorCategory::Timeout => {
-                    transport::ErrorCategory::Timeout
+                    domain::error::ErrorCategory::Timeout
                 }
                 persistence_sqlite::connection::DbErrorCategory::Cancelled => {
-                    transport::ErrorCategory::Cancelled
+                    domain::error::ErrorCategory::Cancelled
                 }
                 persistence_sqlite::connection::DbErrorCategory::Internal => {
-                    transport::ErrorCategory::Internal
+                    domain::error::ErrorCategory::Internal
                 }
             },
             Self::Io(error)
@@ -76,16 +78,16 @@ impl transport::ServiceErrorCategory for ReportError {
                     error.is::<source_kernel::source_runtime::SourceInvalidated>()
                 }) =>
             {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Io(_) => transport::ErrorCategory::Io,
-            Self::NotFound(_) => transport::ErrorCategory::Validation,
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Other(_) => transport::ErrorCategory::Internal,
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::File(error) => transport::ServiceErrorCategory::category(error),
+            Self::Io(_) => domain::error::ErrorCategory::Io,
+            Self::NotFound(_) => domain::error::ErrorCategory::Validation,
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::File(error) => domain::error::ServiceErrorCategory::category(error),
             Self::Lineage(_) | Self::LineageModel(_) | Self::Identity(_) => {
-                transport::ErrorCategory::Internal
+                domain::error::ErrorCategory::Internal
             }
         }
     }

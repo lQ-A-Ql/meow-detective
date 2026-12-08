@@ -12,12 +12,12 @@ use app_services::{
     },
     registry_browser_service::RegistryBrowserRegistry,
 };
+use domain::error::ServiceErrorCategory;
 use domain::structure::AcquisitionId;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 use support::Fixture;
-use transport::ServiceErrorCategory;
 
 #[test]
 fn mcp_handle_reads_keep_one_bound_session_across_four_chunks() {

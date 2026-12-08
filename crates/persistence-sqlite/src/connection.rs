@@ -1,3 +1,4 @@
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -70,6 +71,33 @@ impl DbError {
     pub fn suggestion(&self) -> Option<&'static str> {
         matches!(self, Self::Sqlite(error) if sqlite_error_is_busy(error))
             .then_some("请等待导入、索引或分析任务完成后重试")
+    }
+}
+
+impl ServiceErrorCategory for DbError {
+    fn category(&self) -> ErrorCategory {
+        match DbError::category(self) {
+            DbErrorCategory::Io => ErrorCategory::Io,
+            DbErrorCategory::Timeout => ErrorCategory::Timeout,
+            DbErrorCategory::Cancelled => ErrorCategory::Cancelled,
+            DbErrorCategory::Internal => ErrorCategory::Internal,
+        }
+    }
+
+    fn code(&self) -> Option<&'static str> {
+        DbError::code(self)
+    }
+
+    fn user_message(&self) -> Option<&'static str> {
+        DbError::user_message(self)
+    }
+
+    fn recoverable(&self) -> Option<bool> {
+        DbError::recoverable(self)
+    }
+
+    fn suggestion(&self) -> Option<&'static str> {
+        DbError::suggestion(self)
     }
 }
 

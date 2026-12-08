@@ -40,14 +40,14 @@ impl From<crate::correlation::CorrelationError> for GovernanceError {
     }
 }
 
-impl transport::ServiceErrorCategory for GovernanceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for GovernanceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Database(_) => transport::ErrorCategory::Io,
-            Self::Parse(_) => transport::ErrorCategory::Parser,
-            Self::Validation(_) => transport::ErrorCategory::Validation,
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Internal(_) => transport::ErrorCategory::Internal,
+            Self::Database(_) => domain::error::ErrorCategory::Io,
+            Self::Parse(_) => domain::error::ErrorCategory::Parser,
+            Self::Validation(_) => domain::error::ErrorCategory::Validation,
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Internal(_) => domain::error::ErrorCategory::Internal,
         }
     }
 }

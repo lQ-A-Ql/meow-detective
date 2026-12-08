@@ -1,8 +1,8 @@
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use persistence_sqlite::repositories::{
     structure_run_control_repo::RunControlError, structure_run_repo::RunRepoError,
 };
 use source_kernel::task_runtime::TaskRegistrationError;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StructureRunControlError {

@@ -1,8 +1,8 @@
 use domain::import::PerformanceReport;
 use domain::timeline::query::TimelineRow;
+use domain::QueryPage;
 use rusqlite::Connection;
 use std::path::Path;
-use transport::paging::PageResponse;
 
 use super::pagination::{query_timeline_filtered_for_case, query_timeline_for_case};
 use super::query::{query_timeline, query_timeline_filtered};
@@ -12,7 +12,7 @@ use source_kernel::source_db::encode_source_scoped_id;
 
 #[derive(Debug, Clone)]
 pub struct InstrumentedPage<T> {
-    pub page: PageResponse<T>,
+    pub page: QueryPage<T>,
     pub performance_report: PerformanceReport,
 }
 
@@ -56,7 +56,7 @@ pub fn query_timeline_filtered_for_case_instrumented(
 
 fn instrument<F>(operation: F) -> Result<InstrumentedPage<TimelineRow>, TimelineServiceError>
 where
-    F: FnOnce() -> Result<PageResponse<TimelineRow>, TimelineServiceError>,
+    F: FnOnce() -> Result<QueryPage<TimelineRow>, TimelineServiceError>,
 {
     let (page, sample) = measure_rows(0, operation);
     let page = page?;

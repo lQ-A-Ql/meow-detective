@@ -1,3 +1,4 @@
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -30,77 +31,6 @@ impl ApiErrorDto {
     pub fn with_suggestion(mut self, suggestion: impl Into<String>) -> Self {
         self.suggestion = Some(suggestion.into());
         self
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ErrorCategory {
-    Validation,
-    Unsupported,
-    Io,
-    Parser,
-    Security,
-    External,
-    Timeout,
-    Cancelled,
-    Internal,
-}
-
-impl ErrorCategory {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Validation => "validation",
-            Self::Unsupported => "unsupported",
-            Self::Io => "io",
-            Self::Parser => "parser",
-            Self::Security => "security",
-            Self::External => "external",
-            Self::Timeout => "timeout",
-            Self::Cancelled => "cancelled",
-            Self::Internal => "internal",
-        }
-    }
-}
-
-/// Implemented by service-layer error enums (typically `thiserror::Error`) so
-/// `CommandError::from_typed_service_error` can classify them without
-/// substring-matching the rendered message. Each variant should map to the
-/// `ErrorCategory` that best describes it; catch-all/`Other(String)` variants
-/// typically map to `ErrorCategory::Internal`.
-pub trait ServiceErrorCategory {
-    fn category(&self) -> ErrorCategory;
-
-    fn code(&self) -> Option<&'static str> {
-        None
-    }
-
-    fn user_message(&self) -> Option<&'static str> {
-        None
-    }
-
-    fn recoverable(&self) -> Option<bool> {
-        None
-    }
-
-    fn safe_details(&self) -> Option<Value> {
-        None
-    }
-
-    fn suggestion(&self) -> Option<&'static str> {
-        None
-    }
-}
-
-impl ServiceErrorCategory for std::io::Error {
-    fn category(&self) -> ErrorCategory {
-        ErrorCategory::Io
-    }
-}
-
-impl ServiceErrorCategory for serde_json::Error {
-    fn category(&self) -> ErrorCategory {
-        ErrorCategory::Parser
     }
 }
 

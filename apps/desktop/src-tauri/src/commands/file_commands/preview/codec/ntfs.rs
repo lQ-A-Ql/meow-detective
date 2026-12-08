@@ -2,9 +2,11 @@ use domain::evidence_io::BoundFilePreview;
 use fs_ntfs::{ForensicDataRun, NtfsTechnicalAttribute, NtfsTechnicalFile};
 use prost::Message;
 
-use crate::{proto::meow::preview::ntfs::v1 as wire, CommandError};
+use transport::{proto::meow::preview::ntfs::v1 as wire, CommandError};
 
-pub fn response(result: Result<BoundFilePreview<NtfsTechnicalFile>, CommandError>) -> Vec<u8> {
+pub(crate) fn response(
+    result: Result<BoundFilePreview<NtfsTechnicalFile>, CommandError>,
+) -> Vec<u8> {
     use wire::technical_file_response::Result;
     wire::TechnicalFileResponse {
         result: Some(
@@ -30,13 +32,13 @@ pub fn response(result: Result<BoundFilePreview<NtfsTechnicalFile>, CommandError
                         .collect(),
                     attributes: value.value.attributes.into_iter().map(attribute).collect(),
                     binding: Some(
-                        crate::binding::to_proto(&value.binding)
-                            .map_err(CommandError::from_service_error)?,
+                        transport::binding::to_proto(&value.binding)
+                            .map_err(|_| CommandError::internal("Invalid NTFS preview binding"))?,
                     ),
                 })
             }) {
                 Ok(value) => Result::Value(value),
-                Err(error) => Result::Error(crate::rpc::error(error)),
+                Err(error) => Result::Error(transport::rpc::error(error)),
             },
         ),
     }

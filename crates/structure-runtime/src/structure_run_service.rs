@@ -101,34 +101,34 @@ impl From<RunControlError> for StructureRunServiceError {
     }
 }
 
-impl transport::ServiceErrorCategory for StructureRunServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for StructureRunServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::ImportProfile(error) => transport::ServiceErrorCategory::category(error),
-            Self::Notebook(error) => transport::ServiceErrorCategory::category(error),
-            Self::CaseMismatch => transport::ErrorCategory::Security,
+            Self::ImportProfile(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::Notebook(error) => domain::error::ServiceErrorCategory::category(error),
+            Self::CaseMismatch => domain::error::ErrorCategory::Security,
             Self::InvalidRequest
             | Self::NotQueued
             | Self::Submission(_)
             | Self::Model(_)
             | Self::Runtime(crate::structure_runtime::RuntimeError::AnalysisProfile(_)) => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Io(_) | Self::Access(_) => transport::ErrorCategory::Io,
-            _ => transport::ErrorCategory::Internal,
+            Self::Io(_) | Self::Access(_) => domain::error::ErrorCategory::Io,
+            _ => domain::error::ErrorCategory::Internal,
         }
     }
 
     fn code(&self) -> Option<&'static str> {
         match self {
-            Self::ImportProfile(error) => transport::ServiceErrorCategory::code(error),
+            Self::ImportProfile(error) => domain::error::ServiceErrorCategory::code(error),
             _ => Some("STRUCTURE_RUN"),
         }
     }
 
     fn user_message(&self) -> Option<&'static str> {
         match self {
-            Self::ImportProfile(error) => transport::ServiceErrorCategory::user_message(error),
+            Self::ImportProfile(error) => domain::error::ServiceErrorCategory::user_message(error),
             _ => Some("The structure run could not be completed"),
         }
     }

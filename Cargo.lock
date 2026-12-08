@@ -2466,6 +2466,7 @@ dependencies = [
  "fs-ntfs",
  "headers",
  "hex",
+ "image-inspection",
  "import-core",
  "infrastructure",
  "mimalloc",
@@ -3646,6 +3647,7 @@ dependencies = [
 name = "infrastructure"
 version = "0.1.1"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "crossbeam-channel",
  "flexi_logger",
@@ -8157,9 +8159,8 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "domain",
- "fs-ntfs",
  "hex",
- "image-inspection",
+ "infrastructure",
  "prost",
  "prost-reflect",
  "serde",

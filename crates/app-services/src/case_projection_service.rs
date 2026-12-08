@@ -43,14 +43,14 @@ pub enum CaseProjectionJobOutcome {
     Failed(String),
 }
 
-impl transport::ServiceErrorCategory for CaseProjectionError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CaseProjectionError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Graph(error) => error.category(),
             Self::Correlation(error) => error.category(),
             Self::Infrastructure(error) => error.category(),
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::Runtime(_) | Self::Database(_) => transport::ErrorCategory::Io,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::Runtime(_) | Self::Database(_) => domain::error::ErrorCategory::Io,
         }
     }
 }

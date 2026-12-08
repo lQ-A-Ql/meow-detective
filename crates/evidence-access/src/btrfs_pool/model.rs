@@ -77,12 +77,12 @@ pub enum BtrfsSourceError {
     Cancelled,
 }
 
-impl transport::ServiceErrorCategory for BtrfsSourceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for BtrfsSourceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::Io(_) => transport::ErrorCategory::Io,
-            _ => transport::ErrorCategory::Validation,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::Io(_) => domain::error::ErrorCategory::Io,
+            _ => domain::error::ErrorCategory::Validation,
         }
     }
 }

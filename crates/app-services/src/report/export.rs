@@ -43,7 +43,7 @@ pub fn export_report_for_case(
 }
 
 fn failure_details(error: &ReportError) -> (&'static str, &'static str, &'static str) {
-    use transport::{ErrorCategory, ServiceErrorCategory};
+    use domain::error::{ErrorCategory, ServiceErrorCategory};
     match error.category() {
         ErrorCategory::Cancelled => ("cancelled", "REPORT_CANCELLED", "报告生成已取消"),
         ErrorCategory::Io => ("failed", "REPORT_IO", "报告文件读取或写入失败"),

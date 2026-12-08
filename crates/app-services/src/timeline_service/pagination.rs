@@ -1,7 +1,8 @@
 use domain::timeline::query::{TimelineAggregated, TimelineRow};
+use domain::QueryPage;
+use infrastructure::paging::validate_page_offset;
 use rusqlite::Connection;
 use std::path::Path;
-use transport::paging::{validate_page_offset, PageResponse};
 
 use super::{TimelineQuery, TimelineServiceError};
 
@@ -22,7 +23,7 @@ pub fn query_timeline_for_case(
     case_id: &domain::CaseId,
     offset: u64,
     limit: u32,
-) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
+) -> Result<QueryPage<TimelineRow>, TimelineServiceError> {
     query_timeline_filtered_for_case(
         case_conn,
         case_root,
@@ -36,7 +37,7 @@ pub fn query_timeline_filtered_for_case(
     case_root: &Path,
     case_id: &domain::CaseId,
     query: TimelineQuery<'_>,
-) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
+) -> Result<QueryPage<TimelineRow>, TimelineServiceError> {
     validate_page_offset(query.offset)
         .map_err(|error| TimelineServiceError::InvalidInput(error.to_string()))?;
     if query.cursor.is_some() && query.offset != 0 {

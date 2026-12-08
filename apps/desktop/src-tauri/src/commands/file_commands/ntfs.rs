@@ -28,6 +28,6 @@ pub fn inspect_ntfs_file(
             }
             Err(error) => Err(error),
         };
-        Response::new(transport::preview::ntfs::response(result))
+        Response::new(super::preview::codec::ntfs::response(result))
     }
 }

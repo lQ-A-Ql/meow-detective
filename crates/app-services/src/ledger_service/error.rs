@@ -12,14 +12,14 @@ pub enum LedgerServiceError {
     StatePoisoned,
 }
 
-impl transport::ServiceErrorCategory for LedgerServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for LedgerServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(_) => transport::ErrorCategory::Io,
+            Self::Db(_) => domain::error::ErrorCategory::Io,
             Self::NotFound | Self::Invalid(_) | Self::SnapshotChanged => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::StatePoisoned => transport::ErrorCategory::Internal,
+            Self::StatePoisoned => domain::error::ErrorCategory::Internal,
         }
     }
 

@@ -4,10 +4,14 @@ use domain::mcp::{HostPolicy, ToolCallRequest};
 use serde_json::{json, Value};
 
 mod files;
+mod image_steg;
 mod tasks;
 
 async fn server() -> (AppState, String, tempfile::TempDir) {
-    let temporary = tempfile::tempdir().unwrap();
+    let workspace =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.codex-tmp/mcp-host");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let temporary = tempfile::tempdir_in(workspace).unwrap();
     let state = AppState {
         mcp_host_settings_path: temporary.path().join("mcp-host.json"),
         ..Default::default()

@@ -42,15 +42,15 @@ pub enum EmulationBypassError {
     EspEdit(String),
 }
 
-impl transport::ServiceErrorCategory for EmulationBypassError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for EmulationBypassError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Database(_) | Self::EvidenceRead(_) | Self::OverlayWrite(_) => {
-                transport::ErrorCategory::Io
+                domain::error::ErrorCategory::Io
             }
-            Self::PartitionNotFound { .. } => transport::ErrorCategory::Validation,
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Edit(_) | Self::EspEdit(_) => transport::ErrorCategory::Parser,
+            Self::PartitionNotFound { .. } => domain::error::ErrorCategory::Validation,
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Edit(_) | Self::EspEdit(_) => domain::error::ErrorCategory::Parser,
         }
     }
 }

@@ -366,38 +366,38 @@ pub enum CephFsJournalPersistenceError {
     Database,
 }
 
-impl transport::ServiceErrorCategory for CephFsJournalReplayError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CephFsJournalReplayError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::InvalidLimits | Self::InvalidRankBinding { .. } => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Object(error) => transport::ServiceErrorCategory::category(error),
+            Self::Object(error) => domain::error::ServiceErrorCategory::category(error),
             Self::Inventory(_)
             | Self::Wire(_)
             | Self::HeaderPoolMismatch
-            | Self::PointerInodeMismatch => transport::ErrorCategory::Parser,
+            | Self::PointerInodeMismatch => domain::error::ErrorCategory::Parser,
             Self::ControlObjectTooLarge | Self::RetainedStateBudget => {
-                transport::ErrorCategory::Parser
+                domain::error::ErrorCategory::Parser
             }
         }
     }
 }
 
-impl transport::ServiceErrorCategory for CephFsJournalPersistenceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CephFsJournalPersistenceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::InvalidSourceBinding
             | Self::InvalidControlProvenance { .. }
             | Self::MissingLocalProvenance { .. }
             | Self::DuplicateLocalProvenance { .. }
-            | Self::ReplayDigestMismatch => transport::ErrorCategory::Validation,
-            Self::Database => transport::ErrorCategory::Io,
+            | Self::ReplayDigestMismatch => domain::error::ErrorCategory::Validation,
+            Self::Database => domain::error::ErrorCategory::Io,
             Self::MetadataInventoryUnavailable
             | Self::SourceBindingMismatch
             | Self::ObjectBindingMismatch
             | Self::DeterminismConflict
-            | Self::InvalidProjection => transport::ErrorCategory::Parser,
+            | Self::InvalidProjection => domain::error::ErrorCategory::Parser,
         }
     }
 }

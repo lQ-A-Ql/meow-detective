@@ -17,7 +17,7 @@ pub async fn cancel_import(
         let active = crate::commands::command_support::require_active_case(&app_state)?;
         let conn =
             source_kernel::connection::open_existing_case_db(&active.case_root.join("app.db"))
-                .map_err(source_kernel::connection::command_error_from_db)?;
+                .map_err(CommandError::from_typed_service_error)?;
         if !app_state.task_manager.is_running(&job_id) {
             return Err(CommandError::not_found("Job"));
         }

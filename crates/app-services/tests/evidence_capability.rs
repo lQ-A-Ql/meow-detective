@@ -159,7 +159,7 @@ fn session_reuses_its_source_scope_and_rejects_same_size_replacements() {
             revisions.bind(&case.active.meta.id.0, "source", &revision, true)?;
             let error = read(4).unwrap_err();
             assert_eq!(
-                transport::ServiceErrorCategory::code(&error),
+                domain::error::ServiceErrorCategory::code(&error),
                 Some("EVIDENCE_BINDING_CHANGED")
             );
             assert!(read(8).is_err());
@@ -506,7 +506,7 @@ fn rewritten_logical_file_rejects_original_binding_after_close_and_restored_mtim
         )
         .unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&error),
+        domain::error::ServiceErrorCategory::code(&error),
         Some("EVIDENCE_BINDING_CHANGED")
     );
     assert_eq!(preview.stats().unwrap().session_count, 0);
@@ -578,7 +578,7 @@ fn rewritten_archive_rejects_original_binding_after_close_and_restored_mtime() {
         )
         .unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&error),
+        domain::error::ServiceErrorCategory::code(&error),
         Some("EVIDENCE_BINDING_CHANGED")
     );
     assert_eq!(preview.stats().unwrap().session_count, 0);
@@ -683,7 +683,7 @@ fn closing_a_real_session_allows_its_existing_lease_to_finish() {
         )
         .unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&error),
+        domain::error::ServiceErrorCategory::code(&error),
         Some("EVIDENCE_SESSION_CLOSED")
     );
     assert!(!preview
@@ -720,7 +720,7 @@ fn idle_real_session_expires_and_ended_status_has_a_bounded_lifetime() {
     std::thread::sleep(std::time::Duration::from_millis(300));
     let error = service.read(&case.active.meta.id, &request).unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&error),
+        domain::error::ServiceErrorCategory::code(&error),
         Some("EVIDENCE_SESSION_EXPIRED")
     );
     let stats = preview.stats().unwrap();
@@ -733,13 +733,13 @@ fn idle_real_session_expires_and_ended_status_has_a_bounded_lifetime() {
         .read(&domain::CaseId("another-case".into()), &request)
         .unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&wrong_case),
+        domain::error::ServiceErrorCategory::code(&wrong_case),
         Some("EVIDENCE_SESSION_INVALID")
     );
     std::thread::sleep(std::time::Duration::from_millis(300));
     let error = service.read(&case.active.meta.id, &request).unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&error),
+        domain::error::ServiceErrorCategory::code(&error),
         Some("EVIDENCE_SESSION_INVALID")
     );
     assert_eq!(preview.stats().unwrap().ended_session_count, 0);
@@ -778,7 +778,7 @@ fn real_session_capacity_reclaims_the_old_handle_and_keeps_its_leased_read_valid
         )
         .unwrap_err();
     assert_eq!(
-        transport::ServiceErrorCategory::code(&error),
+        domain::error::ServiceErrorCategory::code(&error),
         Some("EVIDENCE_SESSION_EXPIRED")
     );
     assert_eq!(lease.read_range(0, 8).unwrap(), b"evidence");
@@ -836,7 +836,7 @@ fn real_session_status_does_not_disclose_handles_from_another_case() {
         assert!(!service.close(&wrong_case, &opened.info.handle_id).unwrap());
         let error = service.read(&wrong_case, &request).unwrap_err();
         assert_eq!(
-            transport::ServiceErrorCategory::code(&error),
+            domain::error::ServiceErrorCategory::code(&error),
             Some("EVIDENCE_SESSION_INVALID")
         );
     }

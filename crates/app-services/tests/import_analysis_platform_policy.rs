@@ -8,6 +8,7 @@ use app_services::analysis_service::{validate_analysis_categories, AnalysisServi
 use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities;
 use app_services::{case_service, import_precheck};
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{DataSourceId, DataSourcePlatform};
 use fixture_builder::build_prefetch_v30;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
@@ -15,7 +16,6 @@ use persistence_sqlite::repositories::job_repo::JobRepo;
 use source_kernel::source_db;
 use structure_run_capabilities::StructureRunCapabilityPort;
 use tempfile::TempDir;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;

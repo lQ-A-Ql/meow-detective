@@ -46,19 +46,19 @@ pub enum CephFsInventoryError {
     Database,
 }
 
-impl transport::ServiceErrorCategory for CephFsInventoryError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CephFsInventoryError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::InvalidBinding(_) | Self::InvalidLocator | Self::RangeOutOfBounds { .. } => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Database => transport::ErrorCategory::Io,
+            Self::Database => domain::error::ErrorCategory::Io,
             Self::RangeOverflow { .. }
             | Self::CrossPoolReference { .. }
             | Self::UnsupportedSnapshot { .. }
             | Self::ObjectIdentityConflict { .. }
             | Self::SourceSnapshotConflict
-            | Self::DeterminismConflict => transport::ErrorCategory::Parser,
+            | Self::DeterminismConflict => domain::error::ErrorCategory::Parser,
         }
     }
 }

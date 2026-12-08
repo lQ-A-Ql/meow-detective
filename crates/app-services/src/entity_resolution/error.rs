@@ -19,13 +19,13 @@ impl From<rusqlite::Error> for EntityResolutionError {
     }
 }
 
-impl transport::ServiceErrorCategory for EntityResolutionError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for EntityResolutionError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(_) => transport::ErrorCategory::Io,
-            Self::Json(_) => transport::ErrorCategory::Parser,
-            Self::InvalidInput(_) => transport::ErrorCategory::Validation,
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Db(_) => domain::error::ErrorCategory::Io,
+            Self::Json(_) => domain::error::ErrorCategory::Parser,
+            Self::InvalidInput(_) => domain::error::ErrorCategory::Validation,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 }

@@ -156,7 +156,8 @@ fn timeline_cursor_rejects_old_versions_and_missing_active_positions() {
         })
         .unwrap();
     let encoded = first.next_cursor.unwrap();
-    let original: serde_json::Value = transport::paging::decode_opaque_cursor(&encoded).unwrap();
+    let original: serde_json::Value =
+        infrastructure::paging::decode_opaque_cursor(&encoded).unwrap();
     for mutation in 0..3 {
         let mut changed = original.clone();
         match mutation {
@@ -164,7 +165,7 @@ fn timeline_cursor_rejects_old_versions_and_missing_active_positions() {
             1 => changed["sources"][0]["after"] = serde_json::Value::Null,
             _ => changed["caseId"] = "".into(),
         }
-        let cursor = transport::paging::encode_opaque_cursor(&changed).unwrap();
+        let cursor = infrastructure::paging::encode_opaque_cursor(&changed).unwrap();
         let connection = case.connection().unwrap();
         let result = query_timeline_filtered_for_case(
             &connection,
@@ -197,7 +198,8 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
     case.with_conn(|connection| {
         let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
         storage.import_state = "ready".to_owned();
-        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)
+        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
+        query_identity::register(connection, &case.meta.id, &source.id).map(|_| ())
     })
     .unwrap();
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();

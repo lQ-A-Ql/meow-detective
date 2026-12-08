@@ -28,22 +28,22 @@ pub enum TimelineServiceError {
     Other(String),
 }
 
-impl transport::ServiceErrorCategory for TimelineServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for TimelineServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
             Self::Db(_) | Self::Storage(_) | Self::ProjectionNotReady { .. } => {
-                transport::ErrorCategory::Io
+                domain::error::ErrorCategory::Io
             }
             Self::NotFound(_) | Self::InvalidInput(_) | Self::RebuildInProgress { .. } => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::Other(_) => transport::ErrorCategory::Internal,
-            Self::Resources(error) => transport::ServiceErrorCategory::category(error),
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
+            Self::Resources(error) => domain::error::ServiceErrorCategory::category(error),
         }
     }
 

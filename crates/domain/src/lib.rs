@@ -63,6 +63,7 @@ pub use ledger::{
     MerkleProof, MerkleProofStep, LEDGER_GENESIS_HASH, LEDGER_SCHEMA_VERSION,
 };
 pub use notebook::{EntryStatus, EntryType as NotebookEntryType, EvidenceCitation, NotebookEntry};
+pub use query_page::QueryPage;
 pub use timeline::{TimelineEvent, TimelineEventId};
 pub use topology::{
     AnalysisObjectId, AnalysisObjectKind, CephScopeId, EnvironmentObjectKind,

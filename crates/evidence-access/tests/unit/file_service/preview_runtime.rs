@@ -1,8 +1,8 @@
 use std::{thread, time::Duration};
 
 use crate::file_service::{EvidenceSessionError, FileServiceError};
+use domain::error::ServiceErrorCategory;
 use domain::{CaseId, DataSourceId};
-use transport::ServiceErrorCategory;
 
 use super::{PreviewRuntimeRegistry, PreviewSession};
 
@@ -170,11 +170,11 @@ fn typed_session_errors_have_distinct_public_codes_and_require_explicit_open() {
         (EvidenceSessionError::Invalid, "EVIDENCE_SESSION_INVALID"),
     ] {
         assert_eq!(reason.code(), Some(code));
-        assert_eq!(reason.category(), transport::ErrorCategory::Validation);
+        assert_eq!(reason.category(), domain::error::ErrorCategory::Validation);
         assert_eq!(reason.recoverable(), Some(false));
         let error = FileServiceError::from(reason);
         assert_eq!(error.code(), Some(code));
-        assert_eq!(error.category(), transport::ErrorCategory::Validation);
+        assert_eq!(error.category(), domain::error::ErrorCategory::Validation);
         assert_eq!(error.recoverable(), Some(false));
     }
 }

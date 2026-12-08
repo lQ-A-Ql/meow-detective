@@ -35,7 +35,7 @@ impl From<&str> for ParallelEnumError {
 
 impl ParallelEnumError {
     pub(crate) fn resource_or_control_error(&self) -> Option<transport::CommandError> {
-        use transport::{ErrorCategory, ServiceErrorCategory};
+        use domain::error::{ErrorCategory, ServiceErrorCategory};
         if let Some(error) = source_kernel::resource_budget::ResourceError::find(self) {
             return Some(transport::CommandError::from_typed_service_error(*error));
         }
@@ -59,29 +59,33 @@ impl ParallelEnumError {
     }
 }
 
-impl transport::ServiceErrorCategory for ParallelEnumError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ParallelEnumError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
             Self::Io(error) if error.kind() == std::io::ErrorKind::TimedOut => {
-                transport::ErrorCategory::Timeout
+                domain::error::ErrorCategory::Timeout
             }
             Self::Io(error) if error.kind() == std::io::ErrorKind::Interrupted => {
-                transport::ErrorCategory::Cancelled
+                domain::error::ErrorCategory::Cancelled
             }
-            Self::Io(_) | Self::Db(_) => transport::ErrorCategory::Io,
+            Self::Io(_) | Self::Db(_) => domain::error::ErrorCategory::Io,
             Self::MftParams(_) | Self::MftResourceLimit(_) | Self::InvalidPlan => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
             Self::Staging(error) => match error.category() {
                 persistence_sqlite::DbErrorCategory::Cancelled => {
-                    transport::ErrorCategory::Cancelled
+                    domain::error::ErrorCategory::Cancelled
                 }
-                persistence_sqlite::DbErrorCategory::Timeout => transport::ErrorCategory::Timeout,
-                persistence_sqlite::DbErrorCategory::Io => transport::ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Internal => transport::ErrorCategory::Internal,
+                persistence_sqlite::DbErrorCategory::Timeout => {
+                    domain::error::ErrorCategory::Timeout
+                }
+                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
+                persistence_sqlite::DbErrorCategory::Internal => {
+                    domain::error::ErrorCategory::Internal
+                }
             },
-            Self::Filesystem(_) => transport::ErrorCategory::Parser,
+            Self::Filesystem(_) => domain::error::ErrorCategory::Parser,
         }
     }
 }

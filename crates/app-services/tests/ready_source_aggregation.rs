@@ -2,6 +2,7 @@ use app_services::{
     artifact_service, correlation, graph_service, report::ReportError, search_service,
     timeline_service, v3_governance_service,
 };
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     EntryType, FileEntry, FileEntryId, TimelineEvent, TimelineEventId,
@@ -14,7 +15,6 @@ use persistence_source::repositories::{
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use source_kernel::source_db;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[path = "support/query_identity.rs"]
 mod query_identity;

@@ -24,7 +24,7 @@ pub fn get_infrastructure_graph(
                         &active.case_root,
                         &active.meta.id,
                     )
-                    .map_err(source_kernel::connection::command_error_from_db)
+                    .map_err(CommandError::from_typed_service_error)
                 })
                 .await
             }

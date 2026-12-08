@@ -35,6 +35,8 @@ V2 统一从三层表达错误：
 
 ## 3. 标准字段
 
+业务错误分类使用 `domain::error::{ErrorCategory, ServiceErrorCategory}`。数据库和其他能力错误保留自己的类型与原因；`CommandError` 和 Protobuf `RpcError` 由实际协议边界转换。
+
 对外错误 DTO 至少包含：
 
 - `code`

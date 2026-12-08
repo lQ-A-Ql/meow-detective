@@ -20,17 +20,17 @@ pub enum V3GovernanceError {
     Other(String),
 }
 
-impl transport::ServiceErrorCategory for V3GovernanceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for V3GovernanceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Binding(error) => error.category(),
-            Self::Session(_) => transport::ErrorCategory::Validation,
+            Self::Session(_) => domain::error::ErrorCategory::Validation,
             Self::Bolt(error) => error.category(),
-            Self::Db(_) | Self::Io(_) => transport::ErrorCategory::Io,
-            Self::Parser(_) => transport::ErrorCategory::Parser,
-            Self::Validation(_) => transport::ErrorCategory::Validation,
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Db(_) | Self::Io(_) => domain::error::ErrorCategory::Io,
+            Self::Parser(_) => domain::error::ErrorCategory::Parser,
+            Self::Validation(_) => domain::error::ErrorCategory::Validation,
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 

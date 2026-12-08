@@ -60,7 +60,7 @@ export type RpcError = Message<'meow.common.v1.RpcError'> & {
 export const RpcErrorSchema: GenMessage<RpcError> = /*@__PURE__*/ messageDesc(file_meow_common_v1_error, 0);
 
 /**
- * Mirrors transport::ErrorCategory. Keep values stable; new categories append.
+ * Mirrors domain::error::ErrorCategory. Keep values stable; new categories append.
  *
  * @generated from enum meow.common.v1.ErrorCategory
  */

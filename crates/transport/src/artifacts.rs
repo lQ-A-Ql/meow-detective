@@ -1,4 +1,5 @@
 use domain::artifact_query::{ArtifactQuery, ArtifactRow, FamilyCount};
+use domain::QueryPage;
 use prost::Message;
 
 use crate::{proto::meow::artifacts::v1 as wire, CommandError};
@@ -20,7 +21,7 @@ pub fn artifact_request(
 }
 
 pub fn rows_request(value: wire::GetArtifactRowsRequest) -> Result<ArtifactQuery, CommandError> {
-    crate::paging::validate_page_offset(value.offset)
+    infrastructure::paging::validate_page_offset(value.offset)
         .map_err(|error| CommandError::invalid_input(error.to_string()))?;
     let limit = value.limit.unwrap_or(100);
     if limit == 0 || limit > 500 {
@@ -29,7 +30,7 @@ pub fn rows_request(value: wire::GetArtifactRowsRequest) -> Result<ArtifactQuery
         ));
     }
     if let Some(cursor) = &value.cursor {
-        crate::paging::validate_opaque_cursor(cursor)
+        infrastructure::paging::validate_opaque_cursor(cursor)
             .map_err(|error| CommandError::invalid_input(error.to_string()))?;
         if value.offset != 0 {
             return Err(CommandError::invalid_input(
@@ -108,9 +109,7 @@ pub fn families_response(result: Result<Vec<String>, CommandError>) -> Vec<u8> {
     .encode_to_vec()
 }
 
-pub fn rows_response(
-    result: Result<crate::paging::PageResponse<ArtifactRow>, CommandError>,
-) -> Vec<u8> {
+pub fn rows_response(result: Result<QueryPage<ArtifactRow>, CommandError>) -> Vec<u8> {
     use wire::get_artifact_rows_response::Result;
     let result = result.and_then(|value| {
         Ok(wire::ArtifactPage {

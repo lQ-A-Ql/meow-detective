@@ -7,12 +7,13 @@ use app_services::registry_browser_service::{
     list_subkeys, list_values, open_hive, search_hive, RegistryBrowserError,
     RegistryBrowserRegistry,
 };
+use domain::error::ServiceErrorCategory;
 use domain::registry_browser::{
     RegistryHiveOpenRequest, RegistryHiveView, RegistryItemReadState, RegistrySearchRequest,
     RegistrySubkeysRequest, RegistryValuesRequest, MAX_REGISTRY_PAGE_BYTES,
 };
 use std::collections::BTreeSet;
-use transport::{registry_browser as codec, ServiceErrorCategory};
+use transport::registry_browser as codec;
 
 fn with_hive(
     bytes: Vec<u8>,

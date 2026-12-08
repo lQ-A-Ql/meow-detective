@@ -3,7 +3,6 @@ use chrono::Utc;
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationState,
 };
-use source_kernel::connection::command_error_from_db;
 use transport::CommandError;
 
 pub(super) fn source_needs_initial_view(
@@ -13,7 +12,7 @@ pub(super) fn source_needs_initial_view(
     Ok(
         persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
             .find_storage(source)
-            .map_err(command_error_from_db)?
+            .map_err(CommandError::from_typed_service_error)?
             .is_some_and(|storage| matches!(storage.import_state.as_str(), "pending" | "frozen")),
     )
 }
@@ -66,7 +65,7 @@ pub(crate) fn record_source_failure(
     let operation_id = super::source_import_operation_id(source_id, job_id);
     let operation = StorageControlRepo::new(connection)
         .find_operation(&operation_id)
-        .map_err(command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let Some(operation) = operation else {
         return Ok(());
     };
@@ -89,7 +88,7 @@ pub(crate) fn record_source_failure(
                 &Utc::now().to_rfc3339(),
                 Some(&error.code),
             )
-            .map_err(command_error_from_db)?;
+            .map_err(CommandError::from_typed_service_error)?;
     }
     if !owns_source {
         return Ok(());
@@ -183,7 +182,7 @@ pub(super) fn finish_indexes(ctx: &ImportJobContext<'_>) -> Result<(), CommandEr
         domain::import::benchmark::ImportBenchmarkPhase::SourceIndexBuild,
         || {
             let source = persistence_source::detail::open_store(ctx.source_connection()?)
-                .map_err(command_error_from_db)?
+                .map_err(CommandError::from_typed_service_error)?
                 .ok_or_else(|| CommandError::internal("source generation is missing"))?;
             source
                 .database()

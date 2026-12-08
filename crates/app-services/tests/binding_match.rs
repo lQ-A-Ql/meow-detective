@@ -1,13 +1,13 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
+use domain::error::ServiceErrorCategory;
 use domain::structure::SourceBinding;
 use source_kernel::source_runtime::{
     invalidate_source,
     read_scope::{binding_for_scope, require_match, BindingError, SourceReadScope},
 };
 use transport::binding::{from_proto, to_proto};
-use transport::ServiceErrorCategory;
 
 fn case() -> fixture::EvidenceCase {
     let workspace =
@@ -194,7 +194,7 @@ fn binding_match_rejects_revoked_scope_with_or_without_expectation() {
                     matches!(&error, BindingError::Scope(source) if source.get_ref()
                         .is_some_and(|value| value.is::<source_kernel::source_runtime::SourceInvalidated>()))
                 );
-                assert_eq!(error.category(), transport::ErrorCategory::Validation);
+                assert_eq!(error.category(), domain::error::ErrorCategory::Validation);
                 assert_eq!(error.code(), Some("EVIDENCE_BINDING_CHANGED"));
             }
             Ok(())

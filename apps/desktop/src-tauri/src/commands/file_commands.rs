@@ -7,7 +7,7 @@ mod extract_progress;
 mod hex_search;
 mod media;
 mod ntfs;
-mod preview;
+pub(crate) mod preview;
 mod recovery;
 mod registry;
 mod support;

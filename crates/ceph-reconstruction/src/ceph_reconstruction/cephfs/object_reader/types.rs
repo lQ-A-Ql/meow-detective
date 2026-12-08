@@ -123,8 +123,8 @@ pub enum CephFsObjectReadError {
     ResponseMismatch { locator: String },
 }
 
-impl transport::ServiceErrorCategory for CephFsObjectReadError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CephFsObjectReadError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::InvalidDescriptor
             | Self::InvalidSourceBinding
@@ -133,10 +133,10 @@ impl transport::ServiceErrorCategory for CephFsObjectReadError {
             | Self::DuplicateInventory { .. }
             | Self::LocatorMismatch { .. }
             | Self::RangeTooLarge { .. }
-            | Self::RangeOutOfBounds { .. } => transport::ErrorCategory::Validation,
+            | Self::RangeOutOfBounds { .. } => domain::error::ErrorCategory::Validation,
             Self::SourceDbUnavailable { .. }
             | Self::DeviceUnavailable { .. }
-            | Self::ObjectRead { .. } => transport::ErrorCategory::Io,
+            | Self::ObjectRead { .. } => domain::error::ErrorCategory::Io,
             Self::InventoryUnavailable { .. }
             | Self::ObjectNotFound { .. }
             | Self::ReplicaCoverageIncomplete { .. }
@@ -144,7 +144,7 @@ impl transport::ServiceErrorCategory for CephFsObjectReadError {
             | Self::ReadPlanUnavailable { .. }
             | Self::RangeOverflow { .. }
             | Self::ByteConflict { .. }
-            | Self::ResponseMismatch { .. } => transport::ErrorCategory::Parser,
+            | Self::ResponseMismatch { .. } => domain::error::ErrorCategory::Parser,
         }
     }
 }

@@ -73,6 +73,6 @@ pub(super) fn enumerate_logical_source(
         if let Some(resource) = source_kernel::resource_budget::ResourceError::find(&error) {
             return CommandError::from_typed_service_error(*resource);
         }
-        source_kernel::connection::command_error_from_db(error)
+        CommandError::from_typed_service_error(error)
     })
 }

@@ -143,8 +143,8 @@ fn gc_timeout_retains_source_registration_and_reports_io_error() {
         .unwrap();
     let error = delete_data_source_in(&conn, &case.case_root, &id.0).unwrap_err();
     assert!(matches!(
-        transport::ServiceErrorCategory::category(&error),
-        transport::ErrorCategory::Io
+        domain::error::ServiceErrorCategory::category(&error),
+        domain::error::ErrorCategory::Io
     ));
     let CaseServiceError::Db(persistence_sqlite::DbError::Io(error)) = error else {
         panic!("expected source reclamation I/O error");

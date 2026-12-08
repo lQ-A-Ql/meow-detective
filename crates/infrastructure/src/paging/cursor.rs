@@ -1,11 +1,8 @@
 use std::fmt;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Serialize};
 use sha2::{Digest, Sha256};
-
-mod offset;
-pub use offset::{validate_page_offset, OffsetLimitError, MAX_PAGE_OFFSET};
 
 /// Maximum accepted encoded cursor size. Cursors only contain logical source
 /// identifiers and bounded pagination state, never storage paths.
@@ -100,21 +97,4 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
         .zip(right)
         .fold(0u8, |difference, (left, right)| difference | (left ^ right))
         == 0
-}
-
-#[cfg(test)]
-#[path = "../tests/unit/paging.rs"]
-mod tests;
-
-/// Paginated response wrapper.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PageResponse<T> {
-    /// Total number of items available.
-    pub total: u64,
-    /// Items for the current page.
-    pub items: Vec<T>,
-    /// Opaque continuation token for stable cursor pagination.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_cursor: Option<String>,
 }

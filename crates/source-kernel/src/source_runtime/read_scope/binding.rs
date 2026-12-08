@@ -11,24 +11,24 @@ pub enum BindingError {
     Scope(#[source] std::io::Error),
 }
 
-impl transport::ServiceErrorCategory for BindingError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for BindingError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Changed => transport::ErrorCategory::Validation,
+            Self::Changed => domain::error::ErrorCategory::Validation,
             Self::Scope(error)
                 if error.get_ref().is_some_and(|source| {
                     source.is::<crate::source_runtime::SourceInvalidated>()
                 }) =>
             {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Scope(_) => transport::ErrorCategory::Io,
+            Self::Scope(_) => domain::error::ErrorCategory::Io,
         }
     }
 
     fn code(&self) -> Option<&'static str> {
         match self.category() {
-            transport::ErrorCategory::Validation => Some("EVIDENCE_BINDING_CHANGED"),
+            domain::error::ErrorCategory::Validation => Some("EVIDENCE_BINDING_CHANGED"),
             _ => None,
         }
     }

@@ -3,9 +3,9 @@ mod concurrent_revision;
 #[path = "registered_case.rs"]
 mod registered_case;
 
+use domain::error::ServiceErrorCategory;
 use evidence_emulation::{CowDisk, CowDiskConfig};
 use registered_case::RegisteredCase;
-use transport::ServiceErrorCategory;
 
 use crate::mount_service::{EmulationService, MountServiceError};
 
@@ -163,7 +163,7 @@ fn direct_ntfs_admission_requires_recovery_media() {
     ));
     assert!(matches!(
         error.category(),
-        transport::ErrorCategory::Unsupported
+        domain::error::ErrorCategory::Unsupported
     ));
 }
 

@@ -1,5 +1,5 @@
+use domain::error::ServiceErrorCategory;
 use domain::DataSourceKind;
-use transport::ServiceErrorCategory;
 use volume_bitlocker::{
     restore_volume_from_persisted_key, EncryptionMethod, FveMetadata, MetadataEntry,
     MetadataFingerprint, PersistedKeyBlob, VolumeIdentity,
@@ -19,7 +19,7 @@ fn unavailable_gpu_has_an_explicit_cpu_retry_contract() {
     assert_eq!(error.code(), Some("BITLOCKER_GPU_UNAVAILABLE"));
     assert!(matches!(
         error.category(),
-        transport::ErrorCategory::Unsupported
+        domain::error::ErrorCategory::Unsupported
     ));
     assert!(error.user_message().expect("retry message").contains("CPU"));
 }
@@ -109,7 +109,7 @@ fn rejected_credentials_keep_the_stable_security_contract() {
     assert_eq!(error.code(), Some("BITLOCKER_CREDENTIAL_REJECTED"));
     assert!(matches!(
         error.category(),
-        transport::ErrorCategory::Security
+        domain::error::ErrorCategory::Security
     ));
     assert_eq!(error.recoverable(), Some(true));
 }
@@ -124,7 +124,7 @@ fn persisted_key_fingerprint_mismatch_is_nonrecoverable_validation() {
     );
     assert!(matches!(
         error.category(),
-        transport::ErrorCategory::Validation
+        domain::error::ErrorCategory::Validation
     ));
     assert_eq!(error.recoverable(), Some(false));
 }
@@ -136,7 +136,7 @@ fn memory_candidate_failure_has_a_stable_secret_free_command_contract() {
     assert_eq!(error.code(), Some("BITLOCKER_MEMORY_KEY_NOT_VALIDATED"));
     assert!(matches!(
         error.category(),
-        transport::ErrorCategory::Security
+        domain::error::ErrorCategory::Security
     ));
     assert_eq!(error.recoverable(), Some(true));
     assert!(error.safe_details().is_none());
@@ -161,7 +161,7 @@ fn unreviewed_memory_build_is_typed_unsupported() {
     assert_eq!(error.code(), Some("BITLOCKER_MEMORY_PROFILE_UNSUPPORTED"));
     assert!(matches!(
         error.category(),
-        transport::ErrorCategory::Unsupported
+        domain::error::ErrorCategory::Unsupported
     ));
     assert_eq!(error.recoverable(), Some(false));
     assert!(error.safe_details().is_none());

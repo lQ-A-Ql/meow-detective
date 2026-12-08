@@ -30,15 +30,15 @@ impl From<rusqlite::Error> for TimelineProjectionError {
     }
 }
 
-impl transport::ServiceErrorCategory for TimelineProjectionError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for TimelineProjectionError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(_) | Self::Storage(_) => transport::ErrorCategory::Io,
+            Self::Db(_) | Self::Storage(_) => domain::error::ErrorCategory::Io,
             Self::InvalidInput(_) | Self::WorkspaceLimit { .. } => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 

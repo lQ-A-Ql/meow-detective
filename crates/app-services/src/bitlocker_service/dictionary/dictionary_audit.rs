@@ -3,7 +3,7 @@ use super::super::{
     dictionary_identity::DictionaryIdentity,
     BitLockerServiceError, DictionaryAttackOutcome, DictionaryAttackRequest,
 };
-use transport::ServiceErrorCategory;
+use domain::error::ServiceErrorCategory;
 
 pub(crate) fn record_dictionary_outcome(
     request: &DictionaryAttackRequest<'_>,

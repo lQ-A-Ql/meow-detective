@@ -1,7 +1,8 @@
 use std::error::Error;
 
+use domain::error::ServiceErrorCategory;
 use source_kernel::resource_budget::ResourceError;
-use transport::{CommandError, ServiceErrorCategory};
+use transport::CommandError;
 
 pub(crate) fn command_error<E>(error: E) -> CommandError
 where

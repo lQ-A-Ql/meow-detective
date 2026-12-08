@@ -25,7 +25,6 @@ pub mod lineage;
 pub mod mcp_files;
 pub mod mcp_management;
 pub mod mount;
-pub mod paging;
 pub mod plugin_actions;
 pub mod preview;
 pub mod proto;
@@ -41,4 +40,4 @@ pub mod structure_runs;
 pub mod timeline;
 pub mod viewer;
 
-pub use errors::{ApiErrorDto, CommandError, ErrorCategory, ServiceErrorCategory};
+pub use errors::{ApiErrorDto, CommandError};

@@ -62,7 +62,7 @@ pub(super) fn prepare(
     let revision = request.source().expect("validated task source");
     persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
         .require_current(revision)
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let file = match request {
         EvidenceTaskRequest::Digest(request) => match &request.target {
             domain::evidence_task::DigestTarget::File(file) => Some(file),

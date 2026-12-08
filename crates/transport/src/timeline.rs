@@ -12,6 +12,7 @@ pub use projection::{projection, projection_response, rebuild_response};
 pub use request::{facets_request, rows_request};
 
 use domain::timeline::query::TimelineRow;
+use domain::QueryPage;
 use prost::Message;
 
 use crate::{proto::meow::timeline::v1 as wire, CommandError};
@@ -64,9 +65,7 @@ pub fn row(value: TimelineRow) -> Result<wire::TimelineEvent, CommandError> {
     })
 }
 
-pub fn page(
-    value: crate::paging::PageResponse<TimelineRow>,
-) -> Result<wire::TimelinePage, CommandError> {
+pub fn page(value: QueryPage<TimelineRow>) -> Result<wire::TimelinePage, CommandError> {
     Ok(wire::TimelinePage {
         total: value.total,
         items: value.items.into_iter().map(row).collect::<Result<_, _>>()?,
@@ -74,9 +73,7 @@ pub fn page(
     })
 }
 
-pub fn rows_response(
-    result: Result<crate::paging::PageResponse<TimelineRow>, CommandError>,
-) -> Vec<u8> {
+pub fn rows_response(result: Result<QueryPage<TimelineRow>, CommandError>) -> Vec<u8> {
     use wire::get_timeline_events_response::Result;
     wire::GetTimelineEventsResponse {
         result: Some(match result.and_then(page) {

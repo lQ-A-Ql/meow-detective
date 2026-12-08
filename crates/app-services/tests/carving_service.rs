@@ -232,10 +232,10 @@ fn carving_search_cursor_rejects_foreign_cases_new_artifacts_and_changed_evidenc
             assert_eq!(page.items.len(), 100);
             assert!(page.next_cursor.is_some());
             let mut foreign: serde_json::Value =
-                transport::paging::decode_opaque_cursor(page.next_cursor.as_ref().unwrap())
+                infrastructure::paging::decode_opaque_cursor(page.next_cursor.as_ref().unwrap())
                     .unwrap();
             foreign["case"] = serde_json::json!("foreign-case");
-            search.cursor = Some(transport::paging::encode_opaque_cursor(&foreign).unwrap());
+            search.cursor = Some(infrastructure::paging::encode_opaque_cursor(&foreign).unwrap());
             assert!(search_carved_artifacts(
                 connection,
                 &case.active.case_root,

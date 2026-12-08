@@ -6,7 +6,7 @@ use app_services::bitlocker_service::{
     DictionaryAttackRequest,
 };
 use domain::bitlocker::{BitLockerDictionaryBackend, BitLockerDictionaryPhase};
-use transport::ServiceErrorCategory;
+use domain::error::ServiceErrorCategory;
 
 use crate::state::AppState;
 

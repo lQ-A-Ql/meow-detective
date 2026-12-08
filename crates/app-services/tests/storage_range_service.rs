@@ -4,6 +4,7 @@ use app_services::{
     case_service, cluster_service,
     storage_range_service::{get_storage_range_plan, StorageRangeServiceError},
 };
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{
     storage_range::StorageRangeRequest,
     structure::{AcquisitionId, ByteRange, SourceRevisionContent},
@@ -14,7 +15,7 @@ use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
 use source_kernel::{active_case::ActiveCase, source_db};
-use transport::{CommandError, ErrorCategory, ServiceErrorCategory};
+use transport::CommandError;
 
 fn request(source: &str, start: u64, length: u64) -> StorageRangeRequest {
     StorageRangeRequest {

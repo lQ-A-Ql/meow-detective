@@ -1,7 +1,7 @@
 use super::fs_magic::{read_boot_filesystem, read_iso9660};
 use super::*;
+use domain::error::ServiceErrorCategory;
 use std::io::{Read, Seek, SeekFrom};
-use transport::ServiceErrorCategory;
 
 #[test]
 fn read_boot_filesystem_detects_ext4_magic_inside_superblock() {
@@ -114,7 +114,7 @@ fn bluestore_error_exposes_stable_unsupported_contract() {
 
     assert!(matches!(
         error.category(),
-        transport::ErrorCategory::Unsupported
+        domain::error::ErrorCategory::Unsupported
     ));
     assert_eq!(error.code(), Some("CEPH_BLUESTORE_UNSUPPORTED"));
     assert_eq!(error.recoverable(), Some(false));

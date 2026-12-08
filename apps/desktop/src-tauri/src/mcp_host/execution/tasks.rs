@@ -14,7 +14,7 @@ pub(super) fn cancel_job(
         transport::proto_json::from_value("meow.mcp.v1.HostJobRequest", request.arguments.clone())
             .map_err(|_| CommandError::invalid_input("任务标识无效"))?;
     let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let job_id = domain::JobId(input.job_id.clone());
     let changed = app_services::job_service::request_cancellation(
         &connection,
@@ -56,7 +56,7 @@ pub(super) fn start_content_index(
         return Err(CommandError::invalid_input("内容索引数据源或幂等键无效"));
     }
     let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let plan = task_submission::content(
         TaskSubmission {
             connection: &connection,
@@ -109,7 +109,7 @@ pub(super) fn start_report_export(
         _ => return Err(CommandError::invalid_input("报告格式无效")),
     };
     let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
-        .map_err(source_kernel::connection::command_error_from_db)?;
+        .map_err(CommandError::from_typed_service_error)?;
     let admitted = task_submission::report(
         TaskSubmission {
             connection: &connection,

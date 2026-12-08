@@ -79,18 +79,20 @@ impl AnalysisServiceError {
     }
 }
 
-impl transport::ServiceErrorCategory for AnalysisServiceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for AnalysisServiceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Bolt(error) => error.category(),
             Self::Db(_) | Self::Io(_) | Self::Read(_) | Self::Scope(_) => {
-                transport::ErrorCategory::Io
+                domain::error::ErrorCategory::Io
             }
-            Self::Extraction(_) | Self::CorruptInput(_) => transport::ErrorCategory::Parser,
-            Self::NotFound(_, _) | Self::InvalidInput(_) => transport::ErrorCategory::Validation,
-            Self::Unsupported(_) => transport::ErrorCategory::Unsupported,
-            Self::Cancelled => transport::ErrorCategory::Cancelled,
-            Self::Other(_) => transport::ErrorCategory::Internal,
+            Self::Extraction(_) | Self::CorruptInput(_) => domain::error::ErrorCategory::Parser,
+            Self::NotFound(_, _) | Self::InvalidInput(_) => {
+                domain::error::ErrorCategory::Validation
+            }
+            Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
+            Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }
 

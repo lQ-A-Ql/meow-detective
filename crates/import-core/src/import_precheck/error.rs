@@ -15,13 +15,13 @@ pub enum ImportSourceConfigError {
     Classification(#[from] DataSourceError),
 }
 
-impl transport::ServiceErrorCategory for ImportSourceConfigError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for ImportSourceConfigError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::MissingOrInaccessibleSource
             | Self::UnsupportedSourceType
-            | Self::AndroidSparsePlatformMismatch => transport::ErrorCategory::Validation,
-            Self::UnsupportedPlatform => transport::ErrorCategory::Unsupported,
+            | Self::AndroidSparsePlatformMismatch => domain::error::ErrorCategory::Validation,
+            Self::UnsupportedPlatform => domain::error::ErrorCategory::Unsupported,
             Self::Classification(error) => error.category(),
         }
     }

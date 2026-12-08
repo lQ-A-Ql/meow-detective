@@ -19,9 +19,9 @@ impl From<io::Error> for ImportProfileOutputError {
     }
 }
 
-impl transport::ServiceErrorCategory for ImportProfileOutputError {
-    fn category(&self) -> transport::ErrorCategory {
-        transport::ErrorCategory::Io
+impl domain::error::ServiceErrorCategory for ImportProfileOutputError {
+    fn category(&self) -> domain::error::ErrorCategory {
+        domain::error::ErrorCategory::Io
     }
     fn code(&self) -> Option<&'static str> {
         Some("IMPORT_PROFILE_OUTPUT")

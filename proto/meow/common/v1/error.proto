@@ -4,7 +4,7 @@ package meow.common.v1;
 
 import "meow/common/v1/attributes.proto";
 
-// Mirrors transport::ErrorCategory. Keep values stable; new categories append.
+// Mirrors domain::error::ErrorCategory. Keep values stable; new categories append.
 enum ErrorCategory {
   ERROR_CATEGORY_UNSPECIFIED = 0;
   ERROR_CATEGORY_VALIDATION = 1;

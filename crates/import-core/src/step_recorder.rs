@@ -16,10 +16,10 @@ pub enum StepRecorderError {
     Db(#[from] persistence_sqlite::DbError),
 }
 
-impl transport::ServiceErrorCategory for StepRecorderError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for StepRecorderError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(_) => transport::ErrorCategory::Io,
+            Self::Db(_) => domain::error::ErrorCategory::Io,
         }
     }
 }

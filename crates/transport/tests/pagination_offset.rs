@@ -1,20 +1,7 @@
-use transport::paging::{validate_page_offset, OffsetLimitError, MAX_PAGE_OFFSET};
+use infrastructure::paging::{encode_opaque_cursor, MAX_PAGE_OFFSET};
 use transport::proto::meow::{
     artifacts::v1::GetArtifactRowsRequest, timeline::v1::GetTimelineEventsRequest,
 };
-
-#[test]
-fn item_offset_bounds_are_inclusive_and_report_typed_errors() {
-    for offset in [0, 9_999, MAX_PAGE_OFFSET] {
-        assert_eq!(validate_page_offset(offset), Ok(()));
-    }
-    for offset in [MAX_PAGE_OFFSET + 1, u64::MAX] {
-        let error = validate_page_offset(offset).unwrap_err();
-        assert_eq!(error, OffsetLimitError { offset });
-        assert!(error.to_string().contains("nextCursor"));
-        assert!(error.to_string().contains("10000"));
-    }
-}
 
 #[test]
 fn artifact_and_timeline_requests_share_item_offset_bounds() {
@@ -38,7 +25,7 @@ fn artifact_and_timeline_requests_share_item_offset_bounds() {
 
 #[test]
 fn item_cursors_require_zero_offset() {
-    let cursor = transport::paging::encode_opaque_cursor(&serde_json::json!({"page":1})).unwrap();
+    let cursor = encode_opaque_cursor(&serde_json::json!({"page":1})).unwrap();
     let artifact = GetArtifactRowsRequest {
         offset: 1,
         limit: Some(1),

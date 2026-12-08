@@ -210,6 +210,6 @@ fn audit_persistence(
 }
 
 fn error_code(error: &BitLockerServiceError) -> Option<&'static str> {
-    use transport::ServiceErrorCategory;
+    use domain::error::ServiceErrorCategory;
     error.code()
 }

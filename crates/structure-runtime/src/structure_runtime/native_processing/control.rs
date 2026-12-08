@@ -4,7 +4,7 @@ use import_core::native_processing_service::NativeProcessingError;
 use super::super::RuntimeError;
 
 pub(super) fn processing_error(error: NativeProcessingError) -> RuntimeError {
-    use transport::ServiceErrorCategory;
+    use domain::error::ServiceErrorCategory;
     let cause: &(dyn std::error::Error + 'static) = match &error {
         NativeProcessingError::Resource(error) => error,
         error => error,
@@ -20,15 +20,17 @@ pub(super) fn processing_error(error: NativeProcessingError) -> RuntimeError {
         error => error,
     };
     match error.category() {
-        transport::ErrorCategory::Cancelled => {
+        domain::error::ErrorCategory::Cancelled => {
             RuntimeError::cancelled(domain::structure::CancellationScope::Source)
         }
-        transport::ErrorCategory::Timeout => RuntimeError::Target(TargetFailure::DeadlineExceeded),
-        transport::ErrorCategory::Io => RuntimeError::Target(TargetFailure::IoUnavailable),
-        transport::ErrorCategory::Parser => {
+        domain::error::ErrorCategory::Timeout => {
+            RuntimeError::Target(TargetFailure::DeadlineExceeded)
+        }
+        domain::error::ErrorCategory::Io => RuntimeError::Target(TargetFailure::IoUnavailable),
+        domain::error::ErrorCategory::Parser => {
             RuntimeError::corrupt(domain::structure::MetadataFailure::InvalidStructure)
         }
-        transport::ErrorCategory::Unsupported => {
+        domain::error::ErrorCategory::Unsupported => {
             RuntimeError::unsupported(domain::structure::CapabilityKind::Namespace)
         }
         _ => RuntimeError::Io(std::io::Error::other(error)),

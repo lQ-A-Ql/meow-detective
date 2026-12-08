@@ -3,13 +3,13 @@ use crate::artifact_service::result_identity::{generation_digest, ResultReadIden
 use chrono::{DateTime, Utc};
 use domain::evidence_lineage::EvidenceRef;
 use domain::timeline::query::TimelineRow;
-use domain::{CaseId, DataSourceId, TimelineEventId};
+use domain::{CaseId, DataSourceId, QueryPage, TimelineEventId};
+use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_source::fjall::{ScanDirection, SourceReadSnapshot, TimelineRecord};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use source_kernel::source_db;
 use source_kernel::storage_runtime::ReadOnlySourceStorageHandle;
-use transport::paging::{decode_opaque_cursor, encode_opaque_cursor, PageResponse};
 mod context;
 mod identity;
 pub(crate) use context::timeline_record_to_domain;
@@ -68,10 +68,10 @@ pub(super) fn query(
     case_root: &std::path::Path,
     case_id: &CaseId,
     query: TimelineQuery<'_>,
-) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
+) -> Result<QueryPage<TimelineRow>, TimelineServiceError> {
     let ready = source_db::ready_data_sources(case_conn, case_id)?;
     if ready.is_empty() {
-        return Ok(PageResponse {
+        return Ok(QueryPage {
             total: 0,
             items: Vec::new(),
             next_cursor: None,
@@ -213,7 +213,7 @@ fn paginate(
     pages: &mut [FjallSourcePage],
     offset: u64,
     limit: u32,
-) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
+) -> Result<QueryPage<TimelineRow>, TimelineServiceError> {
     for _ in 0..offset {
         if take_next(pages, &state.context)?.is_none() {
             break;
@@ -245,7 +245,7 @@ fn paginate(
         .then(|| encode_opaque_cursor(&*state))
         .transpose()
         .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
-    Ok(PageResponse {
+    Ok(QueryPage {
         total: state.total,
         items,
         next_cursor,

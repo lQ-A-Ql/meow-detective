@@ -82,7 +82,7 @@ pub(super) fn publish_catalog(
         &publication.root,
         &publication.source_id,
     )
-    .map_err(source_kernel::connection::command_error_from_db)?;
+    .map_err(CommandError::from_typed_service_error)?;
     let mut counts = JobOutcomeCounts::default();
     let context = publication.context(
         connection,
@@ -127,7 +127,7 @@ pub(super) fn publish_catalog(
         &|connection| {
             SourceRevisionRepo::new(connection)
                 .require_current(reference)
-                .map_err(source_kernel::connection::command_error_from_db)
+                .map_err(CommandError::from_typed_service_error)
         },
     )
 }

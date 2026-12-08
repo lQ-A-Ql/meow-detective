@@ -1,5 +1,5 @@
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use std::io;
-use transport::{ErrorCategory, ServiceErrorCategory};
 
 #[derive(Debug, thiserror::Error)]
 pub enum BitLockerServiceError {

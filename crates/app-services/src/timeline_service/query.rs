@@ -1,8 +1,9 @@
 use domain::timeline::query::TimelineRow;
+use domain::QueryPage;
+use infrastructure::paging::validate_page_offset;
 use persistence_source::repositories::timeline_repo::TimelineRepo;
 use rusqlite::Connection;
 use std::path::Path;
-use transport::paging::{validate_page_offset, PageResponse};
 
 use super::export::{timeline_event_to_row, timeline_event_to_source_row};
 use super::TimelineServiceError;
@@ -35,7 +36,7 @@ pub fn query_timeline(
     conn: &Connection,
     offset: u64,
     limit: u32,
-) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
+) -> Result<QueryPage<TimelineRow>, TimelineServiceError> {
     query_timeline_filtered(conn, offset, limit, None, None, None)
 }
 
@@ -46,7 +47,7 @@ pub fn query_timeline_filtered(
     time_start: Option<&str>,
     time_end: Option<&str>,
     event_type: Option<&str>,
-) -> Result<PageResponse<TimelineRow>, TimelineServiceError> {
+) -> Result<QueryPage<TimelineRow>, TimelineServiceError> {
     validate_page_offset(offset)
         .map_err(|error| TimelineServiceError::InvalidInput(error.to_string()))?;
     let repo = TimelineRepo::new(conn);
@@ -56,7 +57,7 @@ pub fn query_timeline_filtered(
         .into_iter()
         .map(timeline_event_to_row)
         .collect();
-    Ok(PageResponse {
+    Ok(QueryPage {
         total,
         items,
         next_cursor: None,

@@ -202,19 +202,23 @@ pub enum CephFsPresenceError {
     ScopeCaseMismatch { scope_id: String, case_id: String },
 }
 
-impl transport::ServiceErrorCategory for CephFsPresenceError {
-    fn category(&self) -> transport::ErrorCategory {
+impl domain::error::ServiceErrorCategory for CephFsPresenceError {
+    fn category(&self) -> domain::error::ErrorCategory {
         match self {
             Self::Db(error) => match error.category() {
                 persistence_sqlite::DbErrorCategory::Cancelled => {
-                    transport::ErrorCategory::Cancelled
+                    domain::error::ErrorCategory::Cancelled
                 }
-                persistence_sqlite::DbErrorCategory::Timeout => transport::ErrorCategory::Timeout,
-                persistence_sqlite::DbErrorCategory::Io => transport::ErrorCategory::Io,
-                persistence_sqlite::DbErrorCategory::Internal => transport::ErrorCategory::Internal,
+                persistence_sqlite::DbErrorCategory::Timeout => {
+                    domain::error::ErrorCategory::Timeout
+                }
+                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
+                persistence_sqlite::DbErrorCategory::Internal => {
+                    domain::error::ErrorCategory::Internal
+                }
             },
             Self::ScopeNotFound(_) | Self::ScopeCaseMismatch { .. } => {
-                transport::ErrorCategory::Validation
+                domain::error::ErrorCategory::Validation
             }
         }
     }
