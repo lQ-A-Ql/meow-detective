@@ -176,3 +176,130 @@ fn list_and_range_limits_reject_out_of_range_values() {
         .is_err());
     }
 }
+
+#[test]
+fn page_sizing_matches_encoded_responses_with_unicode_diagnostics_and_cursors() {
+    let sizing = codec::sizing();
+    let diagnostic = model::RegistryBrowserDiagnostic {
+        code: "corruptValue".into(),
+        recoverable: true,
+        item_id: Some("损坏值".into()),
+    };
+    let coverage = model::RegistryBrowserCoverage {
+        declared_count: u64::MAX,
+        returned_count: 1,
+        skipped_count: 3,
+        status: model::RegistryBrowserCoverageStatus::Partial,
+    };
+    let key = model::RegistryKeyMetadata {
+        key_id: "key".into(),
+        path: "路径\\名称".repeat(31),
+        name: "注册表项".repeat(63),
+        cell_offset: u32::MAX,
+        subkey_count: 128,
+        value_count: 256,
+        read_state: model::RegistryItemReadState::Readable,
+        overlay_source: model::RegistryOverlaySource::Recovered,
+        last_write_filetime: Some(u64::MAX.to_string()),
+    };
+    let keys = model::RegistrySubkeyPage {
+        keys: vec![key],
+        coverage: coverage.clone(),
+        diagnostics: vec![diagnostic.clone()],
+        next_cursor: Some("00000000-0000-0000-0000-000000000000".into()),
+    };
+    let key_bytes = keys.keys.iter().map(sizing.key_bytes).sum::<usize>()
+        + keys
+            .diagnostics
+            .iter()
+            .map(sizing.diagnostic_bytes)
+            .sum::<usize>();
+    assert_eq!(
+        (sizing.keys_response_bytes)(&keys, key_bytes),
+        codec::subkeys_response(Ok(keys)).len()
+    );
+    let values = model::RegistryValuePage {
+        values: vec![model::RegistryValueMetadata {
+            value_id: "value".into(),
+            name: "值名称".repeat(80),
+            type_code: 1,
+            type_name: "REG_SZ".into(),
+            byte_length: u64::MAX,
+            preview: "内容".repeat(128),
+            cell_offset: u32::MAX,
+            read_state: model::RegistryItemReadState::Deferred,
+            overlay_source: model::RegistryOverlaySource::Base,
+            data_overlay_source: model::RegistryOverlaySource::Recovered,
+        }],
+        coverage,
+        diagnostics: vec![diagnostic],
+        next_cursor: Some("cursor".repeat(7)),
+    };
+    let value_bytes = values.values.iter().map(sizing.value_bytes).sum::<usize>()
+        + values
+            .diagnostics
+            .iter()
+            .map(sizing.diagnostic_bytes)
+            .sum::<usize>();
+    assert_eq!(
+        (sizing.values_response_bytes)(&values, value_bytes),
+        codec::values_response(Ok(values)).len()
+    );
+    let search = model::RegistrySearchPage {
+        hits: vec![model::RegistrySearchHit {
+            kind: "value".into(),
+            path: "路径".repeat(128),
+            name: "结果".repeat(127),
+            cell_offset: u32::MAX,
+            matched_field: "valueName".into(),
+            preview: "内容".repeat(64),
+            key_cell_offset: u32::MAX,
+            value_index: Some(0),
+            data_offset: Some(u64::MAX),
+            overlay_source: model::RegistryOverlaySource::Base,
+            data_overlay_source: model::RegistryOverlaySource::Merged,
+        }],
+        scanned_keys: u32::MAX,
+        scanned_values: u32::MAX,
+        skipped_count: 128,
+        truncated: true,
+        total_matches: u64::MAX,
+        complete: false,
+    };
+    let search_bytes = search.hits.iter().map(sizing.hit_bytes).sum();
+    assert_eq!(
+        (sizing.search_response_bytes)(&search, search_bytes),
+        codec::search_response(Ok(search)).len()
+    );
+    let hives = model::RegistryHivePage {
+        source_revision: SourceRevisionRef {
+            case_id: "case".into(),
+            source_id: "source".into(),
+            revision: u64::MAX,
+        },
+        input_fingerprint: "fingerprint".repeat(64),
+        hives: vec![model::RegistryHiveDescriptor {
+            file_ref: reference("source", u64::MAX, "generation"),
+            file_id: "ds:source:42".into(),
+            data_source_id: "source".into(),
+            name: "SOFTWARE".into(),
+            evidence_path: "目录".repeat(4096),
+            byte_length: u64::MAX,
+            read_state: model::RegistryHiveReadState::Readable,
+            partition_index: Some(0),
+            profile_label: None,
+        }],
+        coverage: model::RegistryBrowserCoverage {
+            declared_count: 1,
+            returned_count: 1,
+            skipped_count: 0,
+            status: model::RegistryBrowserCoverageStatus::Complete,
+        },
+        diagnostics: Vec::new(),
+        next_cursor: Some("cursor".into()),
+    };
+    assert_eq!(
+        (sizing.hives_response_bytes)(&hives).unwrap(),
+        codec::hives_response(Ok(hives)).len()
+    );
+}

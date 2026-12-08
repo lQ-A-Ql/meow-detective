@@ -14,7 +14,14 @@ pub fn list_registry_hives(
         state.inner().clone(),
         request,
         transport::registry_browser::list_hives,
-        registry_browser_service::list_hives,
+        |registry, context, request| {
+            registry_browser_service::list_hives(
+                registry,
+                context,
+                request,
+                transport::registry_browser::sizing(),
+            )
+        },
         transport::registry_browser::hives_response,
     )
 }

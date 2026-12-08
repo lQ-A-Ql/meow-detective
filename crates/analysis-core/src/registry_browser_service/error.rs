@@ -16,6 +16,8 @@ pub enum RegistryBrowserError {
     LockedHive,
     #[error("registry browser memory budget is exhausted")]
     Busy,
+    #[error("registry response exceeds the maximum encoded size")]
+    TooLarge,
     #[error("registry runtime is unavailable")]
     Internal,
     #[error("registry log recovery could not be completed")]
@@ -35,7 +37,7 @@ impl ServiceErrorCategory for RegistryBrowserError {
             }
             Self::Parser(BrowserError::Cancelled) => ErrorCategory::Cancelled,
             Self::Parser(_) => ErrorCategory::Parser,
-            Self::Busy => ErrorCategory::Validation,
+            Self::Busy | Self::TooLarge => ErrorCategory::Validation,
             Self::Internal => ErrorCategory::Internal,
             Self::Recovery(_) => ErrorCategory::Parser,
         }
@@ -53,6 +55,7 @@ impl ServiceErrorCategory for RegistryBrowserError {
             Self::Parser(BrowserError::Unsupported) => "unsupportedHive",
             Self::Parser(BrowserError::Cancelled) => "cancelled",
             Self::Busy => "browserBusy",
+            Self::TooLarge => "registryResponseTooLarge",
             Self::Internal => "failed",
             Self::Recovery(_) => "recoveryFailed",
         })
@@ -64,7 +67,7 @@ impl ServiceErrorCategory for RegistryBrowserError {
         Some("Registry browser request could not be completed.")
     }
     fn recoverable(&self) -> Option<bool> {
-        Some(!matches!(self, Self::DeletedHive))
+        Some(!matches!(self, Self::DeletedHive | Self::TooLarge))
     }
     fn safe_details(&self) -> Option<serde_json::Value> {
         match self {

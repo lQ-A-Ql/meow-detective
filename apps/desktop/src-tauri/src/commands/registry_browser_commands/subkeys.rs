@@ -14,7 +14,14 @@ pub fn list_registry_subkeys(
         state.inner().clone(),
         request,
         transport::registry_browser::subkeys,
-        registry_browser_service::list_subkeys,
+        |registry, context, request| {
+            registry_browser_service::list_subkeys(
+                registry,
+                context,
+                request,
+                transport::registry_browser::sizing(),
+            )
+        },
         transport::registry_browser::subkeys_response,
     )
 }

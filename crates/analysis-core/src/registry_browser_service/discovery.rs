@@ -1,6 +1,8 @@
 use super::registry::{DiscoveryCursor, DiscoverySnapshot, MAX_RETAINED_BYTES};
 use super::{mapping, RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry};
-use domain::registry_browser::{RegistryHiveListRequest, RegistryHivePage};
+use domain::registry_browser::{
+    RegistryHiveListRequest, RegistryHivePage, RegistryPageSizing, MAX_REGISTRY_PAGE_BYTES,
+};
 use domain::DataSourceId;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
 use std::sync::Arc;
@@ -9,6 +11,7 @@ pub fn list_hives(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
     request: RegistryHiveListRequest,
+    sizing: RegistryPageSizing,
 ) -> Result<RegistryHivePage, RegistryBrowserError> {
     let limit = mapping::page_limit(request.limit)?;
     ctx.validate_revision(&request.source)?;
@@ -66,8 +69,20 @@ pub fn list_hives(
     let total_count = snapshot.hives.len();
     let end = (start + limit).min(total_count);
     let hives = snapshot.hives[start..end].to_vec();
-    let next_cursor = if end < total_count {
-        let id = uuid::Uuid::new_v4().to_string();
+    let result = RegistryHivePage {
+        source_revision: revision,
+        input_fingerprint: fingerprint,
+        coverage: mapping::coverage(total_count as u64, hives.len(), 0, false),
+        hives,
+        diagnostics: Vec::new(),
+        next_cursor: (end < total_count).then(|| uuid::Uuid::new_v4().to_string()),
+    };
+    if (sizing.hives_response_bytes)(&result).ok_or(RegistryBrowserError::InvalidRequest)?
+        > MAX_REGISTRY_PAGE_BYTES
+    {
+        return Err(RegistryBrowserError::TooLarge);
+    }
+    if let Some(id) = &result.next_cursor {
         let mut state = registry.lock()?;
         if state.discovery_cursors.len() >= 4096
             || start == 0 && state.bytes().saturating_add(snapshot.bytes) > MAX_RETAINED_BYTES
@@ -81,18 +96,8 @@ pub fn list_hives(
                 start: end,
             },
         );
-        Some(id)
-    } else {
-        None
-    };
-    Ok(RegistryHivePage {
-        source_revision: revision,
-        input_fingerprint: fingerprint,
-        coverage: mapping::coverage(total_count as u64, hives.len(), 0, false),
-        hives,
-        diagnostics: Vec::new(),
-        next_cursor,
-    })
+    }
+    Ok(result)
 }
 
 fn hive_entries(

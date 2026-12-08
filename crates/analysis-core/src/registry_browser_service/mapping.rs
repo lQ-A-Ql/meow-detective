@@ -1,7 +1,7 @@
 use super::registry::MAX_HIVE_BYTES;
 use artifacts_windows::registry::browser::{BrowserError, BrowserKey, BrowserValue, HiveSnapshot};
-use domain::FileEntry;
 use domain::registry_browser::*;
+use domain::FileEntry;
 
 pub(super) fn descriptor(
     entry: &FileEntry,

@@ -200,6 +200,7 @@ fn dispatch(
                 },
                 cancel,
                 &progress,
+                transport::registry_browser::sizing(),
             )
             .map(super::operations::registry_page)
             .map(EvidenceTaskResult::RegistrySearch)

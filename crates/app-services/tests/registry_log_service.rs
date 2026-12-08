@@ -119,6 +119,7 @@ fn recovered_sessions_bind_exact_source_logs_and_keep_base_bytes_separate() {
                             limit: 10,
                             cursor: None,
                         },
+                        transport::registry_browser::sizing(),
                     )
                     .unwrap();
                     let range = read_value_range(
@@ -146,7 +147,8 @@ fn recovered_sessions_bind_exact_source_logs_and_keep_base_bytes_separate() {
                     key_id: base_session.root_key.key_id.clone(),
                     limit: 10,
                     cursor: None
-                }
+                },
+                transport::registry_browser::sizing(),
             )
             .is_err());
             let cancelled = search_hive_with_cancel(
@@ -158,6 +160,7 @@ fn recovered_sessions_bind_exact_source_logs_and_keep_base_bytes_separate() {
                 },
                 &std::sync::atomic::AtomicBool::new(true),
                 &|_, _| {},
+                transport::registry_browser::sizing(),
             );
             assert!(matches!(
                 cancelled,

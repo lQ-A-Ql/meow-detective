@@ -14,7 +14,14 @@ pub fn search_registry_hive(
         state.inner().clone(),
         request,
         transport::registry_browser::search,
-        registry_browser_service::search_hive,
+        |registry, context, request| {
+            registry_browser_service::search_hive(
+                registry,
+                context,
+                request,
+                transport::registry_browser::sizing(),
+            )
+        },
         transport::registry_browser::search_response,
     )
 }

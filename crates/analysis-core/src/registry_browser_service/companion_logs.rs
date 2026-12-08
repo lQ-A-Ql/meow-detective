@@ -1,8 +1,8 @@
 use super::{io::read_snapshot, RegistryBrowserError};
+use domain::registry_browser::*;
 use domain::FileEntry;
 use evidence_access::file_service::SourceReadContext;
 use sha2::{Digest, Sha256};
-use domain::registry_browser::*;
 
 pub(super) const MAX_LOG_BYTES: usize = 64 * 1024 * 1024;
 pub(super) struct LogSource {

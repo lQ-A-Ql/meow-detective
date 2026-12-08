@@ -15,87 +15,174 @@ pub fn resolve_key(
         Ok(mapping::key(&key, id))
     })
 }
+
 pub fn list_subkeys(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
     request: RegistrySubkeysRequest,
+    sizing: RegistryPageSizing,
 ) -> Result<RegistrySubkeyPage, RegistryBrowserError> {
     let limit = mapping::page_limit(request.limit)?;
     with_session(registry, ctx, &request.session_id, |s| {
         let key = s.key(&request.key_id)?;
         let scope = format!("keys:{}", request.key_id);
-        let page = s
-            .hive
-            .subkeys(&key, s.start(request.cursor.as_deref(), &scope)?, limit)?;
-        let mut diagnostics = mapping::list_diagnostics(page.diagnostic);
-        let mut keys = Vec::new();
-        for (offset, item) in page.items {
-            match item {
+        let start = s.start(request.cursor.as_deref(), &scope)?;
+        let page = s.hive.subkeys(&key, start, limit)?;
+        let item_count = page.items.len();
+        let mut result = RegistrySubkeyPage {
+            coverage: mapping::coverage(page.declared.into(), 0, 0, false),
+            keys: Vec::new(),
+            diagnostics: mapping::list_diagnostics(page.diagnostic),
+            next_cursor: None,
+        };
+        let mut bytes = result.diagnostics.iter().map(sizing.diagnostic_bytes).sum();
+        let mut next = page.next;
+        for (index, (offset, item)) in page.items.into_iter().enumerate() {
+            let diagnostics = result.diagnostics.len();
+            let key = match item {
                 Ok(key) => {
                     let id = s.issue_key(key.clone())?;
-                    keys.push(mapping::key(&key, id));
+                    mapping::key(&key, id)
                 }
                 Err(_) => {
                     let id = format!("corrupt-{offset}");
-                    diagnostics.push(mapping::diagnostic("corruptKey", Some(id.clone())));
-                    keys.push(mapping::corrupt_key(offset, id));
+                    result
+                        .diagnostics
+                        .push(mapping::diagnostic("corruptKey", Some(id.clone())));
+                    mapping::corrupt_key(offset, id)
                 }
+            };
+            let candidate = bytes
+                + (sizing.key_bytes)(&key)
+                + result.diagnostics[diagnostics..]
+                    .iter()
+                    .map(sizing.diagnostic_bytes)
+                    .sum::<usize>();
+            result.coverage = mapping::coverage(
+                page.declared.into(),
+                index + 1,
+                if index + 1 == item_count {
+                    page.skipped
+                } else {
+                    0
+                },
+                !result.diagnostics.is_empty(),
+            );
+            result.next_cursor = (index + 1 < item_count || page.next.is_some())
+                .then(|| uuid::Uuid::nil().to_string());
+            if (sizing.keys_response_bytes)(&result, candidate) > MAX_REGISTRY_PAGE_BYTES {
+                result.diagnostics.truncate(diagnostics);
+                if result.keys.is_empty() {
+                    return Err(RegistryBrowserError::TooLarge);
+                }
+                next = Some(start + index);
+                break;
             }
+            bytes = candidate;
+            result.keys.push(key);
         }
-        Ok(RegistrySubkeyPage {
-            coverage: mapping::coverage(
-                page.declared as u64,
-                keys.len(),
-                page.skipped,
-                !diagnostics.is_empty(),
-            ),
-            keys,
-            diagnostics,
-            next_cursor: s.cursor(page.next, scope)?,
-        })
+        result.coverage = mapping::coverage(
+            page.declared.into(),
+            result.keys.len(),
+            if result.keys.len() == item_count {
+                page.skipped
+            } else {
+                0
+            },
+            !result.diagnostics.is_empty(),
+        );
+        result.next_cursor = s.cursor(next, scope)?;
+        if (sizing.keys_response_bytes)(&result, bytes) > MAX_REGISTRY_PAGE_BYTES {
+            return Err(RegistryBrowserError::TooLarge);
+        }
+        Ok(result)
     })
 }
 pub fn list_values(
     registry: &RegistryBrowserRegistry,
     ctx: &RegistryBrowserContext<'_>,
     request: RegistryValuesRequest,
+    sizing: RegistryPageSizing,
 ) -> Result<RegistryValuePage, RegistryBrowserError> {
     let limit = mapping::page_limit(request.limit)?;
     with_session(registry, ctx, &request.session_id, |s| {
         let key = s.key(&request.key_id)?;
         let scope = format!("values:{}", request.key_id);
-        let page = s
-            .hive
-            .values(&key, s.start(request.cursor.as_deref(), &scope)?, limit)?;
-        let mut diagnostics = mapping::list_diagnostics(page.diagnostic);
-        let mut values = Vec::new();
-        for (offset, item) in page.items {
-            match item {
+        let start = s.start(request.cursor.as_deref(), &scope)?;
+        let page = s.hive.values(&key, start, limit)?;
+        let item_count = page.items.len();
+        let mut result = RegistryValuePage {
+            coverage: mapping::coverage(page.declared.into(), 0, 0, false),
+            values: Vec::new(),
+            diagnostics: mapping::list_diagnostics(page.diagnostic),
+            next_cursor: None,
+        };
+        let mut bytes = result.diagnostics.iter().map(sizing.diagnostic_bytes).sum();
+        let mut next = page.next;
+        for (index, (offset, item)) in page.items.into_iter().enumerate() {
+            let diagnostics = result.diagnostics.len();
+            let value = match item {
                 Ok(value) => {
                     let id = s.issue_value(key.offset, offset)?;
                     if value.data_error.is_some() {
-                        diagnostics.push(mapping::diagnostic("corruptValue", Some(id.clone())));
+                        result
+                            .diagnostics
+                            .push(mapping::diagnostic("corruptValue", Some(id.clone())));
                     }
-                    values.push(mapping::value(value, id));
+                    mapping::value(value, id)
                 }
                 Err(_) => {
                     let id = format!("corrupt-{offset}");
-                    diagnostics.push(mapping::diagnostic("corruptValue", Some(id.clone())));
-                    values.push(mapping::corrupt_value(offset, id));
+                    result
+                        .diagnostics
+                        .push(mapping::diagnostic("corruptValue", Some(id.clone())));
+                    mapping::corrupt_value(offset, id)
                 }
+            };
+            let candidate = bytes
+                + (sizing.value_bytes)(&value)
+                + result.diagnostics[diagnostics..]
+                    .iter()
+                    .map(sizing.diagnostic_bytes)
+                    .sum::<usize>();
+            result.coverage = mapping::coverage(
+                page.declared.into(),
+                index + 1,
+                if index + 1 == item_count {
+                    page.skipped
+                } else {
+                    0
+                },
+                !result.diagnostics.is_empty(),
+            );
+            result.next_cursor = (index + 1 < item_count || page.next.is_some())
+                .then(|| uuid::Uuid::nil().to_string());
+            if (sizing.values_response_bytes)(&result, candidate) > MAX_REGISTRY_PAGE_BYTES {
+                result.diagnostics.truncate(diagnostics);
+                if result.values.is_empty() {
+                    return Err(RegistryBrowserError::TooLarge);
+                }
+                next = Some(start + index);
+                break;
             }
+            bytes = candidate;
+            result.values.push(value);
         }
-        Ok(RegistryValuePage {
-            coverage: mapping::coverage(
-                page.declared as u64,
-                values.len(),
-                page.skipped,
-                !diagnostics.is_empty(),
-            ),
-            values,
-            diagnostics,
-            next_cursor: s.cursor(page.next, scope)?,
-        })
+        result.coverage = mapping::coverage(
+            page.declared.into(),
+            result.values.len(),
+            if result.values.len() == item_count {
+                page.skipped
+            } else {
+                0
+            },
+            !result.diagnostics.is_empty(),
+        );
+        result.next_cursor = s.cursor(next, scope)?;
+        if (sizing.values_response_bytes)(&result, bytes) > MAX_REGISTRY_PAGE_BYTES {
+            return Err(RegistryBrowserError::TooLarge);
+        }
+        Ok(result)
     })
 }
 pub fn read_value_range(
@@ -147,73 +234,4 @@ pub fn read_value_range(
             },
         })
     })
-}
-
-pub fn search_hive(
-    registry: &RegistryBrowserRegistry,
-    ctx: &RegistryBrowserContext<'_>,
-    request: RegistrySearchRequest,
-) -> Result<RegistrySearchPage, RegistryBrowserError> {
-    search_hive_with_cancel(
-        registry,
-        ctx,
-        request,
-        &std::sync::atomic::AtomicBool::new(false),
-        &|_, _| {},
-    )
-}
-pub fn search_hive_with_cancel(
-    registry: &RegistryBrowserRegistry,
-    ctx: &RegistryBrowserContext<'_>,
-    request: RegistrySearchRequest,
-    cancel: &std::sync::atomic::AtomicBool,
-    progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<RegistrySearchPage, RegistryBrowserError> {
-    let snapshot = with_session(registry, ctx, &request.session_id, |session| {
-        Ok(session.hive.clone())
-    })?;
-    // Immutable bytes let navigation and case retirement proceed during search.
-    let page = snapshot.search_with_cancel(&request.query, cancel, progress)?;
-    with_session(registry, ctx, &request.session_id, |_| Ok(()))?;
-    Ok(RegistrySearchPage {
-        hits: page
-            .hits
-            .into_iter()
-            .map(|hit| RegistrySearchHit {
-                kind: hit.kind.into(),
-                path: hit.path,
-                name: hit.name,
-                cell_offset: hit.cell_offset,
-                matched_field: hit.matched_field.into(),
-                preview: hit.preview,
-                key_cell_offset: hit.key_offset,
-                value_index: hit.value_index,
-                data_offset: hit.data_offset,
-                overlay_source: search_overlay(hit.overlay_source),
-                data_overlay_source: search_overlay(hit.data_overlay_source),
-            })
-            .collect(),
-        scanned_keys: page.scanned_keys,
-        scanned_values: page.scanned_values,
-        skipped_count: page.skipped,
-        truncated: page.truncated,
-        total_matches: page.total_matches,
-        complete: page.complete,
-    })
-}
-
-fn search_overlay(
-    source: artifacts_windows::registry::browser::BrowserOverlaySource,
-) -> RegistryOverlaySource {
-    match source {
-        artifacts_windows::registry::browser::BrowserOverlaySource::Base => {
-            RegistryOverlaySource::Base
-        }
-        artifacts_windows::registry::browser::BrowserOverlaySource::Recovered => {
-            RegistryOverlaySource::Recovered
-        }
-        artifacts_windows::registry::browser::BrowserOverlaySource::Merged => {
-            RegistryOverlaySource::Merged
-        }
-    }
 }

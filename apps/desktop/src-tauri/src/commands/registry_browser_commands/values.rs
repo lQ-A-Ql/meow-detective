@@ -14,7 +14,14 @@ pub fn list_registry_values(
         state.inner().clone(),
         request,
         transport::registry_browser::values,
-        registry_browser_service::list_values,
+        |registry, context, request| {
+            registry_browser_service::list_values(
+                registry,
+                context,
+                request,
+                transport::registry_browser::sizing(),
+            )
+        },
         transport::registry_browser::values_response,
     )
 }

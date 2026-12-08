@@ -1,6 +1,20 @@
 use crate::{evidence_lineage::EvidenceRef, structure::SourceRevisionRef};
 use serde::{Deserialize, Serialize};
 
+pub const MAX_REGISTRY_PAGE_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub struct RegistryPageSizing {
+    pub hives_response_bytes: fn(&RegistryHivePage) -> Option<usize>,
+    pub key_bytes: fn(&RegistryKeyMetadata) -> usize,
+    pub keys_response_bytes: fn(&RegistrySubkeyPage, usize) -> usize,
+    pub value_bytes: fn(&RegistryValueMetadata) -> usize,
+    pub values_response_bytes: fn(&RegistryValuePage, usize) -> usize,
+    pub hit_bytes: fn(&RegistrySearchHit) -> usize,
+    pub search_response_bytes: fn(&RegistrySearchPage, usize) -> usize,
+    pub diagnostic_bytes: fn(&RegistryBrowserDiagnostic) -> usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum RegistryHiveView {

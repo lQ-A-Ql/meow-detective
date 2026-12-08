@@ -47,7 +47,8 @@ impl DiscoverySnapshot {
             + case_id.capacity()
             + source_id.capacity()
             + fingerprint.capacity()
-            + hives.capacity() * std::mem::size_of::<domain::registry_browser::RegistryHiveDescriptor>()
+            + hives.capacity()
+                * std::mem::size_of::<domain::registry_browser::RegistryHiveDescriptor>()
             + hives
                 .iter()
                 .map(|hive| {

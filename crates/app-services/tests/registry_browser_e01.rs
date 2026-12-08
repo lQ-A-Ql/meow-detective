@@ -115,7 +115,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
         .unwrap();
         let ctx=case.context(conn);let mut all=Vec::new();let mut cursor=None;
         loop {
-            let page=list_hives(&registry,&ctx,RegistryHiveListRequest {source:case.source_revision(conn,"sample-source"),limit:2,cursor}).unwrap();all.extend(page.hives);cursor=page.next_cursor;if cursor.is_none(){break;}
+            let page=list_hives(&registry,&ctx,RegistryHiveListRequest {source:case.source_revision(conn,"sample-source"),limit:2,cursor},transport::registry_browser::sizing()).unwrap();all.extend(page.hives);cursor=page.next_cursor;if cursor.is_none(){break;}
         }
         assert_eq!(all.len(),present.len());
         let mut report=Vec::new();
@@ -126,7 +126,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
             let cold_ms=started.elapsed().as_millis();
             let baseline=HiveSnapshot::open(Arc::new(bytes.clone())).unwrap();
             assert_eq!(session.root_key.name,baseline.root_key().unwrap().name);
-            let children=list_subkeys(&registry,&ctx,RegistrySubkeysRequest {session_id:session.session_id.clone(),key_id:session.root_key.key_id.clone(),limit:200,cursor:None}).unwrap();
+            let children=list_subkeys(&registry,&ctx,RegistrySubkeysRequest {session_id:session.session_id.clone(),key_id:session.root_key.key_id.clone(),limit:200,cursor:None},transport::registry_browser::sizing()).unwrap();
             assert_eq!(children.coverage.declared_count,baseline.root_key().unwrap().subkey_count as u64);
             let target=if path.ends_with("/SOFTWARE") {"Microsoft\\Windows NT\\CurrentVersion"}
                 else if path.ends_with("/SYSTEM") {"ControlSet001\\Control\\Session Manager\\AppCompatCache"} else{""};
@@ -135,7 +135,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
             let mut oracle=Vec::new();
             for pass in 0..3 {
                 let key=resolve_key(&registry,&ctx,RegistryKeyResolveRequest {session_id:session.session_id.clone(),key_path:target.into()}).unwrap();
-                let values=list_values(&registry,&ctx,RegistryValuesRequest {session_id:session.session_id.clone(),key_id:key.key_id.clone(),limit:200,cursor:None}).unwrap();
+                let values=list_values(&registry,&ctx,RegistryValuesRequest {session_id:session.session_id.clone(),key_id:key.key_id.clone(),limit:200,cursor:None},transport::registry_browser::sizing()).unwrap();
                 if path.ends_with("/SOFTWARE") {assert!(values.values.iter().any(|v|v.name=="ProductName"));}
                 for value in values.values.iter().filter(|v|v.read_state!=RegistryItemReadState::Corrupt) {
                     let raw=read_value_range(&registry,&ctx,RegistryValueRangeRequest {session_id:session.session_id.clone(),key_id:key.key_id.clone(),value_id:value.value_id.clone(),offset:0,length:65536}).unwrap();

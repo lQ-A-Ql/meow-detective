@@ -331,6 +331,7 @@ fn verify_pages(case_root: &Path, report_path: &Path) {
             limit: 100,
             cursor: None,
         },
+        transport::registry_browser::sizing(),
     )
     .unwrap();
     let hive_elapsed_ms = started.elapsed().as_millis();

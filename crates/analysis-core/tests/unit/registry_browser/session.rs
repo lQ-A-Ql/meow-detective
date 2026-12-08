@@ -278,6 +278,13 @@ fn source_generation_changing_during_a_read_discards_result_and_releases_session
 #[test]
 fn stale_catalog_reference_is_rejected_before_hive_bytes_are_read() {
     let fixture = Fixture::new();
+    let repository = FileRepo::new(&fixture.source_conn);
+    let mut entry = repository
+        .find_by_id(&domain::FileEntryId("hive".into()))
+        .unwrap()
+        .unwrap();
+    entry.archive = true;
+    repository.insert_batch(&[entry]).unwrap();
     let store = persistence_source::detail::open_store_for_write(&fixture.source_conn)
         .unwrap()
         .unwrap();
@@ -289,6 +296,17 @@ fn stale_catalog_reference_is_rejected_before_hive_bytes_are_read() {
     )
     .unwrap();
     drop(store);
+    let current = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &fixture.conn,
+        &fixture.root,
+        fixture.file_ref.source().unwrap(),
+    )
+    .unwrap();
+    assert_ne!(
+        &current.generation_ref().unwrap(),
+        fixture.file_ref.generation().unwrap()
+    );
+    drop(current);
     let result = crate::registry_browser_service::open_hive(
         &fixture.registry,
         &fixture.context(),
@@ -297,7 +315,10 @@ fn stale_catalog_reference_is_rejected_before_hive_bytes_are_read() {
             view: RegistryHiveView::Base,
         },
     );
-    assert!(matches!(result, Err(RegistryBrowserError::ExpiredSession)));
+    assert!(
+        matches!(result, Err(RegistryBrowserError::ExpiredSession)),
+        "unexpected stale catalog response: {result:?}"
+    );
     assert_eq!(fixture.registry.stats().unwrap().hive_reads, 0);
 }
 
@@ -349,6 +370,7 @@ fn search_discards_results_if_the_session_is_retired_while_scanning() {
                 preview.invalidate_source(&case_id, "source").unwrap();
             }
         },
+        transport::registry_browser::sizing(),
     );
     assert!(invalidated.load(Ordering::Acquire));
     assert!(matches!(result, Err(RegistryBrowserError::ExpiredSession)));

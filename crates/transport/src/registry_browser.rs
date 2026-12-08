@@ -1,7 +1,9 @@
 pub mod mcp;
 mod requests;
 mod responses;
+mod sizing;
 mod types;
+pub use sizing::sizing;
 pub use types::{
     hive_page as hives_value, key as key_value, key_page as subkeys_value,
     session as session_value, value_page as values_value, value_range as range_value,

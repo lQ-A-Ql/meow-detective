@@ -70,6 +70,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                     limit: 1,
                     cursor: None,
                 },
+                transport::registry_browser::sizing(),
             )
             .unwrap();
             assert_eq!(page.coverage.declared_count, 2);
@@ -81,7 +82,8 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                     source: case.source_revision(conn, "source-b"),
                     limit: 1,
                     cursor: page.next_cursor.clone()
-                }
+                },
+                transport::registry_browser::sizing(),
             )
             .is_err());
             let next = list_hives(
@@ -92,6 +94,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                     limit: 1,
                     cursor: page.next_cursor,
                 },
+                transport::registry_browser::sizing(),
             )
             .unwrap();
             assert_eq!(next.hives.len(), 1);
@@ -125,6 +128,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                         limit: 10,
                         cursor: None,
                     },
+                    transport::registry_browser::sizing(),
                 )
                 .unwrap();
                 assert_eq!(values.values.len(), 1);
@@ -175,7 +179,13 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 limit: 10,
                 cursor: None,
             };
-            assert!(list_values(&registry, &ctx, invalid).is_err());
+            assert!(list_values(
+                &registry,
+                &ctx,
+                invalid,
+                transport::registry_browser::sizing()
+            )
+            .is_err());
             case.preview
                 .invalidate_source(&case.active.meta.id.0, "source-a")
                 .unwrap();
@@ -261,6 +271,7 @@ fn hive_pages_reuse_one_bounded_snapshot_without_repeating_catalog_scans() {
                     limit: 1,
                     cursor: None,
                 },
+                transport::registry_browser::sizing(),
             )
             .unwrap();
             assert!(instrumentation::snapshot().scan_calls > 0);
@@ -275,14 +286,32 @@ fn hive_pages_reuse_one_bounded_snapshot_without_repeating_catalog_scans() {
                 limit: 1,
                 cursor: first.next_cursor,
             };
-            let second = list_hives(&registry, &ctx, request.clone()).unwrap();
-            let repeated = list_hives(&registry, &ctx, request).unwrap();
+            let second = list_hives(
+                &registry,
+                &ctx,
+                request.clone(),
+                transport::registry_browser::sizing(),
+            )
+            .unwrap();
+            let repeated = list_hives(
+                &registry,
+                &ctx,
+                request,
+                transport::registry_browser::sizing(),
+            )
+            .unwrap();
             let third_request = RegistryHiveListRequest {
                 source: case.source_revision(conn, "paged-source"),
                 limit: 1,
                 cursor: second.next_cursor,
             };
-            let third = list_hives(&registry, &ctx, third_request.clone()).unwrap();
+            let third = list_hives(
+                &registry,
+                &ctx,
+                third_request.clone(),
+                transport::registry_browser::sizing(),
+            )
+            .unwrap();
             assert_eq!(second.hives[0].name, "SECOND");
             assert_eq!(second.hives, repeated.hives);
             assert_eq!(third.hives[0].name, "THIRD");
@@ -293,7 +322,13 @@ fn hive_pages_reuse_one_bounded_snapshot_without_repeating_catalog_scans() {
             case.preview
                 .invalidate_source(&case.active.meta.id.0, "paged-source")
                 .unwrap();
-            assert!(list_hives(&registry, &ctx, third_request).is_err());
+            assert!(list_hives(
+                &registry,
+                &ctx,
+                third_request,
+                transport::registry_browser::sizing()
+            )
+            .is_err());
             registry
                 .invalidate_source(&case.active.meta.id.0, "paged-source")
                 .unwrap();

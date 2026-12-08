@@ -105,6 +105,7 @@ fn execute_registry_tool(
                 context.registry_browser,
                 &registry_context,
                 request,
+                codec::sizing(),
             )
             .map_err(McpHostServiceError::Registry)?;
             Ok(transport::proto_json::to_value(
@@ -122,6 +123,7 @@ fn execute_registry_tool(
                 context.registry_browser,
                 &registry_context,
                 request,
+                codec::sizing(),
             )
             .map_err(McpHostServiceError::Registry)?;
             Ok(transport::proto_json::to_value(
@@ -146,22 +148,27 @@ fn execute_registry_tool(
                 &codec::range_value(result),
             )?)
         }
-        "forensics.close_registry_hive" => {
-            let request: registry_wire::CloseHiveRequest = transport::proto_json::from_value(
-                "meow.registry.browser.v1.CloseHiveRequest",
-                arguments.clone(),
-            )?;
-            let request = case_request(codec::close(request), &context.query.case_meta.id.0)?;
-            crate::registry_browser_service::close_hive(
-                context.registry_browser,
-                &context.query.case_meta.id.0,
-                request,
-            )
-            .map_err(McpHostServiceError::Registry)?;
-            Ok(serde_json::json!({"closed":true}))
-        }
+        "forensics.close_registry_hive" => close_registry_hive(context, arguments),
         _ => Err(McpHostServiceError::InvalidInput),
     }
+}
+
+fn close_registry_hive(
+    context: &McpHostFileQueryContext<'_>,
+    arguments: &Value,
+) -> Result<Value, McpHostServiceError> {
+    let request: registry_wire::CloseHiveRequest = transport::proto_json::from_value(
+        "meow.registry.browser.v1.CloseHiveRequest",
+        arguments.clone(),
+    )?;
+    let request = case_request(codec::close(request), &context.query.case_meta.id.0)?;
+    crate::registry_browser_service::close_hive(
+        context.registry_browser,
+        &context.query.case_meta.id.0,
+        request,
+    )
+    .map_err(McpHostServiceError::Registry)?;
+    Ok(serde_json::json!({"closed":true}))
 }
 
 fn browse_registry_key(
