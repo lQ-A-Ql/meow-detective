@@ -4,6 +4,7 @@ import { apiClient } from './client';
 import {
   GetInfrastructureGraphRequestSchema,
   GetInfrastructureGraphResponseSchema,
+  type InfrastructureGraph as InfrastructureGraphMessage,
 } from '@/gen/proto/meow/infrastructure/v1/graph_pb';
 import {
   GetStorageRangePlanRequestSchema,
@@ -23,6 +24,15 @@ function domain(value: string): InfrastructureGraphNode['domain'] {
   throw new Error('Infrastructure graph domain is invalid');
 }
 
+export function infrastructureGraph(graph: InfrastructureGraphMessage): InfrastructureGraph {
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) => ({ ...node, domain: domain(node.domain), evidence: node.evidence.map(evidence) })),
+    edges: graph.edges.map((edge) => ({ ...edge, evidence: edge.evidence.map(evidence) })),
+    networkFacts: graph.networkFacts.map((fact) => ({ ...fact, evidenceRef: requireFileReference(fact.evidenceRef) })),
+  };
+}
+
 export async function getInfrastructureGraph(caseId: string): Promise<InfrastructureGraph> {
   const response = await apiClient.requestProto(
     COMMANDS.infrastructure.GET_GRAPH,
@@ -30,13 +40,7 @@ export async function getInfrastructureGraph(caseId: string): Promise<Infrastruc
     { caseId },
     GetInfrastructureGraphResponseSchema,
   );
-  const graph = protobufValue(response.result);
-  return {
-    ...graph,
-    nodes: graph.nodes.map((node) => ({ ...node, domain: domain(node.domain), evidence: node.evidence.map(evidence) })),
-    edges: graph.edges.map((edge) => ({ ...edge, evidence: edge.evidence.map(evidence) })),
-    networkFacts: graph.networkFacts.map((fact) => ({ ...fact, evidenceRef: requireFileReference(fact.evidenceRef) })),
-  };
+  return infrastructureGraph(protobufValue(response.result));
 }
 
 export async function getStorageRangePlan(request: StorageRangePlanRequest): Promise<StorageRangePlan> {

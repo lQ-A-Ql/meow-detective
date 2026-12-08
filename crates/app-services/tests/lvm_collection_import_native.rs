@@ -161,23 +161,21 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     .unwrap();
     assert_eq!(media.media.len(), 2);
     assert_eq!(media.dependencies.len(), 3);
-    let preflight = source_reconstruction::mount_service::emulation_preflight(
+    let error = source_reconstruction::mount_service::emulation_preflight(
         &connection,
         &case.case_root,
         &case.meta.id,
         &logical.id,
     )
-    .unwrap();
-    let boot = preflight.media_plan.unwrap();
-    assert_eq!(boot.media.len(), 2);
-    assert!(boot
-        .blockers
-        .iter()
-        .any(|blocker| blocker == "no-linux-install"));
-    assert!(boot
-        .blockers
-        .iter()
-        .any(|blocker| blocker == "no-boot-media"));
+    .unwrap_err();
+    let source_reconstruction::mount_service::MountServiceError::Preflight(error) = error else {
+        panic!("nonbootable LVM media must fail preflight");
+    };
+    assert!(matches!(
+        error.as_ref(),
+        source_reconstruction::mount_service::MountServiceError::Unsupported(reason)
+            if reason == "no supported initramfs storage driver was found"
+    ));
     let summary = cluster_service::get_linux_evidence_set_summary(
         &connection,
         &case.case_root,
@@ -232,7 +230,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .filter(|node| node.kind == "filesystem")
         .all(|node| !matches!(node.name.as_str(), "LVM" | "BitLocker")));
     if let Some(path) = std::env::var_os("FORENSICS_CLUSTER_GRAPH_OUTPUT") {
-        std::fs::write(path, serde_json::to_vec_pretty(&graph).unwrap()).unwrap();
+        std::fs::write(path, transport::infrastructure_graph::response(Ok(graph))).unwrap();
     }
     {
         let prepared = Arc::new(
@@ -535,6 +533,17 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     )
     .unwrap();
     assert!(index_summary.complete);
+    app_services::evidence_tasks::finish(
+        &connection,
+        &case.meta.id,
+        &content.task.task_id,
+        Ok(domain::evidence_task::EvidenceTaskResult::ContentIndex(
+            index_summary,
+        )),
+    )
+    .unwrap();
+    drop(content);
+    drop(media);
     let search = search_service::search_files_for_case(
         &connection,
         &case.case_root,
