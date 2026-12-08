@@ -24,7 +24,7 @@ pub(crate) fn open_partition_filesystem(
     let mut open_reader = |path: &Path| {
         let reader = open_host_evidence_reader(&source_kind, path, case_id)
             .map_err(|error| io::Error::other(error.to_string()))?;
-        scope.wrap(reader)
+        scope.wrap_for_bounded_read(reader)
     };
     let (reader, offset) = open_candidate_block_reader_with_lvm_cache(
         source_path,
@@ -79,3 +79,7 @@ fn open_filesystem(
         "filesystem kind '{kind}' is not supported by the v1 read-only mount"
     )))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/mount_service/filesystem_factory.rs"]
+mod tests;

@@ -1,4 +1,7 @@
-use std::{path::PathBuf, sync::atomic::AtomicBool};
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
 
 use chrono::Utc;
 use domain::{
@@ -23,6 +26,12 @@ pub struct RegisteredCase {
 
 impl RegisteredCase {
     pub fn new(bytes: &[u8]) -> Self {
+        Self::from_image(bytes, DataSourceKind::Raw, |path| {
+            std::fs::write(path, bytes).unwrap();
+        })
+    }
+
+    pub fn from_image(bytes: &[u8], kind: DataSourceKind, write_image: impl FnOnce(&Path)) -> Self {
         let workspace =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/mount-resources");
         std::fs::create_dir_all(&workspace).unwrap();
@@ -42,12 +51,12 @@ impl RegisteredCase {
                 updated_at: Utc::now(),
             })
             .unwrap();
-        let path = root.path().join("evidence.raw");
-        std::fs::write(&path, bytes).unwrap();
+        let path = root.path().join(format!("evidence.{kind}"));
+        write_image(&path);
         let source = DataSource {
             id: DataSourceId(uuid::Uuid::new_v4().to_string()),
             name: "Registered image".into(),
-            kind: DataSourceKind::Raw,
+            kind,
             source_path: path,
             imported_at: Utc::now(),
             provenance: DataSourceProvenance::unknown(),

@@ -53,7 +53,7 @@ pub(super) fn prepare_mount_session(
             &case_id.0,
         )
         .map_err(|error| MountServiceError::Reader(error.to_string()))?;
-        let mut reader = scope.wrap(reader)?;
+        let mut reader = scope.wrap_for_bounded_read(reader)?;
         evidence_access::datasource_service::direct_ntfs_volume::probe(&mut reader)?
             .map(|geometry| {
                 geometry

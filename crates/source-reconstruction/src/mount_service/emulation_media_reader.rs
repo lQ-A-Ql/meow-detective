@@ -29,7 +29,7 @@ pub(super) fn open_for_scope(
             &source.kind,
         )?,
     };
-    Ok(scope.wrap(reader)?)
+    Ok(scope.wrap_for_bounded_read(reader)?)
 }
 
 pub(super) fn prepare_media_parent(
@@ -53,3 +53,7 @@ pub(super) fn prepare_media_parent(
         derived_ntfs: None,
     })
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/mount_service/emulation_media_reader.rs"]
+mod tests;
