@@ -2,6 +2,15 @@ import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { create, toJson, type MessageInitShape } from '@bufbuild/protobuf';
+import { JobSnapshotSchema, JobStatus } from '@/gen/proto/meow/jobs/v1/jobs_pb';
+import { ErrorCategory } from '@/gen/proto/meow/common/v1/error_pb';
+import { RunState } from '@/gen/proto/meow/structure/v1/run_pb';
+import { CallHostToolResponseSchema, HostMetricsSchema } from '@/gen/proto/meow/mcp/v1/management_pb';
+import { attributeInput } from '@/lib/api/attributes-codec';
+import { jobSnapshot } from '@/lib/api/jobs-codec';
+import { mcpToolResult } from '@/lib/api/mcp-codec';
+import { decodeProto, encodeProto, protobufValue } from '@/lib/api/protobuf';
 
 const mocks = vi.hoisted(() => ({
   useCurrentCase: vi.fn(),
@@ -17,10 +26,8 @@ vi.mock('@/lib/api/mcp-host', () => ({
 }));
 
 import { useMcpActivityModel } from '@/features/mcp/use-mcp-activity-model';
-import type { JobSnapshot } from '@/types/jobs';
-import type { McpHostMetrics } from '@/types/mcpHost';
 
-const metrics: McpHostMetrics = {
+const metrics = create(HostMetricsSchema, {
   running: true,
   activeRequests: 1,
   queuedRequests: 0,
@@ -32,22 +39,45 @@ const metrics: McpHostMetrics = {
   averageDurationMs: 200n,
   currentRssMb: 512n,
   peakRssMb: 640n,
-};
+});
 
-const jobs: JobSnapshot[] = [
-  {
-    id: 'job-1',
-    name: 'Import disk01',
-    scope: 'import',
-    progress: 42,
-    status: 'running',
-    detail: 'Extracting filesystem',
-    warningCount: 0,
-    skippedCount: 0,
-    failedCount: 0,
-    partial: false,
+const jobMessage = create(JobSnapshotSchema, {
+  id: 'job-1',
+  name: 'Import disk01',
+  scope: 'import',
+  progress: 42,
+  status: JobStatus.RUNNING,
+  detail: 'Extracting filesystem',
+  warningCount: 0,
+  skippedCount: 0,
+  failedCount: 0,
+  partial: false,
+  completedPartitions: 0,
+  totalPartitions: 3,
+  partitionProgress: 42,
+  structureRun: {
+    caseId: 'case-1',
+    runId: 'run-1',
+    attemptId: 'attempt-1',
+    state: RunState.RUNNING,
   },
-];
+});
+const jobs = [jobSnapshot(jobMessage)];
+
+function toolResult(result: MessageInitShape<typeof CallHostToolResponseSchema>) {
+  const response = decodeProto(CallHostToolResponseSchema, encodeProto(CallHostToolResponseSchema, result));
+  return mcpToolResult(protobufValue(response.result));
+}
+
+const metricsResult = toolResult({
+  result: { case: 'value', value: { outcome: { case: 'metrics', value: metrics } } },
+});
+const jobsResult = toolResult({
+  result: {
+    case: 'value',
+    value: { outcome: { case: 'value', value: attributeInput([toJson(JobSnapshotSchema, jobMessage)]) } },
+  },
+});
 
 const metricsTool = 'forensics.get_mcp_metrics';
 const jobsTool = 'forensics.list_jobs';
@@ -75,8 +105,8 @@ describe('useMcpActivityModel', () => {
     mocks.callMcpHostTool.mockReset();
     setCurrentCase({ data: { id: 'case-1' }, isSuccess: true });
     mocks.callMcpHostTool.mockImplementation(async (name: string) => {
-      if (name === metricsTool) return { success: true, data: metrics };
-      if (name === jobsTool) return { success: true, data: jobs };
+      if (name === metricsTool) return metricsResult;
+      if (name === jobsTool) return jobsResult;
       return { success: false, error: 'unknown tool' };
     });
   });
@@ -127,8 +157,20 @@ describe('useMcpActivityModel', () => {
 
   it('reports an error when a tool result is unsuccessful', async () => {
     mocks.callMcpHostTool.mockImplementation(async (name: string) => {
-      if (name === metricsTool) return { success: false, error: 'metrics disabled' };
-      return { success: true, data: jobs };
+      if (name === metricsTool) {
+        return toolResult({
+          result: {
+            case: 'value',
+            value: {
+              outcome: {
+                case: 'error',
+                value: { code: 'MCP_TOOL_DISABLED', message: 'metrics disabled', category: ErrorCategory.SECURITY },
+              },
+            },
+          },
+        });
+      }
+      return jobsResult;
     });
 
     const { result } = renderHook(() => useMcpActivityModel(true), { wrapper: createWrapper() });
@@ -141,10 +183,10 @@ describe('useMcpActivityModel', () => {
     expect(callsFor(metricsTool)).toBe(1);
   });
 
-  it('reports an error when a successful result carries no data', async () => {
+  it('reports a decoding error when the response carries no tool outcome', async () => {
     mocks.callMcpHostTool.mockImplementation(async (name: string) => {
-      if (name === metricsTool) return { success: true };
-      return { success: true, data: jobs };
+      if (name === metricsTool) return toolResult({ result: { case: 'value', value: {} } });
+      return jobsResult;
     });
 
     const { result } = renderHook(() => useMcpActivityModel(true), { wrapper: createWrapper() });

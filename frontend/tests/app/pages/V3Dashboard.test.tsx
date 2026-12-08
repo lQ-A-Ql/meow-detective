@@ -281,7 +281,7 @@ describe('V3Dashboard', () => {
   it('shows timeline overview section', () => {
     render(<V3Dashboard />);
 
-    expect(screen.getByText('3200')).toBeDefined();
+    expect(screen.getByText(3200n.toLocaleString())).toBeDefined();
   });
 
   it('shows artifact stats section', () => {
@@ -314,12 +314,11 @@ describe('V3Dashboard', () => {
     expect(screen.getAllByText(/其余 .* 项均为 0/).length).toBeGreaterThan(0);
   });
 
-  it('separates rule definition and case execution state', () => {
+  it('shows file counts for each data source', () => {
     render(<V3Dashboard />);
 
-    expect(screen.getByText('定义状态')).toBeDefined();
-    expect(screen.getByText('本案执行')).toBeDefined();
-    expect(screen.getByText('not_executed')).toBeDefined();
+    expect(screen.getByText('1234 文件')).toBeVisible();
+    expect(screen.getByText('567 文件')).toBeVisible();
   });
 
   it('shows an empty but successfully loaded batch status', () => {

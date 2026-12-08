@@ -61,24 +61,16 @@ export function useDeletedRecoveryModel(
   const caseId = currentCase.data?.id;
   const caseIdRef = useRef(caseId);
   caseIdRef.current = caseId;
-  const pngCarving = usePngCarvingModel(
-    currentCase.data?.id,
+  const sourceRevision = source?.capture?.source;
+  const carvingRevision =
     source &&
-      (source.kind === 'raw' || source.kind === 'e01') &&
-      (!source.importState || source.importState === 'ready')
-      ? source.id
-      : undefined,
-    enabled,
-  );
-  const zipCarving = useZipCarvingModel(
-    currentCase.data?.id,
-    source &&
-      (source.kind === 'raw' || source.kind === 'e01') &&
-      (!source.importState || source.importState === 'ready')
-      ? source.id
-      : undefined,
-    enabled,
-  );
+    sourceRevision?.caseId === caseId &&
+    (source.kind === 'raw' || source.kind === 'e01') &&
+    (!source.importState || source.importState === 'ready')
+      ? sourceRevision
+      : undefined;
+  const pngCarving = usePngCarvingModel(carvingRevision, enabled);
+  const zipCarving = useZipCarvingModel(carvingRevision, enabled);
   const queryClient = useQueryClient();
   const partitions = useMemo(
     () =>

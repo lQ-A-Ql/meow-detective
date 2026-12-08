@@ -62,7 +62,7 @@ export function DataSourceCoverageSection({
                   </div>
                   <div className="flex items-center gap-4 font-mono text-forensics-muted">
                     {ds.fileCount !== undefined ? (
-                      <span>{t('dashboard.sources.files', { count: ds.fileCount })}</span>
+                      <span>{t('dashboard.sources.files', { replace: { count: ds.fileCount.toString() } })}</span>
                     ) : null}
                     <span>{t('dashboard.sources.partitionCount', { count: ds.partitions?.length ?? 0 })}</span>
                     {ds.readerKind ? <span className="text-forensics-muted-light">{ds.readerKind}</span> : null}

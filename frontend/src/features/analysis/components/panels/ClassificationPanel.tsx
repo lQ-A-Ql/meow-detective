@@ -4,7 +4,6 @@ import { Tooltip } from '@/app/components/ui/tooltip';
 import { Button } from '@/app/components/ui/button';
 import { useTranslation } from 'react-i18next';
 import type { EvidenceClassificationSummary } from '@/types/models';
-import { displayCount } from '@/lib/api/attributes-codec';
 import {
   CATEGORY_COLORS,
   CATEGORY_ICONS,
@@ -79,14 +78,14 @@ export function EvidenceClassificationPanel({ summary }: { summary?: EvidenceCla
                   <Metric
                     label={t('infrastructure.states.candidate')}
                     value={t('analysisPanels.classification.metricCandidateCount', {
-                      count: displayCount(category.fileCount),
+                      replace: { count: category.fileCount.toString() },
                     })}
                   />
                   <Metric label={t('common.sort.size')} value={formatSize(category.totalSize)} />
                   <Metric
                     label="Artifact"
                     value={t('analysisPanels.classification.metricArtifactCount', {
-                      count: displayCount(category.artifactCount),
+                      replace: { count: category.artifactCount.toString() },
                     })}
                   />
                   <Metric label={t('graph.details.confidence')} value={`${Math.round(category.confidence * 100)}%`} />

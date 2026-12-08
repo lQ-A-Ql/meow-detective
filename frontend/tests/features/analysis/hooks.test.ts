@@ -384,6 +384,41 @@ describe('analysis hooks', () => {
     expect(mocks.getFileClassificationBoard).not.toHaveBeenCalled();
   });
 
+  it('keeps adjacent uint64 page offsets distinct in query keys and unchanged in requests', async () => {
+    mocks.useCurrentCase.mockReturnValue({ isSuccess: true, data: { id: 'case-1' } });
+    const client = createQueryClient();
+    const first = 9_007_199_254_740_993n;
+    const { result, rerender } = renderHook(
+      ({ offset }) => ({
+        registry: useRegistryExtractionSummary({ source: windowsSource, offset }),
+        browser: useBrowserHistorySummary({ source: windowsSource, offset }),
+        email: useEmailExtractionSummary({ source: windowsSource, offset }),
+      }),
+      { initialProps: { offset: first }, wrapper: createWrapper(client) },
+    );
+    await waitFor(() => expect(Object.values(result.current).every((query) => query.isSuccess)).toBe(true));
+    rerender({ offset: first + 1n });
+    await waitFor(() => expect(Object.values(result.current).every((query) => query.isSuccess)).toBe(true));
+
+    for (const name of ['registry-extraction', 'browser-history', 'email-extraction']) {
+      const keys = client
+        .getQueryCache()
+        .findAll({ queryKey: ['analysis', name] })
+        .map((query) => query.queryKey);
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toContain(first.toString());
+      expect(keys[1]).toContain((first + 1n).toString());
+    }
+    for (const api of [
+      mocks.getRegistryExtractionSummary,
+      mocks.getBrowserHistorySummary,
+      mocks.getEmailExtractionSummary,
+    ]) {
+      expect(api).toHaveBeenNthCalledWith(1, expect.objectContaining({ offset: first }));
+      expect(api).toHaveBeenNthCalledWith(2, expect.objectContaining({ offset: first + 1n }));
+    }
+  });
+
   it('loads EVTX records in bounded view-specific pages', async () => {
     mocks.useCurrentCase.mockReturnValue({
       isSuccess: true,

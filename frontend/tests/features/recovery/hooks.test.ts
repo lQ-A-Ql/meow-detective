@@ -2,11 +2,13 @@ import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { create } from '@bufbuild/protobuf';
+import { CaseSummarySchema } from '@/gen/proto/meow/cases/v1/lifecycle_pb';
+import { SourceCaptureRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
 import type { DataSourceSummary, DeletedFileRecovery, DeletedRecoveryPage } from '@/types/models';
 import { useDeletedRecoveryModel } from '@/features/recovery/hooks';
 
 const mocks = vi.hoisted(() => ({
-  useCurrentCase: vi.fn(),
   listDeletedRecoveries: vi.fn(),
   runDeletedRecovery: vi.fn(),
   readDeletedRecoveryRange: vi.fn(),
@@ -14,10 +16,6 @@ const mocks = vi.hoisted(() => ({
   saveDialog: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
-}));
-
-vi.mock('@/features/case/hooks', () => ({
-  useCurrentCase: mocks.useCurrentCase,
 }));
 
 vi.mock('@/lib/api/files', () => ({
@@ -48,6 +46,10 @@ const source: DataSourceSummary = {
   importedAt: '2026-07-21T00:00:00Z',
   platform: 'linux',
   importState: 'ready',
+  capture: create(SourceCaptureRefSchema, {
+    source: { caseId: 'case-1', sourceId: 'source-linux', revision: 9_007_199_254_740_993n },
+    acquisitionId: 'linux-capture',
+  }),
   warnings: [],
   linuxRootMounts: [],
   partitions: [
@@ -77,6 +79,10 @@ const windowsSource: DataSourceSummary = {
   id: 'source-windows',
   name: 'Windows evidence',
   platform: 'windows',
+  capture: create(SourceCaptureRefSchema, {
+    source: { caseId: 'case-1', sourceId: 'source-windows', revision: 9_007_199_254_740_994n },
+    acquisitionId: 'windows-capture',
+  }),
 };
 
 function recovery(overrides: Partial<DeletedFileRecovery> = {}): DeletedFileRecovery {
@@ -138,8 +144,9 @@ function recoveryPage(recoveries: DeletedFileRecovery[]): DeletedRecoveryPage {
 
 function createWrapper() {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } },
   });
+  queryClient.setQueryData(['case', 'current'], create(CaseSummarySchema, { id: 'case-1' }));
   return function Wrapper({ children }: { children: React.ReactNode }) {
     return createElement(QueryClientProvider, { client: queryClient }, children);
   };
@@ -148,10 +155,6 @@ function createWrapper() {
 describe('useDeletedRecoveryModel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.useCurrentCase.mockReturnValue({
-      isSuccess: true,
-      data: { id: 'case-1' },
-    });
     mocks.saveDialog.mockResolvedValue('D:/exports/deleted.bin');
   });
 
@@ -181,6 +184,8 @@ describe('useDeletedRecoveryModel', () => {
 
     await waitFor(() => expect(result.current.state).toBe('ready'));
     expect(mocks.listDeletedRecoveries).toHaveBeenCalledWith('case-1', source.id, 2, 0n, 100);
+    expect(result.current.pngCarving?.supported).toBe(true);
+    expect(result.current.zipCarving?.supported).toBe(true);
   });
 
   it('selects NTFS and excludes Linux filesystems for a Windows source', async () => {

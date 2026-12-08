@@ -67,7 +67,9 @@ export function ClassificationSubcategoryTable({
       <div className="mb-1 flex items-center gap-2 text-[11px]">
         <span className="rounded-none bg-forensics-info-bg px-1.5 py-0.5 text-forensics-text">{subcategory.name}</span>
         <span className="text-forensics-muted-lighter">
-          {t('analysisPanels.countWithSize', { count: subcategory.fileCount, size: formatSize(subcategory.totalSize) })}
+          {t('analysisPanels.countWithSize', {
+            replace: { count: subcategory.fileCount.toString(), size: formatSize(subcategory.totalSize) },
+          })}
           {subcategory.truncated
             ? ` · ${t('analysisPanels.subcategory.sampled', { count: subcategory.files.length })}`
             : ''}

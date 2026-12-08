@@ -71,7 +71,9 @@ export function FileClassificationBoard({
                     <TokenIcon icon={Icon} size={17} color={color} />
                     <h4 className="text-[13px] font-light text-forensics-text">{group.displayName}</h4>
                     <span className="text-[11px] text-forensics-muted-lighter">
-                      {t('analysisPanels.countWithSize', { count: group.fileCount, size: formatSize(group.totalSize) })}
+                      {t('analysisPanels.countWithSize', {
+                        replace: { count: group.fileCount.toString(), size: formatSize(group.totalSize) },
+                      })}
                     </span>
                   </>
                 }

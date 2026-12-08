@@ -17,6 +17,9 @@ import {
   AnalysisHeader,
 } from '@/features/analysis/components/panels';
 import { FileClassificationBoardSchema } from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
+import { ParseStatus } from '@/gen/proto/meow/analysis/v1/common_pb';
+import { EvidenceClassificationSummarySchema } from '@/gen/proto/meow/analysis/v1/system_pb';
+import { analysisProjection } from '@/lib/api/analysis-projection';
 import { fileReferenceMessage } from '../../../support/file-reference-message';
 
 describe('AnalysisPanels sub-components', () => {
@@ -122,6 +125,35 @@ describe('AnalysisPanels sub-components', () => {
       render(createElement(EvidenceClassificationPanel, { summary: undefined }));
       expect(screen.getByText('未发现证据语义分类数据。')).toBeDefined();
     });
+
+    it('preserves uint64 candidate and artifact counts', () => {
+      const fileCount = 18446744073709551615n;
+      const artifactCount = 9007199254740993n;
+      const summary = analysisProjection(
+        EvidenceClassificationSummarySchema,
+        create(EvidenceClassificationSummarySchema, {
+          status: ParseStatus.PARSED,
+          generatedAt: { text: '2026-12-07T00:00:00Z' },
+          totals: { categoryCount: 1n, candidateFileCount: fileCount, totalSize: fileCount, artifactCount },
+          categories: [
+            {
+              category: 'Documents',
+              displayName: '文档',
+              status: ParseStatus.PARSED,
+              fileCount,
+              totalSize: fileCount,
+              artifactCount,
+              confidence: 1,
+            },
+          ],
+        }),
+      );
+
+      render(createElement(EvidenceClassificationPanel, { summary }));
+
+      expect(screen.getByText('18446744073709551615 个')).toBeVisible();
+      expect(screen.getByText('9007199254740993 条')).toBeVisible();
+    });
   });
 
   describe('FileClassificationBoard', () => {
@@ -175,6 +207,47 @@ describe('AnalysisPanels sub-components', () => {
       expect(screen.getByText('文档')).toBeDefined();
       expect(screen.getByText('PDF 文档')).toBeDefined();
       expect(screen.getByText('doc.pdf')).toBeDefined();
+    });
+
+    it.each([9007199254740993n, 18446744073709551615n])('preserves the group and subcategory count %s', (fileCount) => {
+      const board = create(FileClassificationBoardSchema, {
+        status: 'parsed',
+        generatedAt: '2026-12-07T00:00:00Z',
+        totalFiles: fileCount,
+        totalSize: fileCount,
+        magicClassifiedCount: fileCount,
+        groups: [
+          {
+            category: 'documents',
+            displayName: '文档',
+            fileCount,
+            totalSize: fileCount,
+            subcategories: [
+              {
+                name: '文本文件',
+                fileCount,
+                totalSize: fileCount,
+                truncated: true,
+                files: [
+                  {
+                    fileId: 'text-1',
+                    evidenceRef: fileReferenceMessage('text-1'),
+                    name: 'a.txt',
+                    path: '[P1]/a.txt',
+                    size: 1n,
+                    classificationSource: 'magic',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      render(createElement(FileClassificationBoard, { board, onSelect: () => undefined }));
+
+      expect(screen.getAllByText(new RegExp(`^${fileCount.toString()} 个 · `))).toHaveLength(2);
+      expect(screen.getByText('a.txt')).toBeVisible();
     });
   });
 

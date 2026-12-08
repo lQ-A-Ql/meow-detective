@@ -5,14 +5,14 @@ import { exportCarvedArtifact, readCarvedArtifactRange, searchCarvedArtifacts } 
 import { saveDialog } from '@/lib/platform/dialog';
 import { errorMessage } from '@/lib/errors';
 import type { CarvedArtifact, CarvedExport } from '@/types/carving';
-import { useDataSources } from '@/features/case/hooks';
 import { create } from '@bufbuild/protobuf';
 import { CarvingRequestSchema } from '@/gen/proto/meow/carving/tasks/v1/tasks_pb';
+import type { SourceRevisionRef } from '@/gen/proto/meow/common/v1/identity_pb';
 
 const validDecimal = (value: string) => /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 18446744073709551615n;
-export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId?: string, enabled = true) {
-  const sources = useDataSources();
-  const sourceRevision = sources.data?.find((source) => source.id === sourceId)?.capture?.source;
+export function useCarvingModel(format: 'png' | 'zip', sourceRevision?: SourceRevisionRef, enabled = true) {
+  const caseId = sourceRevision?.caseId;
+  const sourceId = sourceRevision?.sourceId;
   const key = JSON.stringify([caseId, sourceId, sourceRevision?.revision.toString()]);
   const live = useRef(key);
   live.current = key;
@@ -50,7 +50,7 @@ export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId
     }
   }, [cache, caseId, task.task]);
   const results = useQuery({
-    queryKey: ['carving', caseId, sourceId, query, cursor],
+    queryKey: ['carving', caseId, sourceId, sourceRevision?.revision.toString(), query, cursor],
     queryFn: () => searchCarvedArtifacts(caseId!, sourceId!, query, cursor),
     enabled: enabled && requested && !!caseId && !!sourceId,
     retry: false,
@@ -134,11 +134,11 @@ export function useCarvingModel(format: 'png' | 'zip', caseId?: string, sourceId
     extract,
   };
 }
-export function usePngCarvingModel(caseId?: string, sourceId?: string, enabled = true) {
-  return useCarvingModel('png', caseId, sourceId, enabled);
+export function usePngCarvingModel(sourceRevision?: SourceRevisionRef, enabled = true) {
+  return useCarvingModel('png', sourceRevision, enabled);
 }
-export function useZipCarvingModel(caseId?: string, sourceId?: string, enabled = true) {
-  return useCarvingModel('zip', caseId, sourceId, enabled);
+export function useZipCarvingModel(sourceRevision?: SourceRevisionRef, enabled = true) {
+  return useCarvingModel('zip', sourceRevision, enabled);
 }
 export type PngCarvingModel = ReturnType<typeof usePngCarvingModel>;
 export type ZipCarvingModel = ReturnType<typeof useZipCarvingModel>;

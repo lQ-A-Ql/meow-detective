@@ -131,7 +131,7 @@ export function useRegistryExtractionSummary(request: OptionalAnalysisPageReques
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       request.source?.platform ?? null,
-      offset,
+      offset.toString(),
       limit,
     ],
     queryFn: () =>
@@ -177,7 +177,7 @@ export function useBrowserHistorySummary(request: OptionalAnalysisPageRequest = 
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       request.source?.platform ?? null,
-      offset,
+      offset.toString(),
       limit,
     ],
     queryFn: () =>
@@ -204,7 +204,7 @@ export function useEmailExtractionSummary(request: OptionalAnalysisPageRequest =
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       request.source?.platform ?? null,
-      offset,
+      offset.toString(),
       limit,
     ],
     queryFn: () =>

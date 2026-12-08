@@ -21,6 +21,7 @@ import {
   LinuxBypassMethod,
   LinuxBypassStatus,
   LinuxBypassBlocker,
+  LinuxBypassResultSchema,
 } from '@/gen/proto/meow/emulation/v1/emulation_pb';
 
 const mocks = vi.hoisted(() => ({
@@ -549,7 +550,7 @@ describe('useEmulationWorkspaceModel', () => {
     });
   }
 
-  const unavailableResult = {
+  const unavailableResult = create(LinuxBypassResultSchema, {
     sessionId: 'emulation-1',
     dataSourceId: 'source-1',
     partitionIndex: 2,
@@ -559,7 +560,7 @@ describe('useEmulationWorkspaceModel', () => {
     status: LinuxBypassStatus.UNAVAILABLE,
     method: LinuxBypassMethod.NONE,
     reason: LinuxBypassBlocker.SHARED_EXTENTS,
-  };
+  });
 
   async function selectLinuxBypass(hook: { result: { current: EmulationWorkspaceModel } }) {
     await waitFor(() => expect(hook.result.current.canStart).toBe(true));
@@ -589,8 +590,8 @@ describe('useEmulationWorkspaceModel', () => {
     });
     expect(mocks.release).not.toHaveBeenCalled();
     expect(mocks.launch).not.toHaveBeenCalled();
-    expect(hook.result.current.linuxBypassOutcome?.result.status).toBe('unavailable');
-    expect(hook.result.current.linuxBypassOutcome?.result.reason).toBe('sharedExtents');
+    expect(hook.result.current.linuxBypassOutcome?.result.status).toBe(LinuxBypassStatus.UNAVAILABLE);
+    expect(hook.result.current.linuxBypassOutcome?.result.reason).toBe(LinuxBypassBlocker.SHARED_EXTENTS);
   });
 
   it('launches without bypass through the kept prepared session', async () => {
