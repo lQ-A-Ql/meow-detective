@@ -51,9 +51,9 @@ pub fn finish(
     task_id: &str,
     result: Result<EvidenceTaskResult, CommandError>,
 ) -> Result<(), CommandError> {
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(CommandError::from_service_error)?;
+    let transaction =
+        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
+            .map_err(CommandError::from_service_error)?;
     let repository = EvidenceTaskRepo::new(&transaction);
     let job = JobRepo::new(&transaction);
     let id = domain::JobId(task_id.into());
@@ -98,7 +98,7 @@ pub fn finish(
                 if cancelled {
                     job.cancel(&id, "Evidence task cancelled").map(|_| ())
                 } else {
-                    job.fail(&id, "Evidence task failed")
+                    job.fail_interrupted(&id, "Evidence task failed")
                 }
                 .map_err(CommandError::from_service_error)?;
             }

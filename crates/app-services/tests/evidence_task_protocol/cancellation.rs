@@ -1,0 +1,271 @@
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, RecvTimeoutError},
+        Arc, Barrier,
+    },
+    thread,
+    time::Duration,
+};
+
+use app_services::evidence_tasks::{self, EvidenceTaskPlan};
+use domain::{
+    evidence_task::{EvidenceTaskRequest, EvidenceTaskResult, EvidenceTaskState},
+    CaseId, JobId,
+};
+use persistence_sqlite::repositories::{evidence_task_repo::EvidenceTaskRepo, job_repo::JobRepo};
+use rusqlite::{
+    hooks::{AuthAction, AuthContext, Authorization, TransactionOperation},
+    Connection, Transaction, TransactionBehavior,
+};
+use transport::CommandError;
+
+use super::{case, fixture, reference, request};
+
+const WAIT_LIMIT: Duration = Duration::from_secs(5);
+const WRITE_CONTENTION_WINDOW: Duration = Duration::from_millis(50);
+
+fn open_connection(case: &fixture::EvidenceCase) -> Connection {
+    persistence_sqlite::open_existing(&case.active.db_path()).unwrap()
+}
+
+fn running_task(case: &fixture::EvidenceCase) -> EvidenceTaskPlan {
+    let connection = open_connection(case);
+    let plan = evidence_tasks::plan(
+        &connection,
+        &case.active.case_root,
+        &case.active.meta.id,
+        request(&reference(&connection, case), false),
+        None,
+    )
+    .unwrap();
+    let job = JobId(plan.task.task_id.clone());
+    assert!(JobRepo::new(&connection).start(&job).unwrap());
+    evidence_tasks::progress(&connection, &case.active.meta.id, &job.0, 0, 14).unwrap();
+    plan
+}
+
+fn digest(
+    case: &fixture::EvidenceCase,
+    plan: &EvidenceTaskPlan,
+    cancel: &AtomicBool,
+) -> Result<EvidenceTaskResult, CommandError> {
+    let EvidenceTaskRequest::Digest(request) = &plan.request else {
+        unreachable!()
+    };
+    evidence_tasks::execute_digest(
+        &open_connection(case),
+        &case.active.case_root,
+        &case.active.meta.id,
+        request,
+        &plan.input,
+        cancel,
+        &|_, _| {},
+    )
+    .map(EvidenceTaskResult::Digest)
+}
+
+fn cancel_in_transaction(transaction: &Transaction<'_>, case_id: &CaseId, task_id: &str) -> bool {
+    EvidenceTaskRepo::new(transaction)
+        .request_cancel(&case_id.0, task_id)
+        .unwrap();
+    JobRepo::new(transaction)
+        .mark_cancelling(&JobId(task_id.into()), "Cancellation requested")
+        .unwrap()
+}
+
+fn cancel_and_commit(connection: &Connection, case_id: &CaseId, task_id: &str) -> bool {
+    let transaction = connection.unchecked_transaction().unwrap();
+    let changed = cancel_in_transaction(&transaction, case_id, task_id);
+    transaction.commit().unwrap();
+    changed
+}
+
+fn finish_behind_cancellation_writer(
+    case: &fixture::EvidenceCase,
+    task_id: &str,
+    result: Result<EvidenceTaskResult, CommandError>,
+) {
+    let cancelling = open_connection(case);
+    let mut finishing = open_connection(case);
+    let (entered, waiting) = mpsc::sync_channel(1);
+    let (completed, finished) = mpsc::sync_channel(1);
+    let mut signalled = false;
+    finishing
+        .authorizer(Some(move |context: AuthContext<'_>| {
+            if !signalled
+                && matches!(
+                    context.action,
+                    AuthAction::Transaction {
+                        operation: TransactionOperation::Begin
+                    }
+                )
+            {
+                signalled = true;
+                entered.send(()).unwrap();
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+    let transaction =
+        Transaction::new_unchecked(&cancelling, TransactionBehavior::Immediate).unwrap();
+    assert!(cancel_in_transaction(
+        &transaction,
+        &case.active.meta.id,
+        task_id
+    ));
+    let case_id = case.active.meta.id.clone();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            completed
+                .send(evidence_tasks::finish(
+                    &finishing, &case_id, task_id, result,
+                ))
+                .unwrap();
+        });
+        waiting.recv_timeout(WAIT_LIMIT).unwrap();
+        let premature = finished.recv_timeout(WRITE_CONTENTION_WINDOW);
+        transaction.commit().unwrap();
+        assert!(
+            matches!(premature, Err(RecvTimeoutError::Timeout)),
+            "task completion returned while another transaction owned the writer: {premature:?}"
+        );
+        finished.recv_timeout(WAIT_LIMIT).unwrap().unwrap();
+    });
+}
+
+fn assert_terminal_and_late_cancellation(
+    case: &fixture::EvidenceCase,
+    task_id: &str,
+    expected: EvidenceTaskState,
+) {
+    let connection = open_connection(case);
+    let task = evidence_tasks::get(&connection, &case.active.meta.id, task_id).unwrap();
+    let job = JobRepo::new(&connection)
+        .find_by_id(&JobId(task_id.into()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(task.state, expected);
+    assert_eq!(job.status, expected.as_str());
+    assert!(job.finished_at.is_some());
+    assert_eq!(
+        EvidenceTaskRepo::new(&connection)
+            .active_count(&case.active.meta.id.0)
+            .unwrap(),
+        0
+    );
+    let late = open_connection(case);
+    assert!(!cancel_and_commit(&late, &case.active.meta.id, task_id));
+    assert!(!cancel_and_commit(&late, &case.active.meta.id, task_id));
+    assert_eq!(
+        evidence_tasks::get(&connection, &case.active.meta.id, task_id).unwrap(),
+        task
+    );
+    let unchanged = JobRepo::new(&connection)
+        .find_by_id(&JobId(task_id.into()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            unchanged.status,
+            unchanged.progress,
+            unchanged.detail,
+            unchanged.finished_at
+        ),
+        (job.status, job.progress, job.detail, job.finished_at)
+    );
+}
+
+#[test]
+fn repeated_concurrent_cancellation_keeps_one_cancelled_task_and_job() {
+    let case = case();
+    let plan = running_task(&case);
+    let task_id = &plan.task.task_id;
+    let cancellation = AtomicBool::new(false);
+    let barrier = Arc::new(Barrier::new(3));
+    let writers = [open_connection(&case), open_connection(&case)];
+    let changes = thread::scope(|scope| {
+        let workers = writers.map(|connection| {
+            let barrier = Arc::clone(&barrier);
+            let case_id = &case.active.meta.id;
+            let cancellation = &cancellation;
+            scope.spawn(move || {
+                barrier.wait();
+                cancellation.store(true, Ordering::Release);
+                cancel_and_commit(&connection, case_id, task_id)
+            })
+        });
+        barrier.wait();
+        workers.map(|worker| worker.join().unwrap())
+    });
+    assert_eq!(changes.into_iter().filter(|changed| *changed).count(), 1);
+    let connection = open_connection(&case);
+    assert_eq!(
+        evidence_tasks::get(&connection, &case.active.meta.id, task_id)
+            .unwrap()
+            .state,
+        EvidenceTaskState::Cancelling
+    );
+    let result = digest(&case, &plan, &cancellation);
+    assert_eq!(result.as_ref().unwrap_err().category, "cancelled");
+    evidence_tasks::finish(&connection, &case.active.meta.id, task_id, result).unwrap();
+    assert_terminal_and_late_cancellation(&case, task_id, EvidenceTaskState::Cancelled);
+}
+
+#[test]
+fn committed_digest_finish_waits_for_cancellation_and_preserves_the_actual_result() {
+    let case = case();
+    let plan = running_task(&case);
+    let result = digest(&case, &plan, &AtomicBool::new(false)).unwrap();
+    let EvidenceTaskResult::Digest(actual) = &result else {
+        unreachable!()
+    };
+    assert_eq!(
+        actual.value,
+        infrastructure::hashing::sha256_bytes(b"evidence bytes")
+    );
+    finish_behind_cancellation_writer(&case, &plan.task.task_id, Ok(result.clone()));
+    assert_terminal_and_late_cancellation(&case, &plan.task.task_id, EvidenceTaskState::Completed);
+    let stored = evidence_tasks::get(
+        &open_connection(&case),
+        &case.active.meta.id,
+        &plan.task.task_id,
+    )
+    .unwrap();
+    assert_eq!(stored.result, Some(result));
+    assert_eq!((stored.bytes_processed, stored.total_bytes), (14, 14));
+}
+
+#[test]
+fn failed_digest_during_cancellation_finishes_both_records_and_rejects_late_cancel() {
+    let case = case();
+    let plan = running_task(&case);
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+        &open_connection(&case),
+    )
+    .bind(
+        &case.active.meta.id.0,
+        "source",
+        &domain::structure::SourceRevisionContent::observed(
+            domain::structure::AcquisitionId::new("replaced-during-task").unwrap(),
+            14,
+            None,
+        ),
+        true,
+    )
+    .unwrap();
+    let result = digest(&case, &plan, &AtomicBool::new(false));
+    let error = result.as_ref().unwrap_err();
+    assert_ne!(error.category, "cancelled");
+    let code = error.code.clone();
+    finish_behind_cancellation_writer(&case, &plan.task.task_id, result);
+    assert_terminal_and_late_cancellation(&case, &plan.task.task_id, EvidenceTaskState::Failed);
+    let stored = evidence_tasks::get(
+        &open_connection(&case),
+        &case.active.meta.id,
+        &plan.task.task_id,
+    )
+    .unwrap();
+    assert_eq!(stored.error_code.as_deref(), Some(code.as_str()));
+    assert!(stored.result.is_none());
+}

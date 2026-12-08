@@ -1,3 +1,5 @@
+#[path = "evidence_task_protocol/cancellation.rs"]
+mod cancellation;
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
