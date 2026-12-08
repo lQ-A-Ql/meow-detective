@@ -2,9 +2,9 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{DataSourceId, DataSourcePlatform};
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 
@@ -115,7 +115,7 @@ fn import_source(
         .into_iter()
         .map(|source| source.id)
         .collect::<Vec<_>>();
-    let config = app_services::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::import_precheck::prepare_import_source_config_from_path(
         &source_path.to_string_lossy(),
         platform,
     )

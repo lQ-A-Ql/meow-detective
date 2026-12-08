@@ -47,6 +47,14 @@ macro_rules! field {
                 .map_err(|error| CommandError::internal(error.to_string()))?,
         )
     };
+    (optional_reference, $value:expr) => {
+        $value
+            .map(|value| {
+                crate::evidence_reference::to_proto(&value)
+                    .map_err(|error| CommandError::internal(error.to_string()))
+            })
+            .transpose()?
+    };
 }
 
 macro_rules! message {

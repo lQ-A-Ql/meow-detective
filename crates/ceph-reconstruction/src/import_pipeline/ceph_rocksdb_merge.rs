@@ -1,4 +1,4 @@
-use transport::CommandError;
+use super::CephMetadataError;
 
 use super::ceph_rocksdb_sharding::RocksdbShardingDefinition;
 
@@ -8,7 +8,7 @@ pub(super) fn full_merge(
     user_key: &[u8],
     existing_value: Option<&[u8]>,
     operands: &[&[u8]],
-) -> Result<Vec<u8>, CommandError> {
+) -> Result<Vec<u8>, CephMetadataError> {
     let operator = resolve_operator(sharding, column_family_name, user_key)?;
     match operator {
         CephMergeOperator::Int64Array => merge_int64_array(existing_value, operands),
@@ -26,7 +26,7 @@ fn resolve_operator(
     sharding: &RocksdbShardingDefinition,
     column_family_name: &str,
     user_key: &[u8],
-) -> Result<CephMergeOperator, CommandError> {
+) -> Result<CephMergeOperator, CephMetadataError> {
     let logical_prefix = if column_family_name == "default" {
         default_key_prefix(user_key)
     } else {
@@ -37,7 +37,7 @@ fn resolve_operator(
     match logical_prefix {
         Some("T") => Ok(CephMergeOperator::Int64Array),
         Some("b") => Ok(CephMergeOperator::BitwiseXor),
-        _ => Err(CommandError::unsupported(format!(
+        _ => Err(CephMetadataError::unsupported_feature(format!(
             "RocksDB merge operand for column family {column_family_name} has no approved Ceph merge operator"
         ))),
     }
@@ -51,7 +51,7 @@ fn default_key_prefix(user_key: &[u8]) -> Option<&str> {
 fn merge_int64_array(
     existing_value: Option<&[u8]>,
     operands: &[&[u8]],
-) -> Result<Vec<u8>, CommandError> {
+) -> Result<Vec<u8>, CephMetadataError> {
     merge_associative(existing_value, operands, |left, right| {
         if left.len() != right.len() || right.len() % 8 != 0 {
             return Err(merge_error(
@@ -77,7 +77,7 @@ fn merge_int64_array(
 fn merge_bitwise_xor(
     existing_value: Option<&[u8]>,
     operands: &[&[u8]],
-) -> Result<Vec<u8>, CommandError> {
+) -> Result<Vec<u8>, CephMetadataError> {
     merge_associative(existing_value, operands, |left, right| {
         if left.len() != right.len() {
             return Err(merge_error(
@@ -95,8 +95,8 @@ fn merge_bitwise_xor(
 fn merge_associative(
     existing_value: Option<&[u8]>,
     operands: &[&[u8]],
-    mut merge: impl FnMut(&[u8], &[u8]) -> Result<Vec<u8>, CommandError>,
-) -> Result<Vec<u8>, CommandError> {
+    mut merge: impl FnMut(&[u8], &[u8]) -> Result<Vec<u8>, CephMetadataError>,
+) -> Result<Vec<u8>, CephMetadataError> {
     let mut current = existing_value.map(ToOwned::to_owned);
     for operand in operands {
         current = Some(match current {
@@ -107,8 +107,8 @@ fn merge_associative(
     current.ok_or_else(|| merge_error("Ceph merge operator received no value or operands"))
 }
 
-fn merge_error(message: impl Into<String>) -> CommandError {
-    CommandError::parser(format!("Ceph RocksDB merge failed: {}", message.into()))
+fn merge_error(message: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!("Ceph RocksDB merge failed: {}", message.into()))
 }
 
 #[cfg(test)]

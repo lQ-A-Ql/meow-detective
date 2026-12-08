@@ -1,0 +1,158 @@
+use super::*;
+use import_core::application_events::JobChange;
+
+#[test]
+fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job() {
+    let fixture = import_directory();
+    let events = Arc::new(ProgressEvents::default());
+    let mut runtime = runtime();
+    runtime.events = Some(events.clone());
+    let prepared = prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+    );
+    let (entered, observed) = mpsc::sync_channel(0);
+    let (release, waiting) = mpsc::sync_channel(0);
+    let root = fixture.case.case_root.clone();
+    let source = fixture.source.clone();
+    runtime
+        .tasks
+        .spawn_scoped_parallel(
+            "source-catalog-reader".into(),
+            TaskScope::data_source(&fixture.case.meta.id.0, &source.0, "source-catalog-reader"),
+            TaskPriority::Interactive,
+            Arc::new(AtomicBool::new(false)),
+            move || {
+                let connection =
+                    source_db::open_source_db(&root, &source).map_err(|error| error.to_string())?;
+                connection
+                    .query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| {
+                        row.get::<_, u64>(0)
+                    })
+                    .map_err(|error| error.to_string())?;
+                entered.send(()).unwrap();
+                waiting.recv().unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
+    observed.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        post_import_service::enqueue_case_pending(
+            &runtime,
+            &fixture.case.meta.id,
+            &fixture.case.case_root,
+        )
+        .unwrap(),
+        1
+    );
+    let queued = processing_run(
+        &fixture,
+        post_import_service::ExecutableCapability::Artifacts,
+    );
+    assert_eq!(queued.registration.owner, prepared.registration.owner);
+    assert_eq!(queued.state, RunState::Queued);
+    let job = domain::JobId(queued.registration.job_id.clone().unwrap());
+    assert!(runtime.tasks.is_running(&job.0));
+    assert!(post_import_service::cancel_capability(
+        &runtime,
+        &fixture.case.meta.id,
+        &fixture.case.case_root,
+        &fixture.source.0,
+        post_import_service::ExecutableCapability::Artifacts,
+    )
+    .unwrap());
+    let cancelled = processing_run(
+        &fixture,
+        post_import_service::ExecutableCapability::Artifacts,
+    );
+    assert_eq!(cancelled.registration.owner, queued.registration.owner);
+    assert_eq!(cancelled.state, RunState::Cancelled);
+    assert!(!runtime.tasks.is_running(&job.0));
+    let connection = fixture.case.connection().unwrap();
+    assert_eq!(
+        JobRepo::new(&connection)
+            .find_by_id(&job)
+            .unwrap()
+            .unwrap()
+            .status,
+        "cancelled"
+    );
+    assert!(StructureRunRepo::new(&connection)
+        .list_activities(
+            &queued.registration.owner.key,
+            &queued.registration.owner.attempt_id,
+            RunPageRequest::default(),
+        )
+        .unwrap()
+        .entries
+        .is_empty());
+    let recorded = events.0.lock().unwrap();
+    assert!(recorded.iter().any(|event| matches!(event,
+        ApplicationEvent::CapabilityStatusChanged { attempt_id, .. }
+            if attempt_id == &queued.registration.owner.attempt_id
+    )));
+    assert!(recorded.iter().any(|event| matches!(event,
+        ApplicationEvent::Job { job_id, change: JobChange::Cancelled(_), .. }
+            if job_id == &job.0
+    )));
+    assert!(!recorded.iter().any(|event| matches!(event,
+        ApplicationEvent::Job { job_id, change: JobChange::Started(_), .. }
+            if job_id == &job.0
+    )));
+    drop(recorded);
+    release.send(()).unwrap();
+    for (_, result) in runtime.tasks.wait_all(Duration::from_secs(20)) {
+        result.unwrap();
+    }
+}
+
+#[test]
+fn rejected_source_registration_publishes_failure_for_the_original_attempt() {
+    let fixture = import_directory();
+    let events = Arc::new(ProgressEvents::default());
+    let mut runtime = runtime();
+    runtime.events = Some(events.clone());
+    let prepared = prepare_processing(
+        &fixture,
+        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+    );
+    runtime
+        .tasks
+        .retire_case_and_drain(&fixture.case.meta.id.0, Duration::from_secs(1));
+    assert!(post_import_service::enqueue_case_pending(
+        &runtime,
+        &fixture.case.meta.id,
+        &fixture.case.case_root,
+    )
+    .is_err());
+    let interrupted = processing_run(
+        &fixture,
+        post_import_service::ExecutableCapability::Artifacts,
+    );
+    assert_eq!(interrupted.registration.owner, prepared.registration.owner);
+    assert_eq!(interrupted.state, RunState::Interrupted);
+    let job = domain::JobId(interrupted.registration.job_id.clone().unwrap());
+    let connection = fixture.case.connection().unwrap();
+    assert_eq!(
+        JobRepo::new(&connection)
+            .find_by_id(&job)
+            .unwrap()
+            .unwrap()
+            .status,
+        "failed"
+    );
+    assert_eq!(
+        runtime.tasks.task_count_for_case(&fixture.case.meta.id.0),
+        0
+    );
+    let recorded = events.0.lock().unwrap();
+    assert!(recorded.iter().any(|event| matches!(event,
+        ApplicationEvent::CapabilityStatusChanged { attempt_id, .. }
+            if attempt_id == &prepared.registration.owner.attempt_id
+    )));
+    assert!(recorded.iter().any(|event| matches!(event,
+        ApplicationEvent::Job { job_id, change: JobChange::Failed(_), .. }
+            if job_id == &job.0
+    )));
+}

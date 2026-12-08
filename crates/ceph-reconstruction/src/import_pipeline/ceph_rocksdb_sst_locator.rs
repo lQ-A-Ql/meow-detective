@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
+use super::CephMetadataError;
 use persistence_sqlite::repositories::ceph_rocksdb_repo::{
     CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbLiveSstRecord,
     CephRocksdbManifestRecord,
 };
-use transport::CommandError;
 
 use super::ceph_bluefs_replay::{BluefsReplayFile, BluefsReplaySnapshot};
 
@@ -19,7 +19,7 @@ pub(super) struct LocatedRocksdbSst<'a> {
 pub(super) fn locate_live_rocksdb_ssts<'a>(
     replay: &'a BluefsReplaySnapshot,
     rocksdb: &'a CephRocksdbAggregate,
-) -> Result<Vec<LocatedRocksdbSst<'a>>, CommandError> {
+) -> Result<Vec<LocatedRocksdbSst<'a>>, CephMetadataError> {
     let files_by_path = index_replay_files(replay)?;
     let column_families = index_column_families(rocksdb)?;
     let mut located = rocksdb
@@ -42,9 +42,9 @@ fn locate_live_sst<'a>(
     column_families: &HashMap<u32, &'a CephRocksdbColumnFamilyRecord>,
     rocksdb: &'a CephRocksdbAggregate,
     live: &'a CephRocksdbLiveSstRecord,
-) -> Result<LocatedRocksdbSst<'a>, CommandError> {
+) -> Result<LocatedRocksdbSst<'a>, CephMetadataError> {
     if live.path_id != 0 {
-        return Err(CommandError::unsupported(format!(
+        return Err(CephMetadataError::unsupported_feature(format!(
             "RocksDB live SST {} uses unsupported path ID {}",
             live.file_number, live.path_id
         )));
@@ -74,9 +74,9 @@ fn locate_live_sst<'a>(
     })
 }
 
-fn live_sst_path(file_number: u64) -> Result<String, CommandError> {
+fn live_sst_path(file_number: u64) -> Result<String, CephMetadataError> {
     if file_number == 0 {
-        return Err(CommandError::unsupported(format!(
+        return Err(CephMetadataError::unsupported_feature(format!(
             "RocksDB live SST file number {file_number} is not a valid RocksDB file number"
         )));
     }
@@ -85,7 +85,7 @@ fn live_sst_path(file_number: u64) -> Result<String, CommandError> {
 
 fn index_replay_files(
     replay: &BluefsReplaySnapshot,
-) -> Result<HashMap<&str, &BluefsReplayFile>, CommandError> {
+) -> Result<HashMap<&str, &BluefsReplayFile>, CephMetadataError> {
     let mut files = HashMap::with_capacity(replay.files.len());
     for file in &replay.files {
         if files.insert(file.path.as_str(), file).is_some() {
@@ -100,7 +100,7 @@ fn index_replay_files(
 
 fn index_column_families(
     rocksdb: &CephRocksdbAggregate,
-) -> Result<HashMap<u32, &CephRocksdbColumnFamilyRecord>, CommandError> {
+) -> Result<HashMap<u32, &CephRocksdbColumnFamilyRecord>, CephMetadataError> {
     let mut column_families = HashMap::with_capacity(rocksdb.column_families.len());
     for column_family in &rocksdb.column_families {
         if column_families
@@ -119,9 +119,9 @@ fn index_column_families(
 fn validate_file_identity(
     file: &BluefsReplayFile,
     live: &CephRocksdbLiveSstRecord,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     if file.fnode.encoding != 0 {
-        return Err(CommandError::unsupported(format!(
+        return Err(CephMetadataError::unsupported_feature(format!(
             "BlueFS live SST {} uses unsupported content encoding {}",
             file.path, file.fnode.encoding
         )));
@@ -141,8 +141,11 @@ fn validate_file_identity(
     Ok(())
 }
 
-fn locator_error(error: impl std::fmt::Display) -> CommandError {
-    CommandError::parser(format!("RocksDB live-SST location failed: {error}"))
+fn locator_error(reason: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
+        "RocksDB live-SST location failed: {}",
+        reason.into()
+    ))
 }
 
 #[cfg(test)]

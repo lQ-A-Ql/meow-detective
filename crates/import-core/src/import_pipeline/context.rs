@@ -2,6 +2,7 @@ use std::sync::atomic::Ordering;
 
 use persistence_sqlite::repositories::job_repo::JobRepo;
 
+use super::error::CatalogBuildError;
 use crate::import_pipeline::options::JobOutcomeCounts;
 use crate::import_pipeline::{emit, ImportJobOptions};
 use crate::import_precheck;
@@ -37,31 +38,22 @@ pub(crate) enum ImportContentKind {
 }
 
 impl<'a> ImportJobContext<'a> {
-    pub(crate) fn check_generation_current(&self) -> Result<(), transport::CommandError> {
+    pub(crate) fn check_generation_current(&self) -> Result<(), CatalogBuildError> {
         if self
             .generation_lease
             .as_ref()
             .is_some_and(|lease| !lease.is_current())
         {
-            return Err(transport::CommandError::from_service_error(
-                evidence_access::source_runtime::SourceInvalidated,
-            ));
+            return Err(CatalogBuildError::SourceChanged);
         }
         Ok(())
     }
 
-    pub fn check_active(&self) -> Result<(), transport::CommandError> {
-        evidence_core::reader::check_read_control(
+    pub fn check_active(&self) -> Result<(), CatalogBuildError> {
+        Ok(evidence_core::reader::check_read_control(
             self.options.cancel_token,
             self.options.deadline_unix_ms,
-        )
-        .map_err(|error| match error.kind() {
-            std::io::ErrorKind::TimedOut => transport::CommandError::timeout(error.to_string()),
-            std::io::ErrorKind::Interrupted => {
-                transport::CommandError::cancelled(error.to_string())
-            }
-            _ => transport::CommandError::from_typed_service_error(error),
-        })
+        )?)
     }
 
     pub fn cancel_requested(&self) -> bool {
@@ -72,29 +64,25 @@ impl<'a> ImportJobContext<'a> {
         self.options.event_sink
     }
 
-    pub fn source_connection(&self) -> Result<&rusqlite::Connection, transport::CommandError> {
-        self.source_conn.ok_or_else(|| {
-            transport::CommandError::internal("source DB connection is not initialized")
-        })
+    pub fn source_connection(&self) -> Result<&rusqlite::Connection, CatalogBuildError> {
+        self.source_conn
+            .ok_or(CatalogBuildError::SourceConnectionMissing)
     }
 
     pub fn report_job_progress(
         &self,
         progress: u32,
         detail: &str,
-    ) -> Result<(), transport::CommandError> {
+    ) -> Result<(), CatalogBuildError> {
         self.check_active()?;
         self.job_repo
-            .update_progress(self.job_id, progress, detail)
-            .map_err(transport::CommandError::from_service_error)?;
+            .update_progress(self.job_id, progress, detail)?;
         if let Some(profiler) = &self.profiler {
-            profiler
-                .record_progress(&serde_json::json!({
-                    "jobId": self.job_id.0,
-                    "percent": progress,
-                    "detail": detail,
-                }))
-                .map_err(transport::CommandError::from_typed_service_error)?;
+            profiler.record_progress(&serde_json::json!({
+                "jobId": self.job_id.0,
+                "percent": progress,
+                "detail": detail,
+            }))?;
         }
         emit::emit_job_progress(self.event_sink(), &self.job_id.0, progress, detail);
         Ok(())

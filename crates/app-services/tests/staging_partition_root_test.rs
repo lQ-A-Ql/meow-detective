@@ -1,6 +1,6 @@
 mod staging_support;
 
-use app_services::staging::{merge_all_staging_to_main_with_catalog, open_partition_staging};
+use import_core::staging::{merge_all_staging_to_main_with_catalog, open_partition_staging};
 use staging_support::{
     first_level_roots, insert_staging_row, seed_placeholder, single_done_manifest,
     NativeSourceFixture,

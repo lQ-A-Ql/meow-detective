@@ -66,7 +66,7 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
         evidence_set: Some(&plan),
         max_import_workers: None,
         max_analysis_workers: None,
-        analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+        analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
     })
     .expect("submit RAID collection import");
     assert!(jobs.start(&job_id).unwrap());
@@ -100,8 +100,8 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
     eprintln!(
         "[raid-import][complete] elapsed_ms={} rss_mb={} peak_rss_mb={}",
         started.elapsed().as_millis(),
-        app_services::import_analysis::current_rss_mb(),
-        app_services::import_analysis::peak_rss_mb()
+        import_core::import_analysis::current_rss_mb(),
+        import_core::import_analysis::peak_rss_mb()
     );
 }
 

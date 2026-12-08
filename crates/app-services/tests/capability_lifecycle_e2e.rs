@@ -13,13 +13,13 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::import_analysis::ImportAnalysisMode;
 use app_services::post_import_service::{self, PostImportRuntime};
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::capability::{
     CapabilityKind as CapabilityKindDto, CapabilityState as CapabilityStateDto,
 };
 use domain::DataSourcePlatform;
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use persistence_sqlite::DbError;
 use source_kernel::task_runtime::TaskManager;
@@ -58,7 +58,7 @@ fn detached_import_lifecycle_capability_matrix() {
 
     let outcome = active
         .with_conn(|case_conn| {
-            let config = app_services::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 DataSourcePlatform::Windows,
             )

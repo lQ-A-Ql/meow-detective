@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::CephMetadataError;
 use ceph_wire::{
     decode_bluefs_transaction, inspect_bluefs_transaction, BluefsFnode, BluefsOperation,
     BluefsSuper,
 };
-use transport::CommandError;
 
 use super::ceph_bluefs_file_reader::{allocated_bytes, BluefsExtentReader};
 
@@ -33,7 +33,7 @@ pub struct BluefsReplayFile {
 pub fn replay_bluefs_log(
     reader: &mut BluefsExtentReader<'_>,
     superblock: &BluefsSuper,
-) -> Result<BluefsReplaySnapshot, CommandError> {
+) -> Result<BluefsReplaySnapshot, CephMetadataError> {
     validate_replay_superblock(superblock)?;
     let mut state = ReplayState::new(superblock.log_fnode.clone());
     let mut logical_offset = 0u64;
@@ -66,7 +66,7 @@ pub fn replay_bluefs_log(
                 stop_reason = "invalidTail".to_string();
                 break;
             }
-            Err(error) => return Err(replay_error(error)),
+            Err(error) => return Err(CephMetadataError::from(error)),
         };
         if prefix.uuid != superblock.uuid {
             if transaction_count > 0 {
@@ -135,15 +135,15 @@ fn decode_replay_transaction(
     encoded: &[u8],
     encoded_length: usize,
     transaction_count: usize,
-) -> Result<Option<ceph_wire::BluefsTransaction>, CommandError> {
+) -> Result<Option<ceph_wire::BluefsTransaction>, CephMetadataError> {
     match decode_bluefs_transaction(&encoded[..encoded_length]) {
         Ok(transaction) => Ok(Some(transaction)),
         Err(_) if transaction_count > 0 => Ok(None),
-        Err(error) => Err(replay_error(error)),
+        Err(error) => Err(CephMetadataError::from(error)),
     }
 }
 
-fn validate_next_offset(current: u64, next: u64, block_size: u32) -> Result<(), CommandError> {
+fn validate_next_offset(current: u64, next: u64, block_size: u32) -> Result<(), CephMetadataError> {
     if next <= current
         || !next.is_multiple_of(u64::from(block_size))
         || next > BLUEFS_MAX_REPLAY_BYTES
@@ -153,7 +153,7 @@ fn validate_next_offset(current: u64, next: u64, block_size: u32) -> Result<(), 
     Ok(())
 }
 
-fn validate_replay_superblock(superblock: &BluefsSuper) -> Result<(), CommandError> {
+fn validate_replay_superblock(superblock: &BluefsSuper) -> Result<(), CephMetadataError> {
     if superblock.block_size == 0 || !superblock.block_size.is_power_of_two() {
         return Err(replay_error(
             "BlueFS replay requires a power-of-two block size",
@@ -192,7 +192,7 @@ impl ReplayState {
         }
     }
 
-    fn validate_sequence(&self, sequence: u64) -> Result<(), CommandError> {
+    fn validate_sequence(&self, sequence: u64) -> Result<(), CephMetadataError> {
         let expected = self
             .final_sequence
             .checked_add(1)
@@ -209,7 +209,7 @@ impl ReplayState {
         &mut self,
         operations: &[BluefsOperation],
         sequence: u64,
-    ) -> Result<TransactionOutcome, CommandError> {
+    ) -> Result<TransactionOutcome, CephMetadataError> {
         let mut completion_sequence = sequence;
         let mut jump_sequence_floor = self.final_sequence;
         let mut jump_offset = None;
@@ -302,7 +302,12 @@ impl ReplayState {
         })
     }
 
-    fn link(&mut self, directory: &str, file_name: &str, inode: u64) -> Result<(), CommandError> {
+    fn link(
+        &mut self,
+        directory: &str,
+        file_name: &str,
+        inode: u64,
+    ) -> Result<(), CephMetadataError> {
         if inode == 0 || !self.files.contains_key(&inode) {
             return Err(replay_error(
                 "BlueFS directory link references a missing inode",
@@ -318,7 +323,7 @@ impl ReplayState {
         Ok(())
     }
 
-    fn unlink(&mut self, directory: &str, file_name: &str) -> Result<(), CommandError> {
+    fn unlink(&mut self, directory: &str, file_name: &str) -> Result<(), CephMetadataError> {
         let entries = self
             .directories
             .get_mut(directory)
@@ -342,7 +347,7 @@ impl ReplayState {
         first_sequence: u64,
         logical_bytes: u64,
         stop_reason: String,
-    ) -> Result<BluefsReplaySnapshot, CommandError> {
+    ) -> Result<BluefsReplaySnapshot, CephMetadataError> {
         let linked_inodes = self.linked_inodes();
         for inode in self.files.keys().copied().filter(|inode| *inode > 1) {
             if !linked_inodes.contains(&inode) {
@@ -383,7 +388,7 @@ impl ReplayState {
 fn validate_jump_sequence(
     next_sequence: u64,
     jump_sequence_floor: &mut u64,
-) -> Result<u64, CommandError> {
+) -> Result<u64, CephMetadataError> {
     if next_sequence <= *jump_sequence_floor {
         return Err(replay_error("BlueFS jump sequence does not move forward"));
     }
@@ -391,15 +396,18 @@ fn validate_jump_sequence(
     Ok(next_sequence)
 }
 
-fn align_up(value: u64, alignment: u64) -> Result<u64, CommandError> {
+fn align_up(value: u64, alignment: u64) -> Result<u64, CephMetadataError> {
     value
         .checked_add(alignment - 1)
         .map(|adjusted| adjusted & !(alignment - 1))
         .ok_or_else(|| replay_error("BlueFS transaction alignment overflow"))
 }
 
-fn replay_error(error: impl std::fmt::Display) -> CommandError {
-    CommandError::parser(format!("BlueFS metadata log replay failed: {error}"))
+fn replay_error(reason: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
+        "BlueFS metadata log replay failed: {}",
+        reason.into()
+    ))
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::import_pipeline::CephMetadataError;
 use ceph_wire::{
     decode_bluestore_latest_value, BlueStoreCollectionId, BlueStoreDecodedRecord,
     BlueStoreKeySpace, BlueStoreSemanticLimits, BlueStoreSharedBlobRecord,
@@ -14,15 +15,12 @@ use persistence_sqlite::repositories::{
     },
     ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord,
 };
-use transport::CommandError;
 
 use super::{
     object::{finalize_objects, observe_object, PendingObject},
     routing::route_bluestore_key,
 };
-use crate::import_pipeline::ceph_bluestore_omap::{
-    BlueStoreOmapError, BlueStoreOmapFragment, BlueStoreOmapSnapshot,
-};
+use crate::import_pipeline::ceph_bluestore_omap::{BlueStoreOmapFragment, BlueStoreOmapSnapshot};
 use crate::import_pipeline::ceph_rocksdb_sharding::RocksdbShardingDefinition;
 
 use super::state::{increment, key_space_index, SharedBlobRows, SuperAccumulator};
@@ -48,13 +46,12 @@ impl BlueStoreSemanticFragment {
         physical_column_family: &str,
         user_key: &[u8],
         value: &[u8],
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         if let Some((family, logical_key)) =
             sharding.route_omap_key(physical_column_family, user_key)?
         {
             self.omap
-                .observe_routed_latest_value(family, logical_key, value)
-                .map_err(map_omap_error)?;
+                .observe_routed_latest_value(family, logical_key, value)?;
             return Ok(());
         }
         let Some(routed) = route_bluestore_key(sharding, physical_column_family, user_key)? else {
@@ -76,17 +73,19 @@ impl BlueStoreSemanticFragment {
             routed.logical_key,
             value,
             BlueStoreSemanticLimits::default(),
-        )
-        .map_err(map_decode_error)?;
+        )?;
         self.observe_decoded(decoded)
     }
 
-    pub(in crate::import_pipeline) fn merge(&mut self, fragment: Self) -> Result<(), CommandError> {
+    pub(in crate::import_pipeline) fn merge(
+        &mut self,
+        fragment: Self,
+    ) -> Result<(), CephMetadataError> {
         self.super_record.merge(fragment.super_record)?;
         merge_unique(&mut self.collections, fragment.collections, "collection")?;
         merge_unique(&mut self.objects, fragment.objects, "object")?;
         merge_unique(&mut self.shared_blobs, fragment.shared_blobs, "shared blob")?;
-        self.omap.merge(fragment.omap).map_err(map_omap_error)?;
+        self.omap.merge(fragment.omap)?;
         for (target, source) in self.latest_counts.iter_mut().zip(fragment.latest_counts) {
             *target = target
                 .checked_add(source)
@@ -97,7 +96,7 @@ impl BlueStoreSemanticFragment {
             .checked_add(fragment.retained_input_bytes)
             .filter(|value| *value <= MAX_SEMANTIC_RETAINED_INPUT_BYTES)
             .ok_or_else(|| {
-                CommandError::unsupported(
+                CephMetadataError::unsupported_feature(
                     "BlueStore semantic input exceeds the bounded resident-memory profile",
                 )
             })?;
@@ -106,10 +105,10 @@ impl BlueStoreSemanticFragment {
 
     pub(in crate::import_pipeline) fn finish_omap(
         &mut self,
-    ) -> Result<BlueStoreOmapSnapshot, CommandError> {
+    ) -> Result<BlueStoreOmapSnapshot, CephMetadataError> {
         std::mem::take(&mut self.omap)
             .finish()
-            .map_err(map_omap_error)
+            .map_err(CephMetadataError::from)
     }
 
     pub(in crate::import_pipeline) fn finish(
@@ -118,7 +117,7 @@ impl BlueStoreSemanticFragment {
         sharding_sha256: &str,
         device_size: u64,
         latest_state: &[CephRocksdbLatestStateRecord],
-    ) -> Result<CephBluestoreSemanticAggregate, CommandError> {
+    ) -> Result<CephBluestoreSemanticAggregate, CephMetadataError> {
         let objects = finalize_objects(inventory_id, self.objects, device_size)?;
         let mut collections = self.collections.into_values().collect::<Vec<_>>();
         for record in &mut collections {
@@ -187,7 +186,10 @@ impl BlueStoreSemanticFragment {
         Ok(aggregate)
     }
 
-    fn observe_decoded(&mut self, decoded: BlueStoreDecodedRecord) -> Result<(), CommandError> {
+    fn observe_decoded(
+        &mut self,
+        decoded: BlueStoreDecodedRecord,
+    ) -> Result<(), CephMetadataError> {
         match decoded {
             BlueStoreDecodedRecord::Super(record) => self.super_record.observe(record),
             BlueStoreDecodedRecord::Collection(record) => self.observe_collection(record),
@@ -201,7 +203,7 @@ impl BlueStoreSemanticFragment {
     fn observe_collection(
         &mut self,
         decoded: ceph_wire::BlueStoreCollectionRecord,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         let (kind, pool, seed, shard) = match decoded.collection {
             BlueStoreCollectionId::Meta => ("meta", None, None, None),
             BlueStoreCollectionId::Pg {
@@ -242,7 +244,7 @@ impl BlueStoreSemanticFragment {
     fn observe_shared_blob(
         &mut self,
         decoded: BlueStoreSharedBlobRecord,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         let id = format!("{:016x}", decoded.sbid);
         let mut total_ref_bytes = 0u64;
         let mut total_refs = 0u64;
@@ -266,7 +268,7 @@ impl BlueStoreSemanticFragment {
                     refs: u64::from(entry.refs),
                 })
             })
-            .collect::<Result<Vec<_>, CommandError>>()?;
+            .collect::<Result<Vec<_>, CephMetadataError>>()?;
         let rows = SharedBlobRows {
             record: CephBluestoreSharedBlobRecord {
                 inventory_id: String::new(),
@@ -286,14 +288,18 @@ impl BlueStoreSemanticFragment {
         Ok(())
     }
 
-    fn claim_input(&mut self, key_bytes: usize, value_bytes: usize) -> Result<(), CommandError> {
+    fn claim_input(
+        &mut self,
+        key_bytes: usize,
+        value_bytes: usize,
+    ) -> Result<(), CephMetadataError> {
         let live_values = self
             .latest_counts
             .into_iter()
             .try_fold(0u64, u64::checked_add)
             .ok_or_else(|| semantic_error("semantic latest-value count overflow"))?;
         if live_values >= MAX_SEMANTIC_LIVE_VALUES {
-            return Err(CommandError::unsupported(
+            return Err(CephMetadataError::unsupported_feature(
                 "BlueStore semantic latest-value count exceeds the supported profile",
             ));
         }
@@ -306,7 +312,7 @@ impl BlueStoreSemanticFragment {
             .checked_add(bytes)
             .filter(|value| *value <= MAX_SEMANTIC_RETAINED_INPUT_BYTES)
             .ok_or_else(|| {
-                CommandError::unsupported(
+                CephMetadataError::unsupported_feature(
                     "BlueStore semantic input exceeds the bounded resident-memory profile",
                 )
             })?;
@@ -318,7 +324,7 @@ fn merge_unique<K: Ord, V>(
     target: &mut BTreeMap<K, V>,
     source: BTreeMap<K, V>,
     kind: &str,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     for (key, value) in source {
         if target.insert(key, value).is_some() {
             return Err(semantic_error(format!(
@@ -329,31 +335,15 @@ fn merge_unique<K: Ord, V>(
     Ok(())
 }
 
-fn map_decode_error(error: ceph_wire::CephWireError) -> CommandError {
-    let message = format!("BlueStore semantic decode failed: {error}");
-    if matches!(
-        error,
-        ceph_wire::CephWireError::LengthLimit { .. }
-            | ceph_wire::CephWireError::UnsupportedBlueStoreDencVersion { .. }
-            | ceph_wire::CephWireError::UnknownBlueStoreBlobFlags { .. }
-            | ceph_wire::CephWireError::UnknownBlueStoreChecksumType { .. }
-    ) {
-        CommandError::unsupported(message)
-    } else {
-        CommandError::parser(message)
-    }
-}
-
 fn observe_omap_owner(
     omap: &mut BlueStoreOmapFragment,
     logical_key: &[u8],
     value: &[u8],
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let ceph_wire::BlueStoreObjectKey::Onode(object) = ceph_wire::decode_bluestore_object_key(
         logical_key,
         ceph_wire::BlueStoreSemanticLimits::default(),
-    )
-    .map_err(map_decode_error)?
+    )?
     else {
         return Ok(());
     };
@@ -362,8 +352,7 @@ fn observe_omap_owner(
         logical_key,
         value,
         ceph_wire::BlueStoreSemanticLimits::default(),
-    )
-    .map_err(map_decode_error)?;
+    )?;
     let ceph_wire::BlueStoreDecodedRecord::Object(record) = decoded else {
         return Err(semantic_error(
             "onode owner decoder returned a non-object record",
@@ -374,19 +363,12 @@ fn observe_omap_owner(
             "object key decoded as an extent shard while binding OMAP owner",
         ));
     };
-    omap.observe_onode(&object, &onode).map_err(map_omap_error)
+    omap.observe_onode(&object, &onode)
+        .map_err(CephMetadataError::from)
 }
 
-fn map_omap_error(error: BlueStoreOmapError) -> CommandError {
-    let message = format!("BlueStore OMAP recovery failed: {error}");
-    match error {
-        BlueStoreOmapError::LimitExceeded { .. } => CommandError::unsupported(message),
-        _ => CommandError::parser(message),
-    }
-}
-
-fn semantic_error(message: impl Into<String>) -> CommandError {
-    CommandError::parser(format!(
+fn semantic_error(message: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
         "BlueStore semantic recovery failed: {}",
         message.into()
     ))

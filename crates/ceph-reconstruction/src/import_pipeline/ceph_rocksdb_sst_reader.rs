@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::CephMetadataError;
 use ceph_wire::BluefsFnode;
-use transport::CommandError;
 
 use super::ceph_bluefs_file_reader::{BluefsExtentReader, PreparedBluefsFile};
 
@@ -16,7 +16,7 @@ impl<'reader, 'evidence, 'cancel> BluefsSstRangeReader<'reader, 'evidence, 'canc
         reader: &'reader mut BluefsExtentReader<'evidence>,
         fnode: &BluefsFnode,
         cancel_token: &'cancel AtomicBool,
-    ) -> Result<Self, CommandError> {
+    ) -> Result<Self, CephMetadataError> {
         let file = reader.prepare_file(fnode)?;
         Ok(Self {
             reader,
@@ -27,7 +27,7 @@ impl<'reader, 'evidence, 'cancel> BluefsSstRangeReader<'reader, 'evidence, 'canc
 }
 
 impl rocksdb_wire::RangeReader for BluefsSstRangeReader<'_, '_, '_> {
-    type Error = BluefsSstReadError;
+    type Error = CephMetadataError;
 
     fn is_cancelled(&self) -> bool {
         self.cancel_token.load(Ordering::Relaxed)
@@ -35,13 +35,12 @@ impl rocksdb_wire::RangeReader for BluefsSstRangeReader<'_, '_, '_> {
 
     fn read_range(&mut self, offset: u64, length: usize) -> Result<Vec<u8>, Self::Error> {
         let length = u64::try_from(length)
-            .map_err(|_| BluefsSstReadError("SST range length exceeds u64".to_string()))?;
+            .map_err(|_| CephMetadataError::invalid_metadata("SST range length exceeds u64"))?;
         self.reader
             .read_prepared_file_range(&self.file, offset, length)
-            .map_err(|error| BluefsSstReadError(error.to_string()))
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub(super) struct BluefsSstReadError(String);
+#[cfg(test)]
+#[path = "../../tests/unit/import_pipeline/ceph_rocksdb_sst_reader.rs"]
+mod tests;

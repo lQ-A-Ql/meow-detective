@@ -1,4 +1,4 @@
-use transport::CommandError;
+use super::CephMetadataError;
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_bluefs_replay::{BluefsReplayFile, BluefsReplaySnapshot};
@@ -20,7 +20,7 @@ pub(super) struct RocksdbControlFiles {
 pub(super) fn read_rocksdb_control_files(
     reader: &mut BluefsExtentReader<'_>,
     snapshot: &BluefsReplaySnapshot,
-) -> Result<RocksdbControlFiles, CommandError> {
+) -> Result<RocksdbControlFiles, CephMetadataError> {
     let current = required_file(snapshot, CURRENT_PATH)?;
     validate_small_control_file(current, MAX_CURRENT_BYTES)?;
     let current_bytes = reader.read_plain_file(&current.fnode)?;
@@ -49,7 +49,7 @@ pub(super) fn read_rocksdb_control_files(
 fn required_file<'a>(
     snapshot: &'a BluefsReplaySnapshot,
     path: &str,
-) -> Result<&'a BluefsReplayFile, CommandError> {
+) -> Result<&'a BluefsReplayFile, CephMetadataError> {
     optional_file(snapshot, path)
         .ok_or_else(|| control_error(format!("BlueFS replay is missing required file {path}")))
 }
@@ -64,7 +64,7 @@ fn optional_file<'a>(
 fn validate_small_control_file(
     file: &BluefsReplayFile,
     max_bytes: u64,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     if file.fnode.size == 0 || file.fnode.size > max_bytes {
         return Err(control_error(format!(
             "RocksDB control file {} has invalid size {}",
@@ -74,7 +74,7 @@ fn validate_small_control_file(
     Ok(())
 }
 
-fn parse_current(bytes: &[u8]) -> Result<(String, u64), CommandError> {
+fn parse_current(bytes: &[u8]) -> Result<(String, u64), CephMetadataError> {
     if bytes.last() != Some(&b'\n')
         || bytes[..bytes.len().saturating_sub(1)]
             .iter()
@@ -107,7 +107,7 @@ fn parse_current(bytes: &[u8]) -> Result<(String, u64), CommandError> {
     Ok((name.to_string(), number))
 }
 
-fn parse_identity(bytes: &[u8]) -> Result<String, CommandError> {
+fn parse_identity(bytes: &[u8]) -> Result<String, CephMetadataError> {
     let value = std::str::from_utf8(bytes)
         .map_err(|_| control_error("RocksDB IDENTITY is not valid UTF-8"))?;
     if value.contains(['\r', '\n', '\0']) {
@@ -125,8 +125,11 @@ fn parse_identity(bytes: &[u8]) -> Result<String, CommandError> {
     Ok(value.to_string())
 }
 
-fn control_error(error: impl std::fmt::Display) -> CommandError {
-    CommandError::parser(format!("RocksDB control-file validation failed: {error}"))
+fn control_error(reason: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
+        "RocksDB control-file validation failed: {}",
+        reason.into()
+    ))
 }
 
 #[cfg(test)]

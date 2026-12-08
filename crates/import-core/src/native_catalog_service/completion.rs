@@ -1,7 +1,7 @@
 use std::time::Instant;
 
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::import::benchmark::{ImportBenchmarkPhase, ImportBenchmarkState};
-use transport::CommandError;
 
 use crate::import_pipeline::{
     context::ImportJobContext, profile::Counters, source_publication, source_revision,
@@ -24,7 +24,7 @@ pub(super) fn publish(
     if let Some(profiler) = &ctx.profiler {
         let state = match &outcome {
             Ok(_) => ImportBenchmarkState::Completed,
-            Err(NativeCatalogError::Operation(error)) if error.category == "cancelled" => {
+            Err(error) if error.category() == ErrorCategory::Cancelled => {
                 ImportBenchmarkState::Cancelled
             }
             Err(_) => ImportBenchmarkState::Failed,
@@ -39,7 +39,6 @@ pub(super) fn publish(
         if outcome.is_ok() {
             profiler
                 .check_output()
-                .map_err(CommandError::from_typed_service_error)
                 .map_err(NativeCatalogError::from)
                 .map_err(published_error)?;
         }
@@ -94,8 +93,7 @@ fn complete(
             if let Some(validate) = validate_publication {
                 validate(connection)?;
             }
-            input::validate_registered_source(connection, ctx.case_id, source)
-                .map_err(CommandError::from_service_error)?;
+            input::validate_registered_source(connection, ctx.case_id, source)?;
             input.validate_observation()
         },
     )?;
@@ -111,13 +109,5 @@ fn complete(
 }
 
 pub(super) fn published_error(error: NativeCatalogError) -> NativeCatalogError {
-    if matches!(&error, NativeCatalogError::Operation(command) if command.code == "RESOURCE_BUSY")
-        || matches!(
-            source_kernel::resource_budget::ResourceError::find(&error),
-            Some(source_kernel::resource_budget::ResourceError::Busy)
-        )
-    {
-        return CommandError::io(error.to_string()).into();
-    }
-    error
+    NativeCatalogError::Published(Box::new(error))
 }

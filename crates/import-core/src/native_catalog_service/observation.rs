@@ -25,8 +25,7 @@ impl CatalogObservation {
             _ => None,
         };
         let sparse_size = if source.kind == DataSourceKind::AndroidSparse {
-            let reader = image_android::AndroidSparseReader::open(&source.source_path)
-                .map_err(|error| transport::CommandError::parser(error.to_string()))?;
+            let reader = image_android::AndroidSparseReader::open(&source.source_path)?;
             ctx.check_active()?;
             Some(reader.logical_size())
         } else {

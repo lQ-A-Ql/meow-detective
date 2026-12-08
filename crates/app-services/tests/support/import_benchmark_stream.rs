@@ -65,7 +65,7 @@ pub(super) fn profile(path: &Path, workers: usize) -> serde_json::Value {
                 "analysisMode": mode.as_str(), "platform": "windows",
                 "executionMode": mode.as_str(),
                 "workersRequested": workers,
-                "workersResolved": app_services::parallel_enum::resolve_worker_count(Some(workers)),
+                "workersResolved": import_core::parallel_enum::resolve_worker_count(Some(workers)),
                 "catalogRows": catalog.rows, "catalogSha256": catalog.sha256,
                 "graphRows": graph.rows, "graphSha256": graph.sha256,
                 "timelineRows": timeline.rows, "timelineSha256": timeline.sha256,

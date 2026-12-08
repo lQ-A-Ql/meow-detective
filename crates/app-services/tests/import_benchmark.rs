@@ -15,10 +15,7 @@ mod streaming;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
-use app_services::{
-    case_service, import_analysis::ImportAnalysisMode, import_precheck,
-    structure_run_capabilities::StructureRunCapabilityPort,
-};
+use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkReport};
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
@@ -26,6 +23,7 @@ use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId
 use evidence_access::file_service;
 use import_core::import_pipeline::ImportEventSink;
 use import_core::import_pipeline::ImportProfiler;
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use rusqlite::{types::Value, Connection};
@@ -917,7 +915,7 @@ fn parallel_raw_and_e01_keep_the_serial_catalog_graph_and_timeline() {
             .filter(|sample| sample.phase == Phase::MftReaderOpen)
             .map(|sample| sample.full_image_opens)
             .sum();
-        if app_services::parallel_enum::default_worker_count() > 1 {
+        if import_core::parallel_enum::default_worker_count() > 1 {
             assert!(opens > 1);
         }
     }

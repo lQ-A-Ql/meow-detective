@@ -5,7 +5,7 @@ use persistence_sqlite::repositories::{
     structure_run_repo::StructureRunRepo,
 };
 
-use super::{worker::Work, PostImportError, PostImportRuntime};
+use super::{lifecycle::Work, PostImportError, PostImportRuntime};
 
 pub(super) fn active(
     connection: &rusqlite::Connection,

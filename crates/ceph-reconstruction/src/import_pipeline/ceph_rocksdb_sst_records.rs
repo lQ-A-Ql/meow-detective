@@ -1,14 +1,14 @@
+use super::CephMetadataError;
 use persistence_sqlite::repositories::ceph_rocksdb_sst_repo::{
     CephRocksdbSstRecord, ROCKSDB_BLOCK_BASED_TABLE_MAGIC_HEX,
 };
-use transport::CommandError;
 
 use super::ceph_rocksdb_sst_locator::LocatedRocksdbSst;
 
 pub(super) fn build_sst_record(
     located: &LocatedRocksdbSst<'_>,
     inspection: rocksdb_wire::SstInspection,
-) -> Result<CephRocksdbSstRecord, CommandError> {
+) -> Result<CephRocksdbSstRecord, CephMetadataError> {
     validate_identity(located, &inspection)?;
     if !inspection.census.complete {
         return Err(record_error(format!(
@@ -16,8 +16,8 @@ pub(super) fn build_sst_record(
             located.live.file_number
         )));
     }
-    let key_space_summary_json =
-        serialize_key_space_summary(&inspection.census).map_err(record_error)?;
+    let key_space_summary_json = serialize_key_space_summary(&inspection.census)
+        .map_err(|error| record_error(error.to_string()))?;
     Ok(CephRocksdbSstRecord {
         inventory_id: located.live.inventory_id.clone(),
         file_number: located.live.file_number,
@@ -57,7 +57,7 @@ pub(super) fn build_sst_record(
 fn validate_identity(
     located: &LocatedRocksdbSst<'_>,
     inspection: &rocksdb_wire::SstInspection,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let properties = &inspection.properties;
     let sequence_matches = located
         .live
@@ -118,6 +118,9 @@ fn serialize_key_space_summary(
     }))
 }
 
-fn record_error(error: impl std::fmt::Display) -> CommandError {
-    CommandError::parser(format!("RocksDB live-SST inventory failed: {error}"))
+fn record_error(reason: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
+        "RocksDB live-SST inventory failed: {}",
+        reason.into()
+    ))
 }

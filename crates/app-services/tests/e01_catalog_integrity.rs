@@ -15,7 +15,6 @@
 use app_services::bitlocker_service::{
     BitLockerKeyStore, BitLockerKeyStoreError, BitLockerRuntimeContext,
 };
-use app_services::{parallel_enum, staging};
 use domain::{DataSourceId, DataSourcePlatform};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::datasource_service::{
@@ -24,6 +23,7 @@ use evidence_access::datasource_service::{
 use evidence_access::file_service;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use image_e01::E01Reader;
+use import_core::{parallel_enum, staging};
 use persistence_source::repositories::staging_repo::StagingRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;

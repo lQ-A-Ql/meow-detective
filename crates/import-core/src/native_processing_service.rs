@@ -10,6 +10,7 @@ pub(crate) mod graph;
 pub(crate) mod platform;
 mod progress;
 mod publication;
+mod publication_error;
 mod record_sets;
 mod result;
 pub(crate) mod search;
@@ -30,6 +31,7 @@ pub use error::NativeProcessingError;
 pub use execution::execute_native_processing;
 pub use progress::NativeProcessingProgress;
 pub use publication::publish_processing_capability;
+pub use publication_error::ProcessingPublicationError;
 pub use result::{
     NativeProcessingCounts, NativeProcessingManifest, NativeProcessingRecordSet,
     NativeProcessingResult,

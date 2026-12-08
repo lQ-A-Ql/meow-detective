@@ -1,25 +1,29 @@
+use crate::import_pipeline::CephMetadataError;
+use domain::error::{ErrorCategory, ServiceErrorCategory};
+
 #[test]
 fn classifies_unsupported_sst_features_separately_from_corruption() {
-    let unsupported = super::map_sst_error(
+    let unsupported = CephMetadataError::from(
         rocksdb_wire::RocksDbWireError::UnsupportedSstFormatVersion { version: 6 },
     );
-    assert_eq!(unsupported.category, "unsupported");
+    assert_eq!(unsupported.category(), ErrorCategory::Unsupported);
 
-    let corrupt = super::map_sst_error(rocksdb_wire::RocksDbWireError::SstChecksumMismatch {
+    let corrupt = CephMetadataError::from(rocksdb_wire::RocksDbWireError::SstChecksumMismatch {
         offset: 1,
         expected: 2,
         actual: 3,
     });
-    assert_eq!(corrupt.category, "parser");
+    assert_eq!(corrupt.category(), ErrorCategory::Parser);
 
-    let source_read = super::map_sst_error(rocksdb_wire::RocksDbWireError::SstSourceRead {
+    let source_read = CephMetadataError::from(rocksdb_wire::RocksDbWireError::SstSourceRead {
         offset: 1,
         length: 2,
+        source: Box::new(std::io::Error::from(std::io::ErrorKind::UnexpectedEof)),
     });
-    assert_eq!(source_read.category, "io");
+    assert_eq!(source_read.category(), ErrorCategory::Io);
 
-    let cancelled = super::map_sst_error(rocksdb_wire::RocksDbWireError::SstInspectionCancelled);
-    assert_eq!(cancelled.code, "CONFLICT");
+    let cancelled = CephMetadataError::from(rocksdb_wire::RocksDbWireError::SstInspectionCancelled);
+    assert_eq!(cancelled.category(), ErrorCategory::Cancelled);
 }
 
 #[test]
@@ -42,10 +46,10 @@ fn classifies_all_sst_resource_limits_as_bounded_unsupported_capabilities() {
     ];
 
     for error in errors {
-        let mapped = super::map_sst_error(error);
-        assert_eq!(mapped.category, "unsupported");
-        assert!(mapped
-            .message
-            .contains("exceeds bounded inspection capability"));
+        let expected = error.to_string();
+        let mapped = CephMetadataError::from(error);
+        assert_eq!(mapped.category(), ErrorCategory::Unsupported);
+        assert!(matches!(mapped, CephMetadataError::RocksDb(_)));
+        assert!(mapped.to_string().contains(&expected));
     }
 }

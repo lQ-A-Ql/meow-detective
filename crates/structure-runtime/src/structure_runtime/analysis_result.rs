@@ -14,8 +14,7 @@ impl LayerAnalysisResult {
                 transaction,
                 &result,
                 &self.receipt,
-            )
-            .map_err(RuntimeError::ProcessingPublication)?;
+            )?;
             if result.kind != import_core::native_processing_service::NativeProcessingKind::Search {
                 persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(transaction)
                     .request_case_projection(owner)?;

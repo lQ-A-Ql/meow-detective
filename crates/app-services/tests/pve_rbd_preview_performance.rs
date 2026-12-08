@@ -3,13 +3,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_services::import_analysis::{current_rss_mb, peak_rss_mb};
 use domain::{CaseId, DataSourceKind, FileEntryId};
 use evidence_access::file_service::{
     close_preview_session_for_case, extract_file_to_destination_for_case,
     open_preview_session_for_case, read_preview_session_bytes_for_case, FileServiceError,
     PreviewRuntimeRegistry, PreviewRuntimeStats,
 };
+use import_core::import_analysis::{current_rss_mb, peak_rss_mb};
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 use prost::Message;
 use serde::{Deserialize, Serialize};

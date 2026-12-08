@@ -1,5 +1,5 @@
+use app_services::case_service;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
-use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
 use domain::file_catalog::FileRowsRequest;
 use domain::DataSourcePlatform;
 use domain::{
@@ -8,6 +8,7 @@ use domain::{
 };
 use evidence_access::digest_service;
 use evidence_access::file_service;
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::{detail, repositories::file_repo::FileRepo};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, evidence_digest_repo::EvidenceDigestRepo, job_repo::JobRepo,

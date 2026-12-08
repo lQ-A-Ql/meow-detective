@@ -1,3 +1,4 @@
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use evidence_access::datasource_service::{
     ImageFilesystemProbe, ImageFilesystemSource, UnsupportedImageKind, UnsupportedImageVolume,
 };
@@ -38,10 +39,10 @@ fn multiple_bluestore_volumes_fail_closed_with_typed_error() {
     };
 
     let error = super::reject_multiple_bluestore_volumes(&probe).unwrap_err();
-    assert_eq!(error.code, "CEPH_BLUESTORE_LAYOUT_UNSUPPORTED");
-    assert_eq!(error.category, "unsupported");
+    assert_eq!(error.code(), Some("CEPH_BLUESTORE_LAYOUT_UNSUPPORTED"));
+    assert_eq!(error.category(), ErrorCategory::Unsupported);
     let details = error
-        .details
+        .safe_details()
         .expect("typed error should expose safe details");
     assert_eq!(details["volumeCount"], serde_json::Value::from(2_u64));
 }

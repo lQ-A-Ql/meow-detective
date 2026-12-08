@@ -1,10 +1,10 @@
 //! Persist task-confirmed capability decisions through control-plane repositories.
 
+use crate::native_processing_service::ProcessingPublicationError;
 use persistence_sqlite::repositories::source_capability_repo::{
     SourceCapabilityRepo, SourceCapabilityRow,
 };
 use rusqlite::Connection;
-use transport::CommandError;
 
 pub(crate) const READY: &str = "ready";
 
@@ -21,11 +21,9 @@ pub(crate) fn mark_capability(
     detail: Option<&str>,
     error_code: Option<&str>,
     receipt: Option<&domain::structure::SnapshotAnalysisReceipt>,
-) -> Result<(), CommandError> {
+) -> Result<(), ProcessingPublicationError> {
     let repo = SourceCapabilityRepo::new(conn);
-    let existing = repo
-        .get(&case_id.0, &source_id.0, capability)
-        .map_err(CommandError::from_service_error)?;
+    let existing = repo.get(&case_id.0, &source_id.0, capability)?;
     let revision = match existing.as_ref() {
         Some(row)
             if state == READY
@@ -54,7 +52,10 @@ pub(crate) fn mark_capability(
         result_source_revision: receipt
             .map(|receipt| {
                 i64::try_from(receipt.source_revision.revision).map_err(|_| {
-                    CommandError::internal("Capability source revision exceeds its storage range")
+                    ProcessingPublicationError::CountOutOfRange {
+                        field: "source_revision",
+                        value: receipt.source_revision.revision,
+                    }
                 })
             })
             .transpose()?,
@@ -65,5 +66,6 @@ pub(crate) fn mark_capability(
         result_generation_name: None,
         updated_at: chrono::Utc::now().to_rfc3339(),
     };
-    repo.upsert(&row).map_err(CommandError::from_service_error)
+    repo.upsert(&row)?;
+    Ok(())
 }

@@ -1,3 +1,4 @@
+use super::CephMetadataError;
 use ceph_wire::BlueStoreOmapKeyFamily;
 use persistence_sqlite::repositories::{
     ceph_bluestore_omap_repo::{
@@ -8,7 +9,6 @@ use persistence_sqlite::repositories::{
     },
     ceph_bluestore_semantic_repo::CephBluestoreSemanticAggregate,
 };
-use transport::CommandError;
 
 use super::ceph_bluestore_omap::{
     BlueStoreOmapOwnerKind, BlueStoreOmapPoolScope, BlueStoreOmapScope, BlueStoreOmapSnapshot,
@@ -18,7 +18,7 @@ pub fn build_omap_aggregate(
     data_source_id: &str,
     semantic: &CephBluestoreSemanticAggregate,
     snapshot: &BlueStoreOmapSnapshot,
-) -> Result<CephBluestoreOmapAggregate, CommandError> {
+) -> Result<CephBluestoreOmapAggregate, CephMetadataError> {
     let inventory_id = semantic.scan.inventory_id.as_str();
     let mut aggregate = CephBluestoreOmapAggregate {
         scan: CephBluestoreOmapScanRecord {
@@ -53,7 +53,7 @@ pub fn build_omap_aggregate(
                     bidirectional: record.bidirectional,
                 })
             })
-            .collect::<Result<Vec<_>, CommandError>>()?,
+            .collect::<Result<Vec<_>, CephMetadataError>>()?,
         rbd_headers: snapshot
             .rbd_headers
             .iter()
@@ -74,7 +74,7 @@ pub fn build_omap_aggregate(
                     data_pool_id: record.data_pool_id,
                 })
             })
-            .collect::<Result<Vec<_>, CommandError>>()?,
+            .collect::<Result<Vec<_>, CephMetadataError>>()?,
     };
     aggregate
         .scopes
@@ -97,14 +97,14 @@ pub fn build_omap_aggregate(
         .rbd_headers
         .sort_unstable_by(|left, right| left.image_id.cmp(&right.image_id));
     aggregate.scan.omap_sha256 = omap_aggregate_sha256(&aggregate);
-    validate_replacement(&aggregate).map_err(CommandError::from_service_error)?;
+    validate_replacement(&aggregate)?;
     Ok(aggregate)
 }
 
 fn map_scope(
     inventory_id: &str,
     record: &super::ceph_bluestore_omap::BlueStoreOmapScopeRecord,
-) -> Result<CephBluestoreOmapScopeRecord, CommandError> {
+) -> Result<CephBluestoreOmapScopeRecord, CephMetadataError> {
     let (key_family, pool_kind, pool_value_i64, pool_value_hex, hash, nid_hex) =
         scope_parts(&record.scope);
     let (owner_nid_hex, owner_family, owner_kind, owner_image_id) =
@@ -133,7 +133,9 @@ fn map_scope(
         hash,
         &nid_hex,
     )
-    .ok_or_else(|| CommandError::parser("BlueStore OMAP scope identity is not canonical"))?;
+    .ok_or_else(|| {
+        CephMetadataError::invalid_metadata("BlueStore OMAP scope identity is not canonical")
+    })?;
     Ok(CephBluestoreOmapScopeRecord {
         inventory_id: inventory_id.to_string(),
         scope_identity,
@@ -152,7 +154,7 @@ fn map_scope(
     })
 }
 
-fn scope_identity(scope: &BlueStoreOmapScope) -> Result<String, CommandError> {
+fn scope_identity(scope: &BlueStoreOmapScope) -> Result<String, CephMetadataError> {
     let (family, pool_kind, pool_value_i64, pool_value_hex, hash, nid_hex) = scope_parts(scope);
     canonical_scope_identity(
         family,
@@ -162,7 +164,9 @@ fn scope_identity(scope: &BlueStoreOmapScope) -> Result<String, CommandError> {
         hash,
         &nid_hex,
     )
-    .ok_or_else(|| CommandError::parser("BlueStore OMAP scope identity is not canonical"))
+    .ok_or_else(|| {
+        CephMetadataError::invalid_metadata("BlueStore OMAP scope identity is not canonical")
+    })
 }
 
 fn scope_parts(

@@ -1,7 +1,8 @@
 use app_services::{
-    analysis_service, case_service, cluster_service, import_analysis::ImportAnalysisMode,
+    analysis_service, case_service, cluster_service,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -35,7 +36,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
         let evidence = workspace.path().join("identity.raw");
         std::fs::write(&evidence, &bytes).unwrap();
         let active = case_service::create_case(workspace.path(), "identity", None).unwrap();
-        let config = app_services::import_precheck::prepare_import_source_config_from_path(
+        let config = import_core::import_precheck::prepare_import_source_config_from_path(
             evidence.to_str().unwrap(),
             domain::DataSourcePlatform::Linux,
         )

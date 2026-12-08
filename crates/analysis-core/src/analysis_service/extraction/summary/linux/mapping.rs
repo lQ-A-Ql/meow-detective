@@ -280,9 +280,10 @@ pub(super) fn map_system_configs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxSys
         .collect()
 }
 
-fn reference(row: &AnalysisArtifactRow) -> domain::evidence_lineage::EvidenceRef {
-    serde_json::from_value(row.attrs["evidenceRef"].clone())
-        .expect("analysis record carries a verified file reference")
+fn reference(row: &AnalysisArtifactRow) -> Option<domain::evidence_lineage::EvidenceRef> {
+    row.attrs
+        .get("evidenceRef")
+        .map(|value| serde_json::from_value(value.clone()).expect("verified file reference"))
 }
 
 fn source_scoped_file_id(row: &AnalysisArtifactRow) -> String {

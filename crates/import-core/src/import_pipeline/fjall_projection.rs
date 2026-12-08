@@ -3,7 +3,7 @@ use rusqlite::Connection;
 use std::time::Instant;
 
 use super::context::ImportJobContext;
-use transport::CommandError;
+use super::error::CatalogBuildError;
 
 mod cephfs;
 mod generation;
@@ -20,7 +20,7 @@ use projection_state::{
 pub(crate) fn mirror_source_records(
     ctx: &ImportJobContext<'_>,
     source_id: &str,
-) -> Result<String, CommandError> {
+) -> Result<String, CatalogBuildError> {
     ctx.check_generation_current()?;
     super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     let target = match ctx.content_kind {
@@ -34,19 +34,16 @@ pub(crate) fn mirror_source_records(
     persistence_source::control::import_state::record_import_target(
         ctx.source_connection()?,
         target,
-    )
-    .map_err(CommandError::from_service_error)?;
+    )?;
     ctx.report_job_progress(96, "Projecting queryable records...")?;
     ctx.check_active()?;
     let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
         ctx.case_root,
         source_id,
         &ctx.job_id.0,
-    )
-    .map_err(|error| CommandError::internal(error.to_string()))?;
+    )?;
     let (existing_generation, target_root) = active_generation_root(&layout);
-    std::fs::create_dir_all(&target_root)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    std::fs::create_dir_all(&target_root)?;
     let result = mirror_source_records_into_root(
         ctx.source_connection()?,
         source_id,
@@ -79,8 +76,7 @@ pub(crate) fn mirror_source_records(
         },
     )?;
     ctx.check_active()?;
-    persistence_source::detail::bind_generation(ctx.source_connection()?, "source.fjall")
-        .map_err(CommandError::from_service_error)?;
+    persistence_source::detail::bind_generation(ctx.source_connection()?, "source.fjall")?;
     ctx.report_job_progress(97, "Queryable record projection completed")?;
     Ok(projection_digest)
 }
@@ -90,18 +86,15 @@ pub(crate) fn mirror_partition_data_for_import(
     source_id: &str,
     partitions: &[evidence_access::datasource_service::PartitionRecord],
     gpt_disk_guid: Option<&str>,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
         ctx.case_root,
         source_id,
         &ctx.job_id.0,
-    )
-    .map_err(|error| CommandError::internal(error.to_string()))?;
+    )?;
     let (_, target_root) = active_generation_root(&layout);
-    std::fs::create_dir_all(&target_root)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
-    let source = source_kernel::storage_runtime::open_source_read_write_at_path(&target_root)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    std::fs::create_dir_all(&target_root)?;
+    let source = source_kernel::storage_runtime::open_source_read_write_at_path(&target_root)?;
     if target_root == layout.published_path() {
         ensure_projection_building(&source, source_id, "projection")?;
     }
@@ -110,11 +103,10 @@ pub(crate) fn mirror_partition_data_for_import(
         &domain::DataSourceId(source_id.to_owned()),
         partitions,
         gpt_disk_guid,
-    )
-    .map_err(|error| CommandError::internal(error.to_string()))?;
+    )?;
     source
         .persist(PersistMode::SyncAll)
-        .map_err(|error| CommandError::internal(error.to_string()))
+        .map_err(CatalogBuildError::from)
 }
 
 fn mirror_source_records_into_root(
@@ -123,14 +115,11 @@ fn mirror_source_records_into_root(
     source_root: &std::path::Path,
     cancel: &std::sync::atomic::AtomicBool,
     deadline_unix_ms: Option<u64>,
-) -> Result<String, CommandError> {
+) -> Result<String, CatalogBuildError> {
     generation::check_active(cancel, deadline_unix_ms)?;
     let started = Instant::now();
-    let transaction = source_connection
-        .unchecked_transaction()
-        .map_err(|error| CommandError::internal(error.to_string()))?;
-    let source = source_kernel::storage_runtime::open_source_read_write_at_path(source_root)
-        .map_err(|_| CommandError::internal("Fjall source storage is unavailable"))?;
+    let transaction = source_connection.unchecked_transaction()?;
+    let source = source_kernel::storage_runtime::open_source_read_write_at_path(source_root)?;
     let catalog_published = catalog_projection_is_published(&source, source_id)?;
     ensure_projection_building(&source, source_id, "projection")?;
     if !catalog_published {
@@ -145,18 +134,12 @@ fn mirror_source_records_into_root(
     generation::check_active(cancel, deadline_unix_ms)?;
     mirror_namespace_locators(&transaction, &source, source_id, cancel, deadline_unix_ms)?;
     generation::check_active(cancel, deadline_unix_ms)?;
-    source
-        .partition_projection_publish(source_id)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    source.partition_projection_publish(source_id)?;
     generation::check_active(cancel, deadline_unix_ms)?;
-    source
-        .persist(PersistMode::SyncAll)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    source.persist(PersistMode::SyncAll)?;
     let digest = publish_projection_marker(&source, source_id)?;
     generation::check_active(cancel, deadline_unix_ms)?;
-    transaction
-        .commit()
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    transaction.commit()?;
     tracing::info!(
         source_id,
         elapsed_ms = started.elapsed().as_millis(),
@@ -168,25 +151,22 @@ fn mirror_source_records_into_root(
 pub(crate) fn mark_catalog_projection_seeded(
     source: &source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
     source_id: &str,
-) -> Result<(), CommandError> {
+) -> Result<(), evidence_access::catalog_projection::CatalogProjectionError> {
     ::evidence_access::catalog_projection::mark_catalog_projection_seeded(source, source_id)
 }
 
 pub fn begin_partition_projection(
     case_root: &std::path::Path,
     source_id: &domain::DataSourceId,
-) -> Result<(), CommandError> {
+) -> Result<(), crate::native_catalog_service::NativeCatalogError> {
     let control = persistence_source::control::opening::open_source_database_read_only(
         &source_kernel::source_db::source_db_path(case_root, source_id),
-    )
-    .map_err(CommandError::from_service_error)?;
-    let root = persistence_source::control::bound_source_generation_root(&control, source_id)
-        .map_err(CommandError::from_service_error)?;
+    )?;
+    let root = persistence_source::control::bound_source_generation_root(&control, source_id)?;
     if !root.is_dir() {
         return Ok(());
     }
-    let source = source_kernel::source_db::open_fjall_source_for_build(&control, source_id)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    let source = source_kernel::source_db::open_fjall_source_for_build(&control, source_id)?;
     ensure_projection_building(&source, &source_id.0, "projection")
 }
 

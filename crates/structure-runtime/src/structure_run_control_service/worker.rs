@@ -17,10 +17,12 @@ use persistence_sqlite::repositories::{
 };
 use rusqlite::{params, Transaction, TransactionBehavior};
 
-use crate::structure_runtime::RuntimeCapabilityPort;
+use crate::structure_runtime::{RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort};
 
 use crate::structure_run_service::{execute_validated_run, StructureRunExecution, ValidatedRun};
-use import_core::import_job_coordinator::{ImportGroupGateError, ImportGroupLease};
+use import_core::import_group_gate::{
+    acquire_import_group_slot, ImportGroupGateError, ImportGroupLease,
+};
 
 use super::{metadata, Result, StructureRunControlError};
 
@@ -35,7 +37,7 @@ pub(super) struct ScheduledRun {
 
 pub(super) fn execute(job: ScheduledRun, cancel: Arc<AtomicBool>) -> Result<()> {
     let connection = source_kernel::connection::open_existing_case_db(&job.database)?;
-    execute_and_publish(
+    let outcome = execute_and_publish(
         StructureRunExecution {
             connection: &connection,
             case_root: &job.case_root,
@@ -46,7 +48,8 @@ pub(super) fn execute(job: ScheduledRun, cancel: Arc<AtomicBool>) -> Result<()> 
         },
         Some(job.cancellation),
         || {},
-    )?;
+    );
+    outcome?;
     Ok(())
 }
 
@@ -72,13 +75,40 @@ pub(super) fn execute_validated_and_publish(
     run: &ValidatedRun,
     started: impl FnOnce(),
 ) -> Result<RunState> {
-    crate::structure_run_event_service::observe_structure_run(
+    let connection = execution.connection;
+    let root = execution.case_root;
+    let owner = execution.owner;
+    let cancel = execution.cancel;
+    let capabilities = execution.capabilities;
+    let job = metadata::job(connection, &run.record)?;
+    let observed = crate::structure_run_event_service::observe_structure_run(
         execution.case_root,
         execution.active_case_id,
         execution.owner,
         execution.capabilities.processing_progress(),
         || execute_observed_and_publish(execution, run, started),
-    )?
+    );
+    let outcome = observed
+        .map_err(StructureRunControlError::from)
+        .and_then(|result| result);
+    if outcome.is_err() {
+        interrupt_job_outcome(connection, root, owner, &job, run)?;
+    }
+    let record = StructureRunRepo::new(connection)
+        .get(&owner.key)?
+        .ok_or(StructureRunControlError::Unavailable)?;
+    if record.registration.owner != *owner {
+        return Err(StructureRunControlError::Unavailable);
+    }
+    capabilities.run_task_event(RunTaskEvent {
+        connection,
+        case_root: root,
+        owner,
+        job: &job,
+        cancel,
+        phase: RunTaskPhase::Finished(record.state),
+    })?;
+    outcome
 }
 
 fn execute_observed_and_publish(
@@ -96,12 +126,29 @@ fn execute_observed_and_publish(
     )?;
     run.require_queued(owner)
         .map_err(|_| StructureRunControlError::Unavailable)?;
+    if execution.cancel.load(Ordering::Acquire)
+        || StructureRunControlRepo::new(connection)
+            .snapshot(owner)?
+            .cancellation
+            == Some(RunControlScope::Run)
+    {
+        settle_queued(connection, root, owner, run, RunState::Cancelled)?;
+        return Ok(RunState::Cancelled);
+    }
     let _import_group = match acquire_import_group(connection, root, owner, run, execution.cancel) {
         Ok(group) => group,
         Err(StructureRunControlError::Cancelled) => return Ok(RunState::Cancelled),
         Err(error) => return Err(error),
     };
     let job = begin_job(&execution, run)?;
+    execution.capabilities.run_task_event(RunTaskEvent {
+        connection,
+        case_root: root,
+        owner,
+        job: &job,
+        cancel: execution.cancel,
+        phase: RunTaskPhase::Started,
+    })?;
     started();
     match execute_validated_run(execution, run) {
         Ok(state) => {
@@ -115,7 +162,6 @@ fn execute_observed_and_publish(
                 error = ?error,
                 "Structure run execution failed"
             );
-            interrupt_job_outcome(connection, root, owner, &job, run)?;
             Err(error.into())
         }
     }
@@ -131,8 +177,7 @@ fn acquire_import_group(
     if run.submission.import_options.is_none() {
         return Ok(None);
     }
-    match import_core::import_job_coordinator::acquire_import_group_slot(&owner.key.case_id, cancel)
-    {
+    match acquire_import_group_slot(&owner.key.case_id, cancel) {
         Ok(lease) => Ok(Some(lease)),
         Err(ImportGroupGateError::Cancelled) => {
             settle_queued(connection, root, owner, run, RunState::Cancelled)?;

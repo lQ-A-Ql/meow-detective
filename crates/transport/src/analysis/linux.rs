@@ -41,7 +41,7 @@ message!(LinuxSudoEventDto => LinuxSudoEvent {
     working_directory: direct, terminal: direct, success: direct, timestamp: optional_time,
 });
 message!(LinuxSystemConfigDto => LinuxSystemConfig {
-    artifact_id: direct, file_id: direct, evidence_ref: reference, source_path: direct, config_kind: direct, line: direct,
+    artifact_id: direct, file_id: direct, evidence_ref: optional_reference, source_path: direct, config_kind: direct, line: direct,
     line_number: direct, key: direct, value: direct, username: direct, uid: direct, gid: direct, home: direct,
     shell: direct, name: direct, description: direct, state: direct, enabled: direct, masked: direct,
     static_unit: direct, unit_file: direct, exec_start: direct, exec_stop: direct, user: direct, group: direct,

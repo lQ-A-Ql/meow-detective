@@ -369,7 +369,7 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
                         .contains(".content-")
                 })
                 .unwrap();
-            app_services::import_analysis::replace_index_generation(&next, &current).unwrap();
+            import_core::import_analysis::replace_index_generation(&next, &current).unwrap();
             assert!(
                 content_index_service::coverage::get(
                     conn,

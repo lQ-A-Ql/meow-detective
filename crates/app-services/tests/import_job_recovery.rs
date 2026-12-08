@@ -1,4 +1,5 @@
-use app_services::{case_service, import_analysis::ImportAnalysisMode};
+use app_services::case_service;
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::{
     job_repo::JobRepo, linux_import_set_repo::LinuxImportSetRepo,
     structure_lifecycle_repo::StructureLifecycleRepo,

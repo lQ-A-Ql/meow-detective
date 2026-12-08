@@ -1,4 +1,3 @@
-use app_services::import_analysis::ImportAnalysisMode;
 use app_services::timeline_service::{
     get_timeline_projection_status, rebuild_timeline_projection, TimelineProjectionPolicy,
 };
@@ -12,6 +11,7 @@ use domain::{
     DataSourceId, DataSourcePlatform,
 };
 use import_core::application_events::ApplicationEvent;
+use import_core::import_analysis::ImportAnalysisMode;
 use import_core::native_processing_service::{NativeProcessingKind, NativeProcessingResult};
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
@@ -32,6 +32,9 @@ use std::time::Duration;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
+
+#[path = "post_import_lifecycle/scheduling.rs"]
+mod scheduling;
 
 struct ImportedCase {
     case: source_kernel::active_case::ActiveCase,
@@ -74,7 +77,7 @@ fn import_directory_with_entries(
     let case = case_service::create_case(root.path(), "capability lifecycle", None).unwrap();
     let (source, outcome) = case
         .with_conn(|conn| {
-            let config = app_services::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &evidence.to_string_lossy(),
                 platform,
             )
@@ -360,6 +363,33 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         state(&fixture, CapabilityKindDto::Artifacts),
         CapabilityStateDto::Ready
     );
+    for kind in [
+        post_import_service::ExecutableCapability::Artifacts,
+        post_import_service::ExecutableCapability::Timeline,
+    ] {
+        let run = processing_run(&fixture, kind);
+        let job = run.registration.job_id.as_deref().unwrap();
+        let recorded = events.0.lock().unwrap();
+        let changes = recorded
+            .iter()
+            .filter_map(|event| match event {
+                ApplicationEvent::Job { job_id, change, .. } if job_id == job => Some(change),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(matches!(
+            changes.first(),
+            Some(import_core::application_events::JobChange::Created(_))
+        ));
+        assert!(changes.iter().any(|change| matches!(
+            change,
+            import_core::application_events::JobChange::Started(_)
+        )));
+        assert!(matches!(
+            changes.last(),
+            Some(import_core::application_events::JobChange::Completed(_))
+        ));
+    }
     let analysis_progress = events
         .0
         .lock()

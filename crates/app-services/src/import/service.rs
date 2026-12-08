@@ -1,9 +1,18 @@
+use std::sync::Arc;
+
 use domain::{
-    structure::{RunOwner, RunState},
+    structure::{RunOwner, RunReference, RunState},
     CaseId, JobId,
 };
 use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::{
+    active_case::ActiveCase,
+    task_runtime::{TaskManager, TaskScope},
+};
+use structure_runtime::structure_run_control_service::{
+    schedule_owned_run, OwnedRunSchedule, RunTaskDispatch,
+};
+use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 
 use super::{submission, ImportError, ImportRequest};
 
@@ -42,6 +51,31 @@ impl ImportService {
             replayed: !creation.created,
             state: creation.run.state,
         })
+    }
+
+    pub fn start(
+        &self,
+        active: &ActiveCase,
+        request: ImportRequest,
+        tasks: &TaskManager,
+        capabilities: Arc<dyn RuntimeCapabilityPort>,
+    ) -> Result<RunReference, ImportError> {
+        let task = self.submit(active, request)?;
+        let connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
+        let scheduled = schedule_owned_run(
+            tasks,
+            OwnedRunSchedule {
+                connection: &connection,
+                case_root: &active.case_root,
+                owner: &task.owner,
+                job: &task.job_id,
+                capabilities,
+                dispatch: RunTaskDispatch::Immediate {
+                    scope: TaskScope::case(&active.meta.id.0, &task.job_id.0),
+                },
+            },
+        )?;
+        Ok(scheduled.reference)
     }
 
     pub fn cancel(

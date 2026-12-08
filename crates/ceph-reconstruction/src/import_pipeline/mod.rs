@@ -25,6 +25,9 @@ pub mod ceph_rocksdb_sst_reader;
 pub mod ceph_rocksdb_sst_records;
 pub mod ceph_rocksdb_wal_inventory;
 pub mod ceph_rocksdb_wal_locator;
+mod error;
+
+pub use error::CephMetadataError;
 
 pub use ceph_bluestore_omap::{
     BlueStoreOmapError, BlueStoreOmapFragment, BlueStoreOmapLimits, BlueStoreOmapOwner,

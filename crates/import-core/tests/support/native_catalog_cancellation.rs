@@ -71,7 +71,8 @@ fn cancel_catalog(fixture: &Fixture, stage: CancelAt) -> u64 {
     request.event_sink = Some(&sink);
     let error = build_native_catalog(request).unwrap_err();
     assert!(
-        matches!(error, NativeCatalogError::Operation(ref error) if error.category == "cancelled"),
+        domain::error::ServiceErrorCategory::category(&error)
+            == domain::error::ErrorCategory::Cancelled,
         "{error}"
     );
     assert!(sink.triggered.load(Ordering::Acquire));

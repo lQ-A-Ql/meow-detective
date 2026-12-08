@@ -243,7 +243,7 @@ fn execute_nested(
         .parse::<domain::DataSourcePlatform>()
         .map_err(CommandError::from_service_error)?;
     let mut config =
-        app_services::import_precheck::ImportSourceConfig::for_nested_range(&source, platform);
+        import_core::import_precheck::ImportSourceConfig::for_nested_range(&source, platform);
     config.prepared_probe = prepared_probe;
     let job = domain::JobId(ctx.plan.task.task_id.clone());
     let events = Arc::new(crate::commands::import::events::TauriImportEventSink::new(
@@ -254,7 +254,8 @@ fn execute_nested(
         Arc::new(
             ctx.capabilities
                 .with_import_events(events.clone())
-                .with_processing_progress(events),
+                .with_processing_progress(events.clone())
+                .with_application_events(events),
         );
     let run = structure_runtime::structure_import_service::submit_structure_import_for_task(
         structure_runtime::structure_import_service::StructureImportRequest {
@@ -267,7 +268,7 @@ fn execute_nested(
             evidence_set: None,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
-            analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
         },
         &job.0,
     )

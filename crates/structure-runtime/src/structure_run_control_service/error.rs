@@ -42,6 +42,8 @@ pub enum StructureRunControlError {
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
     Task(#[from] TaskRegistrationError),
+    #[error(transparent)]
+    Lifecycle(#[from] std::io::Error),
 }
 
 impl From<crate::structure_run_service::StructureRunServiceError> for StructureRunControlError {

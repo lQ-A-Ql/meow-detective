@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use super::CephMetadataError;
 use rusqlite::{params, Connection, OpenFlags};
-use transport::CommandError;
 
 mod row;
 mod schema;
@@ -29,7 +29,7 @@ impl SpoolSourceKind {
         }
     }
 
-    fn decode(value: u8) -> Result<Self, CommandError> {
+    fn decode(value: u8) -> Result<Self, CephMetadataError> {
         match value {
             0 => Ok(Self::Sst),
             1 => Ok(Self::Wal),
@@ -110,21 +110,21 @@ impl RocksdbRecoverySpool {
     pub(super) fn create(
         case_root: &Path,
         data_source_id: &domain::DataSourceId,
-    ) -> Result<Self, CommandError> {
+    ) -> Result<Self, CephMetadataError> {
         let root = source_kernel::source_db::source_staging_dir(case_root, data_source_id)
-            .map_err(CommandError::from_service_error)?;
-        std::fs::create_dir_all(&root).map_err(|error| CommandError::io(error.to_string()))?;
+            .map_err(CephMetadataError::from)?;
+        std::fs::create_dir_all(&root)?;
         let directory = tempfile::Builder::new()
             .prefix("ceph-rocksdb-recovery-")
             .tempdir_in(&root)
-            .map_err(|error| CommandError::io(error.to_string()))?;
+            .map_err(CephMetadataError::from)?;
         let path = directory.path().join("spool.sqlite");
-        let connection = Connection::open(&path).map_err(CommandError::from_service_error)?;
+        let connection = Connection::open(&path)?;
         configure_connection(&connection)?;
         create_schema(&connection)?;
         connection
             .execute_batch("BEGIN IMMEDIATE")
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         Ok(Self {
             connection,
             _directory: directory,
@@ -138,7 +138,10 @@ impl RocksdbRecoverySpool {
         })
     }
 
-    pub(super) fn insert_point(&mut self, input: SpoolPointInput<'_>) -> Result<(), CommandError> {
+    pub(super) fn insert_point(
+        &mut self,
+        input: SpoolPointInput<'_>,
+    ) -> Result<(), CephMetadataError> {
         ensure_supported_value_type(input.value_type)?;
         let added_bytes = input
             .user_key
@@ -182,11 +185,14 @@ impl RocksdbRecoverySpool {
             Err(error) if is_constraint_error(&error) => Err(spool_error(
                 "duplicate RocksDB point internal key across the active recovery set",
             )),
-            Err(error) => Err(CommandError::from_service_error(error)),
+            Err(error) => Err(CephMetadataError::from(error)),
         }
     }
 
-    pub(super) fn insert_range(&mut self, input: SpoolRangeInput<'_>) -> Result<(), CommandError> {
+    pub(super) fn insert_range(
+        &mut self,
+        input: SpoolRangeInput<'_>,
+    ) -> Result<(), CephMetadataError> {
         if input.start_key > input.end_key {
             return Err(spool_error(
                 "range tombstone start key is after its end key",
@@ -231,22 +237,22 @@ impl RocksdbRecoverySpool {
             Err(error) if is_constraint_error(&error) => Err(spool_error(
                 "duplicate RocksDB range-deletion internal key across the active recovery set",
             )),
-            Err(error) => Err(CommandError::from_service_error(error)),
+            Err(error) => Err(CephMetadataError::from(error)),
         }
     }
 
-    pub(super) fn seal(&mut self) -> Result<(), CommandError> {
+    pub(super) fn seal(&mut self) -> Result<(), CephMetadataError> {
         if self.sealed {
             return Err(spool_error("recovery spool was sealed more than once"));
         }
         self.connection
             .execute_batch("COMMIT; PRAGMA locking_mode=NORMAL;")
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         self.sealed = true;
         Ok(())
     }
 
-    pub(super) fn load_ranges(&self) -> Result<Vec<SpoolRange>, CommandError> {
+    pub(super) fn load_ranges(&self) -> Result<Vec<SpoolRange>, CephMetadataError> {
         self.ensure_sealed()?;
         let mut statement = self
             .connection
@@ -257,12 +263,12 @@ impl RocksdbRecoverySpool {
                  FROM range_tombstones
                  ORDER BY column_family_id, start_key, sequence DESC",
             )
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         let rows = statement
             .query_map([], map_range)
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         rows.collect::<Result<Vec<_>, _>>()
-            .map_err(CommandError::from_service_error)?
+            .map_err(CephMetadataError::from)?
             .into_iter()
             .map(validate_range)
             .collect()
@@ -270,8 +276,8 @@ impl RocksdbRecoverySpool {
 
     pub(super) fn visit_point_groups(
         &self,
-        mut visit: impl FnMut(&[SpoolPoint]) -> Result<(), CommandError>,
-    ) -> Result<(), CommandError> {
+        mut visit: impl FnMut(&[SpoolPoint]) -> Result<(), CephMetadataError>,
+    ) -> Result<(), CephMetadataError> {
         self.ensure_sealed()?;
         let mut statement = self
             .connection
@@ -282,13 +288,11 @@ impl RocksdbRecoverySpool {
                  FROM point_mutations
                  ORDER BY column_family_id, user_key, sequence DESC, value_type DESC",
             )
-            .map_err(CommandError::from_service_error)?;
-        let mut rows = statement
-            .query([])
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
+        let mut rows = statement.query([]).map_err(CephMetadataError::from)?;
         let mut group = Vec::new();
-        while let Some(row) = rows.next().map_err(CommandError::from_service_error)? {
-            let point = validate_point(map_point(row).map_err(CommandError::from_service_error)?)?;
+        while let Some(row) = rows.next().map_err(CephMetadataError::from)? {
+            let point = validate_point(map_point(row).map_err(CephMetadataError::from)?)?;
             let belongs_to_group = group.first().is_none_or(|first: &SpoolPoint| {
                 first.column_family_id == point.column_family_id && first.user_key == point.user_key
             });
@@ -307,16 +311,16 @@ impl RocksdbRecoverySpool {
     pub(super) fn visit_point_rows_for_column(
         path: &Path,
         column_family_id: u32,
-        mut visit: impl FnMut(SpoolPointRef<'_>) -> Result<(), CommandError>,
-    ) -> Result<(), CommandError> {
+        mut visit: impl FnMut(SpoolPointRef<'_>) -> Result<(), CephMetadataError>,
+    ) -> Result<(), CephMetadataError> {
         let connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CephMetadataError::from)?;
         connection
             .execute_batch("PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;")
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         let mut statement = connection
             .prepare(
                 "SELECT column_family_id, user_key, sequence, value_type, value,
@@ -326,27 +330,27 @@ impl RocksdbRecoverySpool {
                  WHERE column_family_id = ?1
                  ORDER BY column_family_id, user_key, sequence DESC, value_type DESC",
             )
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         let mut rows = statement
             .query([column_family_id])
-            .map_err(CommandError::from_service_error)?;
-        while let Some(row) = rows.next().map_err(CommandError::from_service_error)? {
+            .map_err(CephMetadataError::from)?;
+        while let Some(row) = rows.next().map_err(CephMetadataError::from)? {
             visit(map_point_ref(row)?)?;
         }
         Ok(())
     }
 
-    pub(super) fn point_column_family_ids(&self) -> Result<Vec<u32>, CommandError> {
+    pub(super) fn point_column_family_ids(&self) -> Result<Vec<u32>, CephMetadataError> {
         self.ensure_sealed()?;
         let mut statement = self
             .connection
             .prepare("SELECT DISTINCT column_family_id FROM point_mutations ORDER BY 1")
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         let column_family_ids = statement
             .query_map([], |row| row.get(0))
-            .map_err(CommandError::from_service_error)?
+            .map_err(CephMetadataError::from)?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         Ok(column_family_ids)
     }
 
@@ -370,7 +374,7 @@ impl RocksdbRecoverySpool {
         &self.path
     }
 
-    fn reserve(&self, added_bytes: usize, point: bool) -> Result<(), CommandError> {
+    fn reserve(&self, added_bytes: usize, point: bool) -> Result<(), CephMetadataError> {
         let next_count = if point {
             self.point_count.checked_add(1)
         } else {
@@ -383,7 +387,7 @@ impl RocksdbRecoverySpool {
             MAX_RANGE_TOMBSTONES
         };
         if next_count > limit {
-            return Err(CommandError::unsupported(format!(
+            return Err(CephMetadataError::unsupported_feature(format!(
                 "RocksDB recovery spool exceeds the {limit} {} limit",
                 if point {
                     "point-mutation"
@@ -398,7 +402,7 @@ impl RocksdbRecoverySpool {
                 .checked_add(added_bytes as u64)
                 .ok_or_else(|| spool_error("recovery spool range byte count overflow"))?;
             if next_range_bytes > MAX_RESIDENT_RANGE_BYTES {
-                return Err(CommandError::unsupported(format!(
+                return Err(CephMetadataError::unsupported_feature(format!(
                     "RocksDB recovery spool exceeds the {MAX_RESIDENT_RANGE_BYTES} resident range-byte limit"
                 )));
             }
@@ -408,14 +412,14 @@ impl RocksdbRecoverySpool {
             .checked_add(added_bytes as u64)
             .ok_or_else(|| spool_error("recovery spool raw byte count overflow"))?;
         if next_bytes > MAX_RAW_BYTES {
-            return Err(CommandError::unsupported(format!(
+            return Err(CephMetadataError::unsupported_feature(format!(
                 "RocksDB recovery spool exceeds the {MAX_RAW_BYTES} raw-byte limit"
             )));
         }
         Ok(())
     }
 
-    fn ensure_sealed(&self) -> Result<(), CommandError> {
+    fn ensure_sealed(&self) -> Result<(), CephMetadataError> {
         if self.sealed {
             Ok(())
         } else {
@@ -432,11 +436,11 @@ impl Drop for RocksdbRecoverySpool {
     }
 }
 
-fn ensure_supported_value_type(value_type: u8) -> Result<(), CommandError> {
+fn ensure_supported_value_type(value_type: u8) -> Result<(), CephMetadataError> {
     if matches!(value_type, 0 | 1 | 2 | 7) {
         Ok(())
     } else {
-        Err(CommandError::unsupported(format!(
+        Err(CephMetadataError::unsupported_feature(format!(
             "RocksDB recovery does not support value type {value_type:#04x}"
         )))
     }
@@ -450,8 +454,11 @@ fn is_constraint_error(error: &rusqlite::Error) -> bool {
     )
 }
 
-fn spool_error(message: impl Into<String>) -> CommandError {
-    CommandError::parser(format!("RocksDB recovery spool failed: {}", message.into()))
+fn spool_error(message: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
+        "RocksDB recovery spool failed: {}",
+        message.into()
+    ))
 }
 
 #[cfg(test)]

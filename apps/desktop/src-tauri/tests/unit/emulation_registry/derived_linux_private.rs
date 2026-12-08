@@ -67,7 +67,7 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
             cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
-            analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
             capabilities:
                 &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
         },
@@ -173,8 +173,8 @@ fn complete_source_search(
         return;
     }
     drop(native);
-    let stats = app_services::import_analysis::run_search_index_phase(
-        app_services::import_analysis::SearchIndexPhaseOptions {
+    let stats = import_core::import_analysis::run_search_index_phase(
+        import_core::import_analysis::SearchIndexPhaseOptions {
             scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
                 root,
                 &persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(

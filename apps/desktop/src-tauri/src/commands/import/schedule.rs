@@ -7,7 +7,6 @@ use crate::state::AppState;
 
 mod preparation;
 mod request;
-mod structure_queue;
 
 pub async fn import_data_source(
     state: AppState,

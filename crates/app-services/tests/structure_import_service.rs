@@ -11,10 +11,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::{
-    structure_import_execution::{execute, StructureImportJob},
-    structure_run_capabilities::StructureRunCapabilityPort,
-};
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{
     structure::{DigestVerification, RunState, StructureSubmission},
     DataSourceKind, DataSourcePlatform,
@@ -27,6 +24,10 @@ use persistence_sqlite::repositories::{
 };
 use structure_runtime::structure_import_service::{
     submit_structure_import, StructureImportRequest,
+};
+use structure_runtime::{
+    structure_run_control_service::execute_and_publish,
+    structure_run_service::StructureRunExecution,
 };
 
 use fixture::Fixture;
@@ -116,18 +117,21 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     );
     let cancel = Arc::new(AtomicBool::new(false));
     let started = Cell::new(false);
+    let connection =
+        source_kernel::connection::open_existing_case_db(&fixture.root.path().join("app.db"))
+            .unwrap();
+    let capabilities = StructureRunCapabilityPort::ordinary();
     assert_eq!(
-        execute(
-            &StructureImportJob {
-                database: fixture.root.path().join("app.db"),
-                case_root: fixture.root.path().into(),
-                case_id: fixture.case_id.clone(),
-                job_id: job.clone(),
-                owner: owner.clone(),
-                capabilities: Arc::new(StructureRunCapabilityPort::ordinary()),
-                cancellation: None,
+        execute_and_publish(
+            StructureRunExecution {
+                connection: &connection,
+                case_root: fixture.root.path(),
+                active_case_id: &fixture.case_id,
+                owner: &owner,
+                cancel: &cancel,
+                capabilities: &capabilities,
             },
-            cancel.clone(),
+            None,
             || started.set(true),
         )
         .unwrap_or_else(|error| {

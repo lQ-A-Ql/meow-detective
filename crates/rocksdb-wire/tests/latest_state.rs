@@ -220,12 +220,12 @@ fn duplicate_internal_key_fails_closed() {
     let error = reduce_latest_state(b"key", &history, None, limits(), &mut merge)
         .expect_err("duplicate trailer must fail");
 
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::Wire(RocksDbWireError::DuplicateLatestStateInternalKey {
-            trailer: (7 << 8) | 0x01,
-        })
-    );
+            trailer,
+        }) if trailer == (7 << 8) | 0x01
+    ));
     assert!(merge.calls.is_empty());
 }
 
@@ -240,13 +240,13 @@ fn non_descending_internal_trailer_fails_closed() {
     let error = reduce_latest_state(b"key", &history, None, limits(), &mut merge)
         .expect_err("sequence regression must fail");
 
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::Wire(RocksDbWireError::LatestStateHistoryOutOfOrder {
-            previous_trailer: (7 << 8) | 0x01,
-            current_trailer: (8 << 8) | 0x02,
-        })
-    );
+            previous_trailer,
+            current_trailer,
+        }) if previous_trailer == (7 << 8) | 0x01 && current_trailer == (8 << 8) | 0x02
+    ));
     assert!(merge.calls.is_empty());
 }
 
@@ -274,12 +274,12 @@ fn sequence_numbers_are_bounded_before_reduction() {
 
     let error = reduce_latest_state(b"key", &history, None, limits(), &mut merge)
         .expect_err("out-of-range point sequence must fail");
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::Wire(RocksDbWireError::InvalidSequenceNumber {
-            sequence: ROCKSDB_MAX_SEQUENCE_NUMBER + 1,
-        })
-    );
+            sequence,
+        }) if sequence == ROCKSDB_MAX_SEQUENCE_NUMBER + 1
+    ));
 
     let error = reduce_latest_state(
         b"key",
@@ -289,12 +289,12 @@ fn sequence_numbers_are_bounded_before_reduction() {
         &mut merge,
     )
     .expect_err("out-of-range tombstone sequence must fail");
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::Wire(RocksDbWireError::InvalidSequenceNumber {
-            sequence: ROCKSDB_MAX_SEQUENCE_NUMBER + 1,
-        })
-    );
+            sequence,
+        }) if sequence == ROCKSDB_MAX_SEQUENCE_NUMBER + 1
+    ));
 }
 
 #[test]
@@ -317,10 +317,10 @@ fn every_latest_state_limit_is_enforced() {
         &mut merge,
     )
     .expect_err("version limit must fail");
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::Wire(RocksDbWireError::LatestStateVersionLimit { count: 3, limit: 2 })
-    );
+    ));
 
     let error = reduce_latest_state(
         b"k",
@@ -333,13 +333,13 @@ fn every_latest_state_limit_is_enforced() {
         &mut merge,
     )
     .expect_err("history byte limit must count user key, trailer, and payload");
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::Wire(RocksDbWireError::LatestStateHistoryBytesLimit {
             bytes: 10,
             limit: 9,
         })
-    );
+    ));
 
     let error = reduce_latest_state(
         b"k",
@@ -352,13 +352,13 @@ fn every_latest_state_limit_is_enforced() {
         &mut merge,
     )
     .expect_err("merge operand limit must fail");
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::Wire(RocksDbWireError::LatestStateMergeOperandLimit {
             count: 2,
             limit: 1,
         })
-    );
+    ));
 
     let error = reduce_latest_state(
         b"k",
@@ -371,13 +371,13 @@ fn every_latest_state_limit_is_enforced() {
         &mut merge,
     )
     .expect_err("direct resolved value limit must fail");
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::Wire(RocksDbWireError::LatestStateResolvedValueLimit {
             length: 8,
             limit: 3,
         })
-    );
+    ));
 
     let error = reduce_latest_state(
         b"k",
@@ -390,13 +390,13 @@ fn every_latest_state_limit_is_enforced() {
         &mut merge,
     )
     .expect_err("merged resolved value limit must fail");
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::Wire(RocksDbWireError::LatestStateResolvedValueLimit {
             length: 6,
             limit: 2,
         })
-    );
+    ));
 }
 
 #[test]
@@ -454,8 +454,8 @@ fn merge_operator_error_is_preserved() {
     )
     .expect_err("merge operator failure should be returned without stringification");
 
-    assert_eq!(
+    assert!(matches!(
         error,
         LatestStateError::MergeOperator("semantic decoder rejected operand")
-    );
+    ));
 }

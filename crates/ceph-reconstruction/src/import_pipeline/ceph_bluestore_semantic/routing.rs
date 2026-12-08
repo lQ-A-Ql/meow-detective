@@ -1,5 +1,5 @@
+use crate::import_pipeline::CephMetadataError;
 use ceph_wire::BlueStoreKeySpace;
-use transport::CommandError;
 
 use super::super::ceph_rocksdb_sharding::{RocksdbColumnFamilyRoute, RocksdbShardingDefinition};
 
@@ -13,7 +13,7 @@ pub(in crate::import_pipeline) fn route_bluestore_key<'a>(
     sharding: &RocksdbShardingDefinition,
     physical_column_family: &str,
     user_key: &'a [u8],
-) -> Result<Option<RoutedBlueStoreKey<'a>>, CommandError> {
+) -> Result<Option<RoutedBlueStoreKey<'a>>, CephMetadataError> {
     let route = sharding
         .route(physical_column_family)
         .ok_or_else(|| routing_error("physical column family has no validated sharding route"))?;
@@ -27,7 +27,7 @@ pub(in crate::import_pipeline) fn route_bluestore_key<'a>(
 fn route_default_key<'a>(
     route: &RocksdbColumnFamilyRoute,
     user_key: &'a [u8],
-) -> Result<Option<RoutedBlueStoreKey<'a>>, CommandError> {
+) -> Result<Option<RoutedBlueStoreKey<'a>>, CephMetadataError> {
     if route.physical_name != "default"
         || route.logical_prefix.is_some()
         || route.shard_index.is_some()
@@ -52,7 +52,7 @@ fn route_default_key<'a>(
 fn route_dedicated_key<'a>(
     route: &RocksdbColumnFamilyRoute,
     user_key: &'a [u8],
-) -> Result<Option<RoutedBlueStoreKey<'a>>, CommandError> {
+) -> Result<Option<RoutedBlueStoreKey<'a>>, CephMetadataError> {
     let prefix = route
         .logical_prefix
         .as_deref()
@@ -79,8 +79,8 @@ fn key_space_from_prefix_byte(prefix: u8) -> Option<BlueStoreKeySpace> {
     }
 }
 
-fn routing_error(message: impl Into<String>) -> CommandError {
-    CommandError::parser(format!(
+fn routing_error(message: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
         "BlueStore semantic key routing failed: {}",
         message.into()
     ))

@@ -18,7 +18,6 @@ use app_services::ceph_reconstruction::{
 };
 use app_services::cluster_service::{plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan};
 use app_services::derived_source_service::verify_derived_source_catalog;
-use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::evidence_io::FileRangeRequest;
 use domain::{
@@ -30,6 +29,7 @@ use domain::{
     CaseId, CaseMeta, DataSource, DataSourceId, EntryType, FileEntryId,
 };
 use evidence_access::datasource_service::{self, ImageFilesystemKind, PartitionStatus};
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
@@ -270,8 +270,8 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         scheduler_before.active_sources,
         scheduler_after.active_sources,
         scheduler_after.peak_active_sources,
-        app_services::import_analysis::current_rss_mb(),
-        app_services::import_analysis::peak_rss_mb()
+        import_core::import_analysis::current_rss_mb(),
+        import_core::import_analysis::peak_rss_mb()
     );
     eprintln!(
         "PVE cluster timing: submissionMs={} executionMs={} totalMs={}",

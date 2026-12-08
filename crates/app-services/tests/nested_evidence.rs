@@ -11,11 +11,11 @@ use app_services::{
         BitLockerRuntimeContext, BitLockerServiceError,
     },
     evidence::EvidenceService,
-    import_precheck::ImportSourceConfig,
     nested_evidence_service,
 };
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
+use import_core::import_precheck::ImportSourceConfig;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -157,7 +157,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                     cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
-                    analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
                     capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )

@@ -1,8 +1,6 @@
-use app_services::{
-    cluster_service, import_analysis::ImportAnalysisMode,
-    structure_run_capabilities::StructureRunCapabilityPort,
-};
+use app_services::{cluster_service, structure_run_capabilities::StructureRunCapabilityPort};
 use domain::structure::RunState;
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use std::{
     path::PathBuf,

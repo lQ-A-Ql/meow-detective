@@ -2,12 +2,12 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use super::CephMetadataError;
 use domain::DataSourceId;
 use persistence_sqlite::repositories::ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord;
 use persistence_sqlite::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
 use persistence_sqlite::repositories::ceph_rocksdb_sst_repo::CephRocksdbSstRecord;
 use persistence_sqlite::repositories::ceph_rocksdb_wal_repo::CephRocksdbWalAggregate;
-use transport::CommandError;
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_bluefs_replay::BluefsReplaySnapshot;
@@ -20,14 +20,13 @@ pub fn inventory_rocksdb_manifest(
     inventory_id: &str,
     device_size: u64,
     cancel_token: &AtomicBool,
-) -> Result<RocksdbInventoryAggregate, CommandError> {
+) -> Result<RocksdbInventoryAggregate, CephMetadataError> {
     let inventory_started = Instant::now();
     let control = super::ceph_rocksdb_control_files::read_rocksdb_control_files(reader, replay)?;
     let snapshot = rocksdb_wire::decode_manifest(
         &control.manifest_bytes,
         rocksdb_wire::ManifestDecodeLimits::default(),
-    )
-    .map_err(map_manifest_error)?;
+    )?;
     let aggregate = super::ceph_rocksdb_records::build_rocksdb_aggregate(
         data_source_id,
         inventory_id,
@@ -103,19 +102,6 @@ pub struct RocksdbInventoryAggregate {
     pub semantic:
         persistence_sqlite::repositories::ceph_bluestore_semantic_repo::CephBluestoreSemanticAggregate,
     pub omap: super::ceph_bluestore_omap::BlueStoreOmapSnapshot,
-}
-
-fn map_manifest_error(error: rocksdb_wire::RocksDbWireError) -> CommandError {
-    let message = format!("RocksDB MANIFEST decode failed: {error}");
-    match error {
-        rocksdb_wire::RocksDbWireError::UnsupportedWalCompressionRecord { .. }
-        | rocksdb_wire::RocksDbWireError::UnsupportedTrackedWalEdit { .. }
-        | rocksdb_wire::RocksDbWireError::UnknownMandatoryTag { .. }
-        | rocksdb_wire::RocksDbWireError::UnknownMandatoryCustomTag { .. } => {
-            CommandError::unsupported(message)
-        }
-        _ => CommandError::parser(message),
-    }
 }
 
 #[cfg(test)]

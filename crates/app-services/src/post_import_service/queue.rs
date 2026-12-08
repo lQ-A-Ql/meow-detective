@@ -56,7 +56,7 @@ pub(super) fn pending(
                 run = runs.get(run.key())?.ok_or(PostImportError::Interrupted)?;
             }
             if run.state == RunState::Interrupted {
-                let work = super::worker::Work::new(runtime, root, &run)?;
+                let work = super::lifecycle::Work::new(runtime, root, &run)?;
                 let transaction = rusqlite::Transaction::new_unchecked(
                     &connection,
                     rusqlite::TransactionBehavior::Immediate,

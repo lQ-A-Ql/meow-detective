@@ -1,6 +1,7 @@
+use app_services::case_service;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
-use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
 use domain::DataSourcePlatform;
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::fjall::{clone_verified_generation_with_control, DatabaseConfig};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use source_kernel::source_db;

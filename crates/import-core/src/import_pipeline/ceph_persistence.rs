@@ -1,10 +1,10 @@
 use std::time::Instant;
 
+use ceph_reconstruction::import_pipeline::CephMetadataError;
 use persistence_sqlite::repositories::ceph_osd_device_binding_repo::CephOsdDeviceBindingAggregate;
 use persistence_sqlite::repositories::ceph_osd_repo::{
     CephOsdInventoryRecord, CephOsdLabelReplicaRecord, CephOsdRepo, CephRocksdbMetadataSnapshot,
 };
-use transport::CommandError;
 
 use super::ceph_metadata_audit::CephMetadataAggregate;
 
@@ -15,7 +15,7 @@ pub(super) fn persist_probe_records(
     replicas: &[CephOsdLabelReplicaRecord],
     device_binding: &CephOsdDeviceBindingAggregate,
     metadata: Option<&CephMetadataAggregate>,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let started = Instant::now();
     let rss_before_mb = source_kernel::runtime_resources::current_rss_mb();
     let peak_rss_before_mb = source_kernel::runtime_resources::peak_rss_mb();
@@ -61,5 +61,5 @@ pub(super) fn persist_probe_records(
         peak_rss_after_mb = source_kernel::runtime_resources::peak_rss_mb(),
         "Persisted Ceph metadata and source-bound device identity"
     );
-    result.map_err(CommandError::from_service_error)
+    result.map_err(CephMetadataError::from)
 }

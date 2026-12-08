@@ -3,6 +3,7 @@
 use app_services::import::ImportEventSink;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
+use import_core::application_events::ApplicationEventSink;
 use tauri::AppHandle;
 
 use crate::events::event_bridge;
@@ -26,9 +27,13 @@ impl TauriImportEventSink {
     }
 }
 
-impl app_services::import_job_coordinator::ImportSubmissionEvents for TauriImportEventSink {
-    fn created(&self, job: &domain::JobId, kind: &str) {
-        event_bridge::emit_job_created(&self.app, &self.case_id, &job.0, kind);
+impl ApplicationEventSink for TauriImportEventSink {
+    fn emit(
+        &self,
+        event: &import_core::application_events::ApplicationEvent,
+    ) -> std::io::Result<()> {
+        event_bridge::emit_event(&self.app, crate::events::codec::application(event))
+            .map_err(std::io::Error::other)
     }
 }
 

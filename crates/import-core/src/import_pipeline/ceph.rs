@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::io::SeekFrom;
 use std::sync::atomic::AtomicBool;
 
+use ceph_reconstruction::import_pipeline::CephMetadataError;
 use ceph_wire::{
     decode_bdev_label_block, decode_bluefs_super_block, select_bdev_label, BdevLabel, BluefsSuper,
     BDEV_LABEL_BLOCK_SIZE, BDEV_LABEL_POSITIONS, BLUEFS_SUPER_BLOCK_SIZE, BLUEFS_SUPER_OFFSET,
@@ -9,7 +10,6 @@ use ceph_wire::{
 use persistence_sqlite::repositories::ceph_osd_repo::{
     CephOsdInventoryRecord, CephOsdLabelReplicaRecord, CephOsdRepo,
 };
-use transport::CommandError;
 
 use evidence_access::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemProbe, UnsupportedImageKind,
@@ -19,7 +19,7 @@ use evidence_access::datasource_service::{
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_metadata_audit::{audit_bluefs_inventory, CephMetadataAggregate};
 use super::context::ImportJobContext;
-use super::resource_error;
+use super::error::CatalogBuildError;
 
 const BLUEFS_RESERVED_BYTES: u64 = BLUEFS_SUPER_OFFSET + BLUEFS_SUPER_BLOCK_SIZE as u64;
 const BLUEFS_SINGLE_SHARED_BDEV: u32 = 1;
@@ -28,7 +28,7 @@ pub(crate) fn persist_bluestore_probe(
     ctx: &ImportJobContext<'_>,
     data_source: &domain::DataSource,
     probe: &ImageFilesystemProbe,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     let volume = bluestore_volume(probe)?;
     let mut reader = open_bluestore_reader(ctx, volume)?;
     let replicas = read_label_replicas(&mut *reader, volume.size_bytes)?;
@@ -38,9 +38,10 @@ pub(crate) fn persist_bluestore_probe(
                 .size_bytes
                 .is_some_and(|size| replica.label.size > size)
     }) {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::invalid_metadata(
             "BlueStore label reports a device size outside the mapped logical volume",
-        ));
+        )
+        .into());
     }
     let requested_uuid = replicas
         .iter()
@@ -52,7 +53,7 @@ pub(crate) fn persist_bluestore_probe(
             .map(|replica| (replica.position, replica.label.clone())),
         requested_uuid,
     )
-    .map_err(|error| CommandError::from_service_error(error.to_string()))?;
+    .map_err(CephMetadataError::from)?;
     let matching_replica_count = replicas
         .iter()
         .filter(|replica| replica.label.osd_uuid == selection.label.osd_uuid)
@@ -98,9 +99,7 @@ pub(crate) fn persist_bluestore_probe(
         .transpose()?;
     let repo = CephOsdRepo::new(ctx.source_connection()?);
     if ctx.cancel_requested() {
-        return Err(CommandError::conflict(
-            "Import cancelled before BlueStore metadata persistence",
-        ));
+        return Err(CatalogBuildError::Cancelled);
     }
     super::ceph_persistence::persist_probe_records(
         &repo,
@@ -116,18 +115,22 @@ pub(crate) fn persist_bluestore_probe(
     Ok(())
 }
 
-fn bluestore_volume(probe: &ImageFilesystemProbe) -> Result<&UnsupportedImageVolume, CommandError> {
+fn bluestore_volume(
+    probe: &ImageFilesystemProbe,
+) -> Result<&UnsupportedImageVolume, CephMetadataError> {
     probe
         .unsupported_volumes
         .iter()
         .find(|volume| volume.kind == UnsupportedImageKind::CephBlueStore)
-        .ok_or_else(|| CommandError::internal("BlueStore probe did not retain a device identity"))
+        .ok_or_else(|| {
+            CephMetadataError::invalid_metadata("BlueStore probe did not retain a device identity")
+        })
 }
 
 fn open_bluestore_reader(
     ctx: &ImportJobContext<'_>,
     volume: &UnsupportedImageVolume,
-) -> Result<Box<dyn evidence_core::EvidenceReader>, CommandError> {
+) -> Result<Box<dyn evidence_core::EvidenceReader>, CatalogBuildError> {
     let candidate = ImageFilesystemCandidate {
         partition_index: None,
         partition_name: volume.name.clone(),
@@ -146,15 +149,15 @@ fn open_bluestore_reader(
         if let Some(identity) = &candidate.lvm_identity {
             return plan
                 .open_verified_lvm_reader(identity, scope, ctx.options.cancel_token)
-                .map_err(resource_error::command_error);
+                .map_err(CatalogBuildError::from);
         }
         let runtime = ctx
             .runtime
             .as_ref()
-            .ok_or_else(|| CommandError::internal("Collection source runtime missing"))?;
+            .ok_or(CatalogBuildError::SourceRuntimeMissing)?;
         return runtime
             .open_reader_with_cancel(ctx.options.cancel_token, ctx.options.deadline_unix_ms)
-            .map_err(resource_error::command_error);
+            .map_err(CatalogBuildError::from);
     }
     if let Some(runtime) = &ctx.runtime {
         if candidate.lvm_identity.is_some() {
@@ -164,22 +167,22 @@ fn open_bluestore_reader(
                     runtime.factory(ctx.options.cancel_token, ctx.options.deadline_unix_ms),
                     &candidate,
                 )
-                .map_err(resource_error::command_error)?,
+                .map_err(CatalogBuildError::from)?,
                 ctx.options.cancel_token,
             )
-            .map_err(resource_error::command_error);
+            .map_err(CatalogBuildError::from);
         }
         return runtime
             .open_reader_with_cancel(ctx.options.cancel_token, ctx.options.deadline_unix_ms)
-            .map_err(resource_error::command_error);
+            .map_err(CatalogBuildError::from);
     }
-    crate::import_pipeline::partition::open_candidate_reader(
+    evidence_access::file_service::open_image_candidate(
         &ctx.import_config.source_path,
         &ctx.import_config.kind,
         &candidate,
     )
     .map(|(reader, _)| reader)
-    .map_err(CommandError::from_service_error)
+    .map_err(CatalogBuildError::from)
 }
 
 #[derive(Debug)]
@@ -191,7 +194,7 @@ struct LabelReplica {
 fn read_label_replicas(
     reader: &mut dyn evidence_core::EvidenceReader,
     known_size: Option<u64>,
-) -> Result<Vec<LabelReplica>, CommandError> {
+) -> Result<Vec<LabelReplica>, CephMetadataError> {
     let device_size = known_size.unwrap_or_else(|| reader.info().size);
     let mut replicas = Vec::new();
     for position in BDEV_LABEL_POSITIONS {
@@ -200,17 +203,17 @@ fn read_label_replicas(
         }
         reader
             .seek(SeekFrom::Start(position))
-            .map_err(resource_error::command_error)?;
+            .map_err(CephMetadataError::from)?;
         let mut block = vec![0; BDEV_LABEL_BLOCK_SIZE];
         reader
             .read_exact(&mut block)
-            .map_err(resource_error::command_error)?;
+            .map_err(CephMetadataError::from)?;
         if let Ok(label) = decode_bdev_label_block(&block) {
             replicas.push(LabelReplica { position, label });
         }
     }
     if replicas.is_empty() {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::invalid_metadata(
             "BlueStore signature was detected but no complete CRC-valid label could be decoded",
         ));
     }
@@ -225,26 +228,25 @@ fn read_bluefs_inventory(
     expected_osd_uuid: uuid::Uuid,
     device_size: u64,
     cancel_token: &AtomicBool,
-) -> Result<CephMetadataAggregate, CommandError> {
+) -> Result<CephMetadataAggregate, CephMetadataError> {
     let block_end = BLUEFS_SUPER_OFFSET
         .checked_add(BLUEFS_SUPER_BLOCK_SIZE as u64)
-        .ok_or_else(|| CommandError::internal("BlueFS superblock offset overflow"))?;
+        .ok_or_else(|| CephMetadataError::invalid_metadata("BlueFS superblock offset overflow"))?;
     if block_end > device_size {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::invalid_metadata(
             "BlueFS superblock lies outside the selected BlueStore device",
         ));
     }
     reader
         .seek(SeekFrom::Start(BLUEFS_SUPER_OFFSET))
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CephMetadataError::from)?;
     let mut block = vec![0; BLUEFS_SUPER_BLOCK_SIZE];
     reader
         .read_exact(&mut block)
-        .map_err(CommandError::from_service_error)?;
-    let superblock = decode_bluefs_super_block(&block)
-        .map_err(|error| CommandError::from_service_error(error.to_string()))?;
+        .map_err(CephMetadataError::from)?;
+    let superblock = decode_bluefs_super_block(&block)?;
     if superblock.osd_uuid != expected_osd_uuid {
-        return Err(CommandError::from_service_error(format!(
+        return Err(CephMetadataError::invalid_metadata(format!(
             "BlueFS OSD UUID {} does not match BlueStore label UUID {}",
             superblock.osd_uuid, expected_osd_uuid
         )));
@@ -288,26 +290,29 @@ fn read_bluefs_inventory(
     })
 }
 
-fn validate_bluefs_extents(superblock: &BluefsSuper, device_size: u64) -> Result<(), CommandError> {
+fn validate_bluefs_extents(
+    superblock: &BluefsSuper,
+    device_size: u64,
+) -> Result<(), CephMetadataError> {
     let layout = superblock.memorized_layout.as_ref().ok_or_else(|| {
-        CommandError::from_service_error(
+        CephMetadataError::invalid_metadata(
             "BlueFS superblock has no memorized device layout; extent ownership is ambiguous",
         )
     })?;
     if layout.dedicated_db || layout.dedicated_wal {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::unsupported_feature(
             "BlueFS dedicated DB/WAL devices are outside the Stage 2 single-device boundary",
         ));
     }
     if layout.shared_bdev != BLUEFS_SINGLE_SHARED_BDEV {
-        return Err(CommandError::from_service_error(format!(
+        return Err(CephMetadataError::unsupported_feature(format!(
             "BlueFS single-device layout references unsupported shared device {}",
             layout.shared_bdev
         )));
     }
     for extent in &superblock.log_fnode.extents {
         if u32::from(extent.bdev) != layout.shared_bdev {
-            return Err(CommandError::from_service_error(format!(
+            return Err(CephMetadataError::invalid_metadata(format!(
                 "BlueFS log extent references unbound device {} instead of shared device {}",
                 extent.bdev, layout.shared_bdev
             )));
@@ -315,22 +320,22 @@ fn validate_bluefs_extents(superblock: &BluefsSuper, device_size: u64) -> Result
         let end = extent
             .offset
             .checked_add(u64::from(extent.length))
-            .ok_or_else(|| CommandError::from_service_error("BlueFS log extent end overflow"))?;
+            .ok_or_else(|| CephMetadataError::invalid_metadata("BlueFS log extent end overflow"))?;
         if extent.offset < BLUEFS_RESERVED_BYTES {
-            return Err(CommandError::from_service_error(format!(
+            return Err(CephMetadataError::invalid_metadata(format!(
                 "BlueFS log extent starts inside the reserved label/superblock region at {}",
                 extent.offset
             )));
         }
         if end > device_size {
-            return Err(CommandError::from_service_error(format!(
+            return Err(CephMetadataError::invalid_metadata(format!(
                 "BlueFS log extent end {end} exceeds device size {device_size}"
             )));
         }
         if extent.offset % u64::from(superblock.block_size) != 0
             || extent.length % superblock.block_size != 0
         {
-            return Err(CommandError::from_service_error(
+            return Err(CephMetadataError::invalid_metadata(
                 "BlueFS log extent is not aligned to the superblock block size",
             ));
         }
@@ -342,7 +347,7 @@ fn inventory_record(
     data_source: &domain::DataSource,
     volume: &UnsupportedImageVolume,
     build: &InventoryBuild<'_>,
-) -> Result<CephOsdInventoryRecord, CommandError> {
+) -> Result<CephOsdInventoryRecord, CatalogBuildError> {
     let identity = volume.lvm_identity.as_ref();
     Ok(CephOsdInventoryRecord {
         id: build.inventory_id.to_string(),
@@ -373,8 +378,7 @@ fn inventory_record(
         bluefs_enabled: parse_bool(build.metadata.get("bluefs"))?,
         ceph_version_when_created: build.metadata.get("ceph_version_when_created").cloned(),
         require_osd_release: parse_optional(build.metadata, "require_osd_release")?,
-        sanitized_metadata_json: serde_json::to_string(build.metadata)
-            .map_err(CommandError::from_service_error)?,
+        sanitized_metadata_json: serde_json::to_string(build.metadata)?,
     })
 }
 
@@ -461,7 +465,7 @@ mod tests;
 fn parse_optional<T>(
     metadata: &BTreeMap<String, String>,
     key: &'static str,
-) -> Result<Option<T>, CommandError>
+) -> Result<Option<T>, CephMetadataError>
 where
     T: std::str::FromStr,
     T::Err: std::fmt::Display,
@@ -470,7 +474,7 @@ where
         .get(key)
         .map(|value| {
             value.parse().map_err(|error| {
-                CommandError::from_service_error(format!(
+                CephMetadataError::invalid_metadata(format!(
                     "invalid BlueStore metadata field {key}: {error}"
                 ))
             })
@@ -478,12 +482,12 @@ where
         .transpose()
 }
 
-fn parse_bool(value: Option<&String>) -> Result<Option<bool>, CommandError> {
+fn parse_bool(value: Option<&String>) -> Result<Option<bool>, CephMetadataError> {
     value
         .map(|value| match value.as_str() {
             "1" | "true" | "yes" => Ok(true),
             "0" | "false" | "no" => Ok(false),
-            _ => Err(CommandError::from_service_error(format!(
+            _ => Err(CephMetadataError::invalid_metadata(format!(
                 "invalid BlueStore boolean metadata value: {value}"
             ))),
         })

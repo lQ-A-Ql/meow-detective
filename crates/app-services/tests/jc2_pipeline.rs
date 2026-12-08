@@ -4,14 +4,14 @@
 
 use app_services::{
     analysis_service::{extract_registry_candidate, EvidenceCandidate},
-    artifact_service, case_service, correlation, import_analysis, timeline_service,
-    v2_governance_service,
+    artifact_service, case_service, correlation, timeline_service, v2_governance_service,
 };
 use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
+use import_core::import_analysis;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -267,7 +267,7 @@ fn jc2_full_pipeline() {
             }
 
             let artifact_ms = t1.elapsed().as_millis();
-            let rss_after_artifacts = app_services::import_analysis::current_rss_mb();
+            let rss_after_artifacts = import_core::import_analysis::current_rss_mb();
             println!(
                 "[BENCH-OUTPUT] scenario=artifact_extract dataset_level=large p95_ms={artifact_ms} rss_mb={rss_after_artifacts} artifact_count={total_artifacts}"
             );

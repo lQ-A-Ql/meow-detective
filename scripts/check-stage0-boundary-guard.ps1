@@ -190,7 +190,7 @@ foreach ($file in $frontendProductionFiles) {
 # map instead of repeating bare Tauri command strings.
 $frontendFilesApi = Read-RepoFile "frontend/src/lib/api/files.ts"
 
-if ($frontendFilesApi -notmatch 'export\s+async\s+function\s+getMediaUrl\s*\([^)]*\)[\s\S]{0,800}?apiClient\.request(?:<[^;\r\n]+>)?\(\s*COMMANDS\.files\.GET_MEDIA_URL') {
+if ($frontendFilesApi -notmatch 'export\s+async\s+function\s+getMediaUrl\s*\([^)]*\)[\s\S]{0,800}?apiClient\.(?:request|requestProto)(?:<[^;\r\n]+>)?\(\s*COMMANDS\.files\.GET_MEDIA_URL') {
   $violations += "frontend/src/lib/api/files.ts: getMediaUrl must call apiClient.request with COMMANDS.files.GET_MEDIA_URL"
 }
 

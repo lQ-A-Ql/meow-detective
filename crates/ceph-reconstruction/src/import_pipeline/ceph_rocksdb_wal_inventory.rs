@@ -1,15 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::CephMetadataError;
 use persistence_sqlite::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
 use persistence_sqlite::repositories::ceph_rocksdb_wal_repo::{
     CephRocksdbWalAggregate, CephRocksdbWalFileRecord, CephRocksdbWalRecord,
 };
 use rocksdb_wire::{
-    decode_log, decode_write_batch, LogDecodeOptions, RocksDbWireError, WriteBatchAuxiliaryKind,
-    WriteBatchLimits,
+    decode_log, decode_write_batch, LogDecodeOptions, WriteBatchAuxiliaryKind, WriteBatchLimits,
 };
-use transport::CommandError;
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_rocksdb_spool::{
@@ -23,7 +22,7 @@ pub(super) fn inventory_active_rocksdb_wals(
     rocksdb: &CephRocksdbAggregate,
     cancel_token: &AtomicBool,
     spool: &mut RocksdbRecoverySpool,
-) -> Result<CephRocksdbWalAggregate, CommandError> {
+) -> Result<CephRocksdbWalAggregate, CephMetadataError> {
     let column_families = ColumnFamilyInventory::from_rocksdb(rocksdb);
     let mut files = Vec::with_capacity(selection.files.len());
     let mut records = Vec::new();
@@ -50,8 +49,7 @@ pub(super) fn inventory_active_rocksdb_wals(
                 expected_recyclable_log_number: Some(recyclable_identity),
                 ..LogDecodeOptions::default()
             },
-        )
-        .map_err(map_wal_error)?;
+        )?;
         let start = records.len();
         let file = inventory_wal_records(
             &decoded,
@@ -82,14 +80,13 @@ fn inventory_wal_records(
     column_families: &ColumnFamilyInventory,
     cancel_token: &AtomicBool,
     output: &mut WalInventoryOutput<'_>,
-) -> Result<CephRocksdbWalFileRecord, CommandError> {
+) -> Result<CephRocksdbWalFileRecord, CephMetadataError> {
     let mut summary = WalSummary::default();
     for (index, record) in decoded.iter().enumerate() {
         if index % 1024 == 0 {
             ensure_not_cancelled(cancel_token)?;
         }
-        let batch =
-            decode_write_batch(&record.data, WriteBatchLimits::default()).map_err(map_wal_error)?;
+        let batch = decode_write_batch(&record.data, WriteBatchLimits::default())?;
         validate_record_ordinal(record, index)?;
         validate_auxiliary_records(&batch)?;
         validate_batch_sequence(&batch, output.sequence_state)?;
@@ -131,7 +128,7 @@ fn spool_batch_mutations(
     wal_number: u64,
     column_families: &ColumnFamilyInventory,
     spool: &mut RocksdbRecoverySpool,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     for (mutation_ordinal, mutation) in batch.mutations.iter().enumerate() {
         let Some(log_number) = column_families.active.get(&mutation.column_family_id) else {
             continue;
@@ -211,7 +208,7 @@ fn spool_batch_mutations(
 fn validate_record_ordinal(
     record: &rocksdb_wire::LogicalLogRecord,
     index: usize,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let expected =
         u64::try_from(index).map_err(|_| inventory_error("WAL record ordinal exceeds u64"))?;
     if record.ordinal != expected {
@@ -226,7 +223,7 @@ fn validate_record_ordinal(
 fn validate_batch_sequence(
     batch: &rocksdb_wire::WriteBatch<'_>,
     state: &mut WalSequenceState,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     if state
         .previous_batch_sequence
         .is_some_and(|previous| batch.sequence < previous)
@@ -260,13 +257,15 @@ fn validate_batch_sequence(
     Ok(())
 }
 
-fn validate_auxiliary_records(batch: &rocksdb_wire::WriteBatch<'_>) -> Result<(), CommandError> {
+fn validate_auxiliary_records(
+    batch: &rocksdb_wire::WriteBatch<'_>,
+) -> Result<(), CephMetadataError> {
     if batch
         .auxiliary_records
         .iter()
         .any(|record| record.kind == WriteBatchAuxiliaryKind::Noop)
     {
-        return Err(CommandError::unsupported(
+        return Err(CephMetadataError::unsupported_feature(
             "RocksDB WAL Noop records require seq_per_batch recovery semantics",
         ));
     }
@@ -276,7 +275,7 @@ fn validate_auxiliary_records(batch: &rocksdb_wire::WriteBatch<'_>) -> Result<()
 fn validate_column_families(
     batch: &rocksdb_wire::WriteBatch<'_>,
     column_families: &ColumnFamilyInventory,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     if let Some(mutation) = batch.mutations.iter().find(|mutation| {
         !column_families
             .active
@@ -339,7 +338,7 @@ impl WalSummary {
         &mut self,
         record: &rocksdb_wire::LogicalLogRecord,
         batch: &rocksdb_wire::WriteBatch<'_>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         self.logical_record_count = self
             .logical_record_count
             .checked_add(1)
@@ -378,7 +377,7 @@ impl WalSummary {
         self,
         rocksdb: &CephRocksdbAggregate,
         located: &LocatedRocksdbWal<'_>,
-    ) -> Result<CephRocksdbWalFileRecord, CommandError> {
+    ) -> Result<CephRocksdbWalFileRecord, CephMetadataError> {
         if self.empty_batch_count > self.logical_record_count {
             return Err(inventory_error(
                 "WAL empty batch count exceeds logical record count",
@@ -404,26 +403,15 @@ impl WalSummary {
     }
 }
 
-fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), CommandError> {
+fn ensure_not_cancelled(cancel_token: &AtomicBool) -> Result<(), CephMetadataError> {
     if cancel_token.load(Ordering::Relaxed) {
-        return Err(CommandError::conflict(
-            "Import cancelled during RocksDB WAL inventory",
-        ));
+        return Err(CephMetadataError::Cancelled);
     }
     Ok(())
 }
 
-fn map_wal_error(error: RocksDbWireError) -> CommandError {
-    let message = format!("RocksDB WAL decode failed: {error}");
-    match error {
-        RocksDbWireError::UnsupportedWalCompressionRecord { .. }
-        | RocksDbWireError::UnsupportedWriteBatchTag { .. } => CommandError::unsupported(message),
-        _ => CommandError::parser(message),
-    }
-}
-
-fn inventory_error(error: impl std::fmt::Display) -> CommandError {
-    CommandError::parser(format!("RocksDB WAL inventory failed: {error}"))
+fn inventory_error(reason: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!("RocksDB WAL inventory failed: {}", reason.into()))
 }
 
 #[cfg(test)]

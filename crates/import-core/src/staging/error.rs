@@ -18,15 +18,11 @@ pub enum StagingError {
     #[error("Staging merge cancelled")]
     Cancelled,
     #[error("{0}")]
-    Projection(transport::CommandError),
+    Projection(#[from] evidence_access::catalog_projection::CatalogProjectionError),
+    #[error(transparent)]
+    Storage(#[from] source_kernel::storage_runtime::StorageRuntimeError),
     #[error("{0}")]
     Other(String),
-}
-
-impl From<transport::CommandError> for StagingError {
-    fn from(error: transport::CommandError) -> Self {
-        Self::Projection(error)
-    }
 }
 
 impl From<String> for StagingError {
@@ -68,11 +64,18 @@ impl domain::error::ServiceErrorCategory for StagingError {
                 domain::error::ErrorCategory::Validation
             }
             Self::Cancelled => domain::error::ErrorCategory::Cancelled,
-            Self::Projection(error) => match error.category.as_str() {
-                "timeout" => domain::error::ErrorCategory::Timeout,
-                "cancelled" => domain::error::ErrorCategory::Cancelled,
-                _ => domain::error::ErrorCategory::Internal,
-            },
+            Self::Projection(error) => error.category(),
+            Self::Storage(error) => {
+                if let Some(resource) = source_kernel::resource_budget::ResourceError::find(error) {
+                    return resource.category();
+                }
+                match error {
+                    source_kernel::storage_runtime::StorageRuntimeError::Source(
+                        persistence_source::fjall::FjallStorageError::Cancelled,
+                    ) => domain::error::ErrorCategory::Cancelled,
+                    _ => domain::error::ErrorCategory::Internal,
+                }
+            }
             Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
     }

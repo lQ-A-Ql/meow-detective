@@ -14,6 +14,59 @@ use crate::structure_run_service::StructureRunExecution;
 
 use super::{metadata, Result, StructureRunControlError, StructureRunControlService};
 
+pub fn cancel_owned_run(
+    tasks: &source_kernel::task_runtime::TaskManager,
+    connection: &rusqlite::Connection,
+    root: &std::path::Path,
+    owner: &domain::structure::RunOwner,
+    capabilities: &dyn crate::structure_runtime::RuntimeCapabilityPort,
+) -> Result<bool> {
+    let case = domain::CaseId(owner.key.case_id.clone());
+    let run = metadata::run(connection, &case, &owner.key.run_id)?;
+    if run.record.registration.owner != *owner {
+        return Err(StructureRunControlError::Unavailable);
+    }
+    if !matches!(run.record.state, RunState::Queued | RunState::Running) {
+        return Ok(false);
+    }
+    let job = metadata::job(connection, &run.record)?;
+    let changed = StructureRunControlRepo::new(connection).cancel(owner, &RunControlScope::Run)?;
+    tasks.cancel(&job.0);
+    if tasks.is_running(&job.0) {
+        match tasks.wait_task(&job.0, Duration::from_secs(30)) {
+            Some(Ok(())) => {}
+            Some(Err(_)) => return Err(StructureRunControlError::BackgroundFailure),
+            None if tasks.is_running(&job.0) => {
+                return Err(StructureRunControlError::CancellationPending)
+            }
+            None => {}
+        }
+    }
+    {
+        let current = metadata::run(connection, &case, &owner.key.run_id)?;
+        if current.record.registration.owner != *owner {
+            return Err(StructureRunControlError::Unavailable);
+        }
+        if current.record.state == RunState::Queued {
+            super::worker::execute_validated_and_publish(
+                StructureRunExecution {
+                    connection,
+                    case_root: root,
+                    active_case_id: &case,
+                    owner,
+                    cancel: &Arc::new(AtomicBool::new(true)),
+                    capabilities,
+                },
+                &current,
+                || {},
+            )?;
+        } else if current.record.state == RunState::Running {
+            return Err(StructureRunControlError::WorkerUnavailable);
+        }
+    }
+    Ok(changed)
+}
+
 pub(super) fn cancel(
     service: &StructureRunControlService,
     active: &ActiveCase,
@@ -27,7 +80,7 @@ pub(super) fn cancel(
         return Err(StructureRunControlError::Unavailable);
     }
     let scope = metadata::scope(&request.scope)?;
-    let waiting = {
+    {
         let connection = active
             .connection()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
@@ -40,44 +93,21 @@ pub(super) fn cancel(
             drop(connection);
             return metadata::summary(active, request.run_id.clone());
         }
-        controls.cancel(owner, &scope)?;
         if let RunControlScope::Targets { target_ids } = &scope {
+            controls.cancel(owner, &scope)?;
             service
                 .tasks
                 .cancel_consumers(&job.0, &owner.attempt_id, target_ids);
             drop(connection);
             return metadata::summary(active, request.run_id.clone());
         }
-        if service.tasks.is_running(&job.0) {
-            service.tasks.cancel(&job.0);
-            Some(job.0)
-        } else if run.record.state == RunState::Queued {
-            super::worker::execute_validated_and_publish(
-                StructureRunExecution {
-                    connection: &connection,
-                    case_root: &active.case_root,
-                    active_case_id: &active.meta.id,
-                    owner,
-                    cancel: &Arc::new(AtomicBool::new(true)),
-                    capabilities: capabilities.as_ref(),
-                },
-                &run,
-                || {},
-            )?;
-            None
-        } else {
-            return Err(StructureRunControlError::WorkerUnavailable);
-        }
-    };
-    if let Some(job) = waiting {
-        match service.tasks.wait_task(&job, Duration::from_secs(30)) {
-            Some(Ok(())) => {}
-            Some(Err(_)) => return Err(StructureRunControlError::BackgroundFailure),
-            None if service.tasks.is_running(&job) => {
-                return Err(StructureRunControlError::CancellationPending)
-            }
-            None => {}
-        }
+        cancel_owned_run(
+            &service.tasks,
+            &connection,
+            &active.case_root,
+            owner,
+            capabilities.as_ref(),
+        )?;
     }
     metadata::summary(active, request.run_id.clone())
 }

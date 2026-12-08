@@ -1,4 +1,4 @@
-use app_services::staging::{cleanup_staging, open_partition_staging, staging_dir};
+use import_core::staging::{cleanup_staging, open_partition_staging, staging_dir};
 
 #[test]
 fn staging_cleanup_removes_checkpointed_directory() {

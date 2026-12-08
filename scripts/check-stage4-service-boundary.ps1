@@ -199,8 +199,6 @@ if ($SelfTest) {
 
 $facades = @(
   'crates/app-services/src/timeline_service.rs',
-  'crates/app-services/src/staging.rs',
-  'crates/app-services/src/parallel_enum.rs',
   'crates/app-services/src/import/mod.rs',
   'crates/app-services/src/evidence/mod.rs',
   'crates/evidence-access/src/file_service/mod.rs',

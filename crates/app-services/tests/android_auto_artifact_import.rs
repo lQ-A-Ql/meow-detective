@@ -3,13 +3,14 @@ use app_services::{
         get_source_android_device_info, get_source_android_package_summary,
         AnalysisSourceReadRuntime,
     },
-    case_service,
-    import_analysis::ImportAnalysisMode,
-    import_precheck::{prepare_import_source_config_from_path, ImportSourceMode},
-    structure_run_capabilities,
+    case_service, structure_run_capabilities,
 };
 use domain::analysis_query::AnalysisParseStatusDto;
 use domain::{DataSourceKind, DataSourcePlatform, FileEntryId};
+use import_core::{
+    import_analysis::ImportAnalysisMode,
+    import_precheck::{prepare_import_source_config_from_path, ImportSourceMode},
+};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use source_kernel::source_db;

@@ -1,6 +1,6 @@
+use crate::import_pipeline::error::CatalogBuildError;
 use domain::import::{ImportPhase, ImportPhaseState};
 use std::time::Instant;
-use transport::CommandError;
 
 use crate::import_pipeline::context::ImportJobContext;
 use crate::import_pipeline::profile::elapsed_ms;
@@ -10,11 +10,10 @@ use source_kernel::source_db;
 pub(crate) fn emit_data_source_ready(
     ctx: &ImportJobContext<'_>,
     source: &domain::DataSource,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     super::super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     let summary =
-        file_service::get_data_source_for_case(ctx.conn, ctx.case_root, ctx.case_id, &source.id)
-            .map_err(CommandError::from_service_error)?;
+        file_service::get_data_source_for_case(ctx.conn, ctx.case_root, ctx.case_id, &source.id)?;
     super::super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     super::super::emit::emit_data_source_imported(
         ctx.event_sink(),
@@ -28,7 +27,7 @@ pub(crate) fn emit_data_source_ready(
 pub(crate) fn checkpoint_source_database(
     ctx: &ImportJobContext<'_>,
     source: &domain::DataSource,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     let connection = ctx.source_connection()?;
     let started = Instant::now();
     super::super::profile::measure_optional(
@@ -38,7 +37,7 @@ pub(crate) fn checkpoint_source_database(
     )
     .map_err(|error| {
         tracing::error!(data_source_id = %source.id.0, %error, "Source checkpoint failed");
-        CommandError::from_service_error(error)
+        CatalogBuildError::from(error)
     })?;
     super::super::profile::emit_timed_phase_profile(
         ctx,

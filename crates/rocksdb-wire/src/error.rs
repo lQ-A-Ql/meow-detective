@@ -1,4 +1,4 @@
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error)]
 pub enum RocksDbWireError {
     #[error("RocksDB log length {length} exceeds limit {limit}")]
     LogLengthLimit { length: usize, limit: usize },
@@ -251,7 +251,12 @@ pub enum RocksDbWireError {
     SstRangeRead { offset: u64, length: usize },
 
     #[error("SST evidence source read failed at offset {offset} for {length} bytes")]
-    SstSourceRead { offset: u64, length: usize },
+    SstSourceRead {
+        offset: u64,
+        length: usize,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 
     #[error("SST inspection was cancelled")]
     SstInspectionCancelled,

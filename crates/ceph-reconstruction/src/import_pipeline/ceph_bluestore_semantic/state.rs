@@ -1,8 +1,8 @@
+use crate::import_pipeline::CephMetadataError;
 use ceph_wire::{BlueStoreKeySpace, BlueStoreOmapMode, BlueStoreSuperRecord};
 use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
     CephBluestoreSharedBlobRecord, CephBluestoreSharedBlobRefRecord, CephBluestoreSuperRecord,
 };
-use transport::CommandError;
 
 #[derive(Default)]
 pub(super) struct SuperAccumulator {
@@ -18,7 +18,10 @@ pub(super) struct SuperAccumulator {
 }
 
 impl SuperAccumulator {
-    pub(super) fn observe(&mut self, record: BlueStoreSuperRecord) -> Result<(), CommandError> {
+    pub(super) fn observe(
+        &mut self,
+        record: BlueStoreSuperRecord,
+    ) -> Result<(), CephMetadataError> {
         increment(&mut self.observed_count)?;
         match record {
             BlueStoreSuperRecord::NidMax(value) => set_once(&mut self.nid_max, value, "nid_max"),
@@ -48,7 +51,7 @@ impl SuperAccumulator {
         }
     }
 
-    pub(super) fn merge(&mut self, other: Self) -> Result<(), CommandError> {
+    pub(super) fn merge(&mut self, other: Self) -> Result<(), CephMetadataError> {
         merge_option(&mut self.nid_max, other.nid_max, "nid_max")?;
         merge_option(&mut self.blobid_max, other.blobid_max, "blobid_max")?;
         merge_option(
@@ -125,7 +128,7 @@ fn omap_mode(value: BlueStoreOmapMode) -> &'static str {
     }
 }
 
-fn set_once<T>(target: &mut Option<T>, value: T, field: &str) -> Result<(), CommandError> {
+fn set_once<T>(target: &mut Option<T>, value: T, field: &str) -> Result<(), CephMetadataError> {
     if target.replace(value).is_some() {
         return Err(semantic_error(format!("duplicate super field {field}")));
     }
@@ -136,22 +139,22 @@ fn merge_option<T>(
     target: &mut Option<T>,
     value: Option<T>,
     field: &str,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     if let Some(value) = value {
         set_once(target, value, field)?;
     }
     Ok(())
 }
 
-pub(super) fn increment(value: &mut u64) -> Result<(), CommandError> {
+pub(super) fn increment(value: &mut u64) -> Result<(), CephMetadataError> {
     *value = value
         .checked_add(1)
         .ok_or_else(|| semantic_error("semantic count overflow"))?;
     Ok(())
 }
 
-fn semantic_error(message: impl Into<String>) -> CommandError {
-    CommandError::parser(format!(
+fn semantic_error(message: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
         "BlueStore semantic recovery failed: {}",
         message.into()
     ))

@@ -1,9 +1,10 @@
 use super::*;
-use crate::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
+use crate::case_service;
 use domain::report::{
     ReportFormat as ReportFormatDto, ReportScope as ReportScopeDto,
     ReportStatus as ReportStatusDto, SaveReportRequest,
 };
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::Arc;
 

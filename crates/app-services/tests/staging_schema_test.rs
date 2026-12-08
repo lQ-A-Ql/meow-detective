@@ -1,6 +1,6 @@
 mod staging_support;
 
-use app_services::staging::{
+use import_core::staging::{
     get_staging_meta, open_enum_staging, open_partition_staging, set_staging_meta,
     staging_db_row_count, ImportPhase, PartitionStatus, StagingManifest,
 };

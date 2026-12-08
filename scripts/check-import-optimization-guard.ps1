@@ -15,16 +15,12 @@ $e01PipelineTestPath = Join-Path $repoRoot "crates/app-services/tests/unit/impor
 $stagingPath = Join-Path $repoRoot "crates/persistence-source/src/repositories/staging_repo.rs"
 $catalogMergePath = Join-Path $repoRoot "crates/persistence-source/src/staging/catalog.rs"
 $catalogSqlPath = Join-Path $repoRoot "crates/persistence-source/src/staging/catalog_staging.sql"
-# Import finalization queues the bounded post-import file-activity Timeline projection.
-$pipelineFinalizePath = Join-Path $repoRoot "crates/import-core/src/import_pipeline/phases/finalize.rs"
 $timelineProjectionPath = Join-Path $repoRoot "crates/import-core/src/timeline_projection/fjall.rs"
 # The streamed bounded prefix-replacement primitive moved from import-core's
 # timeline projection into the persistence-fjall TimelineRecordStore during
 # the 63f9e66e constant-cost projection refactor; import-core now pages
 # through the segmented variant on top of it.
 $timelineBatchPath = Join-Path $repoRoot "crates/persistence-fjall/src/timeline/timeline_batch.rs"
-# Post-import skip logging lives in the analysis worker pool.
-$workerPoolPath = Join-Path $repoRoot "crates/import-core/src/import_analysis/worker_pool.rs"
 $appStatePath = Join-Path $repoRoot "apps/desktop/src-tauri/src/state/app_state.rs"
 $caseDatabasePath = Join-Path $repoRoot "apps/desktop/src-tauri/src/state/case_database.rs"
 $persistenceConnectionPath = Join-Path $repoRoot "crates/persistence-sqlite/src/connection.rs"
@@ -36,10 +32,8 @@ foreach ($path in @(
     $stagingPath,
     $catalogMergePath,
     $catalogSqlPath,
-    $pipelineFinalizePath,
     $timelineProjectionPath,
     $timelineBatchPath,
-    $workerPoolPath,
     $appStatePath,
     $caseDatabasePath,
     $persistenceConnectionPath,
@@ -55,10 +49,8 @@ $e01PipelineTest = Get-Content -LiteralPath $e01PipelineTestPath -Raw -Encoding 
 $staging = Get-Content -LiteralPath $stagingPath -Raw -Encoding UTF8
 $catalogMerge = Get-Content -LiteralPath $catalogMergePath -Raw -Encoding UTF8
 $catalogSql = Get-Content -LiteralPath $catalogSqlPath -Raw -Encoding UTF8
-$pipelineFinalize = Get-Content -LiteralPath $pipelineFinalizePath -Raw -Encoding UTF8
 $timelineProjection = Get-Content -LiteralPath $timelineProjectionPath -Raw -Encoding UTF8
 $timelineBatch = Get-Content -LiteralPath $timelineBatchPath -Raw -Encoding UTF8
-$workerPool = Get-Content -LiteralPath $workerPoolPath -Raw -Encoding UTF8
 $appState = Get-Content -LiteralPath $appStatePath -Raw -Encoding UTF8
 $caseDatabase = Get-Content -LiteralPath $caseDatabasePath -Raw -Encoding UTF8
 $persistenceConnection = Get-Content -LiteralPath $persistenceConnectionPath -Raw -Encoding UTF8
@@ -76,11 +68,6 @@ foreach ($forbidden in @('liuyang_pc\.E01', 'E:\\pangushi', '刘洋')) {
 if ($e01PipelineTest -notmatch 'Timeline events after import') {
   throw "real E01 import profile must verify the managed post-import Timeline projection"
 }
-if ($pipelineFinalize -notmatch 'ImportContentKind::Filesystem' -or
-    $pipelineFinalize -notmatch 'timeline_projection_mark_deferred' -or
-    $pipelineFinalize -notmatch 'queue_timeline\(') {
-  throw "Filesystem imports must queue timeline work after catalog publication"
-}
 foreach ($pattern in @(
     'catalog\.list_all\(',
     'ScanDirection::Forward',
@@ -95,10 +82,6 @@ foreach ($pattern in @(
 if ($timelineBatch -notmatch 'replace_by_parser_prefix_streamed') {
   throw "Timeline projection lost its bounded streamed prefix replacement primitive in persistence-fjall: replace_by_parser_prefix_streamed"
 }
-if ($workerPool -notmatch 'timeline=queued content=disabled text=disabled') {
-  throw "E01/RAW metadata indexing must report queued Timeline work explicitly"
-}
-
 foreach ($pattern in @(
     'PRAGMA\s+journal_mode\s*=\s*WAL',
     'PRAGMA\s+synchronous\s*=\s*OFF',
@@ -178,4 +161,4 @@ foreach ($pattern in @(
   }
 }
 
-Write-Host "Import optimization guard passed: sample path, queued bounded Timeline projection, DB pragmas, and profile harness are locked"
+Write-Host "Import optimization guard passed: sample path, bounded Timeline primitives, DB pragmas, and profile harness are locked"

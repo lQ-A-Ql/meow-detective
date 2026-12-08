@@ -82,11 +82,11 @@ $serviceRoots = @(
 )
 $nativeWriteRoutes = @{
   'crates/import-core/src/native_processing_service/admission.rs' = @(
-    'sources.case_id(request.source_id)? != *request.case_id',
+    'sources.case_id(&source_id)? != case_id',
     'storage.import_state != "ready"',
     'DataSourcePlatform::from_storage_str(Some(&storage.platform))?',
     'admit_kind(request.kind, platform)?',
-    'SourceReadScope::acquire(request.case_root, &revision)?',
+    'source_kernel::source_runtime::read_scope::binding_for_scope(&request.scope)',
     'SourcePublicationLease::acquire_verified_scope(scope.clone())?'
   )
   'crates/import-core/src/bitlocker_catalog_service/publication.rs' = @(
@@ -150,7 +150,7 @@ if (Test-Path -LiteralPath $analysisCommandPath -PathType Leaf) {
     }
   }
   foreach ($required in @(
-    'require_active_case(',
+    'source_request(state.inner(), &request)',
     'analysis_task_jobs::run_with_outcome(',
     'analysis_service::get_source_system_info('
   )) {
@@ -159,8 +159,8 @@ if (Test-Path -LiteralPath $analysisCommandPath -PathType Leaf) {
     }
   }
   foreach ($required in @(
-    'pub async fn run_plugin_extraction(',
-    'RunPluginExtractionRequest',
+    'pub fn run_plugin_extraction(',
+    'SourceQuery',
     'analysis_service::run_source_analysis_extraction_execution_with_progress_and_cancel(',
     'PLUGIN_CATEGORIES,'
   )) {
@@ -294,7 +294,7 @@ if (Test-Path -LiteralPath $reportSourceAnalysisPath -PathType Leaf) {
   foreach ($required in @(
     'source_db::ready_data_sources',
     'DataSourcePlatform::parse_explicit',
-    'source_db::open_registered_fjall_source_read_only',
+    'persistence_source::runtime::open_source_generation_read_only',
     'require_projection_complete'
   )) {
     if (-not $reportSourceAnalysis.Contains($required)) {
@@ -441,7 +441,7 @@ foreach ($delegate in $aggregationDelegates) {
 }
 
 $reportDocument = Read-StrictUtf8 (Join-Path $repoRoot 'crates/app-services/src/report/document.rs')
-foreach ($required in @('summary_key', 'read_envelope')) {
+foreach ($required in @('ReportSummaryAccumulator', 'artifact_list_by_source_bounded')) {
   if (-not $reportDocument.Contains($required)) {
     $errors.Add("report does not read published source summaries: $required")
   }

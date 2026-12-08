@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
+use crate::import_pipeline::CephMetadataError;
 use ceph_wire::{BlueStoreBlob, BlueStoreBlobIdentity, BlueStoreBlobUseTracker};
 use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
     CephBluestoreBlobRecord, CephBluestoreChecksumChunkRecord, CephBluestorePhysicalExtentRecord,
 };
-use transport::CommandError;
 
 use super::{
     digest::{checksum_type_name, checksum_word_size, use_tracker_sha256},
@@ -26,7 +26,7 @@ pub(super) fn write_blobs(
     payloads: &[PayloadRef],
     device_size: u64,
     result: &mut FinalizedObjects,
-) -> Result<BTreeMap<PersistedBlobKey, u32>, CommandError> {
+) -> Result<BTreeMap<PersistedBlobKey, u32>, CephMetadataError> {
     let mut inputs = spanning
         .iter()
         .map(|blob| (PersistedBlobKey::Spanning(spanning_id(blob)), blob))
@@ -133,7 +133,7 @@ fn write_checksum_chunks(
     blob_ordinal: u32,
     blob: &BlueStoreBlob,
     result: &mut FinalizedObjects,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let Some(checksum) = blob.checksum else {
         if !blob.checksum_words.is_empty() {
             return Err(blob_error("checksum words exist without checksum metadata"));
@@ -207,7 +207,7 @@ fn write_physical_extents(
     blob: &BlueStoreBlob,
     device_size: u64,
     result: &mut FinalizedObjects,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let mut blob_offset = 0u64;
     for (ordinal, extent) in blob.physical_extents.iter().enumerate() {
         if extent.offset.is_some_and(|offset| {
@@ -265,8 +265,11 @@ fn persisted_blob_id(key: PersistedBlobKey) -> String {
     }
 }
 
-fn blob_error(message: impl Into<String>) -> CommandError {
-    CommandError::parser(format!("BlueStore blob closure failed: {}", message.into()))
+fn blob_error(message: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
+        "BlueStore blob closure failed: {}",
+        message.into()
+    ))
 }
 
 #[cfg(test)]

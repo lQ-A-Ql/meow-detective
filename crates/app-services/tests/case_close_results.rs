@@ -1,6 +1,7 @@
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
-use app_services::{case_service, import_analysis::ImportAnalysisMode};
+use app_services::case_service;
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo,
     source_capability_repo::SourceCapabilityRepo, structure_run_repo::StructureRunRepo,
@@ -21,7 +22,7 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
     let job = JobRepo::new(&connection)
         .create(&case.meta.id.0, "Import")
         .unwrap();
-    let config = app_services::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::import_precheck::prepare_import_source_config_from_path(
         evidence.to_str().unwrap(),
         domain::DataSourcePlatform::Windows,
     )

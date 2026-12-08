@@ -251,7 +251,8 @@ pub struct LinuxSudoEventDto {
 pub struct LinuxSystemConfigDto {
     pub artifact_id: String,
     pub file_id: String,
-    pub evidence_ref: crate::evidence_lineage::EvidenceRef,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence_ref: Option<crate::evidence_lineage::EvidenceRef>,
     pub source_path: String,
     pub config_kind: String,
     pub line: String,

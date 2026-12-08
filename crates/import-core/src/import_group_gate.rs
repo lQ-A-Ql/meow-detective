@@ -130,6 +130,13 @@ pub fn global_import_group_gate() -> &'static ImportGroupGate {
     GATE.get_or_init(ImportGroupGate::new)
 }
 
+pub fn acquire_import_group_slot(
+    case_id: &str,
+    cancel_token: &AtomicBool,
+) -> Result<ImportGroupLease, ImportGroupGateError> {
+    global_import_group_gate().acquire(case_id, cancel_token, Duration::from_secs(300))
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/import_group_gate.rs"]
 mod tests;

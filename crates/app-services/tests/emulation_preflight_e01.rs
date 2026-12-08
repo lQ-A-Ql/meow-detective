@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{DataSourceId, DataSourcePlatform};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 
 #[path = "support/unified_import_fixture.rs"]
@@ -26,7 +26,7 @@ fn sample_path() -> PathBuf {
 fn import_image(active: &source_kernel::active_case::ActiveCase, image: &Path) -> DataSourceId {
     active
         .with_conn(|case_conn| {
-            let config = app_services::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 DataSourcePlatform::Windows,
             )

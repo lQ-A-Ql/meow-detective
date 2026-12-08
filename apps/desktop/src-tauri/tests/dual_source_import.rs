@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::analysis_query::ReleaseGateStatusDto;
 use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, CaseMeta, DataSourceId, DataSourcePlatform, FileEntryId};
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
@@ -149,7 +149,7 @@ fn import_fixture_serially(
     let source_path = source_path
         .to_str()
         .expect("real-sample fixture path must be valid UTF-8");
-    let config = app_services::import_precheck::prepare_import_source_config(
+    let config = import_core::import_precheck::prepare_import_source_config(
         source_path,
         platform,
         Some(profile.to_string()),

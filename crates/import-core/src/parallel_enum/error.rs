@@ -34,14 +34,19 @@ impl From<&str> for ParallelEnumError {
 }
 
 impl ParallelEnumError {
-    pub(crate) fn resource_or_control_error(&self) -> Option<transport::CommandError> {
+    pub(crate) fn resource_or_control_error(
+        &self,
+    ) -> Option<crate::import_pipeline::error::CatalogBuildError> {
+        use crate::import_pipeline::error::CatalogBuildError;
         use domain::error::{ErrorCategory, ServiceErrorCategory};
         if let Some(error) = source_kernel::resource_budget::ResourceError::find(self) {
-            return Some(transport::CommandError::from_typed_service_error(*error));
+            return Some(CatalogBuildError::Resource(*error));
         }
         match self.category() {
-            ErrorCategory::Timeout => Some(transport::CommandError::timeout(self.to_string())),
-            ErrorCategory::Cancelled => Some(transport::CommandError::cancelled(self.to_string())),
+            ErrorCategory::Timeout => Some(CatalogBuildError::Io(std::io::Error::from(
+                std::io::ErrorKind::TimedOut,
+            ))),
+            ErrorCategory::Cancelled => Some(CatalogBuildError::Cancelled),
             _ => None,
         }
     }

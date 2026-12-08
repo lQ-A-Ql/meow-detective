@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use super::CephMetadataError;
 use persistence_sqlite::repositories::{
     ceph_bluestore_semantic_repo::CephBluestoreSemanticAggregate,
     ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord,
@@ -7,9 +8,7 @@ use persistence_sqlite::repositories::{
 };
 use rocksdb_wire::{
     KeyVersion, LatestStateError, LatestStateLimits, LatestStateRef, MergeOperator,
-    RocksDbWireError,
 };
-use transport::CommandError;
 
 mod point_only;
 mod summary;
@@ -31,7 +30,7 @@ pub(super) fn recover_latest_state(
     sharding: &RocksdbShardingDefinition,
     spool: &RocksdbRecoverySpool,
     device_size: u64,
-) -> Result<RecoveredLatestState, CommandError> {
+) -> Result<RecoveredLatestState, CephMetadataError> {
     let inventory_id = rocksdb.manifest.inventory_id.as_str();
     let mut summaries = active_column_families(rocksdb)?;
     if spool.range_count() == 0 && spool.merge_count() == 0 {
@@ -90,7 +89,7 @@ fn finish_recovery(
     inventory_id: &str,
     sharding_sha256: &str,
     device_size: u64,
-) -> Result<RecoveredLatestState, CommandError> {
+) -> Result<RecoveredLatestState, CephMetadataError> {
     let summaries = summaries
         .into_values()
         .map(|summary| summary.finish(inventory_id, sharding_sha256))
@@ -110,7 +109,7 @@ pub(super) fn finish_recovery_parts(
     inventory_id: &str,
     sharding_sha256: &str,
     device_size: u64,
-) -> Result<RecoveredLatestState, CommandError> {
+) -> Result<RecoveredLatestState, CephMetadataError> {
     let mut semantic = super::ceph_bluestore_semantic::BlueStoreSemanticFragment::default();
     for fragment in fragments {
         semantic.merge(fragment)?;
@@ -140,7 +139,7 @@ fn semantic_fragments(
 
 fn active_column_families(
     rocksdb: &CephRocksdbAggregate,
-) -> Result<BTreeMap<u32, ColumnFamilySummary>, CommandError> {
+) -> Result<BTreeMap<u32, ColumnFamilySummary>, CephMetadataError> {
     let mut summaries = BTreeMap::new();
     for column_family in &rocksdb.column_families {
         if column_family.dropped {
@@ -171,7 +170,7 @@ fn reduce_point_group(
     coverage: &mut BTreeMap<u32, RangeCoverage>,
     summaries: &mut BTreeMap<u32, ColumnFamilySummary>,
     semantics: &mut BTreeMap<u32, super::ceph_bluestore_semantic::BlueStoreSemanticFragment>,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let first = group
         .first()
         .ok_or_else(|| latest_state_error("recovery spool yielded an empty point group"))?;
@@ -238,7 +237,7 @@ fn reduce_point_group(
     summary.observe_latest(&first.user_key, state, merged)
 }
 
-fn key_versions(group: &[SpoolPoint]) -> Result<Vec<KeyVersion<'_>>, CommandError> {
+fn key_versions(group: &[SpoolPoint]) -> Result<Vec<KeyVersion<'_>>, CephMetadataError> {
     group
         .iter()
         .map(|point| match point.value_type {
@@ -246,7 +245,7 @@ fn key_versions(group: &[SpoolPoint]) -> Result<Vec<KeyVersion<'_>>, CommandErro
             1 => Ok(KeyVersion::value(point.sequence, &point.value)),
             2 => Ok(KeyVersion::merge(point.sequence, &point.value)),
             7 => Ok(KeyVersion::single_delete(point.sequence)),
-            value_type => Err(CommandError::unsupported(format!(
+            value_type => Err(CephMetadataError::unsupported_feature(format!(
                 "RocksDB latest-state recovery does not support value type {value_type:#04x}"
             ))),
         })
@@ -259,7 +258,7 @@ struct CephMergeAdapter<'a> {
 }
 
 impl MergeOperator for CephMergeAdapter<'_> {
-    type Error = CommandError;
+    type Error = CephMetadataError;
 
     fn full_merge(
         &mut self,
@@ -276,7 +275,7 @@ impl MergeOperator for CephMergeAdapter<'_> {
             operands_oldest_to_newest,
         )?;
         if value.len() > max_output_bytes {
-            return Err(CommandError::unsupported(format!(
+            return Err(CephMetadataError::unsupported_feature(format!(
                 "Ceph RocksDB merge output exceeds the {max_output_bytes} byte recovery limit"
             )));
         }
@@ -284,28 +283,15 @@ impl MergeOperator for CephMergeAdapter<'_> {
     }
 }
 
-fn map_reducer_error(error: LatestStateError<CommandError>) -> CommandError {
+fn map_reducer_error(error: LatestStateError<CephMetadataError>) -> CephMetadataError {
     match error {
         LatestStateError::MergeOperator(error) => error,
-        LatestStateError::Wire(error) => {
-            let message = format!("RocksDB latest-state reduction failed: {error}");
-            if matches!(
-                error,
-                RocksDbWireError::LatestStateVersionLimit { .. }
-                    | RocksDbWireError::LatestStateHistoryBytesLimit { .. }
-                    | RocksDbWireError::LatestStateMergeOperandLimit { .. }
-                    | RocksDbWireError::LatestStateResolvedValueLimit { .. }
-            ) {
-                CommandError::unsupported(message)
-            } else {
-                CommandError::parser(message)
-            }
-        }
+        LatestStateError::Wire(error) => CephMetadataError::from(error),
     }
 }
 
-fn latest_state_error(message: impl Into<String>) -> CommandError {
-    CommandError::parser(format!(
+fn latest_state_error(message: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
         "RocksDB latest-state recovery failed: {}",
         message.into()
     ))

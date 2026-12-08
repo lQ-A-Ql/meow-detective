@@ -14,9 +14,9 @@
 //! (and never a raw filesystem root) is the regression guard for the bug recorded
 //! in docs/archive/status/2026-06/pause-status-2026-06-11-file-tree-sorting.md.
 
-use app_services::staging;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_access::file_service;
+use import_core::staging;
 use rusqlite::{params, Connection};
 use tempfile::TempDir;
 

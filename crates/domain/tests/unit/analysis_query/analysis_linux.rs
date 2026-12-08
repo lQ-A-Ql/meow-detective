@@ -52,6 +52,7 @@ fn linux_artifact_summary_serializes_camel_case() {
         system_configs: vec![LinuxSystemConfigDto {
             artifact_id: "artifact-config".to_string(),
             file_id: "file-config".to_string(),
+            evidence_ref: None,
             source_path: "/etc/passwd".to_string(),
             config_kind: "passwdAccount".to_string(),
             line: String::new(),

@@ -211,12 +211,12 @@ fn enforces_monotonic_recovery_fields_and_required_fields() {
         })
     ));
 
-    assert_eq!(
+    assert!(matches!(
         replay_version_edits(&[VersionEdit::default()], ReplayLimits::default()),
         Err(RocksDbWireError::MissingRecoveryField {
             field: "log number"
         })
-    );
+    ));
 }
 
 #[test]
@@ -227,10 +227,10 @@ fn enforces_live_file_and_column_family_limits() {
         max_live_files: 0,
         ..ReplayLimits::default()
     };
-    assert_eq!(
+    assert!(matches!(
         replay_version_edits(&[edit], limits),
         Err(RocksDbWireError::LiveFileLimit { limit: 0 })
-    );
+    ));
 
     let mut add = recovery_edit(10, 100, 50);
     add.column_family_id = 1;
@@ -241,8 +241,8 @@ fn enforces_live_file_and_column_family_limits() {
         max_column_families: 1,
         ..ReplayLimits::default()
     };
-    assert_eq!(
+    assert!(matches!(
         replay_version_edits(&[add], limits),
         Err(RocksDbWireError::ColumnFamilyLimit { limit: 1 })
-    );
+    ));
 }

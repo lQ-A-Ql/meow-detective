@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
+use super::CephMetadataError;
 use persistence_sqlite::repositories::ceph_osd_device_binding_repo::{
     CephOsdDeviceBindingAggregate, CephOsdDeviceBindingRecord, CephOsdPvBindingRecord,
 };
 use persistence_sqlite::repositories::ceph_osd_repo::CephOsdInventoryRecord;
-use transport::CommandError;
 
 use source_kernel::partition_probe::UnsupportedImageVolume;
 
@@ -12,9 +12,9 @@ pub fn build_device_binding(
     data_source: &domain::DataSource,
     volume: &UnsupportedImageVolume,
     inventory: &CephOsdInventoryRecord,
-) -> Result<CephOsdDeviceBindingAggregate, CommandError> {
+) -> Result<CephOsdDeviceBindingAggregate, CephMetadataError> {
     let identity = volume.lvm_identity.as_ref().ok_or_else(|| {
-        CommandError::from_service_error("BlueStore logical volume is missing its LVM identity")
+        CephMetadataError::invalid_metadata("BlueStore logical volume is missing its LVM identity")
     })?;
     validate_identity_shape(identity)?;
     let canonical_source_path = data_source
@@ -22,15 +22,15 @@ pub fn build_device_binding(
         .canonical_source_path
         .as_ref()
         .ok_or_else(|| {
-            CommandError::from_service_error(
+            CephMetadataError::invalid_metadata(
                 "BlueStore source has no canonical evidence identity; reattach the source",
             )
         })?;
     let device_size = volume.size_bytes.ok_or_else(|| {
-        CommandError::from_service_error("BlueStore logical volume size is unavailable")
+        CephMetadataError::invalid_metadata("BlueStore logical volume size is unavailable")
     })?;
     if inventory.device_size > device_size {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::invalid_metadata(
             "BlueStore label size exceeds the persisted LVM logical volume size",
         ));
     }
@@ -40,13 +40,7 @@ pub fn build_device_binding(
         .iter()
         .enumerate()
         .map(|(index, source)| {
-            build_pv_binding(
-                data_source,
-                &inventory.id,
-                index,
-                source,
-                identity.pv_offsets[index],
-            )
+            build_pv_binding(&inventory.id, index, source, identity.pv_offsets[index])
         })
         .collect::<Result<Vec<_>, _>>()?;
     let registered_canonical = canonical_source_path.to_path_buf();
@@ -56,7 +50,7 @@ pub fn build_device_binding(
             registered_canonical.as_path(),
         )
     }) {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::invalid_metadata(
             "BlueStore LVM identity is not bound to the registered evidence source",
         ));
     }
@@ -79,33 +73,31 @@ pub fn build_device_binding(
 }
 
 fn build_pv_binding(
-    data_source: &domain::DataSource,
     inventory_id: &str,
     index: usize,
     source: &source_kernel::partition_probe::LvmPhysicalVolumeSource,
     expected_offset: u64,
-) -> Result<CephOsdPvBindingRecord, CommandError> {
+) -> Result<CephOsdPvBindingRecord, CephMetadataError> {
     if source.offset != expected_offset {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::invalid_metadata(
             "BlueStore LVM PV offsets and source identities are inconsistent",
         ));
     }
     if source.pv_uuid.is_empty() {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::invalid_metadata(
             "BlueStore LVM PV identity is missing its UUID",
         ));
     }
-    let kind = source.source_kind.as_ref().unwrap_or(&data_source.kind);
-    let path = PathBuf::from(&source.source_path);
-    let canonical_path = std::fs::canonicalize(&path).map_err(|error| {
-        CommandError::from_service_error(format!(
-            "BlueStore LVM PV source cannot be canonicalized: {error}"
-        ))
+    let kind = source.source_kind.as_ref().ok_or_else(|| {
+        CephMetadataError::invalid_metadata("BlueStore LVM PV source kind is missing")
     })?;
+    let path = PathBuf::from(&source.source_path);
+    let canonical_path = std::fs::canonicalize(&path)?;
     Ok(CephOsdPvBindingRecord {
         inventory_id: inventory_id.to_string(),
-        ordinal: u32::try_from(index)
-            .map_err(|_| CommandError::from_service_error("too many BlueStore LVM PV sources"))?,
+        ordinal: u32::try_from(index).map_err(|_| {
+            CephMetadataError::invalid_metadata("too many BlueStore LVM PV sources")
+        })?,
         source_path: path.display().to_string(),
         canonical_source_path: canonical_path.display().to_string(),
         source_kind: source_kind(kind)?.to_string(),
@@ -117,36 +109,36 @@ fn build_pv_binding(
 
 fn validate_identity_shape(
     identity: &source_kernel::partition_probe::LvmLogicalVolumeIdentity,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     if identity.vg_uuid.is_empty()
         || identity.vg_name.is_empty()
         || identity.lv_uuid.is_empty()
         || identity.lv_name.is_empty()
     {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::invalid_metadata(
             "BlueStore LVM identity is incomplete",
         ));
     }
     if identity.pv_offsets.is_empty() || identity.pv_offsets.len() != identity.pv_sources.len() {
-        return Err(CommandError::from_service_error(
+        return Err(CephMetadataError::invalid_metadata(
             "BlueStore LVM identity does not contain a complete PV source map",
         ));
     }
     Ok(())
 }
 
-fn source_kind(kind: &domain::DataSourceKind) -> Result<&'static str, CommandError> {
+fn source_kind(kind: &domain::DataSourceKind) -> Result<&'static str, CephMetadataError> {
     match kind {
         domain::DataSourceKind::E01 => Ok("e01"),
         domain::DataSourceKind::Raw => Ok("raw"),
-        domain::DataSourceKind::LocalDisk => Err(CommandError::unsupported(
+        domain::DataSourceKind::LocalDisk => Err(CephMetadataError::unsupported_feature(
             "BlueStore LVM devices cannot be bound to local physical-disk sources",
         )),
-        domain::DataSourceKind::AndroidSparse => Err(CommandError::unsupported(
+        domain::DataSourceKind::AndroidSparse => Err(CephMetadataError::unsupported_feature(
             "BlueStore LVM devices cannot be bound to Android sparse sources",
         )),
         domain::DataSourceKind::LogicalDirectory | domain::DataSourceKind::LogicalArchive => {
-            Err(CommandError::from_service_error(
+            Err(CephMetadataError::invalid_metadata(
                 "BlueStore LVM devices cannot be bound to logical sources",
             ))
         }
@@ -155,7 +147,7 @@ fn source_kind(kind: &domain::DataSourceKind) -> Result<&'static str, CommandErr
         | domain::DataSourceKind::MdRaid
         | domain::DataSourceKind::LvmLogicalVolume
         | domain::DataSourceKind::BtrfsPool
-        | domain::DataSourceKind::NestedRange => Err(CommandError::unsupported(
+        | domain::DataSourceKind::NestedRange => Err(CephMetadataError::unsupported_feature(
             "BlueStore LVM devices cannot be bound to derived sources",
         )),
     }

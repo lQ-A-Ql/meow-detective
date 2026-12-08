@@ -149,12 +149,18 @@ fn journal_io_failure_is_retained_and_destructors_do_not_retry() {
         Phase::Checkpoint,
         || {
             fs::read(root.path().join("payload.bin"))
-                .map_err(transport::CommandError::from_typed_service_error)
+                .map_err(crate::native_catalog_service::NativeCatalogError::from)
         },
     )
     .unwrap_err();
-    assert_eq!(failure.code, "IMPORT_PROFILE_OUTPUT");
-    assert_eq!(failure.category, "io");
+    assert_eq!(
+        domain::error::ServiceErrorCategory::code(&failure),
+        Some("IMPORT_PROFILE_OUTPUT")
+    );
+    assert_eq!(
+        domain::error::ServiceErrorCategory::category(&failure),
+        domain::error::ErrorCategory::Io
+    );
     assert_eq!(profiler.check_output(), Err(first));
     assert_eq!(fs::read_dir(&journal).unwrap().count(), before);
 }

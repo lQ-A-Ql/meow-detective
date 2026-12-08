@@ -125,9 +125,10 @@ pub fn get_source_linux_summary(
         let global = source_kernel::source_db::GlobalFileId::parse(&domain::FileEntryId(
             record.file_id.clone(),
         ))?;
-        record.evidence_ref =
+        record.evidence_ref = Some(
             domain::evidence_lineage::EvidenceRef::file(generation.clone(), global.local_id)
-                .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?;
+                .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?,
+        );
     }
     scope.validate_cached()?;
     Ok(summary)

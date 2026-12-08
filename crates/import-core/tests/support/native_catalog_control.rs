@@ -15,7 +15,7 @@ fn expired_deadline_leaves_cancel_clear_and_does_not_open_source_storage() {
     let error = build_native_catalog(request).unwrap_err();
     assert!(matches!(
         error,
-        NativeCatalogError::Operation(error) if error.category == "timeout"
+        NativeCatalogError::Io(error) if error.kind() == std::io::ErrorKind::TimedOut
     ));
     assert!(!fixture.cancel.load(Ordering::Acquire));
     assert!(
@@ -54,7 +54,7 @@ fn enumeration_admission_busy_leaves_the_source_retryable_until_capacity_is_rele
     let error = build_native_catalog(fixture.request(fixture.observe())).unwrap_err();
     assert!(matches!(
         error,
-        NativeCatalogError::Operation(error) if error.code == "RESOURCE_BUSY"
+        NativeCatalogError::Resource(source_kernel::resource_budget::ResourceError::Busy)
     ));
     let operation_id =
         import_core::import_pipeline::source_import_operation_id(&fixture.source.id, &fixture.job);

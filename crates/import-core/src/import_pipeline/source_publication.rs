@@ -1,6 +1,7 @@
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use super::error::CatalogBuildError;
 use domain::{
     structure::{AcquisitionId, SourceRevisionContent, SourceRevisionRef},
     CaseId, DataSourceId, JobId,
@@ -21,7 +22,6 @@ use persistence_sqlite::{
     DbError,
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
-use transport::CommandError;
 
 use super::context::ImportJobContext;
 
@@ -44,8 +44,8 @@ pub(crate) fn publish_catalog_projection(
     handoff: &crate::native_catalog_service::CatalogHandoff,
     handoff_json: &str,
     handoff_sha256: &str,
-    validate_observation: &dyn Fn(&Connection) -> Result<(), CommandError>,
-) -> Result<(), CommandError> {
+    validate_observation: &dyn Fn(&Connection) -> Result<(), CatalogBuildError>,
+) -> Result<(), CatalogBuildError> {
     let prepared = PreparedImportPublication {
         case_id: ctx.case_id.clone(),
         source_id: source.id.clone(),
@@ -78,7 +78,7 @@ struct CatalogPublication<'a> {
     expected: Option<&'a SourceRevisionRef>,
     state: &'static str,
     deadline_unix_ms: Option<u64>,
-    validate_observation: &'a dyn Fn(&Connection) -> Result<(), CommandError>,
+    validate_observation: &'a dyn Fn(&Connection) -> Result<(), CatalogBuildError>,
     handoff: &'a crate::native_catalog_service::CatalogHandoff,
     handoff_json: &'a str,
     handoff_sha256: &'a str,
@@ -91,7 +91,7 @@ impl PreparedImportPublication {
         runtime: Option<&SourceRuntime>,
         cancel: &AtomicBool,
         publication: CatalogPublication<'_>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CatalogBuildError> {
         ensure_active(cancel, publication.deadline_unix_ms)?;
         let lease = runtime.map(SourceRuntime::publication_lease);
         let _fence = lease
@@ -155,14 +155,14 @@ impl PreparedImportPublication {
         Ok(())
     }
 
-    fn mark_committed(&self, transaction: &Transaction<'_>) -> Result<(), CommandError> {
+    fn mark_committed(&self, transaction: &Transaction<'_>) -> Result<(), CatalogBuildError> {
         let repo = StorageControlRepo::new(transaction);
         let operation_id = super::source_import_operation_id(&self.source_id, &self.job_id);
         let changed = repo
             .update_expected_batch_digest(&operation_id, &self.digest)
             .map_err(|error| database_error("write_import_digest", error))?;
         if !changed {
-            return Err(CommandError::internal("Source import operation is missing"));
+            return Err(CatalogBuildError::SourceOperationMissing);
         }
         repo.update_operation_state(
             &operation_id,
@@ -180,7 +180,7 @@ fn prepare_catalog_content(
     source: &domain::DataSource,
     logical_size: u64,
     acquisition: &AcquisitionId,
-) -> Result<Option<SourceRevisionContent>, CommandError> {
+) -> Result<Option<SourceRevisionContent>, CatalogBuildError> {
     if !matches!(
         source.kind,
         domain::DataSourceKind::LogicalDirectory | domain::DataSourceKind::LogicalArchive
@@ -189,8 +189,8 @@ fn prepare_catalog_content(
     }
     let store = persistence_source::detail::require_source_store(ctx.source_connection()?)
         .map_err(|error| database_error("read_catalog_store", error))?;
-    let manifest = persistence_source::fjall::read_source_generation_manifest(&store, &source.id.0)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    let manifest =
+        persistence_source::fjall::read_source_generation_manifest(&store, &source.id.0)?;
     Ok(Some(SourceRevisionContent::observed(
         acquisition.clone(),
         logical_size,
@@ -203,20 +203,18 @@ fn prepare_observations(
     source: &domain::DataSource,
     digest: &str,
     acquisition: &AcquisitionId,
-) -> Result<Option<PreparedSourceObservations>, CommandError> {
+) -> Result<Option<PreparedSourceObservations>, CatalogBuildError> {
     let Some(plan) = ctx.import_config.collection_plan.as_ref() else {
         return Ok(None);
     };
-    let observations = plan
-        .native_observations(&source.source_path, &source.kind)
-        .map_err(CommandError::from_typed_service_error)?;
+    let observations = plan.native_observations(&source.source_path, &source.kind)?;
     if observations.is_empty() {
         return Ok(None);
     }
     let identity = ctx
         .runtime
         .as_ref()
-        .ok_or_else(|| CommandError::internal("Source runtime is missing"))?
+        .ok_or(CatalogBuildError::SourceRuntimeMissing)?
         .identity();
     let reference = SourceRevisionRef {
         case_id: identity.case_id.clone(),
@@ -242,24 +240,29 @@ fn prepare_observations(
     .map_err(observation_error)
 }
 
-fn ensure_active(cancel: &AtomicBool, deadline_unix_ms: Option<u64>) -> Result<(), CommandError> {
-    evidence_core::reader::check_read_control(cancel, deadline_unix_ms)
-        .map_err(super::resource_error::command_error)
+fn ensure_active(
+    cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
+) -> Result<(), CatalogBuildError> {
+    Ok(evidence_core::reader::check_read_control(
+        cancel,
+        deadline_unix_ms,
+    )?)
 }
 
-fn database_error(operation: &'static str, error: DbError) -> CommandError {
+fn database_error(operation: &'static str, error: DbError) -> CatalogBuildError {
     let sqlite_extended_code = match &error {
         DbError::Sqlite(error) => error.sqlite_error().map(|error| error.extended_code),
         _ => None,
     };
     tracing::error!(operation, sqlite_extended_code, error = %error, "Import publication failed");
-    CommandError::from_typed_service_error(error)
+    error.into()
 }
 
-fn observation_error(error: StructureObservationError) -> CommandError {
+fn observation_error(error: StructureObservationError) -> CatalogBuildError {
     match error {
         StructureObservationError::Database(error) => database_error("publish_observations", error),
-        error => CommandError::from_service_error(error),
+        error => error.into(),
     }
 }
 

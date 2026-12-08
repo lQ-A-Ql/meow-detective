@@ -44,7 +44,7 @@ fn rejects_non_utf8_persistent_metadata() {
             .unwrap_err();
 
     assert!(error
-        .message
+        .to_string()
         .contains("column family name is not valid UTF-8"));
 }
 

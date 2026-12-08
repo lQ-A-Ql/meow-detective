@@ -76,13 +76,12 @@ pub(super) fn publish_catalog(
     runtime: &Arc<SourceRuntime>,
     cancel: &Arc<AtomicBool>,
     reference: &SourceRevisionRef,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     let source_connection = source_kernel::source_db::open_registered_source_db(
         connection,
         &publication.root,
         &publication.source_id,
-    )
-    .map_err(CommandError::from_typed_service_error)?;
+    )?;
     let mut counts = JobOutcomeCounts::default();
     let context = publication.context(
         connection,
@@ -127,7 +126,7 @@ pub(super) fn publish_catalog(
         &|connection| {
             SourceRevisionRepo::new(connection)
                 .require_current(reference)
-                .map_err(CommandError::from_typed_service_error)
+                .map_err(CatalogBuildError::from)
         },
     )
 }

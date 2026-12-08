@@ -1,9 +1,9 @@
+use crate::import_pipeline::CephMetadataError;
 use rusqlite::Connection;
-use transport::CommandError;
 
 use super::{spool_error, SPOOL_SCHEMA_VERSION};
 
-pub(super) fn configure_connection(connection: &Connection) -> Result<(), CommandError> {
+pub(super) fn configure_connection(connection: &Connection) -> Result<(), CephMetadataError> {
     connection
         .execute_batch(
             "PRAGMA page_size=65536;
@@ -15,10 +15,10 @@ pub(super) fn configure_connection(connection: &Connection) -> Result<(), Comman
              PRAGMA cache_spill=OFF;
              PRAGMA foreign_keys=ON;",
         )
-        .map_err(CommandError::from_service_error)
+        .map_err(CephMetadataError::from)
 }
 
-pub(super) fn create_schema(connection: &Connection) -> Result<(), CommandError> {
+pub(super) fn create_schema(connection: &Connection) -> Result<(), CephMetadataError> {
     connection
         .execute_batch(
             "CREATE TABLE spool_meta (
@@ -60,12 +60,12 @@ pub(super) fn create_schema(connection: &Connection) -> Result<(), CommandError>
                 PRIMARY KEY (column_family_id, start_key, sequence DESC)
              ) WITHOUT ROWID;",
         )
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CephMetadataError::from)?;
     let version: u32 = connection
         .query_row("SELECT schema_version FROM spool_meta", [], |row| {
             row.get(0)
         })
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CephMetadataError::from)?;
     if version != SPOOL_SCHEMA_VERSION {
         return Err(spool_error("recovery spool schema version mismatch"));
     }

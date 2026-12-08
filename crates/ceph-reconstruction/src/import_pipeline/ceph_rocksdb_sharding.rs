@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::CephMetadataError;
 use ceph_wire::BlueStoreOmapKeyFamily;
 use persistence_sqlite::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
-use transport::CommandError;
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_bluefs_replay::{BluefsReplayFile, BluefsReplaySnapshot};
@@ -37,7 +37,7 @@ impl RocksdbShardingDefinition {
         &self,
         physical_name: &str,
         user_key: &'a [u8],
-    ) -> Result<Option<(BlueStoreOmapKeyFamily, &'a [u8])>, CommandError> {
+    ) -> Result<Option<(BlueStoreOmapKeyFamily, &'a [u8])>, CephMetadataError> {
         let route = self.route(physical_name).ok_or_else(|| {
             sharding_error(format!(
                 "physical column family {physical_name} has no validated sharding route"
@@ -79,7 +79,7 @@ impl RocksdbShardingDefinition {
     pub(super) fn census_context(
         &self,
         physical_name: &str,
-    ) -> Result<rocksdb_wire::KeySpaceCensusContext, CommandError> {
+    ) -> Result<rocksdb_wire::KeySpaceCensusContext, CephMetadataError> {
         let route = self.route(physical_name).ok_or_else(|| {
             sharding_error(format!(
                 "column family {physical_name} has no validated sharding route"
@@ -97,13 +97,13 @@ impl RocksdbShardingDefinition {
             logical_bucket_name(logical_prefix),
             "bluestore.unknown",
         )
-        .map_err(|error| sharding_error(format!("invalid SST census context: {error}")))
+        .map_err(CephMetadataError::from)
     }
 }
 
 fn default_census_context(
     physical_name: &str,
-) -> Result<rocksdb_wire::KeySpaceCensusContext, CommandError> {
+) -> Result<rocksdb_wire::KeySpaceCensusContext, CephMetadataError> {
     let rules = [
         ("bluestore.super", b"S\0".as_slice()),
         ("bluestore.stat", b"T\0".as_slice()),
@@ -120,10 +120,9 @@ fn default_census_context(
     ]
     .into_iter()
     .map(|(name, prefix)| rocksdb_wire::KeySpacePrefixRule::new(name, prefix.to_vec()))
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(|error| sharding_error(format!("invalid default SST census rule: {error}")))?;
+    .collect::<Result<Vec<_>, _>>()?;
     rocksdb_wire::KeySpaceCensusContext::prefix_buckets(physical_name, "bluestore.unknown", rules)
-        .map_err(|error| sharding_error(format!("invalid SST census context: {error}")))
+        .map_err(CephMetadataError::from)
 }
 
 fn logical_bucket_name(prefix: &str) -> &'static str {
@@ -151,7 +150,7 @@ pub(super) fn read_rocksdb_sharding_definition(
     reader: &mut BluefsExtentReader<'_>,
     replay: &BluefsReplaySnapshot,
     rocksdb: &CephRocksdbAggregate,
-) -> Result<RocksdbShardingDefinition, CommandError> {
+) -> Result<RocksdbShardingDefinition, CephMetadataError> {
     let file = required_file(replay)?;
     validate_file(file)?;
     let bytes = reader.read_plain_file(&file.fnode)?;
@@ -162,7 +161,7 @@ pub(super) fn read_rocksdb_sharding_definition(
     Ok(definition)
 }
 
-fn required_file(snapshot: &BluefsReplaySnapshot) -> Result<&BluefsReplayFile, CommandError> {
+fn required_file(snapshot: &BluefsReplaySnapshot) -> Result<&BluefsReplayFile, CephMetadataError> {
     let mut matches = snapshot
         .files
         .iter()
@@ -178,7 +177,7 @@ fn required_file(snapshot: &BluefsReplaySnapshot) -> Result<&BluefsReplayFile, C
     Ok(file)
 }
 
-fn validate_file(file: &BluefsReplayFile) -> Result<(), CommandError> {
+fn validate_file(file: &BluefsReplayFile) -> Result<(), CephMetadataError> {
     if file.fnode.encoding != 0
         || file.fnode.size == 0
         || file.fnode.size > MAX_SHARDING_DEFINITION_BYTES
@@ -193,7 +192,7 @@ fn validate_file(file: &BluefsReplayFile) -> Result<(), CommandError> {
 
 pub(super) fn parse_rocksdb_sharding_definition(
     text: &str,
-) -> Result<RocksdbShardingDefinition, CommandError> {
+) -> Result<RocksdbShardingDefinition, CephMetadataError> {
     if text.len() > MAX_SHARDING_DEFINITION_BYTES as usize
         || text.contains('\0')
         || text.trim() != text
@@ -235,7 +234,7 @@ pub(super) fn parse_rocksdb_sharding_definition(
     })
 }
 
-fn split_column_definitions(text: &str) -> Result<Vec<&str>, CommandError> {
+fn split_column_definitions(text: &str) -> Result<Vec<&str>, CephMetadataError> {
     if text.is_empty() {
         return Ok(Vec::new());
     }
@@ -279,7 +278,9 @@ fn split_column_definitions(text: &str) -> Result<Vec<&str>, CommandError> {
     Ok(columns)
 }
 
-fn parse_column_definition(column: &str) -> Result<Vec<RocksdbColumnFamilyRoute>, CommandError> {
+fn parse_column_definition(
+    column: &str,
+) -> Result<Vec<RocksdbColumnFamilyRoute>, CephMetadataError> {
     let structural = column.split('=').next().unwrap_or_default();
     let (prefix, shape) = match structural.find('(') {
         Some(open) => {
@@ -320,7 +321,7 @@ fn parse_column_definition(column: &str) -> Result<Vec<RocksdbColumnFamilyRoute>
         .collect()
 }
 
-fn validate_prefix(prefix: &str) -> Result<(), CommandError> {
+fn validate_prefix(prefix: &str) -> Result<(), CephMetadataError> {
     if prefix.is_empty()
         || prefix.len() > 32
         || !prefix
@@ -334,7 +335,7 @@ fn validate_prefix(prefix: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn parse_shape(shape: &str) -> Result<(usize, u32, u32), CommandError> {
+fn parse_shape(shape: &str) -> Result<(usize, u32, u32), CephMetadataError> {
     let (count_text, hash_text) = shape
         .split_once(',')
         .map_or((shape, None), |(count, hash)| (count, Some(hash)));
@@ -354,7 +355,7 @@ fn parse_shape(shape: &str) -> Result<(usize, u32, u32), CommandError> {
     Ok((shards, low, high))
 }
 
-fn parse_hash_range(value: &str) -> Result<(u32, u32), CommandError> {
+fn parse_hash_range(value: &str) -> Result<(u32, u32), CephMetadataError> {
     let (low, high) = value
         .split_once('-')
         .ok_or_else(|| sharding_error("sharding/def hash range is missing '-'"))?;
@@ -371,7 +372,7 @@ fn parse_hash_range(value: &str) -> Result<(u32, u32), CommandError> {
     Ok((low, high))
 }
 
-fn parse_decimal<T>(value: &str, field: &'static str) -> Result<T, CommandError>
+fn parse_decimal<T>(value: &str, field: &'static str) -> Result<T, CephMetadataError>
 where
     T: std::str::FromStr,
 {
@@ -386,7 +387,7 @@ where
 fn validate_active_column_families(
     definition: &RocksdbShardingDefinition,
     rocksdb: &CephRocksdbAggregate,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let expected = definition.routes.keys().cloned().collect::<BTreeSet<_>>();
     let actual = rocksdb
         .column_families
@@ -402,8 +403,11 @@ fn validate_active_column_families(
     Ok(())
 }
 
-fn sharding_error(error: impl std::fmt::Display) -> CommandError {
-    CommandError::parser(format!("RocksDB sharding definition failed: {error}"))
+fn sharding_error(reason: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
+        "RocksDB sharding definition failed: {}",
+        reason.into()
+    ))
 }
 
 #[cfg(test)]

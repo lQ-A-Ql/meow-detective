@@ -11,13 +11,13 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::emulation::{
     EmulationBootRoute as EmulationBootRouteDto,
     EmulationInstallPlatform as EmulationInstallPlatformDto,
 };
 use domain::DataSourcePlatform;
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 
@@ -47,7 +47,7 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
     .unwrap();
     let data_source_id = active
         .with_conn(|case_conn| {
-            let config = app_services::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 DataSourcePlatform::Linux,
             )

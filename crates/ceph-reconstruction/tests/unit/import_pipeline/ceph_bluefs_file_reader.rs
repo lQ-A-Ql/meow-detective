@@ -1,6 +1,7 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use ceph_wire::{BluefsExtent, BluefsFnode, CephUtime};
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 
 #[test]
 fn reads_plain_file_across_extents_without_allocated_padding() {
@@ -90,7 +91,7 @@ fn rejects_encoded_or_logically_oversized_files() {
     let mut encoded = fnode(vec![extent(16, 4, 1)]);
     encoded.encoding = 1;
     let error = reader.read_plain_file(&encoded).unwrap_err();
-    assert_eq!(error.category, "unsupported");
+    assert_eq!(error.category(), ErrorCategory::Unsupported);
 
     let mut oversized = fnode(vec![extent(16, 4, 1)]);
     oversized.size = 5;

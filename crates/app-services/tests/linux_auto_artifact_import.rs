@@ -1,8 +1,8 @@
 //! Verifies that Linux artifact extraction is automatic after source import.
 
-use app_services::{
-    case_service, import_analysis::ImportAnalysisMode,
-    import_precheck::prepare_import_source_config_from_path, structure_run_capabilities,
+use app_services::{case_service, structure_run_capabilities};
+use import_core::{
+    import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_from_path,
 };
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;

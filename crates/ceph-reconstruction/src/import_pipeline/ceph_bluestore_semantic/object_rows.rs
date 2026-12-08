@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::import_pipeline::CephMetadataError;
 use ceph_wire::{
     BlueStoreBlobIdentity, BlueStoreExtentPayload, BlueStoreExtentStorage, BlueStoreObjectId,
     BlueStoreOnodeHeader, BlueStoreOnodeTail,
@@ -8,7 +9,6 @@ use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
     object_identity_sha256, CephBluestoreLogicalExtentRecord, CephBluestoreObjectRecord,
     CephBluestoreOnodeShardRecord,
 };
-use transport::CommandError;
 
 use super::{
     blob_rows::{payload_scope, write_blobs, PersistedBlobKey},
@@ -36,7 +36,7 @@ pub(super) fn finish_object(
     shards: BTreeMap<u32, BlueStoreExtentPayload>,
     device_size: u64,
     result: &mut FinalizedObjects,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let BlueStoreOnodeTail::Decoded {
         spanning_blob_version,
         spanning_blobs,
@@ -101,7 +101,7 @@ fn collect_payloads(
     onode: &BlueStoreOnodeHeader,
     extents: BlueStoreExtentStorage,
     mut shards: BTreeMap<u32, BlueStoreExtentPayload>,
-) -> Result<Vec<PayloadRef>, CommandError> {
+) -> Result<Vec<PayloadRef>, CephMetadataError> {
     match extents {
         BlueStoreExtentStorage::Inline(payload) => {
             if !onode.extent_shards.is_empty() || !shards.is_empty() {
@@ -148,7 +148,7 @@ fn base_object_row(
     spanning_blob_version: u8,
     spanning_count: usize,
     payloads: &[PayloadRef],
-) -> Result<CephBluestoreObjectRecord, CommandError> {
+) -> Result<CephBluestoreObjectRecord, CephMetadataError> {
     let attribute_value_bytes = onode
         .attributes
         .iter()
@@ -206,7 +206,7 @@ fn write_shards_and_extents(
     payloads: &[PayloadRef],
     blobs: &BTreeMap<PersistedBlobKey, u32>,
     result: &mut FinalizedObjects,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let mut extents = Vec::new();
     let mut blob_logical_counts = vec![0u64; blobs.len()];
     for payload in payloads {
@@ -275,7 +275,7 @@ fn write_logical_extents(
     extents: Vec<(&ceph_wire::BlueStoreLogicalExtent, Option<u32>, u32)>,
     object_size: u64,
     result: &mut FinalizedObjects,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let mut previous_end = 0u64;
     for (ordinal, (extent, shard_ordinal, blob_ordinal)) in extents.into_iter().enumerate() {
         let logical_offset = u64::from(extent.logical_offset);
@@ -314,7 +314,7 @@ fn apply_blob_logical_counts(
     row_start: usize,
     logical_counts: &[u64],
     result: &mut FinalizedObjects,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let rows = result
         .blobs
         .get_mut(row_start..)
@@ -331,15 +331,15 @@ fn apply_blob_logical_counts(
     Ok(())
 }
 
-fn appended_row_count(start: usize, end: usize, kind: &str) -> Result<u64, CommandError> {
+fn appended_row_count(start: usize, end: usize, kind: &str) -> Result<u64, CephMetadataError> {
     let count = end
         .checked_sub(start)
         .ok_or_else(|| row_error(format!("{kind} row count regressed")))?;
     u64::try_from(count).map_err(|_| row_error(format!("{kind} row count exceeds u64")))
 }
 
-fn row_error(message: impl Into<String>) -> CommandError {
-    CommandError::parser(format!(
+fn row_error(message: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
         "BlueStore object row closure failed: {}",
         message.into()
     ))

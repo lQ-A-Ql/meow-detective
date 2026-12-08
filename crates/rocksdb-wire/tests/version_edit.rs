@@ -196,10 +196,10 @@ fn rejects_unknown_mandatory_tags_and_accepts_safe_unknowns() {
 
     let mut mandatory = Vec::new();
     put_varint(666, &mut mandatory);
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&mandatory, VersionEditLimits::default()),
         Err(RocksDbWireError::UnknownMandatoryTag { tag: 666 })
-    );
+    ));
 }
 
 #[test]
@@ -207,10 +207,10 @@ fn fails_closed_on_tracked_wal_manifest_edits() {
     for tag in [8196, 8197, 8199, 8200] {
         let mut encoded = Vec::new();
         put_varint(tag, &mut encoded);
-        assert_eq!(
+        assert!(matches!(
             parse_version_edit(&encoded, VersionEditLimits::default()),
-            Err(RocksDbWireError::UnsupportedTrackedWalEdit { tag: tag as u32 })
-        );
+            Err(RocksDbWireError::UnsupportedTrackedWalEdit { tag: actual }) if actual == tag as u32
+        ));
     }
 }
 
@@ -258,10 +258,10 @@ fn enforces_new_file4_custom_skip_and_mandatory_rules() {
     put_varint(5, &mut mandatory);
     put_tag_bytes(66, b"mandatory", &mut mandatory);
     put_varint(1, &mut mandatory);
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&mandatory, VersionEditLimits::default()),
         Err(RocksDbWireError::UnknownMandatoryCustomTag { tag: 66 })
-    );
+    ));
 }
 
 #[test]
@@ -278,12 +278,12 @@ fn rejects_malformed_varints_duplicates_and_truncated_custom_fields() {
     let mut duplicate = Vec::new();
     put_tag_bytes(1, b"a", &mut duplicate);
     put_tag_bytes(1, b"a", &mut duplicate);
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&duplicate, VersionEditLimits::default()),
         Err(RocksDbWireError::DuplicateVersionEditField {
             field: "comparator"
         })
-    );
+    ));
 
     let key = internal_key(b"k", 1, 1);
     let mut missing_terminator = Vec::new();
@@ -319,19 +319,19 @@ fn enforces_key_path_sequence_and_configured_limits() {
     put_length_prefixed(&key, &mut bad_path);
     put_varint(1, &mut bad_path);
     put_varint(1, &mut bad_path);
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&bad_path, VersionEditLimits::default()),
         Err(RocksDbWireError::InvalidPathId { path_id: 4 })
-    );
+    ));
 
     let limits = VersionEditLimits {
         max_tags: 0,
         ..VersionEditLimits::default()
     };
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&[1], limits),
         Err(RocksDbWireError::VersionEditTagLimit { limit: 0 })
-    );
+    ));
 }
 
 #[test]
@@ -351,25 +351,23 @@ fn rejects_invalid_internal_key_types_and_file_sequence_ranges() {
     put_new_file_core(&mut overflow, 0, 9, 10, &key, &key);
     put_varint(MAX_SEQUENCE + 1, &mut overflow);
     put_varint(MAX_SEQUENCE + 1, &mut overflow);
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&overflow, VersionEditLimits::default()),
-        Err(RocksDbWireError::InvalidSequenceNumber {
-            sequence: MAX_SEQUENCE + 1
-        })
-    );
+        Err(RocksDbWireError::InvalidSequenceNumber { sequence }) if sequence == MAX_SEQUENCE + 1
+    ));
 
     let mut reversed = Vec::new();
     put_varint(100, &mut reversed);
     put_new_file_core(&mut reversed, 0, 9, 10, &key, &key);
     put_varint(8, &mut reversed);
     put_varint(7, &mut reversed);
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&reversed, VersionEditLimits::default()),
         Err(RocksDbWireError::InvalidSequenceRange {
             smallest: 8,
             largest: 7
         })
-    );
+    ));
 }
 
 #[test]
@@ -386,10 +384,10 @@ fn enforces_custom_field_and_file_mutation_limits() {
         max_custom_fields_per_file: 0,
         ..VersionEditLimits::default()
     };
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&custom, limits),
         Err(RocksDbWireError::CustomFieldCountLimit { limit: 0 })
-    );
+    ));
 
     let mut deleted = Vec::new();
     put_varint(6, &mut deleted);
@@ -399,10 +397,10 @@ fn enforces_custom_field_and_file_mutation_limits() {
         max_file_mutations: 0,
         ..VersionEditLimits::default()
     };
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&deleted, limits),
         Err(RocksDbWireError::FileMutationLimit { limit: 0 })
-    );
+    ));
 }
 
 #[test]
@@ -417,12 +415,12 @@ fn rejects_conflicting_direct_and_custom_min_log_numbers() {
     put_tag_bytes(3, &128u64.to_le_bytes(), &mut encoded);
     put_varint(1, &mut encoded);
 
-    assert_eq!(
+    assert!(matches!(
         parse_version_edit(&encoded, VersionEditLimits::default()),
         Err(RocksDbWireError::ConflictingField {
             field: "minimum log number to keep",
             first: 127,
             second: 128
         })
-    );
+    ));
 }

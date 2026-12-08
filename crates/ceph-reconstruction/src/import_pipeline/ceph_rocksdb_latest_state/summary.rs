@@ -1,6 +1,6 @@
+use crate::import_pipeline::CephMetadataError;
 use persistence_sqlite::repositories::ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord;
 use rocksdb_wire::LatestStateRef;
-use transport::CommandError;
 
 use crate::import_pipeline::ceph_rocksdb_digest::RecoveryDigests;
 use crate::import_pipeline::ceph_rocksdb_spool::{
@@ -63,7 +63,7 @@ impl ColumnFamilySummary {
         }
     }
 
-    pub(super) fn observe_point(&mut self, point: &SpoolPoint) -> Result<(), CommandError> {
+    pub(super) fn observe_point(&mut self, point: &SpoolPoint) -> Result<(), CephMetadataError> {
         self.observe_point_ref(SpoolPointRef {
             column_family_id: point.column_family_id,
             user_key: &point.user_key,
@@ -77,7 +77,7 @@ impl ColumnFamilySummary {
     pub(super) fn observe_point_ref(
         &mut self,
         point: SpoolPointRef<'_>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         checked_increment(&mut self.point_mutation_count, "point mutation count")?;
         match point.provenance.source_kind {
             SpoolSourceKind::Sst => checked_increment(
@@ -97,7 +97,7 @@ impl ColumnFamilySummary {
         Ok(())
     }
 
-    pub(super) fn observe_range(&mut self, range: &SpoolRange) -> Result<(), CommandError> {
+    pub(super) fn observe_range(&mut self, range: &SpoolRange) -> Result<(), CephMetadataError> {
         checked_increment(&mut self.range_mutation_count, "range mutation count")?;
         match range.provenance.source_kind {
             SpoolSourceKind::Sst => checked_increment(
@@ -118,7 +118,7 @@ impl ColumnFamilySummary {
         &mut self,
         group: &[SpoolPoint],
         range_sequence: Option<u64>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         let hidden = group
             .iter()
             .filter(|point| is_hidden(point.sequence, range_sequence))
@@ -137,7 +137,7 @@ impl ColumnFamilySummary {
         user_key: &[u8],
         state: Option<&LatestStateRef<'_>>,
         merged: bool,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         let Some(state) = state else {
             return Ok(());
         };
@@ -201,7 +201,7 @@ impl ColumnFamilySummary {
         self,
         inventory_id: &str,
         sharding_sha256: &str,
-    ) -> Result<CephRocksdbLatestStateRecord, CommandError> {
+    ) -> Result<CephRocksdbLatestStateRecord, CephMetadataError> {
         let digests = self.digests.finish();
         Ok(CephRocksdbLatestStateRecord {
             inventory_id: inventory_id.to_string(),
@@ -237,7 +237,7 @@ pub(super) fn is_hidden(point_sequence: u64, range_sequence: Option<u64>) -> boo
     range_sequence.is_some_and(|sequence| sequence > point_sequence)
 }
 
-fn checked_increment(value: &mut u64, field: &'static str) -> Result<(), CommandError> {
+fn checked_increment(value: &mut u64, field: &'static str) -> Result<(), CephMetadataError> {
     *value = value
         .checked_add(1)
         .ok_or_else(|| latest_state_error(format!("{field} overflow")))?;

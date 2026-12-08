@@ -225,7 +225,7 @@ fn import_workload_observations(fixture: &Fixture, cluster_id: &str) -> DataSour
         audit_response(pod, "2026-07-19T00:00:02Z")
     );
     std::fs::write(&audit, bytes).unwrap();
-    let config = app_services::import_precheck::prepare_import_source_config(
+    let config = import_core::import_precheck::prepare_import_source_config(
         &root.to_string_lossy(),
         domain::DataSourcePlatform::Linux,
         None,
@@ -245,7 +245,7 @@ fn import_workload_observations(fixture: &Fixture, cluster_id: &str) -> DataSour
             cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
-            analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
             capabilities:
                 &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
         },

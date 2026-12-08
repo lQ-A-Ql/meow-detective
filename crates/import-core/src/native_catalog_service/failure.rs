@@ -8,7 +8,6 @@ use persistence_sqlite::repositories::{
     storage_control_repo::{StorageControlRepo, StorageOperationState},
 };
 use rusqlite::Transaction;
-use transport::CommandError;
 
 use crate::import_pipeline::{runtime, setup};
 
@@ -22,9 +21,7 @@ pub fn record_catalog_failure_in_transaction(
     job_id: &JobId,
     failure: &TargetFailure,
 ) -> Result<(), NativeCatalogError> {
-    failure
-        .validate()
-        .map_err(CommandError::from_service_error)?;
+    failure.validate()?;
     let source_id = DataSourceId(input.source_id().into());
     let sources = DataSourceRepo::new(transaction);
     let storage = match sources.find_storage(&source_id)? {
@@ -66,17 +63,7 @@ pub fn record_catalog_failure_in_transaction(
     {
         return Ok(());
     }
-    let encoded = serde_json::to_string(failure)?;
-    let mut error = match failure {
-        TargetFailure::Cancelled { .. } => CommandError::cancelled(encoded),
-        TargetFailure::UnsupportedFeature { .. } => CommandError::unsupported(encoded),
-        TargetFailure::CorruptMetadata { .. } => CommandError::parser(encoded),
-        TargetFailure::Conflicted { .. } => CommandError::conflict(encoded),
-        TargetFailure::DeadlineExceeded => CommandError::timeout(encoded),
-        TargetFailure::IoUnavailable => CommandError::io(encoded),
-        _ => CommandError::internal(encoded),
-    };
-    error.details = Some(Box::new(serde_json::to_value(failure)?));
+    let error = NativeCatalogError::TargetFailure(failure.clone());
     runtime::record_source_failure(transaction, case_id, &source_id, job_id, &error, true)?;
     Ok(())
 }

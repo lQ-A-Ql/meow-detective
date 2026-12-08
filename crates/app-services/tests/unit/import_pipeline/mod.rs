@@ -3,8 +3,9 @@ use import_core::import_pipeline::{
     import_phase_progress_from_profile, job_cancellation_dto, partial_results_from_profile,
     ImportEventSink,
 };
+use import_core::{import_analysis, import_precheck};
 crate::native_source_test_support!();
-use crate::{case_service, import_analysis, import_precheck, search_service};
+use crate::{case_service, search_service};
 use chrono::{DateTime, TimeZone, Utc};
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;

@@ -91,7 +91,9 @@ pub fn source_scope_id(request: &StructureRequest) -> Result<String, RuntimeErro
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
     #[error("processing capability publication failed: {0}")]
-    ProcessingPublication(transport::CommandError),
+    ProcessingPublication(
+        #[from] import_core::native_processing_service::ProcessingPublicationError,
+    ),
     #[error(transparent)]
     Lineage(#[from] crate::evidence_lineage::LineagePublicationError),
     #[error(transparent)]

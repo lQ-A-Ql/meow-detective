@@ -62,9 +62,7 @@ pub fn validate_published_catalog_result(
         .ok_or(NativeCatalogError::CatalogResultUnavailable)?;
     if content.acquisition_id != capture.acquisition_id
         || !matches!(storage.import_state.as_str(), "ready" | "ready_metadata")
-        || domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))
-            .map_err(transport::CommandError::from_service_error)?
-            != result.platform
+        || domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))? != result.platform
     {
         return Err(NativeCatalogError::CatalogResultChanged);
     }
@@ -219,8 +217,7 @@ pub fn recover_catalog_handoffs(
             .map_err(|_| NativeCatalogError::SourceIdentity)?;
         let result = CatalogBuildResult {
             capture,
-            platform: domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))
-                .map_err(transport::CommandError::from_service_error)?,
+            platform: domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))?,
             content: handoff.content,
             counts: CatalogCounts {
                 files: handoff.counts.files,

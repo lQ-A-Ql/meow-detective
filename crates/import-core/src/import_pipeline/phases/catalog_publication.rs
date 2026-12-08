@@ -1,17 +1,16 @@
 //! Complete native catalog indexes and report enumeration progress.
 use crate::import_pipeline::context::ImportJobContext;
+use crate::import_pipeline::error::CatalogBuildError;
 use crate::import_pipeline::profile::emit_timed_phase_profile;
 use evidence_access::file_service;
-use transport::CommandError;
 
 pub(super) fn finish_catalog(
     ctx: &mut ImportJobContext<'_>,
     stats: &mut file_service::EnumerationStats,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     let started = std::time::Instant::now();
     if let Some(plan) = &ctx.import_config.collection_plan {
-        plan.validate_snapshot()
-            .map_err(CommandError::from_typed_service_error)?;
+        plan.validate_snapshot()?;
     }
     super::super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     super::super::runtime::finish_indexes(ctx)?;
@@ -24,7 +23,7 @@ fn report_catalog_ready(
     ctx: &ImportJobContext<'_>,
     stats: &file_service::EnumerationStats,
     elapsed: std::time::Duration,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     emit_timed_phase_profile(
         ctx,
         domain::import::ImportPhase::BuildIndexes,

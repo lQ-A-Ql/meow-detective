@@ -1,6 +1,6 @@
 mod staging_support;
 
-use app_services::staging::{
+use import_core::staging::{
     get_staging_meta, merge_all_staging_to_main_with_catalog, open_partition_staging,
     set_staging_meta, StagingError, StagingManifest,
 };

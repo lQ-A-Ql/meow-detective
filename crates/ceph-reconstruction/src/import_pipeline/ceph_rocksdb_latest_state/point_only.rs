@@ -1,9 +1,9 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use crate::import_pipeline::CephMetadataError;
 use rayon::prelude::*;
 use rocksdb_wire::{LatestStateLimits, LatestStateRef};
-use transport::CommandError;
 
 use super::{finish_recovery_parts, latest_state_error, ColumnFamilySummary, RecoveredLatestState};
 use crate::import_pipeline::ceph_bluestore_semantic::BlueStoreSemanticFragment;
@@ -16,7 +16,7 @@ pub(super) fn recover_point_only_state(
     inventory_id: &str,
     sharding: &RocksdbShardingDefinition,
     device_size: u64,
-) -> Result<RecoveredLatestState, CommandError> {
+) -> Result<RecoveredLatestState, CephMetadataError> {
     for column_family_id in spool.point_column_family_ids()? {
         if !summaries.contains_key(&column_family_id) {
             return Err(latest_state_error(
@@ -45,7 +45,7 @@ pub(super) fn recover_point_only_state(
                 semantic,
             ))
         })
-        .collect::<Result<Vec<_>, CommandError>>()?;
+        .collect::<Result<Vec<_>, CephMetadataError>>()?;
     parts.sort_by_key(|(record, _)| record.column_family_id);
     let (records, fragments) = parts.into_iter().unzip();
     finish_recovery_parts(
@@ -88,7 +88,7 @@ impl<'a, 'b> PointOnlyRecovery<'a, 'b> {
         }
     }
 
-    fn observe(&mut self, point: SpoolPointRef<'_>) -> Result<(), CommandError> {
+    fn observe(&mut self, point: SpoolPointRef<'_>) -> Result<(), CephMetadataError> {
         if point.column_family_id != self.summary.column_family_id || point.value_type == 2 {
             return Err(latest_state_error(
                 "point-only recovery encountered a foreign column family or merge operand",
@@ -118,7 +118,7 @@ impl<'a, 'b> PointOnlyRecovery<'a, 'b> {
         &mut self,
         point: SpoolPointRef<'_>,
         first_for_key: bool,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         if first_for_key {
             self.has_current_key = true;
             self.current_user_key.clear();
@@ -141,7 +141,7 @@ impl<'a, 'b> PointOnlyRecovery<'a, 'b> {
             .checked_add(1)
             .ok_or_else(|| latest_state_error("point-only version count overflow"))?;
         if self.version_count > self.limits.max_versions {
-            return Err(CommandError::unsupported(
+            return Err(CephMetadataError::unsupported_feature(
                 "RocksDB point-only history exceeds the per-key version limit",
             ));
         }
@@ -156,7 +156,7 @@ impl<'a, 'b> PointOnlyRecovery<'a, 'b> {
             .checked_add(version_bytes)
             .ok_or_else(|| latest_state_error("point-only history byte count overflow"))?;
         if self.history_bytes > self.limits.max_key_history_bytes {
-            return Err(CommandError::unsupported(
+            return Err(CephMetadataError::unsupported_feature(
                 "RocksDB point-only history exceeds the per-key byte limit",
             ));
         }
@@ -167,7 +167,7 @@ impl<'a, 'b> PointOnlyRecovery<'a, 'b> {
 fn point_only_latest_state<'a>(
     point: SpoolPointRef<'a>,
     limits: LatestStateLimits,
-) -> Result<LatestStateRef<'a>, CommandError> {
+) -> Result<LatestStateRef<'a>, CephMetadataError> {
     match point.value_type {
         0 => Ok(LatestStateRef::Delete {
             sequence: point.sequence,
@@ -176,13 +176,13 @@ fn point_only_latest_state<'a>(
             sequence: point.sequence,
             value: Cow::Borrowed(point.value),
         }),
-        1 => Err(CommandError::unsupported(
+        1 => Err(CephMetadataError::unsupported_feature(
             "RocksDB point-only value exceeds the resolved-value limit",
         )),
         7 => Ok(LatestStateRef::SingleDelete {
             sequence: point.sequence,
         }),
-        value_type => Err(CommandError::unsupported(format!(
+        value_type => Err(CephMetadataError::unsupported_feature(format!(
             "RocksDB point-only recovery does not support value type {value_type:#04x}"
         ))),
     }

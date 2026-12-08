@@ -5,12 +5,13 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use app_services::analysis_service::{validate_analysis_categories, AnalysisServiceError};
-use app_services::import_analysis::ImportAnalysisMode;
+use app_services::case_service;
 use app_services::structure_run_capabilities;
-use app_services::{case_service, import_precheck};
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{DataSourceId, DataSourcePlatform};
 use fixture_builder::build_prefetch_v30;
+use import_core::import_analysis::ImportAnalysisMode;
+use import_core::import_precheck;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use source_kernel::source_db;

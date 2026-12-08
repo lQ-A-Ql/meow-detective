@@ -30,7 +30,6 @@ pub(super) use capability::catalog_capabilities;
 pub use capability::{catalog_namespace_seed, catalog_namespace_target, validate_capabilities};
 pub(super) use capability::{namespace_seed, published_namespace_target};
 pub use definition::native_catalog_activity;
-pub(crate) use errors::catalog_error;
 pub(super) use errors::database_error as catalog_database_error;
 pub use namespace::validate_result;
 pub use namespace_pages::{NativeNamespacePage, NativeNamespacePages};

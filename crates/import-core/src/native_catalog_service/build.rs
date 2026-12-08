@@ -1,6 +1,6 @@
+use crate::import_pipeline::error::CatalogBuildError;
 use domain::import::benchmark::ImportBenchmarkPhase as Phase;
 use evidence_access::file_service::EnumerationStats;
-use transport::CommandError;
 
 use crate::import_pipeline::{context::ImportJobContext, fjall_projection, phases, profile};
 
@@ -16,7 +16,7 @@ pub(crate) struct BuiltCatalog {
 pub(crate) fn build_catalog(
     ctx: &mut ImportJobContext<'_>,
     source: &domain::DataSource,
-) -> Result<BuiltCatalog, CommandError> {
+) -> Result<BuiltCatalog, CatalogBuildError> {
     let _resource_scope = ctx
         .runtime
         .as_ref()
@@ -37,7 +37,7 @@ pub(crate) fn build_catalog(
     })
 }
 
-fn catalog_content(ctx: &ImportJobContext<'_>) -> Result<CatalogContent, CommandError> {
+fn catalog_content(ctx: &ImportJobContext<'_>) -> Result<CatalogContent, CatalogBuildError> {
     if ctx.content_kind == crate::import_pipeline::context::ImportContentKind::CephBlueStoreMetadata
     {
         return Ok(CatalogContent::BlueStoreInventory);
@@ -47,14 +47,12 @@ fn catalog_content(ctx: &ImportJobContext<'_>) -> Result<CatalogContent, Command
             .import_config
             .import_set
             .as_ref()
-            .ok_or_else(|| CommandError::internal("Collection member identity missing"))?;
-        let probe = plan
-            .member_probe(
-                member.member_index as usize,
-                &ctx.import_config.source_path,
-                &ctx.import_config.kind,
-            )
-            .map_err(crate::import_pipeline::resource_error::command_error)?;
+            .ok_or(CatalogBuildError::CollectionMemberMissing)?;
+        let probe = plan.member_probe(
+            member.member_index as usize,
+            &ctx.import_config.source_path,
+            &ctx.import_config.kind,
+        )?;
         if probe.candidates.is_empty() && probe.unsupported_volumes.is_empty() {
             return Ok(CatalogContent::StorageMember);
         }

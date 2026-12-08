@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use transport::CommandError;
+use crate::import_pipeline::error::CatalogBuildError;
 
 use crate::staging;
 use evidence_access::file_service;
@@ -12,7 +12,7 @@ pub(super) fn merge_enumeration_results(
     ctx: &ImportJobContext<'_>,
     data_source: &domain::DataSource,
     manifest: &staging::StagingManifest,
-) -> Result<file_service::EnumerationStats, CommandError> {
+) -> Result<file_service::EnumerationStats, CatalogBuildError> {
     crate::import_pipeline::emit::emit_job_progress(
         ctx.event_sink(),
         &ctx.job_id.0,
@@ -28,17 +28,15 @@ pub(super) fn merge_enumeration_results(
         ctx.case_root,
         &data_source.id.0,
         &ctx.job_id.0,
-    )
-    .map_err(|error| CommandError::internal(error.to_string()))?;
+    )?;
     let target_root = if layout.published_path().is_dir() {
         layout.published_path()
     } else {
         layout.build_path()
     };
-    std::fs::create_dir_all(&target_root)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
-    let fjall_source = source_kernel::storage_runtime::open_source_read_write_at_path(&target_root)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    std::fs::create_dir_all(&target_root)?;
+    let fjall_source =
+        source_kernel::storage_runtime::open_source_read_write_at_path(&target_root)?;
     let merged = super::super::profile::measure_optional(
         ctx.profiler.as_ref(),
         domain::import::benchmark::ImportBenchmarkPhase::StagingMerge,
@@ -63,11 +61,7 @@ pub(super) fn merge_enumeration_results(
             )
         },
     )
-    .map(|stats| stats.merged_rows)
-    .map_err(|error| match error {
-        staging::StagingError::Projection(error) => error,
-        error => crate::import_pipeline::resource_error::command_error(error),
-    })?;
+    .map(|stats| stats.merged_rows)?;
     report_merge_complete(ctx, data_source, merged, started.elapsed());
 
     Ok(file_service::EnumerationStats {
@@ -94,12 +88,10 @@ pub(super) fn merge_enumeration_results(
 fn persist_merging_phase(
     case_root: &std::path::Path,
     manifest: &staging::StagingManifest,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     let mut updated = manifest.clone();
     updated.phase = staging::ImportPhase::Merging;
-    updated
-        .save(case_root)
-        .map_err(CommandError::from_service_error)
+    updated.save(case_root).map_err(CatalogBuildError::from)
 }
 
 fn report_merge_complete(

@@ -188,7 +188,7 @@ pub(super) fn assert_linux_processing(outputs: &BTreeMap<String, serde_json::Val
 pub(super) fn registered_inputs(
     connection: &rusqlite::Connection,
     case: &CaseId,
-) -> Vec<app_services::import_precheck::ImportSourceConfig> {
+) -> Vec<import_core::import_precheck::ImportSourceConfig> {
     let sources = DataSourceRepo::new(connection);
     let configs = sources
         .find_by_case(case)
@@ -202,7 +202,7 @@ pub(super) fn registered_inputs(
                 .expect("registered input storage");
             let platform = DataSourcePlatform::from_storage_str(Some(&storage.platform))
                 .expect("registered input platform");
-            app_services::import_precheck::ImportSourceConfig::from_registered(
+            import_core::import_precheck::ImportSourceConfig::from_registered(
                 &source,
                 platform,
                 storage.profile,

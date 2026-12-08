@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use app_services::staging::{PartitionEntry, PartitionStatus, StagingManifest};
+use import_core::staging::{PartitionEntry, PartitionStatus, StagingManifest};
 use persistence_source::fjall::{FileEntryRecord, ScanDirection};
 use rusqlite::{params, Connection};
 

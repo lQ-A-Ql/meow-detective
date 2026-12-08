@@ -86,7 +86,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
     let job = JobRepo::new(&connection)
         .create(&case.meta.id.0, "Source isolation")
         .unwrap();
-    let config = app_services::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::import_precheck::prepare_import_source_config_from_path(
         &primary.to_string_lossy(),
         DataSourcePlatform::Linux,
     )
@@ -102,7 +102,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
             cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
-            analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
             capabilities: &StructureRunCapabilityPort::ordinary(),
         },
     )

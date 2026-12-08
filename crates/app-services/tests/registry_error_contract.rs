@@ -1,8 +1,9 @@
 use app_services::{
-    analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
-    mcp_host_service::McpHostServiceError, registry_browser_service::RegistryBrowserError,
+    analysis_service, case_service, mcp_host_service::McpHostServiceError,
+    registry_browser_service::RegistryBrowserError,
 };
 use domain::error::{ErrorCategory, ServiceErrorCategory};
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
 use persistence_sqlite::repositories::{
     analysis_scan_repo::AnalysisScanRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,

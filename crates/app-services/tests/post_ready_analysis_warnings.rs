@@ -1,9 +1,9 @@
 use app_services::{
-    analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
-    post_import_service, structure_run_capabilities,
+    analysis_service, case_service, post_import_service, structure_run_capabilities,
 };
 use domain::DataSourcePlatform;
 use import_core::application_events::ApplicationEvent;
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo,
     source_capability_repo::SourceCapabilityRepo,

@@ -1,6 +1,6 @@
-use app_services::import_precheck::{self, ImportSourceConfigError};
 use domain::{CaseId, CaseMeta, DataSourceKind, DataSourcePlatform};
 use evidence_access::datasource_service::{attach_data_source_with_storage, DataSourceError};
+use import_core::import_precheck::{self, ImportSourceConfigError};
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 
 #[test]

@@ -1,11 +1,11 @@
 //! Opt-in service/Docker acceptance and Release timing against real Linux E01 evidence.
 use app_services::{
     analysis_service::{self, AnalysisExtractionProgressContext, AnalysisSourceReadRuntime},
-    import_analysis::ImportAnalysisMode,
     structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{CaseId, DataSourceId};
 use evidence_access::file_service;
+use import_core::import_analysis::ImportAnalysisMode;
 use import_core::import_pipeline::ImportProfiler;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use rusqlite::Connection;
@@ -46,7 +46,7 @@ fn linux_e01_service_docker_acceptance_and_performance() {
             app_services::case_service::create_case(&output, "linux-services-docker", None).unwrap()
         }
     };
-    let config = app_services::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::import_precheck::prepare_import_source_config_from_path(
         fixture.to_str().unwrap(),
         domain::DataSourcePlatform::Linux,
     )

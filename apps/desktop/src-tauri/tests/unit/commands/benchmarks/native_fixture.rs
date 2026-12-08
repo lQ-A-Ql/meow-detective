@@ -79,7 +79,7 @@ fn import_source(active: &ActiveCase, path: &Path) -> DataSourceId {
                 .map(|source| source.id.0)
                 .collect::<BTreeSet<_>>();
             let job = JobRepo::new(connection).create(&active.meta.id.0, "performance fixture")?;
-            let config = app_services::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &path.to_string_lossy(),
                 domain::DataSourcePlatform::Windows,
             )
@@ -95,7 +95,7 @@ fn import_source(active: &ActiveCase, path: &Path) -> DataSourceId {
                     cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
-                    analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
                     capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )

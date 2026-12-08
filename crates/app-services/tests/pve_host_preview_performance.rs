@@ -5,7 +5,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_services::import_analysis::{current_rss_mb, peak_rss_mb};
 use domain::DataSourceKind;
 use evidence_access::datasource_service::{
     detect_image_filesystem, expand_lvm_pool_candidates, ImageFilesystemCandidate,
@@ -14,6 +13,7 @@ use evidence_access::datasource_service::{
 use evidence_core::{EvidenceReader, FileSystemReader};
 use fs_ext4::Ext4Reader;
 use image_e01::E01Reader;
+use import_core::import_analysis::{current_rss_mb, peak_rss_mb};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

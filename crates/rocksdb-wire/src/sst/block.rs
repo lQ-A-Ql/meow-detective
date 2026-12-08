@@ -24,9 +24,14 @@ pub(crate) fn read_exact_range<R: RangeReader>(
     if reader.is_cancelled() {
         return Err(RocksDbWireError::SstInspectionCancelled);
     }
-    let data = reader
-        .read_range(offset, length)
-        .map_err(|_error| RocksDbWireError::SstSourceRead { offset, length })?;
+    let data =
+        reader
+            .read_range(offset, length)
+            .map_err(|error| RocksDbWireError::SstSourceRead {
+                offset,
+                length,
+                source: Box::new(error),
+            })?;
     if data.len() != length {
         return Err(RocksDbWireError::SstRangeRead { offset, length });
     }

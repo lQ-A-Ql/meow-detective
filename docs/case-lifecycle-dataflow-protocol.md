@@ -537,29 +537,84 @@ Tauri 2.11.3 的实际类型已在本地源码确认：
 
 ```rust
 // crates/app-services/src/import/service.rs
-pub struct ImportService {
-    planner: planner::ImportPlanner,
-    submission: submission::ImportSubmission,
-    execution: execution::ImportExecution,
-}
+pub struct ImportService;
 
 impl ImportService {
-    pub fn new(context: ImportContext) -> Self;
+    pub fn new() -> Self;
 
     pub fn submit(
         &self,
+        active: &ActiveCase,
         request: ImportRequest,
     ) -> Result<ImportTask, ImportError>;
 
-    pub fn cancel(&self, task: &ImportTask) -> Result<(), ImportError>;
+    pub fn start(
+        &self,
+        active: &ActiveCase,
+        request: ImportRequest,
+        tasks: &TaskManager,
+        capabilities: Arc<dyn RuntimeCapabilityPort>,
+    ) -> Result<RunReference, ImportError>;
 
-    pub fn status(&self, task: &ImportTask) -> Result<ImportTaskStatus, ImportError>;
+    pub fn cancel(
+        &self,
+        connection: &rusqlite::Connection,
+        case_id: &CaseId,
+        job_id: &JobId,
+    ) -> Result<bool, ImportError>;
+
+    pub fn status(
+        &self,
+        connection: &rusqlite::Connection,
+        case_id: &CaseId,
+        job_id: &JobId,
+    ) -> Result<RunState, ImportError>;
 }
 ```
 
-`ImportContext` 只包含导入所需的运行资源，不成为全局依赖容器。`ImportRequest` 是能力层的业务输入，`transport::commands::ImportDataSourceRequest` 只负责 IPC。`planner`、`submission`、`execution` 和 `publisher` 保持私有模块；`app-services/src/import/mod.rs` 只导出 `ImportService`、请求、结果与错误。
+`ImportRequest` 是能力层的业务输入，`transport::commands::ImportDataSourceRequest` 只负责 IPC。`planner`、`submission` 保持私有模块；`app-services/src/import/mod.rs` 只导出 `ImportService`、请求、结果与错误。
 
-当前桌面 `apps/desktop/src-tauri/src/commands/import/schedule/request.rs` 同时负责请求校验、证据集计划、重放判断和任务登记，`structure_queue.rs` 同时负责提交、事件组装与任务启动。这些编排迁入 `ImportService`，桌面命令只负责解码、选择活动和返回任务结果。
+桌面导入命令只解码请求、取得案件访问凭证、组装运行时能力端口并调用 `ImportService::start`。取消令牌、任务作用域、连接重开和后台运行对象由运行控制入口创建。
+
+### 7.1.1 统一运行登记
+
+普通导入、交互重试和后处理提交共用同一个登记实现：
+
+```rust
+// crates/structure-runtime/src/structure_run_control_service/schedule.rs
+pub struct OwnedRunSchedule<'case> {
+    pub connection: &'case rusqlite::Connection,
+    pub case_root: &'case Path,
+    pub owner: &'case RunOwner,
+    pub job: &'case JobId,
+    pub capabilities: Arc<dyn RuntimeCapabilityPort>,
+    pub dispatch: RunTaskDispatch,
+}
+
+pub enum RunTaskDispatch {
+    Immediate { scope: TaskScope },
+    Queued { scope: TaskScope, priority: TaskPriority },
+}
+
+pub struct RunScheduleResult {
+    pub reference: RunReference,
+    pub registered: bool,
+}
+```
+
+`schedule_owned` 先校验运行、attempt、Job 归属与 `Queued` 状态，再调用现有 `spawn_scoped` 或 `spawn_scoped_parallel`。任务编号仍为 Job ID，来源范围仍按 `(case, source)` 串行，后处理 family 前缀继续使用 `structure-processing|case|source|kind`。登记失败在同一 `Immediate` 事务内把运行转为 `Interrupted` 并失败原 Job；随后发布结果并发送 `Finished(Interrupted)`。
+
+运行生命周期通过 `RuntimeCapabilityPort` 通知：
+
+```rust
+pub enum RunTaskPhase {
+    Queued,
+    Started,
+    Finished(RunState),
+}
+```
+
+应用适配层把三个状态映射到既有 `ApplicationEvent::Job`，桌面事件桥再转换为现有 Job 事件。运行控制不保存第二套 Job 名称、进度或前端 DTO。
 
 证据访问入口：
 

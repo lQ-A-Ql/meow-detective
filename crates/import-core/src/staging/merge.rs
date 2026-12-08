@@ -165,15 +165,10 @@ pub fn merge_all_staging_to_main_with_catalog(
         cancel,
         deadline_unix_ms,
     )?;
-    source
-        .persist(persistence_source::fjall::PersistMode::SyncAll)
-        .map_err(|error| StagingError::Other(format!("Persist Fjall Catalog: {error}")))?;
-    crate::import_pipeline::mark_catalog_projection_seeded(source, data_source_id)
-        .map_err(|error| StagingError::Other(format!("Mark Fjall Catalog seeded: {error}")))?;
+    source.persist(persistence_source::fjall::PersistMode::SyncAll)?;
+    crate::import_pipeline::mark_catalog_projection_seeded(source, data_source_id)?;
     check_active(cancel, deadline_unix_ms)?;
-    transaction.commit().map_err(|error| {
-        StagingError::Other(format!("Commit SQLite Catalog projection: {error}"))
-    })?;
+    transaction.commit()?;
 
     for partition_index in merged_partitions {
         check_active(cancel, deadline_unix_ms)?;

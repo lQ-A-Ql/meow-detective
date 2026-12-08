@@ -3776,7 +3776,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
         Some("PVE regression"),
     )
     .unwrap();
-    let config = app_services::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::import_precheck::prepare_import_source_config_from_path(
         &image_path.to_string_lossy(),
         domain::DataSourcePlatform::Linux,
     )
@@ -3805,7 +3805,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                     cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
-                    analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
                     capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )

@@ -3,7 +3,7 @@ use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
 use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
 use import_core::native_catalog_service::{
     build_native_catalog, published_catalog_result, CatalogBuildResult, CatalogInputPolicy,
-    NativeCatalogError, NativeCatalogRequest,
+    CatalogPublicationError, NativeCatalogError, NativeCatalogRequest,
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, structure_run_repo::StructureRunRepo,
@@ -99,12 +99,12 @@ fn catalog(
         for proof in context.input_proofs.values() {
             proof
                 .validate()
-                .map_err(transport::CommandError::from_service_error)?;
+                .map_err(|_| CatalogPublicationError::SourceChanged)?;
         }
         context
             .require_running_activity(connection, activity)
             .map(|_| ())
-            .map_err(transport::CommandError::from_service_error)
+            .map_err(|_| CatalogPublicationError::LostOwner)
     };
     build_native_catalog(NativeCatalogRequest {
         connection: writer,

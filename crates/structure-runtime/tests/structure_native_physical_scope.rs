@@ -118,8 +118,8 @@ fn a_verified_physical_probe_remains_valid_after_its_real_catalog_publication() 
     published.validate(&catalog).unwrap();
     assert_eq!(fixture.state(&input.capture), "ready");
     output.proof.validate().unwrap();
-    physical.validate().unwrap();
-    fork.validate().unwrap();
+    physical.validate_full().unwrap();
+    fork.validate_full().unwrap();
     let mut capabilities = output.capabilities.clone();
     capabilities[0]
         .native_roles
@@ -154,8 +154,8 @@ fn a_verified_physical_probe_remains_valid_after_its_real_catalog_publication() 
         )
         .unwrap();
     assert!(output.proof.validate().is_err());
-    assert!(physical.validate().is_err());
-    assert!(fork.validate().is_err());
+    assert!(physical.validate_full().is_err());
+    assert!(fork.validate_full().is_err());
 }
 
 #[test]

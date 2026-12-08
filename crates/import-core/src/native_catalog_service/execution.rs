@@ -1,5 +1,4 @@
 use persistence_sqlite::repositories::job_repo::JobRepo;
-use transport::CommandError;
 
 use crate::import_pipeline::{
     context::{ImportContentKind, ImportJobContext},
@@ -27,7 +26,6 @@ pub fn build_native_catalog(
         if outcome.is_ok() {
             profiler
                 .check_output()
-                .map_err(CommandError::from_typed_service_error)
                 .map_err(NativeCatalogError::from)
                 .map_err(super::completion::published_error)?;
         }
@@ -132,15 +130,15 @@ fn finish(
     outcome: Result<CatalogBuildResult, NativeCatalogError>,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
     if let Err(error) = &outcome {
-        if matches!(error, NativeCatalogError::Operation(command) if command.code == "RESOURCE_BUSY")
+        if !matches!(error, NativeCatalogError::Published(_))
+            && matches!(
+                source_kernel::resource_budget::ResourceError::find(error),
+                Some(source_kernel::resource_budget::ResourceError::Busy)
+            )
         {
             return outcome;
         }
-        let command = match error {
-            NativeCatalogError::Operation(command) => command.clone(),
-            error => CommandError::from_service_error(error),
-        };
-        runtime::record_failure(ctx, source, &command)?;
+        runtime::record_failure(ctx, source, error)?;
     }
     outcome
 }
@@ -154,8 +152,7 @@ fn ensure_active(
     if !connection.is_autocommit() {
         return Err(NativeCatalogError::ActiveCaseTransaction);
     }
-    evidence_core::reader::check_read_control(cancel, deadline_unix_ms)
-        .map_err(crate::import_pipeline::resource_error::command_error)?;
+    evidence_core::reader::check_read_control(cancel, deadline_unix_ms)?;
     let path = connection
         .path()
         .ok_or(NativeCatalogError::SourceIdentity)?;

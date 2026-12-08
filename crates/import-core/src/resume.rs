@@ -42,6 +42,17 @@ impl domain::error::ServiceErrorCategory for ResumeIdentityError {
     }
 }
 
+impl From<ResumeIdentityError> for crate::native_catalog_service::NativeCatalogError {
+    fn from(error: ResumeIdentityError) -> Self {
+        match error {
+            ResumeIdentityError::Db(error) => Self::Database(error),
+            ResumeIdentityError::Io(error) => Self::Io(error),
+            ResumeIdentityError::LiveDevice => Self::ObservationRequired,
+            ResumeIdentityError::Changed | ResumeIdentityError::Unbound => Self::SourceChanged,
+        }
+    }
+}
+
 pub(crate) fn bind_source_view(
     conn: &rusqlite::Connection,
     source: &domain::DataSourceId,

@@ -1,15 +1,9 @@
-use std::{
-    path::Path,
-    sync::{atomic::AtomicBool, Arc},
-};
+use std::path::Path;
 
 use domain::{structure::RunState, CaseId};
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::{RunRecord, StructureRunRepo},
-};
+use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
 
-use super::{worker, ExecutableCapability, PostImportError, PostImportRuntime};
+use super::{lifecycle, ExecutableCapability, PostImportError, PostImportRuntime};
 
 pub(super) fn cancel(
     runtime: &PostImportRuntime,
@@ -44,16 +38,14 @@ pub(super) fn cancel_run(
     {
         return Ok(false);
     }
-    let work = worker::Work::new(runtime, root, &current)?;
-    StructureRunControlRepo::new(&connection).cancel(&work.owner, &RunControlScope::Run)?;
-    runtime.tasks.cancel(&work.job.0);
-    if !runtime.tasks.is_running(&work.job.0) {
-        let current = runs.get(run.key())?.ok_or(PostImportError::Interrupted)?;
-        if current.registration.owner == work.owner && current.state == RunState::Queued {
-            worker::run(work, Arc::new(AtomicBool::new(true)))?;
-        } else if current.state == RunState::Running {
-            return Err(PostImportError::Interrupted);
-        }
-    }
-    Ok(true)
+    let capabilities = lifecycle::capabilities(runtime, root, &current)?;
+    Ok(
+        structure_runtime::structure_run_control_service::cancel_owned_run(
+            &runtime.tasks,
+            &connection,
+            root,
+            &current.registration.owner,
+            capabilities.as_ref(),
+        )?,
+    )
 }

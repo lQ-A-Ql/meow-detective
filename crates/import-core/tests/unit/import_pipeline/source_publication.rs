@@ -1,4 +1,5 @@
 use super::*;
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use persistence_sqlite::repositories::{
     job_repo::JobRepo, storage_object_repo::StorageObjectRepo,
     structure_observation_repo::StructureObservationRepo,
@@ -131,7 +132,7 @@ fn publish_while_writer_is_active(cancel_after_wait: bool) {
         transaction.commit().unwrap();
         let result = result_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         if cancel_after_wait {
-            assert_eq!(result.unwrap_err().category, "cancelled");
+            assert_eq!(result.unwrap_err().category(), ErrorCategory::Cancelled);
             assert_unpublished(&connection, &reference);
         } else {
             result.unwrap();
@@ -180,7 +181,7 @@ fn a_stale_revision_after_preparation_cannot_publish_observations_or_receipt() {
         &reference,
     )
     .unwrap_err();
-    assert_eq!(error.code, "SOURCE_REVISION_CHANGED");
+    assert_eq!(error.code(), Some("SOURCE_REVISION_CHANGED"));
     assert_unpublished(&connection, &reference);
 }
 
@@ -295,8 +296,8 @@ fn a_busy_publication_preserves_the_database_error_code() {
         &reference,
     )
     .unwrap_err();
-    assert_eq!(error.code, "DB_BUSY");
-    assert_eq!(error.category, "io");
+    assert_eq!(error.code(), Some("DB_BUSY"));
+    assert_eq!(error.category(), ErrorCategory::Io);
     assert_eq!(error.recoverable, Some(true));
     transaction.rollback().unwrap();
     assert_unpublished(&connection, &reference);

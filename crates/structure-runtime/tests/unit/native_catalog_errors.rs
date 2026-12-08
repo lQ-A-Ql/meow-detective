@@ -6,10 +6,8 @@ use super::{catalog_error, RuntimeError};
 
 #[test]
 fn catalog_command_and_snapshot_busy_preserve_the_resource_admission_type() {
-    let command = transport::CommandError::from_typed_service_error(ResourceError::Busy);
-    assert_eq!(command.code, "RESOURCE_BUSY");
     assert!(crate::structure_runtime::proof_state::is_admission_busy(
-        &catalog_error(NativeCatalogError::Operation(command))
+        &catalog_error(NativeCatalogError::Resource(ResourceError::Busy))
     ));
     assert!(crate::structure_runtime::proof_state::is_admission_busy(
         &catalog_error(NativeCatalogError::Io(ResourceError::Busy.into_io()))
@@ -17,7 +15,7 @@ fn catalog_command_and_snapshot_busy_preserve_the_resource_admission_type() {
 }
 
 #[test]
-fn actual_resource_errors_restore_exact_domain_limits_from_public_decimal_details() {
+fn actual_resource_errors_restore_exact_domain_limits() {
     for resource in [
         ResourceKind::Bytes,
         ResourceKind::Metadata,
@@ -35,15 +33,11 @@ fn actual_resource_errors_restore_exact_domain_limits_from_public_decimal_detail
     ] {
         let required = u64::MAX;
         let limit = 9_007_199_254_740_993;
-        let command = transport::CommandError::from_typed_service_error(ResourceError::Limit {
+        let error = catalog_error(NativeCatalogError::Resource(ResourceError::Limit {
             resource,
             required,
             limit,
-        });
-        let details = command.details.as_ref().unwrap();
-        assert_eq!(details["required"], required.to_string());
-        assert_eq!(details["limit"], limit.to_string());
-        let error = catalog_error(NativeCatalogError::Operation(command));
+        }));
         let RuntimeError::Target(failure) = error else {
             panic!("actual resource failure must remain a target failure: {error:?}");
         };
@@ -55,32 +49,5 @@ fn actual_resource_errors_restore_exact_domain_limits_from_public_decimal_detail
                 limit
             }
         );
-    }
-}
-
-#[test]
-fn resource_error_details_require_the_current_canonical_decimal_schema() {
-    for (required, limit) in [
-        (serde_json::json!(u64::MAX), serde_json::json!("1")),
-        (serde_json::json!("01"), serde_json::json!("0")),
-        (
-            serde_json::json!("18446744073709551616"),
-            serde_json::json!("1"),
-        ),
-        (serde_json::json!("1"), serde_json::json!("1")),
-        (serde_json::json!("1"), serde_json::json!("2")),
-    ] {
-        let mut command = transport::CommandError::from_typed_service_error(ResourceError::Limit {
-            resource: ResourceKind::Bytes,
-            required: 2,
-            limit: 1,
-        });
-        command.details = Some(Box::new(serde_json::json!({
-            "kind":"resource_limit","resource":"bytes","required":required,"limit":limit,
-        })));
-        assert!(matches!(
-            catalog_error(NativeCatalogError::Operation(command)),
-            RuntimeError::InvalidOutput
-        ));
     }
 }

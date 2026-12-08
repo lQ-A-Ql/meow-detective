@@ -78,10 +78,8 @@ impl PreparedInput {
         Ok(())
     }
 
-    pub(super) fn validate_observation(&self) -> Result<(), transport::CommandError> {
-        self.observation
-            .validate()
-            .map_err(transport::CommandError::from_service_error)
+    pub(super) fn validate_observation(&self) -> Result<(), NativeCatalogError> {
+        self.observation.validate()
     }
 }
 

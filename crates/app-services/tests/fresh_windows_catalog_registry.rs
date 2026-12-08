@@ -1,13 +1,12 @@
 use app_services::{
     analysis_service,
-    import_analysis::ImportAnalysisMode,
-    import_precheck,
     registry_browser_service::{self, RegistryBrowserContext, RegistryBrowserRegistry},
 };
 use domain::file_catalog::FileRowsRequest;
 use domain::registry_browser::RegistryHiveListRequest;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{self, PreviewRuntimeRegistry};
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::{
     fjall::instrumentation::ProcessMeasurement, repositories::file_repo::FileRepo,
 };

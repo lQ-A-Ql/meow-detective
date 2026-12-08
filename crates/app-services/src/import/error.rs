@@ -28,6 +28,8 @@ pub enum ImportError {
     Job(#[from] crate::job_service::JobServiceError),
     #[error(transparent)]
     Identity(#[from] domain::structure::CanonicalIdentityError),
+    #[error(transparent)]
+    Control(#[from] structure_runtime::structure_run_control_service::StructureRunControlError),
 }
 
 impl domain::error::ServiceErrorCategory for ImportError {
@@ -45,6 +47,7 @@ impl domain::error::ServiceErrorCategory for ImportError {
             Self::Import(error) => error.category(),
             Self::Database(_) => domain::error::ErrorCategory::Io,
             Self::Job(error) => error.category(),
+            Self::Control(error) => error.category(),
         }
     }
 }

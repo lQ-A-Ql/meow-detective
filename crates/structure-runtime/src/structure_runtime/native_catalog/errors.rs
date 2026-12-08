@@ -1,11 +1,13 @@
-use domain::structure::{
-    CancellationScope, CapabilityKind, ConflictReason, MetadataFailure, ResourceKind, TargetFailure,
-};
+use domain::structure::{CancellationScope, CapabilityKind, ConflictReason, TargetFailure};
 use import_core::native_catalog_service::NativeCatalogError;
+use source_kernel::resource_budget::ResourceError;
 
 use super::super::RuntimeError;
 
 pub(crate) fn catalog_error(error: NativeCatalogError) -> RuntimeError {
+    if let Some(resource) = ResourceError::find(&error) {
+        return resource_error(*resource);
+    }
     match error {
         NativeCatalogError::Io(error) => super::super::proof_state::classify(error),
         NativeCatalogError::Database(persistence_sqlite::DbError::SourceRevisionChanged)
@@ -15,7 +17,6 @@ pub(crate) fn catalog_error(error: NativeCatalogError) -> RuntimeError {
         }
         NativeCatalogError::Database(error) => database_error(error),
         NativeCatalogError::Namespace(error) => super::namespace::snapshot_error(error),
-        NativeCatalogError::Operation(error) => command_error(error),
         NativeCatalogError::DerivedSource | NativeCatalogError::ObservationRequired => {
             RuntimeError::unsupported(CapabilityKind::Namespace)
         }
@@ -23,58 +24,29 @@ pub(crate) fn catalog_error(error: NativeCatalogError) -> RuntimeError {
     }
 }
 
-fn command_error(error: transport::CommandError) -> RuntimeError {
-    if error.code == "RESOURCE_BUSY" {
-        return super::super::run_resources::RunResourceError::Admission(
-            source_kernel::resource_budget::ResourceError::Busy,
-        )
-        .into();
-    }
-    if error.code == "RESOURCE_LIMIT" {
-        return match error.details.and_then(|details| {
-            let ResourceDetails::ResourceLimit {
+fn resource_error(error: ResourceError) -> RuntimeError {
+    match error {
+        ResourceError::Busy => {
+            super::super::run_resources::RunResourceError::Admission(error).into()
+        }
+        ResourceError::Cancelled => RuntimeError::cancelled(CancellationScope::Target),
+        ResourceError::DeadlineExceeded => RuntimeError::Target(TargetFailure::DeadlineExceeded),
+        ResourceError::Limit {
+            resource,
+            required,
+            limit,
+        } => {
+            let failure = TargetFailure::ResourceLimit {
                 resource,
                 required,
                 limit,
-            } = serde_json::from_value(*details).ok()?;
-            let failure = TargetFailure::ResourceLimit {
-                resource,
-                required: decimal(&required)?,
-                limit: decimal(&limit)?,
             };
-            failure.validate().ok()?;
-            Some(failure)
-        }) {
-            Some(failure @ TargetFailure::ResourceLimit { .. }) => RuntimeError::Target(failure),
-            _ => RuntimeError::InvalidOutput,
-        };
-    }
-    match error.category.as_str() {
-        "cancelled" => RuntimeError::cancelled(CancellationScope::Target),
-        "timeout" => RuntimeError::Target(TargetFailure::DeadlineExceeded),
-        "io" if error.code == "SOURCE_REVISION_CHANGED" => {
-            RuntimeError::conflicted(ConflictReason::InputChanged)
+            match failure.validate() {
+                Ok(()) => RuntimeError::Target(failure),
+                Err(_) => RuntimeError::InvalidOutput,
+            }
         }
-        "io" => RuntimeError::Target(TargetFailure::IoUnavailable),
-        "parser" => RuntimeError::corrupt(MetadataFailure::InvalidStructure),
-        "unsupported" => RuntimeError::unsupported(CapabilityKind::Namespace),
-        _ => RuntimeError::Io(std::io::Error::other(error.to_string())),
     }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum ResourceDetails {
-    ResourceLimit {
-        resource: ResourceKind,
-        required: String,
-        limit: String,
-    },
-}
-
-fn decimal(value: &str) -> Option<u64> {
-    let result = value.parse::<u64>().ok()?;
-    (result.to_string() == value).then_some(result)
 }
 
 pub(in crate::structure_runtime) fn database_error(

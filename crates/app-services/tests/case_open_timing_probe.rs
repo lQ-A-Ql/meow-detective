@@ -11,9 +11,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 
-use app_services::import_analysis::ImportAnalysisMode;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::DataSourcePlatform;
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 
 #[path = "support/unified_import_fixture.rs"]
@@ -52,7 +52,7 @@ fn case_open_stage_timing_probe() {
         let image = sample_path();
         active
             .with_conn(|case_conn| {
-                let config = app_services::import_precheck::prepare_import_source_config_from_path(
+                let config = import_core::import_precheck::prepare_import_source_config_from_path(
                     &image.to_string_lossy(),
                     DataSourcePlatform::Windows,
                 )

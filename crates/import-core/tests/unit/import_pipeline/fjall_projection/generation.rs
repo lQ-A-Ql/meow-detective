@@ -64,7 +64,10 @@ fn native_digest_page_cancellation_preserves_an_existing_generation_manifest() {
         },
     );
     let error = result.unwrap_err();
-    assert_eq!(error.category, "cancelled");
+    assert_eq!(
+        domain::error::ServiceErrorCategory::category(&error),
+        domain::error::ErrorCategory::Cancelled
+    );
     assert_eq!(processed, 4_096);
     assert!(cancel.load(Ordering::Acquire));
     assert_eq!(std::fs::read(&manifest_path).unwrap(), manifest);

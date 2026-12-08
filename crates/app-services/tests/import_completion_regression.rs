@@ -1,14 +1,12 @@
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
-use app_services::{
-    case_service, import_analysis::ImportAnalysisMode, import_precheck,
-    structure_run_capabilities::StructureRunCapabilityPort,
-};
+use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{structure::RunState, DataSourcePlatform};
 use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::{
     job_repo::JobRepo,
     notebook_repo::{NotebookRepo, StepFilters},

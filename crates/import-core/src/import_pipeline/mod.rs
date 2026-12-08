@@ -17,6 +17,7 @@ pub(crate) use ::ceph_reconstruction::import_pipeline::{
 };
 pub(crate) mod context;
 mod emit;
+pub(crate) mod error;
 mod failure_state;
 pub(crate) mod fjall_projection;
 pub use fjall_projection::begin_partition_projection;
@@ -27,7 +28,6 @@ pub mod options;
 pub mod partition;
 pub(crate) mod phases;
 pub(crate) mod profile;
-pub(crate) mod resource_error;
 pub(crate) mod runtime;
 pub(crate) mod setup;
 pub(crate) mod source_publication;

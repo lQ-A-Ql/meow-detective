@@ -12,7 +12,7 @@ use import_core::{
     import_precheck::ImportSourceConfig,
     native_catalog_service::{
         build_native_catalog, published_catalog_result, CatalogBuildResult, CatalogInputPolicy,
-        NativeCatalogError, NativeCatalogRequest,
+        CatalogPublicationError, NativeCatalogError, NativeCatalogRequest,
     },
 };
 use persistence_sqlite::{
@@ -186,9 +186,7 @@ fn build_catalog(
             Ok(()) => Ok(()),
             Err(error) => {
                 *publication_error.borrow_mut() = Some(error);
-                Err(transport::CommandError::internal(
-                    "Bootstrap publication authorization changed",
-                ))
+                Err(CatalogPublicationError::SourceChanged)
             }
         }
     };
@@ -314,14 +312,6 @@ pub(super) fn target_failure(error: &StructureRunServiceError) -> Option<TargetF
             | NativeCatalogError::CatalogResultChanged => Some(changed()),
             NativeCatalogError::ObservationRequired | NativeCatalogError::DerivedSource => {
                 Some(unsupported())
-            }
-            NativeCatalogError::Operation(error) => {
-                match crate::structure_runtime::native_catalog::catalog_error(
-                    NativeCatalogError::Operation(error.clone()),
-                ) {
-                    crate::structure_runtime::RuntimeError::Target(failure) => Some(failure),
-                    _ => None,
-                }
             }
             NativeCatalogError::Database(error) => database_failure(error),
             _ => causes(error),

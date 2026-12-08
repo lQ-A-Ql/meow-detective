@@ -1,9 +1,9 @@
+use super::CephMetadataError;
 use persistence_sqlite::repositories::ceph_rocksdb_repo::{
     CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbLiveSstRecord,
     CephRocksdbManifestRecord,
 };
 use rocksdb_wire::{ColumnFamilyState, LiveFile, ManifestSnapshot, NewFileFormat};
-use transport::CommandError;
 
 use super::ceph_rocksdb_control_files::RocksdbControlFiles;
 
@@ -12,7 +12,7 @@ pub(super) fn build_rocksdb_aggregate(
     inventory_id: &str,
     control: RocksdbControlFiles,
     snapshot: ManifestSnapshot,
-) -> Result<CephRocksdbAggregate, CommandError> {
+) -> Result<CephRocksdbAggregate, CephMetadataError> {
     validate_recovery_profile(&snapshot)?;
     let comparator_name = utf8_metadata(
         snapshot
@@ -59,14 +59,14 @@ pub(super) fn build_rocksdb_aggregate(
     })
 }
 
-fn validate_recovery_profile(snapshot: &ManifestSnapshot) -> Result<(), CommandError> {
+fn validate_recovery_profile(snapshot: &ManifestSnapshot) -> Result<(), CephMetadataError> {
     if snapshot.previous_log_number != 0 {
-        return Err(CommandError::unsupported(
+        return Err(CephMetadataError::unsupported_feature(
             "RocksDB previous-log recovery is outside the current Ceph reconstruction profile",
         ));
     }
     if snapshot.comparator.as_deref() != Some(b"leveldb.BytewiseComparator".as_slice()) {
-        return Err(CommandError::unsupported(
+        return Err(CephMetadataError::unsupported_feature(
             "RocksDB latest-state recovery requires leveldb.BytewiseComparator",
         ));
     }
@@ -74,7 +74,7 @@ fn validate_recovery_profile(snapshot: &ManifestSnapshot) -> Result<(), CommandE
         !column_family.dropped
             && column_family.comparator.as_deref() != Some(b"leveldb.BytewiseComparator".as_slice())
     }) {
-        return Err(CommandError::unsupported(format!(
+        return Err(CephMetadataError::unsupported_feature(format!(
             "RocksDB column family {} uses an unsupported comparator",
             column_family.id
         )));
@@ -84,7 +84,7 @@ fn validate_recovery_profile(snapshot: &ManifestSnapshot) -> Result<(), CommandE
             || file.metadata.min_timestamp_length.is_some()
             || file.metadata.max_timestamp_length.is_some()
     }) {
-        return Err(CommandError::unsupported(format!(
+        return Err(CephMetadataError::unsupported_feature(format!(
             "RocksDB live SST {} uses blob or timestamp metadata outside the current recovery profile",
             file.file_number
         )));
@@ -95,7 +95,7 @@ fn validate_recovery_profile(snapshot: &ManifestSnapshot) -> Result<(), CommandE
 fn map_column_family(
     inventory_id: &str,
     column_family: ColumnFamilyState,
-) -> Result<CephRocksdbColumnFamilyRecord, CommandError> {
+) -> Result<CephRocksdbColumnFamilyRecord, CephMetadataError> {
     let column_family_id = column_family.id;
     let name = utf8_metadata(column_family.name, "column family name")?;
     let comparator_name = utf8_metadata(
@@ -148,11 +148,14 @@ fn format_name(format: NewFileFormat) -> &'static str {
     }
 }
 
-fn record_error(error: impl std::fmt::Display) -> CommandError {
-    CommandError::parser(format!("RocksDB inventory mapping failed: {error}"))
+fn record_error(reason: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
+        "RocksDB inventory mapping failed: {}",
+        reason.into()
+    ))
 }
 
-fn utf8_metadata(bytes: Vec<u8>, field: &'static str) -> Result<String, CommandError> {
+fn utf8_metadata(bytes: Vec<u8>, field: &'static str) -> Result<String, CephMetadataError> {
     String::from_utf8(bytes)
         .map_err(|_| record_error(format!("RocksDB {field} is not valid UTF-8")))
 }

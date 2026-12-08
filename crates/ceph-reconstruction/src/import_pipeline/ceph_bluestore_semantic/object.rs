@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
+use crate::import_pipeline::CephMetadataError;
 use ceph_wire::{
     decode_bluestore_latest_value, decode_bluestore_latest_value_with_spanning_blobs,
     decode_bluestore_object_key, BlueStoreBlob, BlueStoreDecodedRecord, BlueStoreExtentPayload,
@@ -10,7 +11,6 @@ use persistence_sqlite::repositories::ceph_bluestore_semantic_repo::{
     CephBluestoreBlobRecord, CephBluestoreChecksumChunkRecord, CephBluestoreLogicalExtentRecord,
     CephBluestoreObjectRecord, CephBluestoreOnodeShardRecord, CephBluestorePhysicalExtentRecord,
 };
-use transport::CommandError;
 
 pub(super) struct PendingObject {
     object: BlueStoreObjectId,
@@ -32,16 +32,15 @@ pub(super) fn observe_object(
     logical_key: &[u8],
     value: &[u8],
     limits: BlueStoreSemanticLimits,
-) -> Result<(), CommandError> {
-    match decode_bluestore_object_key(logical_key, limits).map_err(map_decode_error)? {
+) -> Result<(), CephMetadataError> {
+    match decode_bluestore_object_key(logical_key, limits)? {
         BlueStoreObjectKey::Onode(object) => {
             let decoded = decode_bluestore_latest_value(
                 BlueStoreKeySpace::Object,
                 logical_key,
                 value,
                 limits,
-            )
-            .map_err(map_decode_error)?;
+            )?;
             let BlueStoreDecodedRecord::Object(record) = decoded else {
                 return Err(object_error("onode decoder returned a non-object record"));
             };
@@ -75,7 +74,7 @@ pub(super) fn finalize_objects(
     inventory_id: &str,
     objects: BTreeMap<BlueStoreObjectId, PendingObject>,
     device_size: u64,
-) -> Result<FinalizedObjects, CommandError> {
+) -> Result<FinalizedObjects, CephMetadataError> {
     let mut result = FinalizedObjects {
         objects: Vec::with_capacity(objects.len()),
         onode_shards: Vec::new(),
@@ -129,7 +128,7 @@ pub(super) fn finalize_objects(
 
 fn canonicalize_checksum_object_ordinals(
     result: &mut FinalizedObjects,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     let original_object_ids = result
         .objects
         .iter()
@@ -174,7 +173,7 @@ impl PendingObject {
         &mut self,
         onode: BlueStoreOnodeHeader,
         tail: BlueStoreOnodeTail,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         if self.onode.replace((onode, tail)).is_some() {
             return Err(object_error("duplicate object onode"));
         }
@@ -187,7 +186,7 @@ impl PendingObject {
         shard_offset: u32,
         value: &[u8],
         limits: BlueStoreSemanticLimits,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         let (onode, tail) = self
             .onode
             .as_ref()
@@ -207,8 +206,7 @@ impl PendingObject {
             value,
             spanning_blobs(tail),
             limits,
-        )
-        .map_err(map_decode_error)?;
+        )?;
         let BlueStoreDecodedRecord::Object(record) = decoded else {
             return Err(object_error("extent shard decoded as a non-object record"));
         };
@@ -234,7 +232,7 @@ impl PendingObject {
         inventory_id: &str,
         device_size: u64,
         result: &mut FinalizedObjects,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         let (onode, tail) = self
             .onode
             .ok_or_else(|| object_error("object has extent shards but no onode"))?;
@@ -256,23 +254,8 @@ fn spanning_blobs(tail: &BlueStoreOnodeTail) -> &[BlueStoreBlob] {
     }
 }
 
-fn map_decode_error(error: ceph_wire::CephWireError) -> CommandError {
-    let message = format!("BlueStore object semantic decode failed: {error}");
-    if matches!(
-        error,
-        ceph_wire::CephWireError::LengthLimit { .. }
-            | ceph_wire::CephWireError::UnsupportedBlueStoreDencVersion { .. }
-            | ceph_wire::CephWireError::UnknownBlueStoreBlobFlags { .. }
-            | ceph_wire::CephWireError::UnknownBlueStoreChecksumType { .. }
-    ) {
-        CommandError::unsupported(message)
-    } else {
-        CommandError::parser(message)
-    }
-}
-
-fn object_error(message: impl Into<String>) -> CommandError {
-    CommandError::parser(format!(
+fn object_error(message: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!(
         "BlueStore object closure failed: {}",
         message.into()
     ))

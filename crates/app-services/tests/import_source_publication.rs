@@ -1,10 +1,11 @@
 #[path = "support/import_ntfs_fixture.rs"]
 #[allow(dead_code)]
 mod fixture;
-use app_services::{case_service, import_analysis::ImportAnalysisMode, import_precheck};
+use app_services::case_service;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use import_core::import_pipeline::ImportEventSink;
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use source_kernel::source_runtime;
 use std::sync::{

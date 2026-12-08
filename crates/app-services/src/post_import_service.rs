@@ -6,6 +6,7 @@ use std::{path::Path, sync::Arc};
 use structure_runtime::structure_import_service::NativeProcessingSelection;
 
 mod cancellation;
+mod lifecycle;
 mod progress;
 mod queue;
 mod rebuild;
@@ -13,7 +14,7 @@ mod result;
 mod search_recovery;
 mod submission;
 mod waiting;
-mod worker;
+pub(crate) use lifecycle::ProcessingRunLifecycle;
 
 pub use import_core::application_events::ApplicationEventSink;
 pub use rebuild::rebuild_timeline;

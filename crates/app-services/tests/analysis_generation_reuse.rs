@@ -1,8 +1,6 @@
-use app_services::{
-    analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
-    structure_run_capabilities,
-};
+use app_services::{analysis_service, case_service, structure_run_capabilities};
 use domain::{DataSourceId, DataSourcePlatform};
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::fjall::instrumentation;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use source_kernel::source_db;

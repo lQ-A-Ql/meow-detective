@@ -1,6 +1,6 @@
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, OnceLock,
 };
 
 use domain::analysis_query::AnalysisExtractionProgressDto;
@@ -10,7 +10,7 @@ use import_core::{
     native_processing_service::NativeProcessingProgress,
 };
 
-use super::worker::Work;
+use super::lifecycle::Work;
 
 pub(super) struct CapabilityProgress {
     work: Work,
@@ -18,12 +18,12 @@ pub(super) struct CapabilityProgress {
     case_id: String,
     source_id: String,
     capability: domain::capability::CapabilityKind,
-    cancel: Arc<AtomicBool>,
+    cancel: OnceLock<Arc<AtomicBool>>,
     error: Mutex<Option<std::io::Error>>,
 }
 
 impl CapabilityProgress {
-    pub(super) fn new(work: &Work, cancel: Arc<AtomicBool>) -> Self {
+    pub(super) fn new(work: &Work) -> Self {
         Self {
             work: work.clone(),
             events: work.runtime.events.clone(),
@@ -38,8 +38,21 @@ impl CapabilityProgress {
                 }
                 super::ExecutableCapability::Search => domain::capability::CapabilityKind::Search,
             },
-            cancel,
+            cancel: OnceLock::new(),
             error: Mutex::new(None),
+        }
+    }
+
+    pub(super) fn bind_cancellation(&self, cancel: &Arc<AtomicBool>) {
+        let token = self.cancel.get_or_init(|| Arc::clone(cancel));
+        if self.error.lock().unwrap().is_some() {
+            token.store(true, Ordering::Release);
+        }
+    }
+
+    fn cancel(&self) {
+        if let Some(cancel) = self.cancel.get() {
+            cancel.store(true, Ordering::Release);
         }
     }
 
@@ -66,7 +79,7 @@ impl CapabilityProgress {
         }
         if let Err(cause) = publish_application_event(self.events.as_deref(), event) {
             *error = Some(cause);
-            self.cancel.store(true, Ordering::Release);
+            self.cancel();
         }
     }
 
@@ -79,7 +92,7 @@ impl CapabilityProgress {
             let mut error = self.error.lock().unwrap();
             if error.is_none() {
                 *error = Some(std::io::Error::other(cause.to_string()));
-                self.cancel.store(true, Ordering::Release);
+                self.cancel();
             }
         }
     }

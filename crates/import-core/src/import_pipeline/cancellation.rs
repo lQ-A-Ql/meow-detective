@@ -49,7 +49,7 @@ pub(crate) fn mark_import_cancelling(job_repo: &JobRepo<'_>, job_id: &domain::Jo
 pub(crate) fn reject_cancelled_before_analysis(
     ctx: &super::context::ImportJobContext<'_>,
     data_source: &domain::DataSource,
-) -> Result<(), transport::CommandError> {
+) -> Result<(), super::error::CatalogBuildError> {
     if !ctx.cancel_requested() {
         return ctx.check_active();
     }
@@ -74,7 +74,5 @@ pub(crate) fn reject_cancelled_before_analysis(
         "Cancellation acknowledged: phase=enumeration",
         true,
     );
-    Err(transport::CommandError::cancelled(
-        "Import cancelled by user",
-    ))
+    Err(super::error::CatalogBuildError::Cancelled)
 }

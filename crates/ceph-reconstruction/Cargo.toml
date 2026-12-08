@@ -19,7 +19,6 @@ rayon.workspace = true
 tempfile.workspace = true
 
 domain.workspace = true
-transport.workspace = true
 persistence-sqlite.workspace = true
 persistence-source.workspace = true
 evidence-core.workspace = true

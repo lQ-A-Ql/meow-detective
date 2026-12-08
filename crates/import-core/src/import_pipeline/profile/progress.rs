@@ -54,7 +54,7 @@ pub(crate) fn emit_timed_phase_profile(
     percent: u32,
     elapsed: std::time::Duration,
     detail: String,
-) -> Result<(), transport::CommandError> {
+) -> Result<(), crate::import_pipeline::error::CatalogBuildError> {
     let mut progress = import_phase_progress_from_profile(
         ctx.job_id,
         ctx.case_id,
@@ -67,9 +67,7 @@ pub(crate) fn emit_timed_phase_profile(
     progress.state = state;
     progress.metrics.elapsed_ms = Some(elapsed.as_millis().min(u64::MAX as u128) as u64);
     if let Some(profiler) = &ctx.profiler {
-        profiler
-            .record_progress(&progress)
-            .map_err(transport::CommandError::from_typed_service_error)?;
+        profiler.record_progress(&progress)?;
     }
     emit_progress(ctx.event_sink(), &progress);
     Ok(())

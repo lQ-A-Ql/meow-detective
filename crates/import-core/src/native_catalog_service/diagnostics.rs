@@ -116,8 +116,7 @@ fn write_diagnostics(
             warnings: &stats.warnings,
             diagnostics: DiagnosticRecords(&stats.diagnostics),
         },
-    )
-    .map_err(transport::CommandError::from_service_error)?;
+    )?;
     std::io::Write::flush(&mut writer)?;
     let object = writer
         .into_inner()

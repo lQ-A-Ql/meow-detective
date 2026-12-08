@@ -131,7 +131,7 @@ pub trait MergeOperator {
     ) -> std::result::Result<Vec<u8>, Self::Error>;
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum LatestStateError<E> {
     Wire(RocksDbWireError),
     MergeOperator(E),

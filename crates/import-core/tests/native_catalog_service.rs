@@ -516,7 +516,8 @@ fn cancellation_before_catalog_does_not_start_a_source_generation() {
     );
     fixture.cancel.store(true, Ordering::Release);
     let error = build_native_catalog(fixture.request(fixture.observe())).unwrap_err();
-    assert!(matches!(error, NativeCatalogError::Operation(error) if error.category == "cancelled"));
+    assert!(matches!(error, NativeCatalogError::Io(error)
+        if error.kind() == std::io::ErrorKind::Interrupted));
     assert!(
         !source_kernel::source_db::source_db_path(fixture.root.path(), &fixture.source.id).exists()
     );
@@ -642,12 +643,7 @@ fn production_bootstrap_e01_capture_passes_identity_then_rejects_absent_filesyst
     let error = build_native_catalog(fixture.request(CatalogInputPolicy::Frozen(capture.clone())))
         .unwrap_err();
     match error {
-        NativeCatalogError::Operation(error) => {
-            assert_eq!(
-                error.message,
-                "No supported filesystem partitions were detected"
-            );
-        }
+        NativeCatalogError::NoSupportedPartitions => {}
         error => panic!("bootstrap identity did not reach native filesystem probe: {error}"),
     }
     assert_eq!(

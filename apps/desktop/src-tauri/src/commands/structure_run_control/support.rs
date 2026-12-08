@@ -22,7 +22,8 @@ pub(super) fn capabilities(
         state
             .structure_run_capabilities
             .with_import_events(events.clone())
-            .with_processing_progress(events),
+            .with_processing_progress(events.clone())
+            .with_application_events(events),
     ))
 }
 

@@ -30,15 +30,20 @@ pub(crate) fn measure_optional<T, E>(
 pub(crate) fn measure_command<T>(
     profiler: Option<&ImportProfiler>,
     phase: domain::import::benchmark::ImportBenchmarkPhase,
-    operation: impl FnOnce() -> Result<T, transport::CommandError>,
-) -> Result<T, transport::CommandError> {
+    operation: impl FnOnce() -> Result<T, super::error::CatalogBuildError>,
+) -> Result<T, super::error::CatalogBuildError> {
     let started = std::time::Instant::now();
     let result = operation();
     if let Some(profiler) = profiler {
         use domain::import::benchmark::ImportBenchmarkState as State;
         let state = match &result {
             Ok(_) => State::Completed,
-            Err(error) if error.category == "cancelled" => State::Cancelled,
+            Err(error)
+                if domain::error::ServiceErrorCategory::category(error)
+                    == domain::error::ErrorCategory::Cancelled =>
+            {
+                State::Cancelled
+            }
             Err(_) => State::Failed,
         };
         profiler.record(
@@ -49,9 +54,7 @@ pub(crate) fn measure_command<T>(
             Counters::default(),
         );
         if result.is_ok() {
-            profiler
-                .check_output()
-                .map_err(transport::CommandError::from_typed_service_error)?;
+            profiler.check_output()?;
         }
     }
     result

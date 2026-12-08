@@ -5,6 +5,7 @@ mod planning;
 pub(crate) mod publication;
 mod recovery;
 mod retry;
+mod schedule;
 mod source_retirement;
 mod start;
 mod worker;
@@ -19,10 +20,13 @@ use source_kernel::{active_case::ActiveCase, task_runtime::TaskManager};
 
 use crate::structure_runtime::RuntimeCapabilityPort;
 
+pub use cancellation::cancel_owned_run;
 pub use error::StructureRunControlError;
 pub use recovery::recover_case_runs;
+pub use schedule::{
+    owned as schedule_owned_run, OwnedRunSchedule, RunScheduleResult, RunTaskDispatch,
+};
 pub use source_retirement::cancel_source_runs;
-pub use start::{registration_failed, schedule_owned_run};
 pub use worker::{execute_and_publish, publish as publish_job_outcome};
 
 type Result<T> = std::result::Result<T, StructureRunControlError>;
@@ -42,6 +46,10 @@ impl StructureRunControlService {
 
     pub fn plan(&self, active: &ActiveCase, request: &PlanRunRequest) -> Result<RunSummary> {
         planning::plan(active, request)
+    }
+
+    pub fn schedule_owned(&self, request: OwnedRunSchedule<'_>) -> Result<RunScheduleResult> {
+        schedule::owned(&self.tasks, request)
     }
 
     pub fn start(&self, active: &ActiveCase, request: &RunRequest) -> Result<RunReference> {

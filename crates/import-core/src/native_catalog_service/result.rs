@@ -140,15 +140,13 @@ pub(super) fn published_result(
     let operation_id = crate::import_pipeline::source_import_operation_id(&source.id, ctx.job_id);
     let operation = StorageControlRepo::new(ctx.conn)
         .find_operation(&operation_id)?
-        .ok_or_else(|| transport::CommandError::internal("Catalog publication is missing"))?;
+        .ok_or(NativeCatalogError::CatalogResultUnavailable)?;
     if operation.state != StorageOperationState::Published
         || operation.expected_batch_digest.as_deref() != Some(catalog.projection_digest.as_str())
         || manifest.projection_batch_digest != catalog.projection_digest
         || manifest.attempt_id != ctx.job_id.0
     {
-        return Err(
-            transport::CommandError::internal("Catalog publication receipt differs").into(),
-        );
+        return Err(NativeCatalogError::CatalogResultChanged);
     }
     let namespace = (catalog.content == CatalogContent::Filesystem)
         .then(|| published_namespace_locator(ctx.case_root, &reference, 512, 1024 * 1024))
@@ -163,8 +161,7 @@ pub(super) fn published_result(
                 persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(ctx.conn)
                     .find_storage(&source.id)?
                     .ok_or(NativeCatalogError::SourceIdentity)?;
-            domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))
-                .map_err(transport::CommandError::from_service_error)?
+            domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))?
         },
         content: catalog.content,
         counts: CatalogCounts {

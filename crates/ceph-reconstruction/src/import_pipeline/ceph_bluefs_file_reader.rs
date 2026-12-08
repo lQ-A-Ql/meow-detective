@@ -1,7 +1,7 @@
 use std::io::SeekFrom;
 
+use super::CephMetadataError;
 use ceph_wire::{BluefsExtent, BluefsFnode};
-use transport::CommandError;
 
 pub(super) const BLUEFS_MAX_CONTROL_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -39,9 +39,12 @@ impl<'a> BluefsExtentReader<'a> {
         }
     }
 
-    pub(super) fn read_plain_file(&mut self, fnode: &BluefsFnode) -> Result<Vec<u8>, CommandError> {
+    pub(super) fn read_plain_file(
+        &mut self,
+        fnode: &BluefsFnode,
+    ) -> Result<Vec<u8>, CephMetadataError> {
         if fnode.encoding != 0 {
-            return Err(CommandError::unsupported(format!(
+            return Err(CephMetadataError::unsupported_feature(format!(
                 "BlueFS content encoding {} is not supported",
                 fnode.encoding
             )));
@@ -68,7 +71,7 @@ impl<'a> BluefsExtentReader<'a> {
         fnode: &BluefsFnode,
         logical_offset: u64,
         length: u64,
-    ) -> Result<Option<Vec<u8>>, CommandError> {
+    ) -> Result<Option<Vec<u8>>, CephMetadataError> {
         let allocated = allocated_bytes(&fnode.extents)?;
         self.read_range_with_limit(fnode, logical_offset, length, allocated)
     }
@@ -76,9 +79,9 @@ impl<'a> BluefsExtentReader<'a> {
     pub(super) fn prepare_file(
         &self,
         fnode: &BluefsFnode,
-    ) -> Result<PreparedBluefsFile, CommandError> {
+    ) -> Result<PreparedBluefsFile, CephMetadataError> {
         if fnode.encoding != 0 {
-            return Err(CommandError::unsupported(format!(
+            return Err(CephMetadataError::unsupported_feature(format!(
                 "BlueFS content encoding {} is not supported",
                 fnode.encoding
             )));
@@ -116,7 +119,7 @@ impl<'a> BluefsExtentReader<'a> {
         file: &PreparedBluefsFile,
         logical_offset: u64,
         length: u64,
-    ) -> Result<Vec<u8>, CommandError> {
+    ) -> Result<Vec<u8>, CephMetadataError> {
         let logical_end = logical_offset
             .checked_add(length)
             .ok_or_else(|| file_error("BlueFS file read end overflow"))?;
@@ -150,7 +153,7 @@ impl<'a> BluefsExtentReader<'a> {
         logical_offset: u64,
         length: u64,
         readable_length: u64,
-    ) -> Result<Option<Vec<u8>>, CommandError> {
+    ) -> Result<Option<Vec<u8>>, CephMetadataError> {
         self.validate_extents(&fnode.extents)?;
         let logical_end = logical_offset
             .checked_add(length)
@@ -182,7 +185,7 @@ impl<'a> BluefsExtentReader<'a> {
         Ok((output.len() == output_length).then_some(output))
     }
 
-    fn validate_extents(&self, extents: &[BluefsExtent]) -> Result<(), CommandError> {
+    fn validate_extents(&self, extents: &[BluefsExtent]) -> Result<(), CephMetadataError> {
         for extent in extents {
             if extent.bdev != self.shared_device_id {
                 return Err(file_error(format!(
@@ -214,7 +217,7 @@ impl<'a> BluefsExtentReader<'a> {
         logical_offset: u64,
         requested_end: u64,
         output: &mut Vec<u8>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         let extent_end = logical_base
             .checked_add(u64::from(extent.length))
             .ok_or_else(|| file_error("BlueFS extent logical end overflow"))?;
@@ -231,12 +234,12 @@ impl<'a> BluefsExtentReader<'a> {
             .map_err(|_| file_error("BlueFS extent read length exceeds usize"))?;
         self.reader
             .seek(SeekFrom::Start(physical_offset))
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         let start = output.len();
         output.resize(start + read_length, 0);
         self.reader
             .read_exact(&mut output[start..])
-            .map_err(CommandError::from_service_error)
+            .map_err(CephMetadataError::from)
     }
 
     fn read_prepared_extent(
@@ -245,7 +248,7 @@ impl<'a> BluefsExtentReader<'a> {
         logical_offset: u64,
         logical_end: u64,
         output: &mut Vec<u8>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), CephMetadataError> {
         let overlap_start = logical_offset.max(extent.logical_start);
         let overlap_end = logical_end.min(extent.logical_end);
         if overlap_start >= overlap_end {
@@ -259,16 +262,16 @@ impl<'a> BluefsExtentReader<'a> {
             .map_err(|_| file_error("BlueFS extent read length exceeds usize"))?;
         self.reader
             .seek(SeekFrom::Start(physical_offset))
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CephMetadataError::from)?;
         let start = output.len();
         output.resize(start + read_length, 0);
         self.reader
             .read_exact(&mut output[start..])
-            .map_err(CommandError::from_service_error)
+            .map_err(CephMetadataError::from)
     }
 }
 
-pub(super) fn allocated_bytes(extents: &[BluefsExtent]) -> Result<u64, CommandError> {
+pub(super) fn allocated_bytes(extents: &[BluefsExtent]) -> Result<u64, CephMetadataError> {
     extents.iter().try_fold(0u64, |total, extent| {
         total
             .checked_add(u64::from(extent.length))
@@ -276,7 +279,7 @@ pub(super) fn allocated_bytes(extents: &[BluefsExtent]) -> Result<u64, CommandEr
     })
 }
 
-fn validate_no_physical_overlap(extents: &[BluefsExtent]) -> Result<(), CommandError> {
+fn validate_no_physical_overlap(extents: &[BluefsExtent]) -> Result<(), CephMetadataError> {
     let mut ranges = extents
         .iter()
         .map(|extent| {
@@ -286,7 +289,7 @@ fn validate_no_physical_overlap(extents: &[BluefsExtent]) -> Result<(), CommandE
                 .ok_or_else(|| file_error("BlueFS physical extent end overflow"))?;
             Ok((extent.offset, end))
         })
-        .collect::<Result<Vec<_>, CommandError>>()?;
+        .collect::<Result<Vec<_>, CephMetadataError>>()?;
     ranges.sort_unstable();
     if ranges.windows(2).any(|pair| pair[0].1 > pair[1].0) {
         return Err(file_error("BlueFS file extents overlap physically"));
@@ -294,8 +297,8 @@ fn validate_no_physical_overlap(extents: &[BluefsExtent]) -> Result<(), CommandE
     Ok(())
 }
 
-fn file_error(error: impl std::fmt::Display) -> CommandError {
-    CommandError::parser(format!("BlueFS file read failed: {error}"))
+fn file_error(reason: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!("BlueFS file read failed: {}", reason.into()))
 }
 
 #[cfg(test)]

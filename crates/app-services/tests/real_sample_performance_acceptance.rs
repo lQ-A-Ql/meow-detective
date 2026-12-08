@@ -1,13 +1,12 @@
 use app_services::{
     case_service,
-    import_analysis::ImportAnalysisMode,
-    import_precheck,
     structure_run_capabilities::{NativeProcessingProgress, StructureRunCapabilityPort},
 };
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use serde::Serialize;
 use serde_json::{json, Value};

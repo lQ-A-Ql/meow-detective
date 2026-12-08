@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Instant};
 
-use transport::CommandError;
+use crate::import_pipeline::error::CatalogBuildError;
 
 use super::partition_factory::partition_factory;
 use crate::staging;
@@ -24,7 +24,7 @@ type PartitionBuildFailures = Vec<(usize, String)>;
 pub(crate) fn run_enumeration_phase(
     ctx: &mut ImportJobContext<'_>,
     data_source: &domain::DataSource,
-) -> Result<file_service::EnumerationStats, CommandError> {
+) -> Result<file_service::EnumerationStats, CatalogBuildError> {
     let _budget = source_kernel::resource_budget::pool_for(
         ctx.runtime.as_ref().map(|r| r.publication_lease()).as_ref(),
     )
@@ -35,8 +35,7 @@ pub(crate) fn run_enumeration_phase(
             ..Default::default()
         },
         Some(ctx.options.cancel_token),
-    )
-    .map_err(CommandError::from_typed_service_error)?;
+    )?;
     ctx.report_job_progress(25, "Enumerating filesystem...")?;
     let mut stats = match ctx.import_config.kind {
         domain::DataSourceKind::LogicalDirectory | domain::DataSourceKind::LogicalArchive => {
@@ -54,9 +53,7 @@ pub(crate) fn run_enumeration_phase(
         | domain::DataSourceKind::MdRaid
         | domain::DataSourceKind::LvmLogicalVolume
         | domain::DataSourceKind::BtrfsPool => {
-            return Err(CommandError::unsupported(
-                "Ceph RBD derived sources do not use the ordinary import pipeline",
-            ));
+            return Err(CatalogBuildError::UnsupportedSourceKind);
         }
     };
     super::catalog_publication::finish_catalog(ctx, &mut stats)?;
@@ -66,7 +63,7 @@ pub(crate) fn run_enumeration_phase(
 fn enumerate_image_data_source_with_staging(
     ctx: &mut ImportJobContext<'_>,
     data_source: &domain::DataSource,
-) -> Result<file_service::EnumerationStats, CommandError> {
+) -> Result<file_service::EnumerationStats, CatalogBuildError> {
     let mut manifest = staging::StagingManifest::load(ctx.case_root, &data_source.id.0)
         .unwrap_or_else(|| {
             staging::StagingManifest::create(
@@ -104,9 +101,7 @@ fn enumerate_image_data_source_with_staging(
         });
     }
     if manifest.partitions.is_empty() {
-        return Err(CommandError::internal(
-            "No supported filesystem partitions were detected",
-        ));
+        return Err(CatalogBuildError::NoSupportedPartitions);
     }
     probe::refresh_partition_statuses(ctx.case_root, &data_source.id.0, &mut manifest)?;
     crate::import_pipeline::emit::emit_job_progress(
@@ -117,9 +112,7 @@ fn enumerate_image_data_source_with_staging(
     );
     probe::load_resume_candidates(ctx, data_source, &mut candidates)?;
     mark_locked_partitions_done(&mut manifest, &candidates);
-    manifest
-        .save(ctx.case_root)
-        .map_err(CommandError::from_service_error)?;
+    manifest.save(ctx.case_root)?;
 
     let (pending, failures) =
         build_pending_partition_work(ctx, data_source, &candidates, &mut manifest)?;
@@ -135,7 +128,7 @@ fn build_pending_partition_work(
     data_source: &domain::DataSource,
     candidates: &[datasource_service::ImageFilesystemCandidate],
     manifest: &mut staging::StagingManifest,
-) -> Result<(PartitionWorkQueue, PartitionBuildFailures), CommandError> {
+) -> Result<(PartitionWorkQueue, PartitionBuildFailures), CatalogBuildError> {
     let started = Instant::now();
     let mut pending = Vec::new();
     let mut failures = Vec::new();
@@ -161,13 +154,13 @@ fn build_pending_partition_work(
                     std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
                 ) =>
             {
-                return Err(crate::import_pipeline::resource_error::command_error(error));
+                return Err(error.into());
             }
             Err(error) => {
                 ctx.check_active()?;
                 if let Some(resource) = source_kernel::resource_budget::ResourceError::find(&error)
                 {
-                    return Err(CommandError::from_typed_service_error(*resource));
+                    return Err((*resource).into());
                 }
                 tracing::warn!(
                     partition_index = partition.index,
@@ -193,7 +186,7 @@ fn persist_build_failures(
     ctx: &mut ImportJobContext<'_>,
     manifest: &mut staging::StagingManifest,
     failures: &[(usize, String)],
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     reject_cancelled_after_enumeration(ctx)?;
     if failures.is_empty() {
         return Ok(());
@@ -213,14 +206,14 @@ fn persist_build_failures(
     }
     manifest
         .save(ctx.case_root)
-        .map_err(CommandError::from_service_error)
+        .map_err(CatalogBuildError::from)
 }
 
 fn handle_no_pending_partitions(
     ctx: &mut ImportJobContext<'_>,
     manifest: &staging::StagingManifest,
     failures: PartitionBuildFailures,
-) -> Result<file_service::EnumerationStats, CommandError> {
+) -> Result<file_service::EnumerationStats, CatalogBuildError> {
     let done_count = manifest
         .partitions
         .iter()
@@ -228,9 +221,7 @@ fn handle_no_pending_partitions(
         .count();
     if done_count == 0 && !failures.is_empty() {
         persist_outcome_counts(ctx)?;
-        return Err(CommandError::internal(
-            "No supported partitions could be enumerated",
-        ));
+        return Err(CatalogBuildError::NoEnumerablePartitions);
     }
     Ok(manifest_stats(manifest))
 }
@@ -240,7 +231,7 @@ fn enumerate_pending_partitions(
     data_source: &domain::DataSource,
     manifest: &mut staging::StagingManifest,
     pending: PartitionWorkQueue,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     let max_workers = crate::parallel_enum::resolve_worker_count(ctx.options.max_import_workers);
     let active_workers = crate::parallel_enum::effective_worker_count(&pending, max_workers);
     let started = Instant::now();
@@ -262,9 +253,7 @@ fn enumerate_pending_partitions(
     );
     apply_partition_results(manifest, &results);
     manifest.phase = staging::ImportPhase::Enumerating;
-    manifest
-        .save(ctx.case_root)
-        .map_err(CommandError::from_service_error)?;
+    manifest.save(ctx.case_root)?;
     validate_successful_results(ctx, &results)
 }
 fn run_parallel_enumeration(
@@ -273,7 +262,7 @@ fn run_parallel_enumeration(
     manifest: &staging::StagingManifest,
     pending: PartitionWorkQueue,
     max_workers: usize,
-) -> Result<Vec<crate::parallel_enum::PartitionResult>, CommandError> {
+) -> Result<Vec<crate::parallel_enum::PartitionResult>, CatalogBuildError> {
     let total_partitions = manifest.partitions.len() as u32;
     crate::parallel_enum::enumerate_partitions_profiled(
         ctx.case_root,
@@ -301,7 +290,7 @@ fn run_parallel_enumeration(
             );
         },
     )
-    .map_err(crate::import_pipeline::resource_error::command_error)
+    .map_err(CatalogBuildError::from)
 }
 fn apply_partition_results(
     manifest: &mut staging::StagingManifest,
@@ -331,7 +320,7 @@ fn apply_partition_results(
 fn validate_successful_results(
     ctx: &mut ImportJobContext<'_>,
     results: &[crate::parallel_enum::PartitionResult],
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     reject_cancelled_after_enumeration(ctx)?;
     let failed = results
         .iter()
@@ -343,9 +332,7 @@ fn validate_successful_results(
     }
     ctx.counts.add_warnings(failed);
     persist_outcome_counts(ctx)?;
-    Err(CommandError::internal(
-        "No supported partitions could be enumerated",
-    ))
+    Err(CatalogBuildError::NoEnumerablePartitions)
 }
 
 fn report_reader_build(
@@ -402,19 +389,19 @@ fn report_enumeration_complete(
     );
 }
 
-fn reject_cancelled_after_enumeration(ctx: &mut ImportJobContext<'_>) -> Result<(), CommandError> {
+fn reject_cancelled_after_enumeration(
+    ctx: &mut ImportJobContext<'_>,
+) -> Result<(), CatalogBuildError> {
     if !ctx.cancel_requested() {
         return ctx.check_active();
     }
-    ctx.job_repo
-        .update_outcome_counts(
-            ctx.job_id,
-            ctx.counts.warning_count,
-            ctx.counts.skipped_count.saturating_add(1),
-            ctx.counts.failed_count,
-            true,
-        )
-        .map_err(CommandError::from_service_error)?;
+    ctx.job_repo.update_outcome_counts(
+        ctx.job_id,
+        ctx.counts.warning_count,
+        ctx.counts.skipped_count.saturating_add(1),
+        ctx.counts.failed_count,
+        true,
+    )?;
     emit_import_cancellation_state(
         ctx.event_sink(),
         ctx.job_id,
@@ -422,7 +409,7 @@ fn reject_cancelled_after_enumeration(ctx: &mut ImportJobContext<'_>) -> Result<
         false,
         "Import cancellation acknowledged after enumeration",
     );
-    Err(CommandError::cancelled("Import cancelled by user"))
+    Err(CatalogBuildError::Cancelled)
 }
 
 fn mark_draining_enumeration(ctx: &ImportJobContext<'_>) {
@@ -440,7 +427,7 @@ fn mark_draining_enumeration(ctx: &ImportJobContext<'_>) {
     );
 }
 
-fn persist_outcome_counts(ctx: &ImportJobContext<'_>) -> Result<(), CommandError> {
+fn persist_outcome_counts(ctx: &ImportJobContext<'_>) -> Result<(), CatalogBuildError> {
     ctx.job_repo
         .update_outcome_counts(
             ctx.job_id,
@@ -449,7 +436,7 @@ fn persist_outcome_counts(ctx: &ImportJobContext<'_>) -> Result<(), CommandError
             ctx.counts.failed_count,
             ctx.counts.is_partial(),
         )
-        .map_err(CommandError::from_service_error)
+        .map_err(CatalogBuildError::from)
 }
 
 fn manifest_stats(manifest: &staging::StagingManifest) -> file_service::EnumerationStats {

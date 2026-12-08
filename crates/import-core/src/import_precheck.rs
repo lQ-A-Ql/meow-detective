@@ -1,12 +1,7 @@
-//! Import pre-check and planning.
-//!
-//! Analyzes data sources before import to generate optimal import plans.
-
-mod check;
+//! Source configuration, platform selection and import input validation.
 mod error;
 mod prepare;
 
-pub use check::{pre_import_check, PreCheckResult};
 pub use error::ImportSourceConfigError;
 pub use prepare::{
     prepare_import_source_config, prepare_import_source_config_from_path,

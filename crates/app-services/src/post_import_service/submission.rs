@@ -1,7 +1,4 @@
-use std::{
-    path::Path,
-    sync::{atomic::AtomicBool, Arc},
-};
+use std::path::Path;
 
 use domain::{
     structure::{RunOwner, RunState, StructureInputRef, StructureSubmission},
@@ -13,13 +10,16 @@ use persistence_sqlite::repositories::{
     structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
     structure_run_repo::{RunRecord, StructureRunRepo},
 };
-use source_kernel::task_runtime::{TaskPriority, TaskRegistrationError, TaskScope};
+use source_kernel::task_runtime::{TaskPriority, TaskScope};
+use structure_runtime::structure_run_control_service::{
+    schedule_owned_run, OwnedRunSchedule, RunTaskDispatch,
+};
 
 use structure_runtime::structure_import_service::{
     submit_structure_processing, StructureProcessingRequest,
 };
 
-use super::{queue, worker, ExecutableCapability, PostImportError, PostImportRuntime};
+use super::{lifecycle, queue, ExecutableCapability, PostImportError, PostImportRuntime};
 
 pub(super) fn enqueue(
     runtime: &PostImportRuntime,
@@ -27,7 +27,7 @@ pub(super) fn enqueue(
     run: RunRecord,
     priority: TaskPriority,
 ) -> Result<bool, PostImportError> {
-    let work = worker::Work::new(runtime, root, &run)?;
+    let work = lifecycle::Work::new(runtime, root, &run)?;
     if runtime.tasks.is_running(&work.job.0) {
         return Ok(false);
     }
@@ -35,41 +35,25 @@ pub(super) fn enqueue(
         return Err(PostImportError::AlreadyActive);
     }
     let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
-    super::result::active(&connection, &work)?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    let worker_cancel = Arc::clone(&cancel);
-    let owner = work.owner.clone();
-    let job = work.job.clone();
-    match runtime.tasks.spawn_scoped_parallel(
-        job.0.clone(),
-        TaskScope::data_source(
-            &owner.key.case_id,
-            &work.source,
-            queue::family(&owner.key.case_id, &work.source, work.kind),
-        ),
-        priority,
-        cancel,
-        move || worker::run(work, worker_cancel).map_err(|error| error.to_string()),
-    ) {
-        Ok(()) => Ok(true),
-        Err(TaskRegistrationError::DuplicateTaskId(_)) => Ok(false),
-        Err(error) => {
-            structure_runtime::structure_run_control_service::registration_failed(
-                &connection,
-                &owner,
-                &job,
-            )?;
-            let failed = StructureRunRepo::new(&connection)
-                .get(&owner.key)?
-                .ok_or(PostImportError::Interrupted)?;
-            super::result::publish(
-                &connection,
-                &worker::Work::new(runtime, root, &failed)?,
-                failed.state,
-            )?;
-            Err(error.into())
-        }
-    }
+    Ok(schedule_owned_run(
+        &runtime.tasks,
+        OwnedRunSchedule {
+            connection: &connection,
+            case_root: root,
+            owner: &work.owner,
+            job: &work.job,
+            capabilities: lifecycle::capabilities(runtime, root, &run)?,
+            dispatch: RunTaskDispatch::Queued {
+                scope: TaskScope::data_source(
+                    &work.owner.key.case_id,
+                    &work.source,
+                    queue::family(&work.owner.key.case_id, &work.source, work.kind),
+                ),
+                priority,
+            },
+        },
+    )?
+    .registered)
 }
 
 pub(super) fn prepare(

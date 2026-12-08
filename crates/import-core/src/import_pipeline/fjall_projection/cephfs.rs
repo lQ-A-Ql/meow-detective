@@ -4,8 +4,8 @@ use persistence_source::fjall::PersistMode;
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
+use crate::import_pipeline::error::CatalogBuildError;
 use source_kernel::storage_runtime::ReadWriteSourceStorageHandle;
-use transport::CommandError;
 
 const BATCH_SIZE: usize = 512;
 
@@ -15,7 +15,7 @@ pub(super) fn mirror_namespace_locators(
     source_id: &str,
     cancel: &std::sync::atomic::AtomicBool,
     deadline_unix_ms: Option<u64>,
-) -> Result<(), CommandError> {
+) -> Result<(), CatalogBuildError> {
     let payloads =
         collect_namespace_locator_payloads(connection, source_id, cancel, deadline_unix_ms)?;
     let mut batch = Vec::with_capacity(BATCH_SIZE);
@@ -32,16 +32,12 @@ pub(super) fn mirror_namespace_locators(
             payload,
         });
         if batch.len() == BATCH_SIZE {
-            source
-                .parser_upsert_batch(&batch, PersistMode::Buffer)
-                .map_err(|error| CommandError::internal(error.to_string()))?;
+            source.parser_upsert_batch(&batch, PersistMode::Buffer)?;
             batch.clear();
         }
     }
     if !batch.is_empty() {
-        source
-            .parser_upsert_batch(&batch, PersistMode::Buffer)
-            .map_err(|error| CommandError::internal(error.to_string()))?;
+        source.parser_upsert_batch(&batch, PersistMode::Buffer)?;
     }
     Ok(())
 }
@@ -51,8 +47,8 @@ fn collect_namespace_locator_payloads(
     source_id: &str,
     cancel: &std::sync::atomic::AtomicBool,
     deadline_unix_ms: Option<u64>,
-) -> Result<BTreeMap<String, Map<String, Value>>, CommandError> {
-    let mut statement = match connection.prepare(
+) -> Result<BTreeMap<String, Map<String, Value>>, CatalogBuildError> {
+    let mut statement = connection.prepare(
         "SELECT manifest.filesystem_identity, manifest.filesystem_id, manifest.fsmap_epoch,
                 manifest.projection_sha256, manifest.schema_version, manifest.decoder_profile,
                 dentry.entry_id, dentry.child_inode, dentry.entry_kind, inode.size,
@@ -79,60 +75,53 @@ fn collect_namespace_locator_payloads(
            AND manifest.completeness = 'closed'
            AND manifest.published = 1
          ORDER BY dentry.entry_id ASC, sparse.offset ASC",
-    ) {
-        Ok(statement) => statement,
-        Err(error) if error.to_string().contains("no such table") => return Ok(BTreeMap::new()),
-        Err(error) => return Err(CommandError::internal(error.to_string())),
-    };
+    )?;
     let mut payloads = BTreeMap::<String, Map<String, Value>>::new();
-    let rows = statement
-        .query_map([source_id], |row| {
-            let entry_id: String = row.get(6)?;
-            let payload = serde_json::json!({
-                "filesystem_identity": row.get::<_, String>(0)?,
-                "filesystem_id": row.get::<_, i64>(1)?,
-                "fsmap_epoch": row.get::<_, i64>(2)?,
-                "projection_sha256": row.get::<_, String>(3)?,
-                "schema_version": row.get::<_, i64>(4)?,
-                "decoder_profile": row.get::<_, String>(5)?,
-                "entry_id": entry_id,
-                "inode": row.get::<_, i64>(7)?,
-                "entry_kind": row.get::<_, String>(8)?,
-                "size": row.get::<_, i64>(9)?,
-                "stripe_unit": row.get::<_, i64>(10)?,
-                "stripe_count": row.get::<_, i64>(11)?,
-                "object_size": row.get::<_, i64>(12)?,
-                "pool_id": row.get::<_, i64>(13)?,
-                "pool_namespace": row.get::<_, String>(14)?,
-                "inline_data_hex": row.get::<_, Option<Vec<u8>>>(15)?.map(hex::encode),
-                "sparse_extents": Vec::<Value>::new(),
-            });
-            let sparse = match row.get::<_, Option<i64>>(16)? {
-                Some(offset) => Some(serde_json::json!({
-                    "offset": offset,
-                    "length": row.get::<_, i64>(17)?,
-                    "evidence_sha256": row.get::<_, String>(18)?,
-                    "proof_sha256": row.get::<_, String>(19)?,
-                })),
-                None => None,
-            };
-            Ok((entry_id, payload, sparse))
-        })
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    let rows = statement.query_map([source_id], |row| {
+        let entry_id: String = row.get(6)?;
+        let payload = serde_json::json!({
+            "filesystem_identity": row.get::<_, String>(0)?,
+            "filesystem_id": row.get::<_, i64>(1)?,
+            "fsmap_epoch": row.get::<_, i64>(2)?,
+            "projection_sha256": row.get::<_, String>(3)?,
+            "schema_version": row.get::<_, i64>(4)?,
+            "decoder_profile": row.get::<_, String>(5)?,
+            "entry_id": entry_id,
+            "inode": row.get::<_, i64>(7)?,
+            "entry_kind": row.get::<_, String>(8)?,
+            "size": row.get::<_, i64>(9)?,
+            "stripe_unit": row.get::<_, i64>(10)?,
+            "stripe_count": row.get::<_, i64>(11)?,
+            "object_size": row.get::<_, i64>(12)?,
+            "pool_id": row.get::<_, i64>(13)?,
+            "pool_namespace": row.get::<_, String>(14)?,
+            "inline_data_hex": row.get::<_, Option<Vec<u8>>>(15)?.map(hex::encode),
+            "sparse_extents": Vec::<Value>::new(),
+        });
+        let sparse = match row.get::<_, Option<i64>>(16)? {
+            Some(offset) => Some(serde_json::json!({
+                "offset": offset,
+                "length": row.get::<_, i64>(17)?,
+                "evidence_sha256": row.get::<_, String>(18)?,
+                "proof_sha256": row.get::<_, String>(19)?,
+            })),
+            None => None,
+        };
+        Ok((entry_id, payload, sparse))
+    })?;
     for row in rows {
         super::generation::check_active(cancel, deadline_unix_ms)?;
-        let (entry_id, payload, sparse) =
-            row.map_err(|error| CommandError::internal(error.to_string()))?;
+        let (entry_id, payload, sparse) = row?;
         let payload = payload
             .as_object()
             .cloned()
-            .ok_or_else(|| CommandError::internal("CephFS locator payload is not an object"))?;
+            .ok_or(CatalogBuildError::InvalidNamespaceLocator)?;
         let target = payloads.entry(entry_id).or_insert_with(|| payload);
         if let Some(sparse) = sparse {
             target
                 .get_mut("sparse_extents")
                 .and_then(Value::as_array_mut)
-                .ok_or_else(|| CommandError::internal("CephFS sparse extent field is invalid"))?
+                .ok_or(CatalogBuildError::InvalidNamespaceLocator)?
                 .push(sparse);
         }
     }

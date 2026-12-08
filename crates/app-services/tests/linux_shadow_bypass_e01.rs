@@ -36,7 +36,7 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
 
     let data_source_id = active
         .with_conn(|case_conn| {
-            let config = app_services::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::import_precheck::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 domain::DataSourcePlatform::Linux,
             )
@@ -54,7 +54,7 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
                     cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
-                    analysis_mode: app_services::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
                     capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
                 },
             )?;

@@ -198,7 +198,9 @@ impl Fixture {
         let validate = |connection: &rusqlite::Connection| {
             observed
                 .validate_publication(connection, &self.cancel)
-                .map_err(transport::CommandError::from_service_error)
+                .map_err(|_| {
+                    import_core::native_catalog_service::CatalogPublicationError::SourceChanged
+                })
         };
         build_native_catalog(NativeCatalogRequest {
             connection: &self.connection,

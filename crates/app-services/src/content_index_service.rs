@@ -105,7 +105,7 @@ fn build_prepared(
     else {
         unreachable!()
     };
-    let projection = crate::search_metadata_projection::MetadataProjection::new(
+    let projection = import_core::search_metadata_projection::MetadataProjection::new(
         publication.scope,
         publication.search_revision.clone(),
     )
@@ -128,7 +128,7 @@ fn build_prepared(
     ensure_active(cancel)?;
     projection.validate(
         publication.source,
-        &crate::search_metadata_projection::input_revision(source)
+        &import_core::search_metadata_projection::input_revision(source)
             .map_err(CommandError::from_service_error)?,
     )?;
     publication
@@ -169,7 +169,7 @@ impl Publication<'_> {
     fn replace(&self, next: &Path) -> Result<(), CommandError> {
         crate::search_service::clear_source_file_search_cache(self.root, &self.source.0)
             .map_err(CommandError::from_service_error)?;
-        crate::import_analysis::replace_index_generation(next, self.current)
+        import_core::import_analysis::replace_index_generation(next, self.current)
             .map_err(CommandError::from_service_error)?;
         let index = SearchIndex::open(self.current).map_err(index_error)?;
         self.finish(&index)
@@ -245,7 +245,7 @@ fn index_error(error: search::indexer::tantivy_writer::IndexError) -> CommandErr
 
 struct IndexPageContext<'a> {
     source_id: &'a str,
-    projection: &'a crate::search_metadata_projection::MetadataProjection,
+    projection: &'a import_core::search_metadata_projection::MetadataProjection,
     repository: ContentIndexRepo<'a>,
     key: &'a str,
     cancel: &'a AtomicBool,

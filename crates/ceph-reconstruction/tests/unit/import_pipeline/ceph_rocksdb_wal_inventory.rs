@@ -188,7 +188,7 @@ fn inventory(
     cancelled: bool,
 ) -> Result<
     persistence_sqlite::repositories::ceph_rocksdb_wal_repo::CephRocksdbWalFileRecord,
-    transport::CommandError,
+    crate::import_pipeline::CephMetadataError,
 > {
     let column_families = ColumnFamilyInventory::from_rocksdb(rocksdb);
     let case = TempDir::new().expect("case root");

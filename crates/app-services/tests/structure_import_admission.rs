@@ -17,7 +17,7 @@ use structure_runtime::{
 fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry() {
     let fixture = fixture::Fixture::directory(false);
     let cancel = Arc::new(AtomicBool::new(false));
-    let occupied = import_core::import_job_coordinator::acquire_import_group_slot(
+    let occupied = import_core::import_group_gate::acquire_import_group_slot(
         &fixture.runtime.case_id.0,
         &cancel,
     )

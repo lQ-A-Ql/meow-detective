@@ -16,7 +16,8 @@ use domain::{
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use structure_runtime::structure_runtime::native_unlocked_catalog::UNLOCKED_CATALOG_ADAPTER;
 use structure_runtime::{
-    structure_run_control_service, structure_run_service::submit_structure_run,
+    structure_run_control_service::{self, OwnedRunSchedule, RunTaskDispatch},
+    structure_run_service::submit_structure_run,
 };
 use transport::CommandError;
 
@@ -95,14 +96,20 @@ pub fn schedule_unlocked_catalog(
         }
     };
     let owner = run.run.registration.owner;
+    let capabilities: Arc<dyn structure_runtime::structure_runtime::RuntimeCapabilityPort> =
+        request.capabilities;
     structure_run_control_service::schedule_owned_run(
-        request.connection,
-        request.root,
-        case_id,
-        &owner,
-        &job,
         request.tasks,
-        request.capabilities,
+        OwnedRunSchedule {
+            connection: request.connection,
+            case_root: request.root,
+            owner: &owner,
+            job: &job,
+            capabilities,
+            dispatch: RunTaskDispatch::Immediate {
+                scope: source_kernel::task_runtime::TaskScope::case(&case_id.0, &job.0),
+            },
+        },
     )
     .map_err(CommandError::from_typed_service_error)?;
     Ok(ScheduledUnlockedCatalogImport {

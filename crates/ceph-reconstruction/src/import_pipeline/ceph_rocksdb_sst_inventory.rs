@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 
+use super::CephMetadataError;
 use persistence_sqlite::repositories::ceph_rocksdb_sst_repo::CephRocksdbSstRecord;
-use transport::CommandError;
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_rocksdb_sharding::RocksdbShardingDefinition;
@@ -17,7 +17,7 @@ pub(super) fn inventory_live_rocksdb_ssts(
     located: &[LocatedRocksdbSst<'_>],
     cancel_token: &AtomicBool,
     spool: &mut RocksdbRecoverySpool,
-) -> Result<Vec<CephRocksdbSstRecord>, CommandError> {
+) -> Result<Vec<CephRocksdbSstRecord>, CephMetadataError> {
     located
         .iter()
         .map(|sst| inventory_live_sst(reader, sharding, sst, cancel_token, spool))
@@ -30,7 +30,7 @@ fn inventory_live_sst(
     located: &LocatedRocksdbSst<'_>,
     cancel_token: &AtomicBool,
     spool: &mut RocksdbRecoverySpool,
-) -> Result<CephRocksdbSstRecord, CommandError> {
+) -> Result<CephRocksdbSstRecord, CephMetadataError> {
     let census_context = sharding.census_context(&located.column_family.name)?;
     let mut range_reader = BluefsSstRangeReader::new(reader, &located.file.fnode, cancel_token)?;
     let mut visitor = SpoolVisitor { located, spool };
@@ -52,7 +52,7 @@ struct SpoolVisitor<'a, 'spool> {
 }
 
 impl rocksdb_wire::SstEntryVisitor for SpoolVisitor<'_, '_> {
-    type Error = CommandError;
+    type Error = CephMetadataError;
 
     fn visit_data(&mut self, entry: rocksdb_wire::SstDataEntry<'_>) -> Result<(), Self::Error> {
         let value_type = match entry.kind {
@@ -63,7 +63,7 @@ impl rocksdb_wire::SstEntryVisitor for SpoolVisitor<'_, '_> {
             rocksdb_wire::SstEntryKind::BlobIndex
             | rocksdb_wire::SstEntryKind::DeletionWithTimestamp
             | rocksdb_wire::SstEntryKind::WideColumnEntity => {
-                return Err(CommandError::unsupported(format!(
+                return Err(CephMetadataError::unsupported_feature(format!(
                     "RocksDB live SST {} contains unsupported entry type {:#04x}",
                     self.located.live.file_number,
                     entry.kind.value_type()
@@ -111,7 +111,7 @@ impl rocksdb_wire::SstEntryVisitor for SpoolVisitor<'_, '_> {
 fn validate_stream_matches_inspection(
     inspection: &rocksdb_wire::SstInspection,
     stream: &rocksdb_wire::SstEntryStreamSummary,
-) -> Result<(), CommandError> {
+) -> Result<(), CephMetadataError> {
     if stream.file_size != inspection.file_size
         || stream.properties != inspection.properties
         || stream.data_block_count != inspection.data_blocks.len() as u64
@@ -121,51 +121,17 @@ fn validate_stream_matches_inspection(
         || stream.smallest_sequence != inspection.smallest_sequence
         || stream.largest_sequence != inspection.largest_sequence
     {
-        return Err(CommandError::parser(
+        return Err(CephMetadataError::invalid_metadata(
             "RocksDB SST inventory and entry stream produced inconsistent validation summaries",
         ));
     }
     Ok(())
 }
 
-fn map_stream_error(error: rocksdb_wire::SstVisitError<CommandError>) -> CommandError {
+fn map_stream_error(error: rocksdb_wire::SstVisitError<CephMetadataError>) -> CephMetadataError {
     match error {
-        rocksdb_wire::SstVisitError::Wire(error) => map_sst_error(error),
+        rocksdb_wire::SstVisitError::Wire(error) => CephMetadataError::from(error),
         rocksdb_wire::SstVisitError::Visitor(error) => error,
-    }
-}
-
-fn map_sst_error(error: rocksdb_wire::RocksDbWireError) -> CommandError {
-    if matches!(
-        &error,
-        rocksdb_wire::RocksDbWireError::SstStoredBlockLimit { .. }
-            | rocksdb_wire::RocksDbWireError::SstDecompressedBlockLimit { .. }
-            | rocksdb_wire::RocksDbWireError::SstAuxiliaryMetadataLimit { .. }
-            | rocksdb_wire::RocksDbWireError::SstEntryLimit { .. }
-            | rocksdb_wire::RocksDbWireError::SstCensusEntryLimit { .. }
-            | rocksdb_wire::RocksDbWireError::SstCensusDecompressedLimit { .. }
-            | rocksdb_wire::RocksDbWireError::SstKeyLengthLimit { .. }
-            | rocksdb_wire::RocksDbWireError::SstValueLengthLimit { .. }
-    ) {
-        return CommandError::unsupported(format!(
-            "RocksDB SST exceeds bounded inspection capability: {error}"
-        ));
-    }
-    let message = format!("RocksDB SST decode failed: {error}");
-    match error {
-        rocksdb_wire::RocksDbWireError::UnsupportedSstMagic { .. }
-        | rocksdb_wire::RocksDbWireError::UnsupportedSstFormatVersion { .. }
-        | rocksdb_wire::RocksDbWireError::UnsupportedSstChecksum { .. }
-        | rocksdb_wire::RocksDbWireError::UnsupportedSstCompression { .. }
-        | rocksdb_wire::RocksDbWireError::UnsupportedSstFeature { .. }
-        | rocksdb_wire::RocksDbWireError::UnsupportedSstEntryType { .. } => {
-            CommandError::unsupported(message)
-        }
-        rocksdb_wire::RocksDbWireError::SstSourceRead { .. } => CommandError::io(message),
-        rocksdb_wire::RocksDbWireError::SstInspectionCancelled => {
-            CommandError::conflict("Import cancelled during RocksDB SST inventory")
-        }
-        _ => CommandError::parser(message),
     }
 }
 

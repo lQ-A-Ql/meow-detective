@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
+use super::CephMetadataError;
 use persistence_sqlite::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
-use transport::CommandError;
 
 use super::ceph_bluefs_replay::{BluefsReplayFile, BluefsReplaySnapshot};
 
@@ -20,7 +20,7 @@ pub(super) struct RocksdbWalSelection<'a> {
 pub(super) fn locate_active_rocksdb_wals<'a>(
     replay: &'a BluefsReplaySnapshot,
     rocksdb: &CephRocksdbAggregate,
-) -> Result<RocksdbWalSelection<'a>, CommandError> {
+) -> Result<RocksdbWalSelection<'a>, CephMetadataError> {
     let recovery_lower_bound = recovery_lower_bound(rocksdb)?;
     let wal_root = select_wal_root(replay)?;
     let mut seen_numbers = HashSet::new();
@@ -51,7 +51,7 @@ pub(super) fn locate_active_rocksdb_wals<'a>(
     })
 }
 
-fn recovery_lower_bound(rocksdb: &CephRocksdbAggregate) -> Result<u64, CommandError> {
+fn recovery_lower_bound(rocksdb: &CephRocksdbAggregate) -> Result<u64, CephMetadataError> {
     let minimum_unflushed = rocksdb
         .column_families
         .iter()
@@ -62,7 +62,7 @@ fn recovery_lower_bound(rocksdb: &CephRocksdbAggregate) -> Result<u64, CommandEr
     Ok(minimum_unflushed.max(rocksdb.manifest.min_log_number_to_keep.unwrap_or_default()))
 }
 
-fn select_wal_root(replay: &BluefsReplaySnapshot) -> Result<&'static str, CommandError> {
+fn select_wal_root(replay: &BluefsReplaySnapshot) -> Result<&'static str, CephMetadataError> {
     if replay
         .directories
         .iter()
@@ -78,7 +78,7 @@ fn select_wal_root(replay: &BluefsReplaySnapshot) -> Result<&'static str, Comman
     ))
 }
 
-fn parse_wal_path(path: &str, wal_root: &str) -> Result<Option<u64>, CommandError> {
+fn parse_wal_path(path: &str, wal_root: &str) -> Result<Option<u64>, CephMetadataError> {
     let prefix = format!("{wal_root}/");
     let Some(file_name) = path.strip_prefix(&prefix) else {
         return Ok(None);
@@ -107,9 +107,9 @@ fn parse_wal_path(path: &str, wal_root: &str) -> Result<Option<u64>, CommandErro
     Ok(Some(wal_number))
 }
 
-fn validate_wal_file(file: &BluefsReplayFile) -> Result<(), CommandError> {
+fn validate_wal_file(file: &BluefsReplayFile) -> Result<(), CephMetadataError> {
     if file.fnode.encoding != 0 {
-        return Err(CommandError::unsupported(format!(
+        return Err(CephMetadataError::unsupported_feature(format!(
             "BlueFS RocksDB WAL {} uses unsupported content encoding {}",
             file.path, file.fnode.encoding
         )));
@@ -123,8 +123,8 @@ fn validate_wal_file(file: &BluefsReplayFile) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn locator_error(error: impl std::fmt::Display) -> CommandError {
-    CommandError::parser(format!("RocksDB WAL location failed: {error}"))
+fn locator_error(reason: impl Into<String>) -> CephMetadataError {
+    CephMetadataError::invalid_metadata(format!("RocksDB WAL location failed: {}", reason.into()))
 }
 
 #[cfg(test)]

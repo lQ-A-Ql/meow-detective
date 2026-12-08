@@ -1,8 +1,7 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
 use app_services::{
-    case_service, cluster_service, import_analysis::ImportAnalysisMode,
-    structure_run_capabilities::StructureRunCapabilityPort,
+    case_service, cluster_service, structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::{
     structure::{
@@ -11,6 +10,7 @@ use domain::{
     },
     DataSourceKind,
 };
+use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
     job_repo::JobRepo,

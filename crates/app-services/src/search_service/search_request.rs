@@ -11,7 +11,7 @@ use super::instrumented::{
     search_files_for_case_cursor_instrumented, search_files_for_case_instrumented,
 };
 use super::SearchError;
-use crate::step_recorder;
+use import_core::step_recorder;
 
 /// Execute a file search request against an active case.
 ///

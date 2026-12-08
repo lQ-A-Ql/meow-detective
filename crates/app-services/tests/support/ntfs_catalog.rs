@@ -1,4 +1,4 @@
-use app_services::parallel_enum::enumerate_ntfs_reader_to_staging;
+use import_core::parallel_enum::enumerate_ntfs_reader_to_staging;
 use persistence_sqlite::{DbError, DbResult};
 
 pub fn enumerate(

@@ -180,8 +180,8 @@ fn measure_candidate(
     candidate: &Candidate,
     destination: &Path,
 ) -> Result<(), String> {
-    let rss_before_mb = app_services::import_analysis::current_rss_mb();
-    let peak_rss_before_mb = app_services::import_analysis::peak_rss_mb();
+    let rss_before_mb = import_core::import_analysis::current_rss_mb();
+    let peak_rss_before_mb = import_core::import_analysis::peak_rss_mb();
     let started = Instant::now();
     let mut copying_started = None;
     let mut finalizing_started = None;
@@ -221,8 +221,8 @@ fn measure_candidate(
     )
     .map_err(|error| error.to_string())?;
     let completed = Instant::now();
-    let rss_after_mb = app_services::import_analysis::current_rss_mb();
-    let peak_rss_after_mb = app_services::import_analysis::peak_rss_mb();
+    let rss_after_mb = import_core::import_analysis::current_rss_mb();
+    let peak_rss_after_mb = import_core::import_analysis::peak_rss_mb();
     let copying_started = copying_started.ok_or("copying progress phase was not emitted")?;
     let finalizing_started =
         finalizing_started.ok_or("finalizing progress phase was not emitted")?;

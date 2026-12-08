@@ -31,19 +31,19 @@ fn android_sparse_images_reach_the_matching_filesystem_reader() {
 }
 
 #[test]
-fn sparse_precheck_uses_logical_size_without_expansion() {
+fn sparse_factory_uses_logical_size_without_expansion() {
     let sparse = write_sparse_image(&testing::builders::ext4::minimal_ext4_image());
     let logical_size = AndroidSparseReader::open(sparse.path())
         .expect("open sparse image")
         .logical_size();
 
-    let result = app_services::import_precheck::pre_import_check(
+    let factory = evidence_access::source_runtime::open_factory(
         sparse.path(),
         &DataSourceKind::AndroidSparse,
-    );
-    assert!(result.errors.is_empty());
-    assert_eq!(result.plan.total_size, logical_size);
-    assert!(result.plan.total_size > sparse.as_file().metadata().expect("sparse metadata").len());
+    )
+    .expect("prepare sparse source");
+    assert_eq!(factory.logical_size(), logical_size);
+    assert!(factory.logical_size() > sparse.as_file().metadata().expect("sparse metadata").len());
 }
 
 fn assert_sparse_file_read(
@@ -86,7 +86,7 @@ fn assert_sparse_file_read(
     )
     .expect("build filesystem work from sparse image");
 
-    let app_services::parallel_enum::PartitionEnumStrategy::Generic(fs) = work.strategy else {
+    let import_core::parallel_enum::PartitionEnumStrategy::Generic(fs) = work.strategy else {
         panic!("Android sparse filesystems must use the generic reader strategy");
     };
     assert_eq!(
