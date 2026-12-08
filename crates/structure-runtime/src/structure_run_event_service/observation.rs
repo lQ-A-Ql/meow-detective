@@ -15,9 +15,9 @@ pub fn observe_structure_run<T>(
     owner: &RunOwner,
     observer: Option<Arc<dyn NativeProcessingProgress>>,
     execute: impl FnOnce() -> T,
-) -> T {
+) -> Result<T, StructureRunEventError> {
     let Some(observer) = observer else {
-        return execute();
+        return Ok(execute());
     };
     let initial = || {
         let connection =
@@ -25,16 +25,10 @@ pub fn observe_structure_run<T>(
         let signal = structure_run_snapshot_signal(&connection, case, owner)?;
         Ok::<_, StructureRunEventError>((connection, signal))
     };
-    let (connection, signal) = match initial() {
-        Ok(initial) => initial,
-        Err(error) => {
-            tracing::warn!(%error, "Structure run event observation could not start");
-            return execute();
-        }
-    };
+    let (connection, signal) = initial()?;
     let after = signal.sequence;
     observer.run_changed(&signal);
-    std::thread::scope(|threads| {
+    Ok(std::thread::scope(|threads| {
         let (stop, receiver) = mpsc::channel();
         let reader = threads.spawn(move || {
             if let Err(error) = observe(connection, case, owner, observer.as_ref(), receiver, after)
@@ -46,7 +40,7 @@ pub fn observe_structure_run<T>(
         drop(stop);
         reader.join().expect("structure run event observer");
         result
-    })
+    }))
 }
 
 fn observe(

@@ -68,25 +68,17 @@ pub(super) fn run(work: Work, cancel: Arc<AtomicBool>) -> Result<(), PostImportE
         .capabilities
         .with_processing_progress(progress.clone());
     let case = CaseId(work.owner.key.case_id.clone());
-    let outcome = structure_runtime::structure_run_event_service::observe_structure_run(
-        &work.root,
-        &case,
-        &work.owner,
-        Some(progress.clone()),
-        || {
-            execute_and_publish(
-                StructureRunExecution {
-                    connection: &conn,
-                    case_root: &work.root,
-                    active_case_id: &case,
-                    owner: &work.owner,
-                    cancel: &cancel,
-                    capabilities: &capabilities,
-                },
-                None,
-                || {},
-            )
+    let outcome = execute_and_publish(
+        StructureRunExecution {
+            connection: &conn,
+            case_root: &work.root,
+            active_case_id: &case,
+            owner: &work.owner,
+            cancel: &cancel,
+            capabilities: &capabilities,
         },
+        None,
+        || {},
     );
     let state = match outcome {
         Ok(state) => state,

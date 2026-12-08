@@ -72,6 +72,20 @@ pub(super) fn execute_validated_and_publish(
     run: &ValidatedRun,
     started: impl FnOnce(),
 ) -> Result<RunState> {
+    crate::structure_run_event_service::observe_structure_run(
+        execution.case_root,
+        execution.active_case_id,
+        execution.owner,
+        execution.capabilities.processing_progress(),
+        || execute_observed_and_publish(execution, run, started),
+    )?
+}
+
+fn execute_observed_and_publish(
+    execution: StructureRunExecution<'_>,
+    run: &ValidatedRun,
+    started: impl FnOnce(),
+) -> Result<RunState> {
     let connection = execution.connection;
     let owner = execution.owner;
     let root = execution.case_root;

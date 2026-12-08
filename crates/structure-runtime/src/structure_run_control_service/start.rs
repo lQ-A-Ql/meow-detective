@@ -100,6 +100,7 @@ fn schedule_validated_run(
     if run.record.state != RunState::Queued || tasks.is_running(&job.0) {
         return Ok(response);
     }
+    let progress = capabilities.processing_progress();
     let scheduled = worker::ScheduledRun {
         database: connection
             .path()
@@ -126,6 +127,12 @@ fn schedule_validated_run(
         Ok(()) | Err(TaskRegistrationError::DuplicateTaskId(_)) => Ok(response),
         Err(error) => {
             registration_failed(connection, owner, job)?;
+            if let Some(progress) = progress {
+                let signal = crate::structure_run_event_service::structure_run_snapshot_signal(
+                    connection, case_id, owner,
+                )?;
+                progress.run_changed(&signal);
+            }
             Err(error.into())
         }
     }

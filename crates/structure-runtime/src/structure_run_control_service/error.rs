@@ -35,6 +35,8 @@ pub enum StructureRunControlError {
     #[error(transparent)]
     Query(#[from] crate::structure_run_query_service::StructureRunQueryError),
     #[error(transparent)]
+    Event(#[from] crate::structure_run_event_service::StructureRunEventError),
+    #[error(transparent)]
     Import(Box<crate::structure_import_service::StructureImportError>),
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),

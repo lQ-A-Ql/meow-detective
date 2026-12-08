@@ -1,6 +1,6 @@
 use app_services::{
-    analysis_service, capability_service, case_service, import_analysis::ImportAnalysisMode,
-    import_precheck, post_import_service, structure_run_capabilities,
+    analysis_service, case_service, import_analysis::ImportAnalysisMode, import_precheck,
+    post_import_service, structure_run_capabilities,
 };
 use domain::DataSourcePlatform;
 use import_core::application_events::ApplicationEvent;
@@ -8,7 +8,7 @@ use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo,
     source_capability_repo::SourceCapabilityRepo,
 };
-use source_kernel::{active_case, task_runtime};
+use source_kernel::task_runtime;
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use std::time::Duration;
 
@@ -114,7 +114,8 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
             let row = SourceCapabilityRepo::new(connection)
                 .get(&active.meta.id.0, &source.0, "artifacts")?
                 .unwrap();
-            assert_eq!(row.state, "queued");
+            assert_eq!(row.state, "partial");
+            assert!(row.result_receipt_id.is_some());
             Ok(source)
         })
         .unwrap();
@@ -124,16 +125,32 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
         capabilities: Arc::new(structure_run_capabilities::StructureRunCapabilityPort::ordinary()),
         events: Some(events.clone()),
     };
+    events.0.lock().unwrap().clear();
     assert_eq!(
         post_import_service::enqueue_case_pending(&runtime, &active.meta.id, &active.case_root)
             .unwrap(),
-        2
+        0
     );
+    assert!(matches!(
+        post_import_service::retry_capability(
+            &runtime,
+            &active.meta.id,
+            &active.case_root,
+            &source.0,
+            post_import_service::ExecutableCapability::Artifacts,
+        )
+        .unwrap(),
+        post_import_service::RetryOutcome::Accepted
+    ));
     for (_, result) in runtime.tasks.wait_all(Duration::from_secs(30)) {
         result.unwrap();
     }
     assert_eq!(runtime.tasks.task_count(), 0);
     let progress = events.0.lock().unwrap();
+    assert!(progress.iter().any(|event| {
+        matches!(event, ApplicationEvent::StructureRunChanged(signal)
+            if signal.case_id == active.meta.id.0)
+    }));
     assert!(progress.iter().any(|event| {
         matches!(event, ApplicationEvent::AnalysisExtractionProgress(progress)
             if progress.data_source_id == source.0 && progress.warning_candidates > 0)

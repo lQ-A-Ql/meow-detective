@@ -17,15 +17,16 @@ pub fn cancel_structure_run(
         .and_then(codec::cancel_request)
         .and_then(|input| {
             let expected = require_case(&state, &input.case_id)?;
-            Ok((input, expected))
+            let capabilities = super::support::capabilities(&state, &input.case_id)?;
+            Ok((input, expected, capabilities))
         });
     let state = state.inner().clone();
     async move {
         let result = match decoded {
-            Ok((input, expected)) => {
+            Ok((input, expected, capabilities)) => {
                 super::support::execute(state, expected, move |service, active| {
                     service
-                        .cancel(active, &input)
+                        .cancel_with_capabilities(active, &input, capabilities)
                         .map_err(CommandError::from_typed_service_error)
                 })
                 .await

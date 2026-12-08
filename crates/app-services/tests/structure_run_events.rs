@@ -9,13 +9,17 @@ use std::{
 use domain::structure::{ByteRange, RunState, StructureGoal, StructureSubmission, TargetSelector};
 use domain::structure_query::{RunSignal, RunSignalScope};
 use import_core::native_processing_service::NativeProcessingProgress;
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::repositories::{
+    job_repo::JobRepo,
+    structure_run_repo::{RunPageRequest, StructureRunRepo},
+};
 use structure_runtime::{
+    structure_run_control_service::execute_and_publish,
     structure_run_event_service::{
-        observe_structure_run, read_structure_run_event_page, structure_run_snapshot_signal,
-        StructureRunEventError,
+        read_structure_run_event_page, structure_run_snapshot_signal, StructureRunEventError,
     },
     structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
+    structure_runtime::{registered_source_seed, source_scope_id},
 };
 
 #[derive(Default)]
@@ -35,49 +39,57 @@ fn actual_raw_run_emits_committed_activity_and_target_sequences_and_reconnects()
     let capture = fixture.source("event-source", &b"actual RAW event proof".repeat(16));
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals = BTreeSet::from([StructureGoal::RangeRead]);
-    let view = evidence_access::structure_access::registered_block_view_id(
-        &fixture.connection,
-        &capture.source,
-    )
-    .unwrap();
+    let scope = source_scope_id(&request).unwrap();
+    let seed = registered_source_seed(&fixture.connection, &capture, &scope).unwrap();
+    let view = seed.capability.view_id;
     request.targets = (0..17)
         .map(|index| TargetSelector::Block {
             view_id: view.clone(),
             range: ByteRange::new(index * 8, 8).unwrap(),
         })
         .collect();
+    let job = JobRepo::new(&fixture.connection)
+        .create(&fixture.case_id.0, "Observed range read")
+        .unwrap();
     let creation = submit_structure_run(
         &fixture.connection,
         &fixture.case_id,
         &StructureSubmission::from_registered(&request).unwrap(),
         "run-event-read",
-        None,
+        Some(job.0),
     )
     .unwrap();
     let owner = &creation.run.registration.owner;
     let observed = Arc::new(Recorded::default());
     let capabilities =
-        app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary();
-    let state = observe_structure_run(
-        fixture.root.path(),
-        &fixture.case_id,
-        owner,
-        Some(observed.clone()),
-        || {
-            execute_structure_run(StructureRunExecution {
-                connection: &fixture.connection,
-                case_root: fixture.root.path(),
-                active_case_id: &fixture.case_id,
-                owner,
-                cancel: &Arc::new(AtomicBool::new(false)),
-                capabilities: &capabilities,
-            })
+        app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
+            .with_processing_progress(observed.clone());
+    let state = execute_and_publish(
+        StructureRunExecution {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            active_case_id: &fixture.case_id,
+            owner,
+            cancel: &Arc::new(AtomicBool::new(false)),
+            capabilities: &capabilities,
         },
+        None,
+        || {},
     )
     .unwrap();
-    assert_eq!(state, RunState::Succeeded);
     let repository = StructureRunRepo::new(&fixture.connection);
     let current = repository.get(&owner.key).unwrap().unwrap();
+    assert_eq!(
+        state,
+        RunState::Succeeded,
+        "{:?}; {:?}",
+        repository
+            .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
+            .unwrap(),
+        repository
+            .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
+            .unwrap(),
+    );
     let recorded = observed.0.lock().unwrap();
     assert!(recorded
         .windows(2)
@@ -146,6 +158,106 @@ fn actual_raw_run_emits_committed_activity_and_target_sequences_and_reconnects()
         ),
         Err(StructureRunEventError::Ownership)
     ));
+}
+
+#[test]
+fn control_start_and_queued_cancellation_observe_their_published_attempt() {
+    use std::time::Duration;
+
+    use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+    use domain::structure_query::{CancelRunRequest, PlanRunRequest, RunRequest, RunScope};
+    use source_kernel::{active_case::ActiveCase, task_runtime::TaskManager};
+    use structure_runtime::structure_run_control_service::StructureRunControlService;
+
+    for cancelled in [false, true] {
+        let fixture = fixture::Fixture::new();
+        let capture = fixture.source("controlled-events", b"actual controlled event bytes");
+        let request = fixture.request(vec![capture]);
+        let active = ActiveCase::new(
+            domain::CaseMeta {
+                id: fixture.case_id.clone(),
+                name: "Run events".into(),
+                number: None,
+                examiner: None,
+                notes: None,
+                created_at: chrono::Utc::now(),
+                updated_at: chrono::Utc::now(),
+            },
+            fixture.root.path().into(),
+            persistence_sqlite::open_existing(&fixture.root.path().join("app.db")).unwrap(),
+        );
+        let tasks = Arc::new(TaskManager::new());
+        let service = StructureRunControlService::new(
+            tasks.clone(),
+            Arc::new(StructureRunCapabilityPort::ordinary()),
+        );
+        let planned = service
+            .plan(
+                &active,
+                &PlanRunRequest {
+                    submission: StructureSubmission::from_registered(&request).unwrap(),
+                    client_request_key: "observed-control".into(),
+                },
+            )
+            .unwrap();
+        let observed = Arc::new(Recorded::default());
+        let capabilities = Arc::new(
+            StructureRunCapabilityPort::ordinary().with_processing_progress(observed.clone()),
+        );
+        if cancelled {
+            service
+                .cancel_with_capabilities(
+                    &active,
+                    &CancelRunRequest {
+                        case_id: fixture.case_id.0.clone(),
+                        run_id: planned.reference.run_id.clone(),
+                        scope: RunScope::Run,
+                    },
+                    capabilities,
+                )
+                .unwrap();
+        } else {
+            service
+                .start_with_capabilities(
+                    &active,
+                    &RunRequest {
+                        case_id: fixture.case_id.0.clone(),
+                        run_id: planned.reference.run_id.clone(),
+                    },
+                    capabilities,
+                )
+                .unwrap();
+            for (_, result) in tasks.wait_all(Duration::from_secs(10)) {
+                result.unwrap();
+            }
+        }
+        let current = StructureRunRepo::new(&fixture.connection)
+            .get(&domain::structure::RunKey {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            current.state,
+            if cancelled {
+                RunState::Cancelled
+            } else {
+                RunState::Succeeded
+            }
+        );
+        let signals = observed.0.lock().unwrap();
+        assert!(signals.len() > 1);
+        assert_eq!(signals.last().unwrap().sequence, current.event_sequence);
+        assert!(signals.iter().all(|signal| {
+            signal.case_id == fixture.case_id.0
+                && signal.run_id == planned.reference.run_id
+                && signal.attempt_id == planned.reference.attempt_id
+        }));
+        assert!(signals
+            .windows(2)
+            .all(|pair| pair[0].sequence < pair[1].sequence));
+    }
 }
 
 #[test]

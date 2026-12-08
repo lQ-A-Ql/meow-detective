@@ -48,8 +48,26 @@ impl StructureRunControlService {
         start::start(self, active, request)
     }
 
+    pub fn start_with_capabilities(
+        &self,
+        active: &ActiveCase,
+        request: &RunRequest,
+        capabilities: Arc<dyn RuntimeCapabilityPort>,
+    ) -> Result<RunReference> {
+        start::start_with_capabilities(self, active, request, capabilities)
+    }
+
     pub fn cancel(&self, active: &ActiveCase, request: &CancelRunRequest) -> Result<RunSummary> {
-        cancellation::cancel(self, active, request)
+        self.cancel_with_capabilities(active, request, Arc::clone(&self.capabilities))
+    }
+
+    pub fn cancel_with_capabilities(
+        &self,
+        active: &ActiveCase,
+        request: &CancelRunRequest,
+        capabilities: Arc<dyn RuntimeCapabilityPort>,
+    ) -> Result<RunSummary> {
+        cancellation::cancel(self, active, request, capabilities)
     }
 
     pub fn retry(&self, active: &ActiveCase, request: &RetryRunRequest) -> Result<RunReference> {

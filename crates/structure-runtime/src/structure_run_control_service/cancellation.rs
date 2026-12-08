@@ -18,6 +18,7 @@ pub(super) fn cancel(
     service: &StructureRunControlService,
     active: &ActiveCase,
     request: &CancelRunRequest,
+    capabilities: Arc<dyn crate::structure_runtime::RuntimeCapabilityPort>,
 ) -> Result<RunSummary> {
     request
         .validate()
@@ -58,7 +59,7 @@ pub(super) fn cancel(
                     active_case_id: &active.meta.id,
                     owner,
                     cancel: &Arc::new(AtomicBool::new(true)),
-                    capabilities: service.capabilities.as_ref(),
+                    capabilities: capabilities.as_ref(),
                 },
                 &run,
                 || {},
