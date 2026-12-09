@@ -195,7 +195,12 @@ function invalidateCapabilityPublication(queryClient: QueryInvalidator, payload:
   const { caseId, dataSourceId, capability, state } = payload;
   if (!caseId) return;
   void queryClient.invalidateQueries({ queryKey: [...CAPABILITY_MATRIX_QUERY_KEY, caseId] });
-  if (!capability || !state || [CapabilityState.PENDING, CapabilityState.QUEUED, CapabilityState.RUNNING].includes(state)) return;
+  if (
+    !capability ||
+    !state ||
+    [CapabilityState.PENDING, CapabilityState.QUEUED, CapabilityState.RUNNING].includes(state)
+  )
+    return;
   void queryClient.invalidateQueries({ queryKey: projectionQueryKeys.infrastructure });
   const roots = new Set<string>(capabilityProjectionKeys[capability].map((key) => projectionQueryKeys[key][0]));
   const filters: QueryFilters = {
@@ -253,7 +258,11 @@ export function invalidateEventProjectionQueries(
       return;
     case 'timeline-updated':
       if (payload.caseId) {
-        invalidateCapabilityPublication(queryClient, { ...payload, capability: CapabilityKind.TIMELINE, state: CapabilityState.READY });
+        invalidateCapabilityPublication(queryClient, {
+          ...payload,
+          capability: CapabilityKind.TIMELINE,
+          state: CapabilityState.READY,
+        });
       } else {
         scheduleProjectionInvalidation(queryClient, ['timeline', 'capabilities']);
       }

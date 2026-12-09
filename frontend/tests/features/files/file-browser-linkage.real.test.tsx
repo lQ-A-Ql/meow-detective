@@ -17,7 +17,12 @@ import { FileVisibilityToggle } from '@/features/files/components/FileVisibility
 import { DENSE_TABLE_ROW_HEIGHT } from '@/components/tables/dense-table-metrics';
 import type { DataSourceSummary, FileJumpContext, FileRowsPage } from '@/types/models';
 import { fromJson, type JsonValue } from '@bufbuild/protobuf';
-import { FileTreeSchema, FileRowsPageSchema, FileChildrenPageSchema, FileJumpContextSchema } from '@/gen/proto/meow/evidence/v1/catalog_pb';
+import {
+  FileTreeSchema,
+  FileRowsPageSchema,
+  FileChildrenPageSchema,
+  FileJumpContextSchema,
+} from '@/gen/proto/meow/evidence/v1/catalog_pb';
 import { catalogNode, catalogPage, catalogChildren, catalogJump } from '@/lib/api/catalog';
 import { fileReferenceKey } from '@/lib/evidence-reference';
 
@@ -44,7 +49,8 @@ const responses: ServiceSnapshot[] = fixturePath
         const kind = query.key[1];
         if (kind === 'tree') return { ...query, data: fromJson(FileTreeSchema, input).nodes.map(catalogNode) };
         if (kind === 'rows-page') return { ...query, data: catalogPage(fromJson(FileRowsPageSchema, input)) };
-        if (kind === 'children-page') return { ...query, data: catalogChildren(fromJson(FileChildrenPageSchema, input)) };
+        if (kind === 'children-page')
+          return { ...query, data: catalogChildren(fromJson(FileChildrenPageSchema, input)) };
         if (kind === 'jump-context') return { ...query, data: catalogJump(fromJson(FileJumpContextSchema, input)) };
         throw new Error(`Unexpected catalog fixture query: ${String(kind)}`);
       }),
@@ -165,16 +171,17 @@ function open(source: ServiceSnapshot, directory = source.listingId, fileId?: st
   errors.length = 0;
   resetFileTreeExpansion();
   useFileNavigationStore.getState().cancel();
-  const contextFor = (id: string) => source.queries.find(
-    (query) => query.key[1] === 'jump-context' && query.key[3] === id,
-  )?.data as FileJumpContext | undefined;
+  const contextFor = (id: string) =>
+    source.queries.find((query) => query.key[1] === 'jump-context' && query.key[3] === id)?.data as
+      FileJumpContext | undefined;
   useSelectionStore.setState({
     selectedDirectoryId: directory,
     selectedFileId: fileId,
     selectedDirectoryReference: contextFor(directory)
-      ? { id: directory, evidenceRef: contextFor(directory)!.target.evidenceRef } : undefined,
-    selectedFileReference: fileId && contextFor(fileId)
-      ? { id: fileId, evidenceRef: contextFor(fileId)!.target.evidenceRef } : undefined,
+      ? { id: directory, evidenceRef: contextFor(directory)!.target.evidenceRef }
+      : undefined,
+    selectedFileReference:
+      fileId && contextFor(fileId) ? { id: fileId, evidenceRef: contextFor(fileId)!.target.evidenceRef } : undefined,
   });
   useUiStore.setState({ fileSortKey: 'name', fileSortDirection: 'asc' });
   client = new QueryClient({

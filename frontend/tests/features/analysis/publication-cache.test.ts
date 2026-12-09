@@ -12,40 +12,43 @@ import {
 } from '@/gen/proto/meow/capability/v1/capability_pb';
 
 describe('published analysis cache', () => {
-  it.each([CapabilityState.READY, CapabilityState.PARTIAL])('refreshes an inactive zero result after %s publication', async (state) => {
-    const client = new QueryClient();
-    const queryKey = ['analysis', 'browser-history', 'case-a', 'source-a', 'windows', 0, 200];
-    const foreignKey = ['analysis', 'browser-history', 'case-a', 'source-b', 'windows', 0, 200];
-    const options = {
-      queryKey,
-      ...ANALYSIS_QUERY_OPTIONS,
-      queryFn: async () => client.getQueryData<number>(['published-count', 'source-a']) ?? 0,
-    };
-    client.setQueryData(foreignKey, 0);
-    await client.fetchQuery(options);
-    expect(client.getQueryData(queryKey)).toBe(0);
+  it.each([CapabilityState.READY, CapabilityState.PARTIAL])(
+    'refreshes an inactive zero result after %s publication',
+    async (state) => {
+      const client = new QueryClient();
+      const queryKey = ['analysis', 'browser-history', 'case-a', 'source-a', 'windows', 0, 200];
+      const foreignKey = ['analysis', 'browser-history', 'case-a', 'source-b', 'windows', 0, 200];
+      const options = {
+        queryKey,
+        ...ANALYSIS_QUERY_OPTIONS,
+        queryFn: async () => client.getQueryData<number>(['published-count', 'source-a']) ?? 0,
+      };
+      client.setQueryData(foreignKey, 0);
+      await client.fetchQuery(options);
+      expect(client.getQueryData(queryKey)).toBe(0);
 
-    client.setQueryData(['published-count', 'source-a'], 1695);
-    invalidateEventProjectionQueries(client, 'capability-status-changed', {
-      caseId: 'case-a',
-      dataSourceId: 'source-a',
-      capability: CapabilityKind.ARTIFACTS,
-      state,
-    });
-    expect(client.getQueryData(queryKey)).toBe(0);
-    const observer = new QueryObserver(client, options);
-    const refreshed = new Promise<number>((resolve) => {
-      const unsubscribe = observer.subscribe((result) => {
-        if (!result.isFetching && result.data === 1695) {
-          unsubscribe();
-          resolve(result.data);
-        }
+      client.setQueryData(['published-count', 'source-a'], 1695);
+      invalidateEventProjectionQueries(client, 'capability-status-changed', {
+        caseId: 'case-a',
+        dataSourceId: 'source-a',
+        capability: CapabilityKind.ARTIFACTS,
+        state,
       });
-    });
-    expect(await refreshed).toBe(1695);
-    expect(client.getQueryState(foreignKey)?.isInvalidated).toBe(false);
-    client.clear();
-  });
+      expect(client.getQueryData(queryKey)).toBe(0);
+      const observer = new QueryObserver(client, options);
+      const refreshed = new Promise<number>((resolve) => {
+        const unsubscribe = observer.subscribe((result) => {
+          if (!result.isFetching && result.data === 1695) {
+            unsubscribe();
+            resolve(result.data);
+          }
+        });
+      });
+      expect(await refreshed).toBe(1695);
+      expect(client.getQueryState(foreignKey)?.isInvalidated).toBe(false);
+      client.clear();
+    },
+  );
 
   it('reuses a current result when the page mounts again', async () => {
     const client = new QueryClient();

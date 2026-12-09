@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
-import {
-  CapabilityKind,
-  CapabilityState,
-  CapabilityMatrixSchema,
-} from '@/gen/proto/meow/capability/v1/capability_pb';
+import { CapabilityKind, CapabilityState, CapabilityMatrixSchema } from '@/gen/proto/meow/capability/v1/capability_pb';
 import { capabilityStateFor, findSourceCapability, isSourceCapabilityEligible } from '@/features/capability/gating';
 
 function matrix(state: CapabilityState, source = 'source') {
@@ -17,7 +13,9 @@ describe('source capability access', () => {
   it('requires a matching source and catalog row', () => {
     expect(isSourceCapabilityEligible(undefined, 'source', CapabilityKind.CATALOG)).toBe(false);
     expect(isSourceCapabilityEligible(create(CapabilityMatrixSchema), 'source', CapabilityKind.CATALOG)).toBe(false);
-    expect(isSourceCapabilityEligible(matrix(CapabilityState.READY, 'other'), 'source', CapabilityKind.CATALOG)).toBe(false);
+    expect(isSourceCapabilityEligible(matrix(CapabilityState.READY, 'other'), 'source', CapabilityKind.CATALOG)).toBe(
+      false,
+    );
     expect(isSourceCapabilityEligible(matrix(CapabilityState.READY), 'source', CapabilityKind.SEARCH)).toBe(false);
   });
 
@@ -34,8 +32,9 @@ describe('source capability access', () => {
       CapabilityState.CANCELLED,
       CapabilityState.NOT_APPLICABLE,
     ]) {
-      expect(isSourceCapabilityEligible(matrix(state), 'source', CapabilityKind.CATALOG))
-        .toBe(state === CapabilityState.READY || state === CapabilityState.PARTIAL);
+      expect(isSourceCapabilityEligible(matrix(state), 'source', CapabilityKind.CATALOG)).toBe(
+        state === CapabilityState.READY || state === CapabilityState.PARTIAL,
+      );
     }
   });
 

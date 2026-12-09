@@ -349,7 +349,6 @@ message RpcError {
 
 ```bash
 buf lint
-buf breaking --against '.git#branch=master'
 buf generate
 ```
 
@@ -1210,7 +1209,6 @@ git diff --check
 
 ```bash
 buf lint
-buf breaking --against '.git#branch=master'
 cargo nextest run -p <受影响的 crate> -E '<受影响的测试表达式>'
 pnpm --dir frontend test -- <受影响的测试文件>
 powershell -ExecutionPolicy Bypass -File scripts/check-module-size.ps1

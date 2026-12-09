@@ -88,9 +88,11 @@ describe('useSearchWorkspaceModel capability gating', () => {
   });
 
   it('admits catalog-ready sources and excludes pending or missing capability rows', () => {
-    mocks.matrix.mockReturnValue(create(CapabilityMatrixSchema, {
-      sources: [row('source-pending', CapabilityState.PENDING), row('source-ready', CapabilityState.READY)],
-    }));
+    mocks.matrix.mockReturnValue(
+      create(CapabilityMatrixSchema, {
+        sources: [row('source-pending', CapabilityState.PENDING), row('source-ready', CapabilityState.READY)],
+      }),
+    );
     const { result } = renderHook(() => useSearchWorkspaceModel(), { wrapper: wrapper() });
     expect(result.current.indexSources.map((s) => s.id)).toEqual(['source-ready']);
   });

@@ -1,9 +1,6 @@
 import type { CapabilityKind, CapabilityState } from '@/gen/proto/meow/capability/v1/capability_pb';
 
-export {
-  CapabilityKind,
-  CapabilityState,
-} from '@/gen/proto/meow/capability/v1/capability_pb';
+export { CapabilityKind, CapabilityState } from '@/gen/proto/meow/capability/v1/capability_pb';
 export type {
   CapabilityProgress,
   CapabilityAttempt,

@@ -133,8 +133,7 @@ export function FileListPanel({
         className: 'w-28 text-forensics-muted',
         sortable: true,
         sortKey: 'size',
-        render: (row) =>
-          row.entryType === 'directory' ? '-' : row.size ? `${(row.size + 500n) / 1000n} KB` : '0 KB',
+        render: (row) => (row.entryType === 'directory' ? '-' : row.size ? `${(row.size + 500n) / 1000n} KB` : '0 KB'),
       },
       {
         key: 'modifiedAt',

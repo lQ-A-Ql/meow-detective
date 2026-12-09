@@ -30,7 +30,10 @@ export type FileChildrenPage = Omit<CatalogChildren, '$typeName' | 'children' | 
   offset: number;
 };
 
-export type FileJumpContext = Omit<CatalogJump, '$typeName' | 'target' | 'directory' | 'ancestorNodes' | 'rowOffset'> & {
+export type FileJumpContext = Omit<
+  CatalogJump,
+  '$typeName' | 'target' | 'directory' | 'ancestorNodes' | 'rowOffset'
+> & {
   target: FileEntryRow;
   directory: FileEntryRow;
   ancestorNodes: FileTreeNode[];

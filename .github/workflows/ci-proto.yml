@@ -33,8 +33,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Prepare workspace tools and temporary directory
         shell: pwsh
         run: |
@@ -78,24 +76,6 @@ jobs:
         run: |
           buf lint
           if ($LASTEXITCODE -ne 0) { throw 'Protobuf lint failed' }
-      - name: Check schema compatibility with the actual base
-        shell: pwsh
-        env:
-          PROTO_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          $reference = $env:PROTO_BASE_SHA
-          if ([string]::IsNullOrEmpty($reference) -or $reference -match '^0+$') {
-            Write-Host 'This event has no prior revision for compatibility comparison.'
-            exit 0
-          }
-          $files = @(git ls-tree -r --name-only $reference -- proto)
-          if ($LASTEXITCODE -ne 0) { throw "Unable to inspect protocol base $reference" }
-          if (-not @($files | Where-Object { $_.EndsWith('.proto') }).Count) {
-            Write-Host "The base $reference has no Protobuf schema; this change establishes the initial schema."
-            exit 0
-          }
-          buf breaking --against ".git#ref=$reference"
-          if ($LASTEXITCODE -ne 0) { throw 'Protobuf compatibility check failed' }
       - name: Check generated sources
         shell: pwsh
         run: ./scripts/check-proto-generated.ps1

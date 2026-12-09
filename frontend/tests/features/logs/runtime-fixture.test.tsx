@@ -12,9 +12,9 @@ const suite = fixturePath ? describe : describe.skip;
 
 suite('actual Rust application log response', () => {
   function snapshot(): ApplicationLogSnapshot {
-    return applicationLogSnapshot(protobufValue(decodeProto(
-      ReadLogsResponseSchema, new Uint8Array(readFileSync(fixturePath!)),
-    ).result));
+    return applicationLogSnapshot(
+      protobufValue(decodeProto(ReadLogsResponseSchema, new Uint8Array(readFileSync(fixturePath!))).result),
+    );
   }
 
   it('keeps all three real levels and deduplicates repeated responses', () => {
@@ -28,10 +28,12 @@ suite('actual Rust application log response', () => {
   });
 
   it('keeps query boundaries when the real service returns empty filtered pages', () => {
-    const input = applicationLogSnapshot(protobufValue(decodeProto(
-      ReadLogsResponseSchema,
-      new Uint8Array(readFileSync(join(dirname(fixturePath!), 'empty.pb'))),
-    ).result));
+    const input = applicationLogSnapshot(
+      protobufValue(
+        decodeProto(ReadLogsResponseSchema, new Uint8Array(readFileSync(join(dirname(fixturePath!), 'empty.pb'))))
+          .result,
+      ),
+    );
     const buffer = mergeLogSnapshot(emptyLogBuffer(), input);
     expect(Object.values(buffer.rows).flat()).toHaveLength(0);
     expect(buffer.forward).toEqual(input.pages.map((page) => page.forwardCursor));
@@ -39,5 +41,4 @@ suite('actual Rust application log response', () => {
     const populated = mergeLogSnapshot(emptyLogBuffer(), snapshot());
     expect(mergeLogSnapshot(populated, input).rows).toBe(populated.rows);
   });
-
 });

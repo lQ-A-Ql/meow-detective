@@ -1,10 +1,10 @@
+use crate::PortablePackage;
 use crate::{verify_signature, UpdateError};
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
-use crate::PortablePackage;
 
 pub const METADATA_MAGIC: &[u8; 16] = b"MEOW-PORTABLE-V1";
 

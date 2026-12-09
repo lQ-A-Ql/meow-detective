@@ -4,10 +4,16 @@ import { CapabilityState, type CapabilityKind, type CapabilityMatrix, type Sourc
  * States that let an investigator open the catalog (browse/search/emulation).
  * `partial` shows only committed partitions/rows but stays navigable.
  */
-export const CATALOG_OPEN_STATES: ReadonlySet<CapabilityState> = new Set([CapabilityState.READY, CapabilityState.PARTIAL]);
+export const CATALOG_OPEN_STATES: ReadonlySet<CapabilityState> = new Set([
+  CapabilityState.READY,
+  CapabilityState.PARTIAL,
+]);
 
 /** States that mean a capability task is currently making progress. */
-export const ACTIVE_CAPABILITY_STATES: ReadonlySet<CapabilityState> = new Set([CapabilityState.QUEUED, CapabilityState.RUNNING]);
+export const ACTIVE_CAPABILITY_STATES: ReadonlySet<CapabilityState> = new Set([
+  CapabilityState.QUEUED,
+  CapabilityState.RUNNING,
+]);
 
 /** Find a single capability row for a source; undefined when the matrix has no row. */
 export function findSourceCapability(

@@ -33,11 +33,21 @@ export function catalogNode(value: CatalogNode): FileTreeNode {
 }
 
 export function catalogPage(value: CatalogPage): FileRowsPage {
-  return { ...value, rows: value.rows.map(catalogRow), totalCount: pageIndex(value.totalCount), offset: pageIndex(value.offset) };
+  return {
+    ...value,
+    rows: value.rows.map(catalogRow),
+    totalCount: pageIndex(value.totalCount),
+    offset: pageIndex(value.offset),
+  };
 }
 
 export function catalogChildren(value: CatalogChildren): FileChildrenPage {
-  return { ...value, children: value.children.map(catalogNode), totalCount: pageIndex(value.totalCount), offset: pageIndex(value.offset) };
+  return {
+    ...value,
+    children: value.children.map(catalogNode),
+    totalCount: pageIndex(value.totalCount),
+    offset: pageIndex(value.offset),
+  };
 }
 
 export function catalogJump(value: CatalogJump): FileJumpContext {

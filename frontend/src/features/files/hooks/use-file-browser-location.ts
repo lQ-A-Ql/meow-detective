@@ -56,7 +56,8 @@ export function useFileBrowserLocation({
 
   const directory = useFileJumpContext(
     isDataSourceTreeNodeId(selectedDirectoryId) || directoryReference?.id !== selectedDirectoryId
-      ? undefined : directoryReference?.evidenceRef,
+      ? undefined
+      : directoryReference?.evidenceRef,
     showHidden,
     pageLimit,
     sortKey,
@@ -81,7 +82,8 @@ export function useFileBrowserLocation({
       const previous = useSelectionStore.getState().selectedDirectoryReference;
       useSelectionStore.setState({
         selectedDirectoryId: id,
-        selectedDirectoryReference: id && evidenceRef ? { id, evidenceRef } : previous?.id === id ? previous : undefined,
+        selectedDirectoryReference:
+          id && evidenceRef ? { id, evidenceRef } : previous?.id === id ? previous : undefined,
         selectedFileId: undefined,
         selectedFileReference: undefined,
       });

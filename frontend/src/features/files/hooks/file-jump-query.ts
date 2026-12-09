@@ -12,7 +12,16 @@ export function fileJumpQuery(
   sortDirection: FileSortDirection = 'asc',
 ) {
   return {
-    queryKey: ['files', 'jump-context', caseId ?? null, fileReferenceKey(fileRef), showHidden, pageLimit, sortKey, sortDirection],
+    queryKey: [
+      'files',
+      'jump-context',
+      caseId ?? null,
+      fileReferenceKey(fileRef),
+      showHidden,
+      pageLimit,
+      sortKey,
+      sortDirection,
+    ],
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const result = await getFileJumpContext(fileRef!, { showHidden, pageLimit, sortKey, sortDirection });
       signal.throwIfAborted();

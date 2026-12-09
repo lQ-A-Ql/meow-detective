@@ -34,13 +34,16 @@ export const useFileNavigationStore = create<FileNavigationState>((set, get) => 
   },
   resolve(request, context) {
     if (get().request !== request) return false;
-    if (!sameFileReference(context.target.evidenceRef, request.fileRef)) throw new Error(i18n.t('fileBrowser.navigationTargetMismatch'));
+    if (!sameFileReference(context.target.evidenceRef, request.fileRef))
+      throw new Error(i18n.t('fileBrowser.navigationTargetMismatch'));
     useSelectionStore.setState({
       selectedDirectoryId: context.directory.id,
       selectedFileId: context.target.entryType === 'file' ? context.target.id : undefined,
       selectedDirectoryReference: { id: context.directory.id, evidenceRef: context.directory.evidenceRef },
-      selectedFileReference: context.target.entryType === 'file'
-        ? { id: context.target.id, evidenceRef: context.target.evidenceRef } : undefined,
+      selectedFileReference:
+        context.target.entryType === 'file'
+          ? { id: context.target.id, evidenceRef: context.target.evidenceRef }
+          : undefined,
     });
     set({ pending: { request, context } });
     return true;

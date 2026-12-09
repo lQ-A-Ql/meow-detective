@@ -353,10 +353,13 @@ describe('files hooks', () => {
         data: new Uint8Array([0x41]),
       });
 
-      const { result, rerender, unmount } = renderHook(({ enabled }) => useFileViewer(fileReferenceMessage('file-tab-toggle'), enabled), {
-        initialProps: { enabled: true },
-        wrapper: createWrapper(),
-      });
+      const { result, rerender, unmount } = renderHook(
+        ({ enabled }) => useFileViewer(fileReferenceMessage('file-tab-toggle'), enabled),
+        {
+          initialProps: { enabled: true },
+          wrapper: createWrapper(),
+        },
+      );
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       rerender({ enabled: false });
