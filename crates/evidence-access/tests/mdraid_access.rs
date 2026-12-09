@@ -151,7 +151,7 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     std::fs::write(&descriptor, serde_json::to_vec(&tampered).unwrap()).unwrap();
     assert!(matches!(
         evidence_access::mdraid::read_mdraid_descriptor(&descriptor),
-        Err(evidence_access::mdraid::MdRaidPlanError::InvalidContentIdentity),
+        Err(evidence_access::mdraid::MdRaidPlanError::Json(error)) if error.is_data(),
     ));
     std::fs::write(&descriptor, serde_json::to_vec_pretty(&plans[0]).unwrap()).unwrap();
     let prepared = PreparedMdRaidFilesystem::open(&descriptor, &AtomicBool::new(false)).unwrap();
@@ -339,14 +339,16 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
         .set_times(std::fs::FileTimes::new().set_modified(modified))
         .unwrap();
     drop(changed);
-    collection.validate_snapshot().unwrap();
-    assert_eq!(
-        plans,
-        evidence_access::mdraid::discover_mdraid_from_collection(
-            &collection,
-            &std::sync::atomic::AtomicBool::new(false),
-        )
-        .unwrap()
-    );
+    let error = collection.validate_snapshot().unwrap_err();
+    assert!(matches!(
+        error,
+        evidence_access::datasource_service::CollectionPlanError::Io(error)
+            if error.kind() == std::io::ErrorKind::InvalidData
+    ));
+    assert!(evidence_access::mdraid::discover_mdraid_from_collection(
+        &collection,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .is_err());
     assert!(open_mdraid_reader(&plans[0], &cancel).is_err());
 }
