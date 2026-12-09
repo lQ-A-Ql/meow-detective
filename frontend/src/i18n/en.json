@@ -80,6 +80,7 @@
   },
   "common": {
     "retry": "Retry",
+    "refresh": "Refresh",
     "clipboardUnavailable": "Clipboard access is unavailable or was denied",
     "close": "Close",
     "dataSourceKinds": {

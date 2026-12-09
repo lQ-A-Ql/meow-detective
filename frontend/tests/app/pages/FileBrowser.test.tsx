@@ -8,6 +8,11 @@ import { useFileNavigationStore } from '@/stores/file-navigation-store';
 import type { CapabilityMatrix, DataSourceSummary } from '@/types/models';
 import { create } from '@bufbuild/protobuf';
 import { CapabilityKind, CapabilityState, CapabilityMatrixSchema } from '@/gen/proto/meow/capability/v1/capability_pb';
+import { FileEntryRowSchema, FileTreeNodeSchema, FileJumpContextSchema } from '@/gen/proto/meow/evidence/v1/catalog_pb';
+import { FileHandleSchema, FilePreviewKind } from '@/gen/proto/meow/viewer/v1/viewer_pb';
+import { EvidenceBindingSchema } from '@/gen/proto/meow/evidence/v1/binding_pb';
+import { catalogJump, catalogNode, catalogRow } from '@/lib/api/catalog';
+import { fileReference } from '../../support/evidence-reference';
 
 const mocks = vi.hoisted(() => ({
   currentCase: vi.fn(),
@@ -36,6 +41,8 @@ const mocks = vi.hoisted(() => ({
   selectionState: {
     selectedDirectoryId: 'root' as string | undefined,
     selectedFileId: 'video-1' as string | undefined,
+    selectedFileReference: undefined as { id: string; evidenceRef: ReturnType<typeof fileReference> } | undefined,
+    selectedDirectoryReference: undefined as { id: string; evidenceRef: ReturnType<typeof fileReference> } | undefined,
     selectedSearchHitId: undefined as string | undefined,
     selectedTimelineId: undefined as string | undefined,
     selectedArtifactFamily: 'LNK',
@@ -71,26 +78,10 @@ vi.mock('@/features/case/hooks', () => ({
   useDataSources: mocks.dataSources,
 }));
 
-const inertQueryState = () => ({
-  data: undefined,
-  error: null,
-  isLoading: false,
-  isSuccess: true,
-  isFetching: false,
-  isError: false,
-  refetch: vi.fn(),
-});
-
-// Partial mock: every hook the page can reach is overridden explicitly below, and any
-// other hook exported by the module degrades to an inert, non-fetching query state.
-// Without this, adding one hook to features/files/hooks.ts broke all 16 page tests
-// (the module-level vi.mock factory is a closed list).
 vi.mock('@/features/files/hooks', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const overrides: Record<string, unknown> = {
     useFileChildrenPage: mocks.fileChildren,
-    // The tree loads every expanded branch, so the page test routes the branch list
-    // through the same children mock it always asserted against.
     useFileChildrenBranches: (
       branches: Array<{ parentId: string; offset: number }>,
       limit: number,
@@ -109,19 +100,7 @@ vi.mock('@/features/files/hooks', async (importOriginal) => {
     useDocumentPreview: mocks.documentPreview,
     useNtfsTechnicalFile: mocks.ntfsTechnical,
   };
-  return new Proxy(actual, {
-    get(target, property, receiver) {
-      if (typeof property === 'string') {
-        if (property in overrides) {
-          return overrides[property];
-        }
-        if (property.startsWith('use') && typeof Reflect.get(target, property, receiver) === 'function') {
-          return inertQueryState;
-        }
-      }
-      return Reflect.get(target, property, receiver);
-    },
-  });
+  return { ...actual, ...overrides };
 });
 
 vi.mock('@/features/files/hooks/use-file-extraction', () => ({
@@ -197,30 +176,36 @@ function queryState(data: unknown) {
 }
 
 const rootTree = [
-  {
-    id: 'root',
-    name: 'Root',
-    depth: 0,
-    hasChildren: true,
-    expanded: true,
-    hidden: false,
-    system: false,
-    deleted: false,
-  },
+  catalogNode(
+    create(FileTreeNodeSchema, {
+      id: 'root',
+      name: 'Root',
+      depth: 0,
+      hasChildren: true,
+      expanded: true,
+      hidden: false,
+      system: false,
+      deleted: false,
+      evidenceRef: fileReference('source', 'root', 'case-1'),
+    }),
+  ),
 ];
 
-const videoFile = {
-  id: 'video-1',
-  parentId: 'root',
-  path: '/evidence/video.mp4',
-  name: 'video.mp4',
-  entryType: 'file' as const,
-  size: 8_000_000,
-  ext: 'mp4',
-  deleted: false,
-  hidden: false,
-  system: false,
-};
+const videoFile = catalogRow(
+  create(FileEntryRowSchema, {
+    id: 'video-1',
+    parentId: 'root',
+    path: '/evidence/video.mp4',
+    name: 'video.mp4',
+    entryType: 'file' as const,
+    size: 8_000_000n,
+    ext: 'mp4',
+    deleted: false,
+    hidden: false,
+    system: false,
+    evidenceRef: fileReference('source', 'video-1', 'case-1'),
+  }),
+);
 
 const deletedFile = {
   ...videoFile,
@@ -229,6 +214,7 @@ const deletedFile = {
   name: 'old.docx',
   ext: 'docx',
   deleted: true,
+  evidenceRef: fileReference('source', 'deleted-1', 'case-1'),
 };
 
 const hiddenFile = {
@@ -241,6 +227,7 @@ const hiddenFile = {
   ext: undefined,
   hidden: true,
   system: true,
+  evidenceRef: fileReference('source', 'hidden-1', 'case-1'),
 };
 
 const hiddenDeletedFile = {
@@ -251,7 +238,24 @@ const hiddenDeletedFile = {
   ext: 'txt',
   deleted: true,
   hidden: true,
+  evidenceRef: fileReference('source', 'hidden-deleted-1', 'case-1'),
 };
+
+const videoHandle = create(FileHandleSchema, {
+  handleId: 'file:video-1',
+  size: videoFile.size,
+  mime: 'video/mp4',
+  previewKind: FilePreviewKind.VIDEO,
+  binding: create(EvidenceBindingSchema, {
+    capture: {
+      source: { caseId: 'case-1', sourceId: 'source', revision: 1n },
+      acquisitionId: 'capture-source',
+    },
+    scopeFingerprint: new Uint8Array(32).fill(1),
+    generationIdentity: 'catalog',
+    dependencies: [{ caseId: 'case-1', sourceId: 'source', revision: 1n }],
+  }),
+});
 
 function renderPage() {
   const queryClient = new QueryClient({
@@ -294,6 +298,8 @@ describe('FileBrowser media preview', () => {
     Object.assign(mocks.selectionState, {
       selectedDirectoryId: undefined,
       selectedFileId: 'video-1',
+      selectedFileReference: undefined,
+      selectedDirectoryReference: undefined,
       selectedSearchHitId: undefined,
       selectedTimelineId: undefined,
       selectedArtifactFamily: 'LNK',
@@ -327,20 +333,13 @@ describe('FileBrowser media preview', () => {
       }),
     );
     mocks.fileJumpContext.mockReturnValue(queryState(null));
-    mocks.fileHandle.mockReturnValue(
-      queryState({
-        handleId: 'file:video-1',
-        size: videoFile.size,
-        mime: 'video/mp4',
-        previewKind: 2,
-      }),
-    );
+    mocks.fileHandle.mockReturnValue(queryState(videoHandle));
     mocks.fileViewer.mockReturnValue({
       ...queryState({
-        handle: { handleId: 'file:video-1', size: BigInt(videoFile.size!), mime: 'video/mp4' },
+        handle: videoHandle,
         mode: 'chunked',
         chunkSize: 64 * 1024,
-        fileSize: BigInt(videoFile.size!),
+        fileSize: videoHandle.size,
         lines: [],
         rawBytes: new Uint8Array(),
         baseOffset: 0n,
@@ -374,9 +373,16 @@ describe('FileBrowser media preview', () => {
 
   it('passes the case and global MFT identifier through the NTFS model to the inspector', () => {
     const fileId = 'ds:sample-source:mft:0:42';
+    const evidenceRef = fileReference('sample-source', 'mft:0:42', 'case-1');
     mocks.selectionState.selectedFileId = fileId;
     mocks.fileRows.mockReturnValue(
-      queryState({ rows: [{ ...videoFile, id: fileId }], totalCount: 1, offset: 0, limit: 500, truncated: false }),
+      queryState({
+        rows: [{ ...videoFile, id: fileId, evidenceRef }],
+        totalCount: 1,
+        offset: 0,
+        limit: 500,
+        truncated: false,
+      }),
     );
     mocks.ntfsTechnical.mockReturnValue({
       eligible: true,
@@ -385,7 +391,7 @@ describe('FileBrowser media preview', () => {
       retry: vi.fn(),
     });
     const view = renderPage();
-    expect(mocks.ntfsTechnical).toHaveBeenCalledWith('case-1', fileId, true);
+    expect(mocks.ntfsTechnical).toHaveBeenCalledWith('case-1', fileId, true, evidenceRef);
     expect(screen.getByText('正在读取 NTFS 技术结构…')).toBeInTheDocument();
     const retry = vi.fn();
     mocks.ntfsTechnical.mockReturnValue({
@@ -412,11 +418,11 @@ describe('FileBrowser media preview', () => {
 
     renderPage();
 
-    expect(mocks.fileViewer).toHaveBeenCalledWith('video-1', true, 'case-1');
-    expect(mocks.textPreview).toHaveBeenCalledWith('video-1', false, 'case-1');
-    expect(mocks.imagePreview).toHaveBeenCalledWith('video-1', false, 'case-1');
-    expect(mocks.mediaUrl).toHaveBeenCalledWith('video-1', false, 'case-1');
-    expect(mocks.fileHandle).toHaveBeenCalledWith('video-1', false, 'case-1');
+    expect(mocks.fileViewer).toHaveBeenCalledWith(videoFile.evidenceRef, true, 'case-1');
+    expect(mocks.textPreview).toHaveBeenCalledWith(videoHandle.handleId, false, 'case-1', videoFile.evidenceRef);
+    expect(mocks.imagePreview).toHaveBeenCalledWith(videoHandle.handleId, false, 'case-1', videoFile.evidenceRef);
+    expect(mocks.mediaUrl).toHaveBeenCalledWith(videoHandle.handleId, false, 'case-1', videoFile.evidenceRef);
+    expect(mocks.fileHandle).toHaveBeenCalledWith(videoFile.evidenceRef, false, 'case-1');
   });
 
   it('enables only the text preview chain on the text tab', () => {
@@ -426,32 +432,32 @@ describe('FileBrowser media preview', () => {
 
     renderPage();
 
-    expect(mocks.fileViewer).toHaveBeenCalledWith('video-1', false, 'case-1');
-    expect(mocks.textPreview).toHaveBeenCalledWith('video-1', true, 'case-1');
-    expect(mocks.imagePreview).toHaveBeenCalledWith('video-1', false, 'case-1');
-    expect(mocks.mediaUrl).toHaveBeenCalledWith('video-1', false, 'case-1');
-    expect(mocks.fileHandle).toHaveBeenCalledWith('video-1', false, 'case-1');
+    expect(mocks.fileViewer).toHaveBeenCalledWith(videoFile.evidenceRef, false, 'case-1');
+    expect(mocks.textPreview).toHaveBeenCalledWith(videoHandle.handleId, true, 'case-1', videoFile.evidenceRef);
+    expect(mocks.imagePreview).toHaveBeenCalledWith(videoHandle.handleId, false, 'case-1', videoFile.evidenceRef);
+    expect(mocks.mediaUrl).toHaveBeenCalledWith(videoHandle.handleId, false, 'case-1', videoFile.evidenceRef);
+    expect(mocks.fileHandle).toHaveBeenCalledWith(videoFile.evidenceRef, true, 'case-1');
   });
 
   it('enables only the matching media preview chain on the preview tab', () => {
     renderPage();
 
-    expect(mocks.fileViewer).toHaveBeenCalledWith('video-1', false, 'case-1');
-    expect(mocks.textPreview).toHaveBeenCalledWith('video-1', false, 'case-1');
-    expect(mocks.imagePreview).toHaveBeenCalledWith('video-1', false, 'case-1');
-    expect(mocks.mediaUrl).toHaveBeenCalledWith('video-1', true, 'case-1');
-    expect(mocks.fileHandle).toHaveBeenCalledWith('video-1', true, 'case-1');
+    expect(mocks.fileViewer).toHaveBeenCalledWith(videoFile.evidenceRef, false, 'case-1');
+    expect(mocks.textPreview).toHaveBeenCalledWith(videoHandle.handleId, false, 'case-1', videoFile.evidenceRef);
+    expect(mocks.imagePreview).toHaveBeenCalledWith(videoHandle.handleId, false, 'case-1', videoFile.evidenceRef);
+    expect(mocks.mediaUrl).toHaveBeenCalledWith(videoHandle.handleId, true, 'case-1', videoFile.evidenceRef);
+    expect(mocks.fileHandle).toHaveBeenCalledWith(videoFile.evidenceRef, true, 'case-1');
   });
 
-  it('shows large media controlled chunk fallback text and keeps extract available', () => {
+  it('shows large media protocol preparation and keeps extract available', () => {
     mocks.mediaUrl.mockReturnValue(
       queryState({
         handleId: 'file:video-1',
         mimeType: 'video/mp4',
-        size: 8_000_000,
+        size: 8_000_000n,
+        url: '',
         canReadRanges: true,
-        mode: 'rangeFallback',
-        previewMode: 'rangeFallback',
+        previewMode: 'protocol',
         previewBytes: 0,
       }),
     );
@@ -463,32 +469,25 @@ describe('FileBrowser media preview', () => {
     expect(mocks.extractOpenForFile).toHaveBeenCalledWith(videoFile);
   });
 
-  it('renders small media preview directly', () => {
+  it('renders small media preview through its session URL', () => {
     mocks.mediaUrl.mockReturnValue(
       queryState({
-        url: 'data:video/mp4;base64,AAAA',
+        url: 'evidence-media://handle/small-media-session',
         handleId: 'file:video-1',
         mimeType: 'video/mp4',
-        size: 1024,
+        size: 1024n,
         canReadRanges: true,
-        mode: 'inline',
-        previewMode: 'inline',
+        previewMode: 'protocol',
       }),
     );
 
     renderPage();
 
-    expect(screen.getByTestId('video-viewer').textContent).toContain('data:video/mp4;base64,AAAA');
+    expect(screen.getByTestId('video-viewer').textContent).toContain('evidence-media://handle/small-media-session');
   });
 
   it('does not crash when selected media has no URL yet', () => {
-    mocks.mediaUrl.mockReturnValue(
-      queryState({
-        mimeType: 'video/mp4',
-        size: 0,
-        canReadRanges: false,
-      }),
-    );
+    mocks.mediaUrl.mockReturnValue(queryState(null));
 
     renderPage();
 
@@ -501,9 +500,8 @@ describe('FileBrowser media preview', () => {
         url: 'evidence-media://handle/ZmlsZTp2aWRlby0x',
         handleId: 'file:video-1',
         mimeType: 'video/mp4',
-        size: 8_000_000,
+        size: 8_000_000n,
         canReadRanges: true,
-        mode: 'protocol',
         previewMode: 'protocol',
       }),
     );
@@ -521,7 +519,7 @@ describe('FileBrowser media preview', () => {
     });
     mocks.fileViewer.mockReturnValue({
       ...queryState({
-        handle: { handleId: 'file:hex-1', size: 2048n, mime: 'image/png' },
+        handle: create(FileHandleSchema, { ...videoHandle, handleId: 'file:hex-1', size: 2048n, mime: 'image/png' }),
         mode: 'full',
         chunkSize: 64 * 1024,
         fileSize: 2048n,
@@ -912,27 +910,36 @@ describe('FileBrowser media preview', () => {
   });
 
   it('uses jump context to reveal off-page selected files and enable hidden visibility when needed', async () => {
+    const target = catalogRow(
+      create(FileEntryRowSchema, {
+        id: 'hidden-offpage',
+        parentId: 'dir-hidden',
+        path: '/evidence/secret.dat',
+        name: 'secret.dat',
+        entryType: 'file',
+        hidden: true,
+        evidenceRef: fileReference('source', 'hidden-offpage', 'case-1'),
+      }),
+    );
+    const directory = catalogRow(
+      create(FileEntryRowSchema, {
+        id: 'dir-hidden',
+        parentId: 'root',
+        path: '/evidence/hidden',
+        name: 'hidden',
+        entryType: 'directory',
+        hidden: true,
+        evidenceRef: fileReference('source', 'dir-hidden', 'case-1'),
+      }),
+    );
     Object.assign(mocks.selectionState, {
       selectedDirectoryId: 'root',
       selectedFileId: 'hidden-offpage',
+      selectedFileReference: { id: target.id, evidenceRef: target.evidenceRef },
     });
     mocks.fileRows.mockImplementation((parentId, offset, _limit, showHidden) =>
       queryState({
-        rows:
-          parentId === 'dir-hidden' && offset === 500 && showHidden
-            ? [
-                {
-                  id: 'hidden-offpage',
-                  parentId: 'dir-hidden',
-                  path: '/evidence/secret.dat',
-                  name: 'secret.dat',
-                  entryType: 'file',
-                  deleted: false,
-                  hidden: true,
-                  system: false,
-                },
-              ]
-            : [],
+        rows: parentId === 'dir-hidden' && offset === 500 && showHidden ? [target] : [],
         totalCount: parentId === 'dir-hidden' && showHidden ? 501 : 0,
         offset,
         limit: 500,
@@ -942,31 +949,17 @@ describe('FileBrowser media preview', () => {
     mocks.fileJumpContext.mockImplementation((fileId, showHidden) =>
       queryState(
         fileId
-          ? {
-              target: {
-                id: 'hidden-offpage',
-                parentId: 'dir-hidden',
-                path: '/evidence/secret.dat',
-                name: 'secret.dat',
-                entryType: 'file',
-                deleted: false,
-                hidden: true,
-                system: false,
-              },
-              directory: {
-                id: 'dir-hidden',
-                parentId: 'root',
-                path: '/evidence/hidden',
-                name: 'hidden',
-                entryType: 'directory',
-                deleted: false,
-                hidden: true,
-                system: false,
-              },
-              ancestorDirectoryIds: ['root', 'dir-hidden'],
-              rowOffset: 500,
-              requiresShowHidden: !showHidden,
-            }
+          ? catalogJump(
+              create(FileJumpContextSchema, {
+                target,
+                directory,
+                ancestorDirectoryIds: ['root', 'dir-hidden'],
+                ancestorNodes: rootTree,
+                ancestorsComplete: true,
+                rowOffset: 500n,
+                requiresShowHidden: !showHidden,
+              }),
+            )
           : null,
       ),
     );
@@ -974,7 +967,7 @@ describe('FileBrowser media preview', () => {
     renderPage();
 
     await waitFor(() =>
-      expect(mocks.fileJumpContext).toHaveBeenCalledWith('hidden-offpage', true, 500, 'name', 'asc', 'case-1'),
+      expect(mocks.fileJumpContext).toHaveBeenCalledWith(target.evidenceRef, true, 500, 'name', 'asc', 'case-1'),
     );
     await waitFor(() => expect(mocks.fileTree).toHaveBeenLastCalledWith(true, 'case-1'));
     await waitFor(() => expect(mocks.selectionState.selectedDirectoryId).toBe('dir-hidden'));
@@ -985,9 +978,11 @@ describe('FileBrowser media preview', () => {
   });
 
   it('reveals the jumped directory inside the tree instead of only the file list', async () => {
+    const evidenceRef = fileReference('source', 'deep-file', 'case-1');
     Object.assign(mocks.selectionState, {
       selectedDirectoryId: 'root',
       selectedFileId: 'deep-file',
+      selectedFileReference: { id: 'deep-file', evidenceRef },
     });
     mocks.dataSources.mockReturnValue(queryState([]));
     mocks.fileTree.mockReturnValue(queryState(rootTree));
@@ -1027,6 +1022,7 @@ describe('FileBrowser media preview', () => {
       path: '/evidence/deep/secret.dat',
       name: 'secret.dat',
       ext: 'dat',
+      evidenceRef,
     };
     mocks.fileRows.mockImplementation((parentId) =>
       queryState({
@@ -1038,13 +1034,34 @@ describe('FileBrowser media preview', () => {
       }),
     );
     mocks.fileJumpContext.mockReturnValue(
-      queryState({
-        target: deepFile,
-        directory: { ...deepFile, id: 'dir-deep', name: 'deep-branch', entryType: 'directory' as const },
-        ancestorDirectoryIds: ['root', 'dir-mid'],
-        rowOffset: 0,
-        requiresShowHidden: false,
-      }),
+      queryState(
+        catalogJump(
+          create(FileJumpContextSchema, {
+            target: deepFile,
+            directory: {
+              ...deepFile,
+              id: 'dir-deep',
+              name: 'deep-branch',
+              entryType: 'directory',
+              evidenceRef: fileReference('source', 'dir-deep', 'case-1'),
+            },
+            ancestorDirectoryIds: ['root', 'dir-mid'],
+            ancestorNodes: [
+              rootTree[0],
+              create(FileTreeNodeSchema, {
+                id: 'dir-mid',
+                name: 'mid-branch',
+                depth: 1,
+                hasChildren: true,
+                evidenceRef: fileReference('source', 'dir-mid', 'case-1'),
+              }),
+            ],
+            ancestorsComplete: true,
+            rowOffset: 0n,
+            requiresShowHidden: false,
+          }),
+        ),
+      ),
     );
 
     renderPage();
@@ -1056,9 +1073,11 @@ describe('FileBrowser media preview', () => {
   });
 
   it('restores the expanded tree path after leaving and re-entering the page', async () => {
+    const evidenceRef = fileReference('source', 'deep-file', 'case-1');
     Object.assign(mocks.selectionState, {
       selectedDirectoryId: 'root',
       selectedFileId: 'deep-file',
+      selectedFileReference: { id: 'deep-file', evidenceRef },
     });
     mocks.dataSources.mockReturnValue(queryState([]));
     mocks.fileTree.mockReturnValue(queryState(rootTree));
@@ -1098,6 +1117,7 @@ describe('FileBrowser media preview', () => {
       path: '/evidence/deep/secret.dat',
       name: 'secret.dat',
       ext: 'dat',
+      evidenceRef,
     };
     mocks.fileRows.mockImplementation((parentId) =>
       queryState({
@@ -1109,13 +1129,34 @@ describe('FileBrowser media preview', () => {
       }),
     );
     mocks.fileJumpContext.mockReturnValue(
-      queryState({
-        target: deepFile,
-        directory: { ...deepFile, id: 'dir-deep', name: 'deep-branch', entryType: 'directory' as const },
-        ancestorDirectoryIds: ['root', 'dir-mid'],
-        rowOffset: 0,
-        requiresShowHidden: false,
-      }),
+      queryState(
+        catalogJump(
+          create(FileJumpContextSchema, {
+            target: deepFile,
+            directory: {
+              ...deepFile,
+              id: 'dir-deep',
+              name: 'deep-branch',
+              entryType: 'directory',
+              evidenceRef: fileReference('source', 'dir-deep', 'case-1'),
+            },
+            ancestorDirectoryIds: ['root', 'dir-mid'],
+            ancestorNodes: [
+              rootTree[0],
+              create(FileTreeNodeSchema, {
+                id: 'dir-mid',
+                name: 'mid-branch',
+                depth: 1,
+                hasChildren: true,
+                evidenceRef: fileReference('source', 'dir-mid', 'case-1'),
+              }),
+            ],
+            ancestorsComplete: true,
+            rowOffset: 0n,
+            requiresShowHidden: false,
+          }),
+        ),
+      ),
     );
 
     const first = renderPage();

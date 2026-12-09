@@ -1,5 +1,5 @@
 import { renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiErrorDto } from '@/types/models';
 import { FilePreviewKind } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 import { fileReferenceMessage } from '../../../support/file-reference-message';
@@ -50,7 +50,7 @@ const error: ApiErrorDto = { code: 'E', message: 'boom', category: 'internal', r
 
 function setQueries(options: {
   previewKind: 'image' | 'imageMetadataOnly';
-  size?: number;
+  size?: bigint;
   handleError?: ApiErrorDto | null;
   documentError?: ApiErrorDto | null;
 }) {
@@ -58,7 +58,7 @@ function setQueries(options: {
     ...inert(),
     data: {
       handleId: 'handle-1',
-      size: BigInt(options.size ?? selectedFile.size!),
+      size: options.size ?? 1024n,
       previewKind: options.previewKind === 'image' ? FilePreviewKind.IMAGE : FilePreviewKind.IMAGE_METADATA_ONLY,
     },
     error: options.handleError ?? null,
@@ -76,6 +76,10 @@ function setQueries(options: {
 }
 
 describe('useFilePreview image gating', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('enables metadata and skips image preview for metadata-only images', () => {
     setQueries({ previewKind: 'imageMetadataOnly' });
     const { result } = renderHook(() => useFilePreview({ selectedFile, viewerTab: 'preview', caseId: 'case-1' }));
@@ -83,13 +87,14 @@ describe('useFilePreview image gating', () => {
     expect(result.current.previewKind).toBe('imageMetadataOnly');
     expect(result.current.imageMetadataOnly).toBe(true);
     expect(result.current.imagePreviewOversized).toBe(false);
-    expect(mocks.useImageMetadata).toHaveBeenCalledWith('file-1', true, 'case-1');
-    expect(mocks.useImagePreview).toHaveBeenCalledWith('file-1', false, 'case-1');
+    expect(mocks.useFileHandle).toHaveBeenCalledWith(selectedFile.evidenceRef, true, 'case-1');
+    expect(mocks.useImageMetadata).toHaveBeenCalledWith('handle-1', true, 'case-1', selectedFile.evidenceRef);
+    expect(mocks.useImagePreview).toHaveBeenCalledWith('handle-1', false, 'case-1', selectedFile.evidenceRef);
     expect(result.current.previewError).toBeNull();
   });
 
   it('does not request image preview for files above the inline limit', () => {
-    setQueries({ previewKind: 'image', size: 6 * 1024 * 1024 });
+    setQueries({ previewKind: 'image', size: 6n * 1024n * 1024n });
     const { result } = renderHook(() =>
       useFilePreview({
         selectedFile: { ...selectedFile, size: 6n * 1024n * 1024n },
@@ -99,15 +104,15 @@ describe('useFilePreview image gating', () => {
     );
 
     expect(result.current.imagePreviewOversized).toBe(true);
-    expect(mocks.useImagePreview).toHaveBeenCalledWith('file-1', false, 'case-1');
-    expect(mocks.useImageMetadata).toHaveBeenCalledWith('file-1', true, 'case-1');
+    expect(mocks.useImagePreview).toHaveBeenCalledWith('handle-1', false, 'case-1', selectedFile.evidenceRef);
+    expect(mocks.useImageMetadata).toHaveBeenCalledWith('handle-1', true, 'case-1', selectedFile.evidenceRef);
   });
 
   it('requests image preview for files within the inline limit', () => {
     setQueries({ previewKind: 'image' });
     renderHook(() => useFilePreview({ selectedFile, viewerTab: 'preview', caseId: 'case-1' }));
 
-    expect(mocks.useImagePreview).toHaveBeenCalledWith('file-1', true, 'case-1');
+    expect(mocks.useImagePreview).toHaveBeenCalledWith('handle-1', true, 'case-1', selectedFile.evidenceRef);
   });
 
   it('routes metadata-only errors to the handle instead of the document preview', () => {
@@ -115,5 +120,23 @@ describe('useFilePreview image gating', () => {
     const { result } = renderHook(() => useFilePreview({ selectedFile, viewerTab: 'preview', caseId: 'case-1' }));
 
     expect(result.current.previewError).toBeNull();
+  });
+
+  it('opens the selected file session when the text tab is already active', () => {
+    setQueries({ previewKind: 'image' });
+    const { rerender } = renderHook(
+      ({ file }) => useFilePreview({ selectedFile: file, viewerTab: 'text', caseId: 'case-1' }),
+      { initialProps: { file: selectedFile } },
+    );
+    expect(mocks.useFileHandle).toHaveBeenLastCalledWith(selectedFile.evidenceRef, true, 'case-1');
+    expect(mocks.useTextPreview).toHaveBeenLastCalledWith('handle-1', true, 'case-1', selectedFile.evidenceRef);
+    const nextFile = {
+      ...selectedFile,
+      id: 'file-2',
+      evidenceRef: fileReferenceMessage('file-2', 'case-1'),
+    };
+    rerender({ file: nextFile });
+    expect(mocks.useFileHandle).toHaveBeenLastCalledWith(nextFile.evidenceRef, true, 'case-1');
+    expect(mocks.useTextPreview).toHaveBeenLastCalledWith('handle-1', true, 'case-1', nextFile.evidenceRef);
   });
 });
