@@ -1,5 +1,5 @@
 use super::structure_runtime;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use domain::structure::{ActivityState, RunOwner, StructureAttemptRef, StructureRequest};
 use persistence_sqlite::repositories::{
@@ -35,7 +35,7 @@ impl Fixture {
                         failure: None,
                     },
                     definition: serde_json::to_value(activity).unwrap(),
-                    dependencies: BTreeSet::new(),
+                    dependencies: activity.dependencies.clone(),
                 }],
             )
             .unwrap();

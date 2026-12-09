@@ -43,6 +43,7 @@ impl Coordinator<'_> {
                         owner: self.start.owner,
                         cancel: self.start.cancel,
                         target_ids: &self.target_control.resolved.target_ids,
+                        capability_producers: &self.target_control.consumers.producers,
                     }),
                 },
                 progress.next_position,

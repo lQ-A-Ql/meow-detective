@@ -1,16 +1,16 @@
 use crate as structure_runtime;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{canonical_identity, SourceCaptureRef, StructureGoal, StructureRequest};
 use import_core::import_analysis::ImportAnalysisMode;
 use structure_runtime::structure_runtime::{
-    frontier::{CapabilityEntry, CapabilityIndex},
+    frontier::{CapabilityEntry, CapabilityIndex, Frontier},
     native_catalog::{published_source_seed, register_published_catalog},
     native_processing::{
         register_selected_native_processing, NativeProcessingSelection, NATIVE_PROCESSING_ADAPTER,
     },
     source_scope_id, ActivityDefinition, BindingContext, BindingDecision, ExecutableRegistry,
-    NativeActivityResult, RuntimeError,
+    NativeActivityResult, RuntimeError, SourceBindingQueries,
 };
 
 use super::fixture::Fixture;
@@ -75,6 +75,14 @@ pub fn seed(
 }
 
 pub fn registry(mode: ImportAnalysisMode, max_workers: Option<usize>) -> ExecutableRegistry {
+    registry_for_selection(mode, max_workers, NativeProcessingSelection::All)
+}
+
+pub fn registry_for_selection(
+    mode: ImportAnalysisMode,
+    max_workers: Option<usize>,
+    selection: NativeProcessingSelection,
+) -> ExecutableRegistry {
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_selected_native_processing(
         &mut registry,
@@ -84,7 +92,7 @@ pub fn registry(mode: ImportAnalysisMode, max_workers: Option<usize>) -> Executa
             max_workers,
             projection_policy: Default::default(),
         },
-        NativeProcessingSelection::All,
+        selection,
         Default::default(),
         None,
     )
@@ -136,6 +144,57 @@ pub fn bound(
     let BindingDecision::Bound(mut activities) = bind(registry, kind, request, entry, capture)
     else {
         panic!("native processing must bind the actual catalog")
+    };
+    assert_eq!(activities.len(), 1);
+    activities.remove(0)
+}
+
+pub fn bound_with_published(
+    fixture: &Fixture,
+    registry: &ExecutableRegistry,
+    kind: &str,
+    request: &StructureRequest,
+    entry: &CapabilityEntry,
+    owner: &domain::structure::RunOwner,
+    producers: &BTreeMap<String, String>,
+) -> ActivityDefinition {
+    let mut capabilities = CapabilityIndex::new(8).unwrap();
+    let mut frontier = Frontier::new(8).unwrap();
+    capabilities
+        .prepare_batch(std::slice::from_ref(entry), &mut frontier)
+        .unwrap()
+        .publish();
+    let captures = request
+        .source_scope
+        .iter()
+        .map(|capture| {
+            (
+                canonical_identity("source-capture-v1", capture).unwrap(),
+                capture.clone(),
+            )
+        })
+        .collect();
+    let target_ids = BTreeSet::new();
+    let BindingDecision::Bound(mut activities) = registry
+        .get(NATIVE_PROCESSING_ADAPTER, &format!("process-{kind}"))
+        .unwrap()
+        .bind(&BindingContext {
+            request,
+            changed: entry,
+            capabilities: &capabilities,
+            admitted_captures: &captures,
+            source_queries: Some(&SourceBindingQueries {
+                connection: &fixture.connection,
+                case_root: fixture.root.path(),
+                owner,
+                cancel: &fixture.cancel,
+                target_ids: &target_ids,
+                capability_producers: producers,
+            }),
+        })
+        .unwrap()
+    else {
+        panic!("published capability must bind native processing");
     };
     assert_eq!(activities.len(), 1);
     activities.remove(0)

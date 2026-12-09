@@ -75,10 +75,8 @@ fn output_roles(
     if parameters.native_roles.contains(&capture_role) {
         roles.insert(capture_role);
     }
-    if matches!(
-        kind,
-        NativeProcessingKind::Artifacts | NativeProcessingKind::Android
-    ) || (kind == NativeProcessingKind::Platform && platform == DataSourcePlatform::Unknown)
+    if kind == NativeProcessingKind::Search
+        || (kind == NativeProcessingKind::Platform && platform == DataSourcePlatform::Unknown)
     {
         roles.insert("native-processing-timeline-input".into());
     }

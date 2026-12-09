@@ -8,7 +8,10 @@ mod fixture;
 #[path = "../support/native_processing_runtime.rs"]
 mod support;
 
-use domain::structure::{ResourceKind, TargetFailure, VersionSelection};
+use domain::structure::{
+    CapabilityIntegrity, CapabilityKind, CapabilityRef, ResourceKind, TargetFailure,
+    VersionSelection,
+};
 use import_core::import_analysis::ImportAnalysisMode;
 use structure_runtime::structure_runtime::{BindingDecision, RuntimeError};
 
@@ -36,6 +39,58 @@ fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
         .descriptors()
         .iter()
         .any(|descriptor| descriptor.operation_id == "process-email"));
+}
+
+#[test]
+fn unified_processing_orders_generation_writers_before_search_and_timeline() {
+    let fixture = Fixture::new();
+    let input = fixture.observed_directory("generation-writer-order");
+    let request = support::request(&fixture, &input.capture);
+    let entry = support::seed(&fixture, &request, &input.capture);
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, Some(1));
+    let artifacts = support::bound(&registry, "artifacts", &request, &entry, &input.capture);
+    let search = support::bound(&registry, "search", &request, &entry, &input.capture);
+    assert_eq!(
+        search.dependencies,
+        std::collections::BTreeSet::from([artifacts.key().unwrap()])
+    );
+    let mut search_capability = entry.clone();
+    search_capability
+        .native_roles
+        .insert("native-processing-search".into());
+    search_capability
+        .native_roles
+        .insert("native-processing-timeline-input".into());
+    search_capability.capability = CapabilityRef::new(
+        search_capability.capability.target_id.clone(),
+        search_capability.capability.view_id.clone(),
+        CapabilityKind::Namespace,
+        search_capability.capability.revision,
+        CapabilityIntegrity::NativeVerified {
+            verifier_id: "native-processing".into(),
+            witness_sha256: "a".repeat(64),
+        },
+        search_capability.capability.coverage.clone(),
+    )
+    .unwrap();
+    let owner = fixture.running(&request, "generation-writer-order");
+    let producers = std::collections::BTreeMap::from([(
+        search_capability.capability.id.clone(),
+        search.key().unwrap(),
+    )]);
+    let timeline = support::bound_with_published(
+        &fixture,
+        &registry,
+        "timeline",
+        &request,
+        &search_capability,
+        &owner,
+        &producers,
+    );
+    assert_eq!(
+        timeline.dependencies,
+        std::collections::BTreeSet::from([search.key().unwrap()])
+    );
 }
 
 #[test]
@@ -323,11 +378,23 @@ fn actual_wtmp_failure_and_search_skip_have_independent_processing_completeness(
     )
     .unwrap();
     assert_eq!(stored.output, analysis.details);
-    let search_registry = support::registry(ImportAnalysisMode::FullContent, Some(1));
-    let search = support::bound(&search_registry, "search", &request, &entry, &capture);
+    let mut search_request = request.clone();
+    search_request.analysis_profiles = std::collections::BTreeSet::from(["native-search".into()]);
+    let search_registry = support::registry_for_selection(
+        ImportAnalysisMode::FullContent,
+        Some(1),
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSelection::Search,
+    );
+    let search = support::bound(
+        &search_registry,
+        "search",
+        &search_request,
+        &entry,
+        &capture,
+    );
     fixture.admit(&owner, &search);
     let output = fixture
-        .execute(&search_registry, &request, &owner, &search)
+        .execute(&search_registry, &search_request, &owner, &search)
         .unwrap();
     output.validate(&search).unwrap();
     let analysis = output.analysis.as_ref().unwrap();
