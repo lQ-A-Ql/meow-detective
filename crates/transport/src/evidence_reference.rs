@@ -18,6 +18,12 @@ pub enum EvidenceReferenceError {
     Identity(#[from] domain::evidence_lineage::EvidenceLineageError),
 }
 
+impl domain::error::ServiceErrorCategory for EvidenceReferenceError {
+    fn category(&self) -> domain::error::ErrorCategory {
+        domain::error::ErrorCategory::Validation
+    }
+}
+
 pub fn from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceReferenceError> {
     use wire::evidence_ref::Target;
     let target = value

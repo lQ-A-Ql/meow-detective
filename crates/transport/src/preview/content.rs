@@ -25,7 +25,7 @@ pub fn text_response(result: Result<BoundFilePreview<TextPreview>, CommandError>
                     hex_dump: value.value.hex_dump,
                     binding: Some(
                         crate::binding::to_proto(&value.binding)
-                            .map_err(CommandError::from_service_error)?,
+                            .map_err(CommandError::from_typed_service_error)?,
                     ),
                 })
             }) {
@@ -49,7 +49,7 @@ pub fn image_response(result: Result<BoundFilePreview<ImagePreview>, CommandErro
                     size: value.value.size,
                     binding: Some(
                         crate::binding::to_proto(&value.binding)
-                            .map_err(CommandError::from_service_error)?,
+                            .map_err(CommandError::from_typed_service_error)?,
                     ),
                 })
             }) {
@@ -91,7 +91,7 @@ pub fn document_response(
                     warnings: value.value.warnings,
                     binding: Some(
                         crate::binding::to_proto(&value.binding)
-                            .map_err(CommandError::from_service_error)?,
+                            .map_err(CommandError::from_typed_service_error)?,
                     ),
                 })
             }) {
@@ -113,7 +113,7 @@ pub fn media_response(result: Result<BoundFilePreview<MediaPreview>, CommandErro
                     size: value.value.size,
                     binding: Some(
                         crate::binding::to_proto(&value.binding)
-                            .map_err(CommandError::from_service_error)?,
+                            .map_err(CommandError::from_typed_service_error)?,
                     ),
                 })
             }) {

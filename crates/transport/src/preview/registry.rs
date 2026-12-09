@@ -37,7 +37,7 @@ pub fn response(result: Result<BoundFilePreview<RegistryBrowserKey>, CommandErro
                     subkeys: value.value.subkeys,
                     binding: Some(
                         crate::binding::to_proto(&value.binding)
-                            .map_err(CommandError::from_service_error)?,
+                            .map_err(CommandError::from_typed_service_error)?,
                     ),
                 })
             }) {

@@ -13,6 +13,12 @@ pub enum BindingError {
     Fingerprint(#[from] hex::FromHexError),
 }
 
+impl domain::error::ServiceErrorCategory for BindingError {
+    fn category(&self) -> domain::error::ErrorCategory {
+        domain::error::ErrorCategory::Validation
+    }
+}
+
 pub fn to_proto(
     binding: &SourceBinding,
 ) -> Result<crate::proto::meow::evidence::v1::EvidenceBinding, BindingError> {

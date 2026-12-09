@@ -60,7 +60,7 @@ pub fn query_result(value: GraphQueryResult) -> Result<Value, CommandError> {
         "meow.graph.v1.GraphQueryResult",
         &super::query_result(value),
     )
-    .map_err(CommandError::from_service_error)
+    .map_err(CommandError::from_typed_service_error)
 }
 
 pub fn provenance_result(value: Vec<GraphProvenanceEntry>) -> Result<Value, CommandError> {
@@ -70,7 +70,7 @@ pub fn provenance_result(value: Vec<GraphProvenanceEntry>) -> Result<Value, Comm
             entries: value.into_iter().map(super::provenance).collect(),
         },
     )
-    .map_err(CommandError::from_service_error)
+    .map_err(CommandError::from_typed_service_error)
 }
 
 pub fn query_schema() -> Value {

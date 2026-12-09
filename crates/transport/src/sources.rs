@@ -153,7 +153,7 @@ pub fn recent_response(result: Result<Vec<model::RecentObject>, CommandError>) -
                         .as_ref()
                         .map(crate::evidence_reference::to_proto)
                         .transpose()
-                        .map_err(CommandError::from_service_error)?,
+                        .map_err(CommandError::from_typed_service_error)?,
                 })
             })
             .collect::<std::result::Result<Vec<_>, CommandError>>()

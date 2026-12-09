@@ -19,6 +19,15 @@ pub enum ProtoJsonError {
     Binary(#[from] prost::DecodeError),
 }
 
+impl domain::error::ServiceErrorCategory for ProtoJsonError {
+    fn category(&self) -> domain::error::ErrorCategory {
+        match self {
+            Self::UnknownMessage(_) => domain::error::ErrorCategory::Internal,
+            Self::Json(_) | Self::Binary(_) => domain::error::ErrorCategory::Parser,
+        }
+    }
+}
+
 fn descriptor(name: &str) -> Result<MessageDescriptor, ProtoJsonError> {
     DESCRIPTORS
         .get_message_by_name(name)

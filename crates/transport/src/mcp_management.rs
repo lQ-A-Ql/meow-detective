@@ -135,7 +135,7 @@ fn tool_result(
     let outcome = match result {
         Ok(value) if name == "forensics.get_mcp_metrics" => Outcome::Metrics(
             crate::proto_json::from_value("meow.mcp.v1.HostMetrics", value)
-                .map_err(CommandError::from_service_error)?,
+                .map_err(CommandError::from_typed_service_error)?,
         ),
         Ok(value) => Outcome::Value(crate::attributes::attribute(value)?),
         Err(error) => Outcome::Error(crate::rpc::error(error)),

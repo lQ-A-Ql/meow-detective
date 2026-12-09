@@ -71,18 +71,6 @@ impl CommandError {
         }
     }
 
-    fn with_suggestion(
-        code: impl Into<String>,
-        message: impl Into<String>,
-        category: ErrorCategory,
-        recoverable: bool,
-        suggestion: impl Into<String>,
-    ) -> Self {
-        let mut s = Self::new(code, message, category, recoverable);
-        s.suggestion = Some(suggestion.into());
-        s
-    }
-
     pub fn not_found(entity: &str) -> Self {
         Self::new(
             "NOT_FOUND",
@@ -150,43 +138,30 @@ impl CommandError {
         Self::new("CANCELLED", message, ErrorCategory::Cancelled, true)
     }
 
-    /// Convert a typed service-layer error into a `CommandError` using its
-    /// `ServiceErrorCategory::category()` instead of substring-matching the
-    /// rendered message. Prefer this over [`Self::from_service_error`] for any
-    /// error type that implements `ServiceErrorCategory`.
     pub fn from_typed_service_error<E>(e: E) -> Self
     where
         E: std::fmt::Display + ServiceErrorCategory,
     {
         let msg = e.to_string();
         tracing::error!("Service error: {}", msg);
-        let normalized = msg.to_ascii_lowercase();
         let category = e.category();
-        let mut command_error =
-            if let Some(suggestion) = Self::forensics_suggestion(&normalized, &msg) {
-                suggestion
-            } else {
-                match category {
-                    ErrorCategory::Timeout => Self::timeout("The operation timed out"),
-                    ErrorCategory::Cancelled => Self::cancelled("The operation was cancelled"),
-                    ErrorCategory::Unsupported => {
-                        Self::unsupported("The requested operation is not supported")
-                    }
-                    ErrorCategory::Security => {
-                        Self::security("The operation was blocked by the current security policy")
-                    }
-                    ErrorCategory::Parser => Self::parser("The input could not be parsed reliably"),
-                    ErrorCategory::External => {
-                        Self::external("The external dependency returned an error")
-                    }
-                    ErrorCategory::Io => Self::io("A file system operation failed"),
-                    ErrorCategory::Validation => Self::invalid_input(msg),
-                    ErrorCategory::Internal => {
-                        Self::internal("An operation failed. Check logs for details.")
-                    }
-                }
-            };
-        command_error.category = category.as_str().to_string();
+        let mut command_error = match category {
+            ErrorCategory::Timeout => Self::timeout("The operation timed out"),
+            ErrorCategory::Cancelled => Self::cancelled("The operation was cancelled"),
+            ErrorCategory::Unsupported => {
+                Self::unsupported("The requested operation is not supported")
+            }
+            ErrorCategory::Security => {
+                Self::security("The operation was blocked by the current security policy")
+            }
+            ErrorCategory::Parser => Self::parser("The input could not be parsed reliably"),
+            ErrorCategory::External => Self::external("The external dependency returned an error"),
+            ErrorCategory::Io => Self::io("A file system operation failed"),
+            ErrorCategory::Validation => Self::invalid_input(msg),
+            ErrorCategory::Internal => {
+                Self::internal("An operation failed. Check logs for details.")
+            }
+        };
         if let Some(code) = e.code() {
             command_error.code = code.to_string();
         }
@@ -201,95 +176,6 @@ impl CommandError {
             command_error.suggestion = Some(suggestion.to_string());
         }
         command_error
-    }
-
-    /// Forensics-specific actionable suggestions keyed on message content.
-    /// These are cross-cutting hints tied to the evidence re-import workflow,
-    /// not a general error-category dimension, so they stay message-based
-    /// rather than becoming `ErrorCategory` variants.
-    fn forensics_suggestion(normalized: &str, msg: &str) -> Option<Self> {
-        if normalized.contains("re-import") || normalized.contains("path reconstruction") {
-            return Some(Self::with_suggestion(
-                "IMPORT_NEEDED",
-                msg,
-                ErrorCategory::Internal,
-                true,
-                "建议重新导入 E01 镜像以重建完整的文件路径和分区元数据",
-            ));
-        }
-        if normalized.contains("from any partition") {
-            return Some(Self::with_suggestion(
-                "PARTITION_NOT_FOUND",
-                msg,
-                ErrorCategory::Internal,
-                true,
-                "文件在已存储的所有分区中均未找到。可能原因：路径格式不匹配，或分区元数据缺失。建议重新导入 E01 镜像。",
-            ));
-        }
-        if normalized.contains("no partition metadata") {
-            return Some(Self::with_suggestion(
-                "NO_METADATA",
-                msg,
-                ErrorCategory::Internal,
-                true,
-                "该数据源缺少分区元数据。建议重新导入 E01 镜像以生成分区信息。",
-            ));
-        }
-        None
-    }
-
-    /// Classify a service error by matching substrings in its rendered message.
-    ///
-    /// This is the fallback path for error types that have no static `category()`
-    /// (raw `String`, `std::io::Error` routed through here instead of `From`, or a
-    /// third-party error type we don't own). Prefer [`Self::from_typed_service_error`]
-    /// for any type implementing [`ServiceErrorCategory`].
-    pub fn from_service_error(e: impl std::fmt::Display) -> Self {
-        let msg = e.to_string();
-        tracing::error!("Service error: {}", msg);
-        let normalized = msg.to_ascii_lowercase();
-
-        if let Some(suggestion) = Self::forensics_suggestion(&normalized, &msg) {
-            return suggestion;
-        }
-
-        if normalized.contains("timeout") {
-            return Self::timeout("The operation timed out");
-        }
-        if normalized.contains("not supported") || normalized.contains("unsupported") {
-            return Self::unsupported("The requested operation is not supported");
-        }
-        if normalized.contains("permission")
-            || normalized.contains("forbidden")
-            || normalized.contains("not allowed")
-            || normalized.contains("disabled for this server")
-        {
-            return Self::security("The operation was blocked by the current security policy");
-        }
-        if normalized.contains("parse")
-            || normalized.contains("invalid hive")
-            || normalized.contains("truncated")
-            || normalized.contains("corrupt")
-        {
-            return Self::parser("The input could not be parsed reliably");
-        }
-        if normalized.contains("network")
-            || normalized.contains("connection")
-            || normalized.contains("http")
-            || normalized.contains("stdio")
-            || normalized.contains("mcp")
-        {
-            return Self::external("The external dependency returned an error");
-        }
-        if normalized.contains("file system")
-            || normalized.contains("i/o")
-            || normalized.contains("os error")
-            || normalized.contains("path")
-        {
-            return Self::io("A file system operation failed");
-        }
-
-        Self::internal("An operation failed. Check logs for details.")
     }
 
     pub fn from_lock_error(label: &str, e: impl std::fmt::Debug) -> Self {

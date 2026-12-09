@@ -134,7 +134,7 @@ pub(super) fn hive(
     Ok(wire::HiveDescriptor {
         file_ref: Some(
             crate::evidence_reference::to_proto(&value.file_ref)
-                .map_err(CommandError::from_service_error)?,
+                .map_err(CommandError::from_typed_service_error)?,
         ),
         file_id: value.file_id,
         data_source_id: value.data_source_id,
@@ -228,7 +228,7 @@ pub fn session(value: model::RegistryHiveSession) -> Result<wire::HiveSession, C
     Ok(wire::HiveSession {
         file_ref: Some(
             crate::evidence_reference::to_proto(&value.file_ref)
-                .map_err(CommandError::from_service_error)?,
+                .map_err(CommandError::from_typed_service_error)?,
         ),
         session_id: value.session_id,
         source: Some(browser_source(value.source)),

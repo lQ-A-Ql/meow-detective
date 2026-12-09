@@ -24,7 +24,7 @@ fn jump(value: model::CorrelationJumpTarget) -> Result<wire::JumpTarget, Command
         label: value.label,
         evidence_ref: Some(
             crate::evidence_reference::to_proto(&reference)
-                .map_err(CommandError::from_service_error)?,
+                .map_err(CommandError::from_typed_service_error)?,
         ),
     })
 }

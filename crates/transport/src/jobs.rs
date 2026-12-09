@@ -39,7 +39,7 @@ pub fn snapshot(value: model::JobSnapshot) -> wire::JobSnapshot {
 
 pub fn snapshot_json(value: model::JobSnapshot) -> Result<serde_json::Value, CommandError> {
     crate::proto_json::to_value("meow.jobs.v1.JobSnapshot", &snapshot(value))
-        .map_err(CommandError::from_service_error)
+        .map_err(CommandError::from_typed_service_error)
 }
 
 fn activity(value: model::JobActivity) -> wire::JobActivity {
