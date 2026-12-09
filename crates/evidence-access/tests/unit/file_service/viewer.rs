@@ -358,13 +358,15 @@ fn write_large_ntfs_raw_fixture(
     rec6[data_attr + 0x38..data_attr + 0x40].copy_from_slice(&logical_size.to_le_bytes());
 
     let run = data_attr + 0x40;
-    rec6[run] = 0x03;
-    rec6[run + 1..run + 4].copy_from_slice(&sparse_prefix_clusters.to_le_bytes()[..3]);
-    rec6[run + 4] = 0x11;
-    rec6[run + 5] = 1;
-    rec6[run + 6] = DATA_CLUSTER as u8;
-    rec6[run + 7] = 0;
-    let attr_len = (run + 8 - data_attr) as u32;
+    let data_run = if sparse_prefix_clusters > 0 {
+        rec6[run] = 0x03;
+        rec6[run + 1..run + 4].copy_from_slice(&sparse_prefix_clusters.to_le_bytes()[..3]);
+        run + 4
+    } else {
+        run
+    };
+    rec6[data_run..data_run + 4].copy_from_slice(&[0x11, 1, DATA_CLUSTER as u8, 0]);
+    let attr_len = (data_run + 4 - data_attr) as u32;
     rec6[data_attr + 4..data_attr + 8].copy_from_slice(&attr_len.to_le_bytes());
 
     data[data_off..data_off + marker.len()].copy_from_slice(marker);

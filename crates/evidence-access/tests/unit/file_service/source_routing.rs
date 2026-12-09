@@ -11,44 +11,34 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::sync::Arc;
 
-fn setup_case_conn() -> rusqlite::Connection {
-    let conn = persistence_sqlite::connection::open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE data_sources (
-            id TEXT PRIMARY KEY NOT NULL,
-            case_id TEXT NOT NULL,
-            name TEXT NOT NULL,
-            kind TEXT NOT NULL,
-            source_path TEXT NOT NULL,
-            imported_at TEXT NOT NULL DEFAULT (datetime('now')),
-            source_hash_sha256 TEXT,
-            hash_status TEXT DEFAULT 'unknown',
-            canonical_source_path TEXT,
-            evidence_size INTEGER,
-            reader_kind TEXT,
-            provenance_status TEXT DEFAULT 'unknown',
-            provenance_warnings TEXT DEFAULT '[]',
-            storage_model TEXT NOT NULL DEFAULT 'source_db',
-            source_db_rel_path TEXT,
-            index_rel_path TEXT,
-            staging_rel_path TEXT,
-            platform TEXT NOT NULL DEFAULT 'unknown',
-            profile TEXT,
-            import_state TEXT NOT NULL DEFAULT 'pending',
-            schema_version TEXT,
-            last_error TEXT
-        );",
-    )
-    .unwrap();
+fn setup_case_conn(case_root: &Path) -> rusqlite::Connection {
+    let conn = persistence_sqlite::open_or_create(&case_root.join("app.db")).unwrap();
+    persistence_sqlite::runner::run_all(&conn).unwrap();
+    CaseRepo::new(&conn)
+        .create(&domain::CaseMeta {
+            id: domain::CaseId("case-1".into()),
+            name: "Source routing".into(),
+            number: None,
+            examiner: None,
+            notes: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        })
+        .unwrap();
     conn
 }
 
 fn insert_data_source(conn: &rusqlite::Connection, id: &str, name: &str) {
+    let case_root = persistence_sqlite::case_root_from_connection(conn)
+        .unwrap()
+        .unwrap();
+    let source_path = case_root.join("evidence").join(id);
+    std::fs::create_dir_all(&source_path).unwrap();
     let ds = domain::DataSource {
         id: DataSourceId(id.to_string()),
         name: name.to_string(),
         kind: domain::DataSourceKind::LogicalDirectory,
-        source_path: std::path::PathBuf::from(format!("D:/{name}")),
+        source_path,
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
@@ -64,9 +54,19 @@ fn insert_data_source(conn: &rusqlite::Connection, id: &str, name: &str) {
         .unwrap();
 }
 
-fn seed_source_db(case_root: &Path, data_source_id: &str) {
+fn seed_source_db(case_conn: &rusqlite::Connection, case_root: &Path, data_source_id: &str) {
     let source_id = DataSourceId(data_source_id.to_string());
     let conn = persistence_source::control::open_source_db(case_root, &source_id).unwrap();
+    let case_id = domain::CaseId("case-1".into());
+    let source = DataSourceRepo::new(case_conn)
+        .find_by_case(&case_id)
+        .unwrap()
+        .into_iter()
+        .find(|source| source.id == source_id)
+        .unwrap();
+    DataSourceRepo::new(&conn)
+        .upsert_source_local_metadata(&case_id, &source)
+        .unwrap();
     FileRepo::new(&conn)
         .insert_batch(&[FileEntry {
             id: FileEntryId("file-1".into()),
@@ -103,16 +103,32 @@ fn seed_source_db(case_root: &Path, data_source_id: &str) {
     .unwrap();
     drop(store);
     test_support::mark_source_projection_complete(&conn, data_source_id);
+    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+        .bind(
+            &case_id.0,
+            data_source_id,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId::new(data_source_id).unwrap(),
+                0,
+                Some(
+                    crate::source_runtime::snapshot::SourceSnapshot::capture(&[source.source_path])
+                        .unwrap()
+                        .metadata_identity(),
+                ),
+            ),
+            true,
+        )
+        .unwrap();
 }
 
 #[test]
 fn tree_wraps_duplicate_local_ids_by_data_source() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let case_conn = setup_case_conn();
+    let case_conn = setup_case_conn(tmp.path());
     insert_data_source(&case_conn, "ds-a", "Source A");
     insert_data_source(&case_conn, "ds-b", "Source B");
-    seed_source_db(tmp.path(), "ds-a");
-    seed_source_db(tmp.path(), "ds-b");
+    seed_source_db(&case_conn, tmp.path(), "ds-a");
+    seed_source_db(&case_conn, tmp.path(), "ds-b");
     let roots = get_file_tree_for_case(
         &case_conn,
         tmp.path(),

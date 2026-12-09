@@ -245,7 +245,7 @@ fn enumerate_filesystem_cancel_rolls_back_transaction() {
         panic!("expected cancellation to roll back enumeration transaction");
     };
 
-    assert!(err.to_string().contains("Enumeration cancelled"));
+    assert!(matches!(err, persistence_sqlite::DbError::ReadCancelled));
     assert_eq!(FileRepo::new(&conn).count_all().unwrap(), 0);
 }
 
@@ -450,7 +450,7 @@ fn indexed_pages_match_service_sorting_for_all_keys_and_visibility_modes() {
             })
         })
         .collect::<Vec<_>>();
-    FileRepo::new(&connection).insert_batch(&entries).unwrap();
+    FileRepo::new(connection).insert_batch(&entries).unwrap();
     fixture.seal();
     let generation = fixture.catalog_generation();
     for key in [
@@ -475,7 +475,7 @@ fn indexed_pages_match_service_sorting_for_all_keys_and_visibility_modes() {
                     sort_direction: direction,
                     ..Default::default()
                 };
-                let page = get_file_rows_for_request(&connection, &request, &generation).unwrap();
+                let page = get_file_rows_for_request(connection, &request, &generation).unwrap();
                 assert_eq!(page.total_count, expected.len() as u64);
                 assert_eq!(
                     page.rows
@@ -669,9 +669,13 @@ fn seed_ds_with_partition(conn: &Connection, ds_id: &str, index: u32, kind: &str
 }
 
 fn seed_ds_with_partition_name(conn: &Connection, ds_id: &str, index: u32, name: &str, kind: &str) {
+    let image = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/e01/tiny.E01")
+        .canonicalize()
+        .unwrap();
     conn.execute(
-        "UPDATE data_sources SET kind='e01', source_path='C:/e' WHERE id=?1",
-        params![ds_id],
+        "UPDATE data_sources SET kind='e01', source_path=?2 WHERE id=?1",
+        params![ds_id, image.to_str().unwrap()],
     )
     .unwrap();
     let database_path: String = conn
