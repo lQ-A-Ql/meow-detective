@@ -164,3 +164,55 @@ fn live_storage_handle_prevents_generation_publication() {
     .unwrap();
     assert!(layout.published_path().is_dir());
 }
+
+#[test]
+fn live_detail_store_prevents_generation_publication() {
+    let workspace = workspace();
+    let source = domain::DataSourceId("source".into());
+    let control = persistence_source::control::open_source_db(workspace.path(), &source).unwrap();
+    let layout = SourceBuildLayout::for_case_source(workspace.path(), "source", "first").unwrap();
+    let digest = prepare(&layout);
+    persistence_source::control::generation::bind_generation(&control, "source.fjall.build.first")
+        .unwrap();
+    let held = persistence_source::runtime::require_source_store(&control).unwrap();
+    drop(control);
+    let root = layout.build_path();
+    assert!(matches!(
+        publish_generation(
+            request(&layout, &root, &digest, &AtomicBool::new(false)),
+            |_| {}
+        ),
+        Err(GenerationPublicationError::InUse),
+    ));
+    drop(held);
+    publish_generation(
+        request(&layout, &root, &digest, &AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    assert!(layout.published_path().is_dir());
+}
+
+#[test]
+fn close_guard_blocks_shared_opens_and_allows_exclusive_publication() {
+    let workspace = workspace();
+    let layout = SourceBuildLayout::for_case_source(workspace.path(), "source", "first").unwrap();
+    let digest = prepare(&layout);
+    let root = layout.build_path();
+    let guard = persistence_source::runtime::close_source_store_at_path(&root)
+        .unwrap()
+        .expect("no live handle must admit the close guard");
+    assert!(matches!(
+        persistence_source::runtime::ReadWriteStorageRuntime::open(&root),
+        Err(persistence_source::runtime::StorageRuntimeError::SourceClosing(_)),
+    ));
+    let exclusive = guard.open_exclusive(DatabaseConfig::default()).unwrap();
+    drop(exclusive);
+    drop(guard);
+    publish_generation(
+        request(&layout, &root, &digest, &AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    assert!(layout.published_path().is_dir());
+}

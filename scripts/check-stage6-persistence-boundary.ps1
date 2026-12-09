@@ -129,6 +129,26 @@ function Assert-TrackedSourceConnections {
   }
 }
 
+function Assert-SharedSourceStoreOpeners {
+  $allowed = @(
+    'crates/persistence-source/src/runtime/registry.rs',
+    'crates/persistence-source/src/runtime/open.rs',
+    'crates/persistence-source/src/runtime/connection.rs'
+  )
+  foreach ($root in @('crates', 'apps')) {
+    $absoluteRoot = Join-Path $repoRoot $root
+    if (-not (Test-Path -LiteralPath $absoluteRoot -PathType Container)) { continue }
+    foreach ($file in Get-ChildItem -LiteralPath $absoluteRoot -Recurse -File -Filter '*.rs') {
+      $relative = $file.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
+      if ($relative.StartsWith('crates/persistence-fjall/')) { continue }
+      if ($allowed -ccontains $relative) { continue }
+      if ((Read-StrictUtf8 $file.FullName) -match '\bopen_shared_source_store\b') {
+        $errors.Add("shared source stores must open through the persistence-source runtime registry: $relative")
+      }
+    }
+  }
+}
+
 function Invoke-TrackedSourceSelfTest {
   $path = 'crates/example/src/source.rs'
   $cases = @(
@@ -175,6 +195,7 @@ Assert-ManifestLacksDependency 'crates/source-reconstruction/Cargo.toml' 'persis
 Assert-ManifestLacksDependency 'crates/structure-runtime/Cargo.toml' 'persistence-fjall'
 Assert-SingleFjallDependencyOwner
 Assert-TrackedSourceConnections
+Assert-SharedSourceStoreOpeners
 
 Assert-NoRustReference 'crates/persistence-sqlite/src' '\bpersistence_fjall\b' 'persistence-sqlite owns source detail storage'
 Assert-NoRustReference 'crates/persistence-sqlite/tests' '\bpersistence_fjall\b' 'persistence-sqlite tests own source detail storage'
@@ -213,7 +234,7 @@ if ((Read-StrictUtf8 $sourceManifestPath) -notmatch '(?m)^\s*persistence-fjall(\
 }
 
 $sourceLib = Read-StrictUtf8 (Join-Path $repoRoot 'crates/persistence-source/src/lib.rs')
-if (-not $sourceLib.Contains('pub use persistence_fjall as fjall;')) {
+if (-not $sourceLib.Contains('pub mod fjall')) {
   $errors.Add('persistence-source must expose the persistence_fjall facade as `fjall`')
 }
 

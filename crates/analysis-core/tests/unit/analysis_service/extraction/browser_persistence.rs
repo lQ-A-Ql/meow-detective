@@ -57,12 +57,13 @@ fn native_source() -> NativeSource {
             rusqlite::params![DATA_SOURCE_ID, CASE_ID],
         )
         .expect("register source");
-    let store = persistence_source::fjall::open_shared_source_store(
+    let runtime = persistence_source::runtime::ReadWriteStorageRuntime::open(
         source_dir.join("source.fjall"),
-        persistence_source::fjall::DatabaseConfig::default(),
     )
-    .expect("open source store");
-    persistence_source::fjall::ArtifactRecordStore::from_source_store((*store).clone())
+    .expect("open source runtime");
+    let handle = runtime.source();
+    let store = handle.source_store().clone();
+    persistence_source::fjall::ArtifactRecordStore::from_source_store(store.clone())
         .upsert(
             &persistence_source::repositories::artifact_repo::artifact_record(
                 &previous_artifact(),
@@ -71,7 +72,7 @@ fn native_source() -> NativeSource {
             persistence_source::fjall::PersistMode::SyncAll,
         )
         .expect("seed previous artifact");
-    persistence_source::fjall::TimelineRecordStore::from_source_store((*store).clone())
+    persistence_source::fjall::TimelineRecordStore::from_source_store(store.clone())
         .upsert(
             &persistence_source::repositories::timeline_repo::timeline_record(
                 &previous_event(),

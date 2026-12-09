@@ -263,13 +263,9 @@ fn source_deletion_waits_for_a_direct_handle_to_a_retired_generation() {
     let closed = persistence_source::runtime::close_source_store(root.path(), &id.0)
         .unwrap()
         .unwrap();
-    assert!(
-        persistence_source::fjall::open_shared_source_store(&retired, Default::default()).is_err()
-    );
+    assert!(persistence_source::runtime::ReadWriteStorageRuntime::open(&retired).is_err());
     drop(closed);
-    assert!(
-        persistence_source::fjall::open_shared_source_store(&retired, Default::default()).is_ok()
-    );
+    assert!(persistence_source::runtime::ReadWriteStorageRuntime::open(&retired).is_ok());
 }
 
 #[test]
@@ -311,9 +307,7 @@ fn source_close_waits_for_generation_reclamation_then_owns_the_directory() {
     assert!(try_begin_generation_gc(original.parent().unwrap())
         .unwrap()
         .is_none());
-    assert!(
-        persistence_source::fjall::open_shared_source_store(&original, Default::default()).is_err()
-    );
+    assert!(persistence_source::runtime::ReadWriteStorageRuntime::open(&original).is_err());
     drop(closed);
     assert!(open_source_database_read_only(&source_db_path(root.path(), &id)).is_ok());
 }

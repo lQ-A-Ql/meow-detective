@@ -3,9 +3,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use persistence_fjall::{
-    DatabaseConfig, FjallStorageError, PersistMode, SourceBuildLayout, SourceStore,
-};
+use persistence_fjall::{DatabaseConfig, FjallStorageError, PersistMode, SourceBuildLayout};
 
 use crate::runtime::{close_source_store_at_path, StorageRuntimeError};
 
@@ -74,8 +72,8 @@ pub fn publish_generation(
     if expected != root {
         return Err(GenerationPublicationError::PathMismatch);
     }
-    let _guard = close_source_store_at_path(root)?.ok_or(GenerationPublicationError::InUse)?;
-    let source = SourceStore::open(root, DatabaseConfig::default())?;
+    let guard = close_source_store_at_path(root)?.ok_or(GenerationPublicationError::InUse)?;
+    let source = guard.open_exclusive(DatabaseConfig::default())?;
     let verification_progress =
         |records, bytes| progress(GenerationProgress::Verifying { records, bytes });
     if existing {

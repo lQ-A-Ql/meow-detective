@@ -23,22 +23,36 @@ struct CachedStore {
 
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
 
-pub struct SourceStoreCloseGuard {
-    blockers: Vec<PathBuf>,
-    _shared: Option<persistence_fjall::SharedSourceStoreCloseGuard>,
-    _sql: Option<crate::control::connections::SourceGenerationGcGuard>,
+struct ClosingMark {
+    paths: Vec<PathBuf>,
 }
 
-impl Drop for SourceStoreCloseGuard {
+impl Drop for ClosingMark {
     fn drop(&mut self) {
         let Some(registry) = REGISTRY.get() else {
             return;
         };
         if let Ok(mut registry) = registry.lock() {
-            for path in &self.blockers {
+            for path in &self.paths {
                 registry.closing.remove(path);
             }
         }
+    }
+}
+
+pub struct SourceStoreCloseGuard {
+    root: PathBuf,
+    _shared: persistence_fjall::SharedSourceStoreCloseGuard,
+    _sql: Option<crate::control::connections::SourceGenerationGcGuard>,
+    _closing: ClosingMark,
+}
+
+impl SourceStoreCloseGuard {
+    pub fn open_exclusive(
+        &self,
+        config: DatabaseConfig,
+    ) -> Result<SourceStore, StorageRuntimeError> {
+        SourceStore::open(&self.root, config).map_err(StorageRuntimeError::Source)
     }
 }
 
@@ -208,19 +222,21 @@ fn close_source_directory(
             .filter_map(|path| registry.stores.remove(path))
             .collect::<Vec<_>>()
     };
-    drop(removed);
-    let mut guard = SourceStoreCloseGuard {
-        blockers: vec![directory.clone()],
-        _shared: None,
-        _sql: sql,
+    let closing = ClosingMark {
+        paths: vec![directory.clone()],
     };
+    drop(removed);
     let Some(shared) = persistence_fjall::close_shared_source_stores_under(&directory)
         .map_err(StorageRuntimeError::Source)?
     else {
         return Ok(None);
     };
-    guard._shared = Some(shared);
-    Ok(Some(guard))
+    Ok(Some(SourceStoreCloseGuard {
+        root: directory,
+        _shared: shared,
+        _sql: sql,
+        _closing: closing,
+    }))
 }
 
 pub fn close_source_store_at_path(
@@ -246,11 +262,20 @@ pub fn close_source_store_at_path(
         registry.closing.insert(source_root.clone());
         registry.stores.remove(&source_root)
     };
+    let closing = ClosingMark {
+        paths: vec![source_root.clone()],
+    };
     drop(cached);
+    let Some(shared) = persistence_fjall::close_shared_source_stores_under(&source_root)
+        .map_err(StorageRuntimeError::Source)?
+    else {
+        return Ok(None);
+    };
     Ok(Some(SourceStoreCloseGuard {
-        blockers: vec![source_root],
-        _shared: None,
+        root: source_root,
+        _shared: shared,
         _sql: None,
+        _closing: closing,
     }))
 }
 

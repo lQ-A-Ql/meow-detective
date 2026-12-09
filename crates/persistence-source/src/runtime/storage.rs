@@ -374,6 +374,12 @@ impl<Mode> SourceStorageHandle<Mode> {
     }
 }
 
+impl SourceStorageHandle<ReadOnly> {
+    pub fn source_store(&self) -> &SourceStore {
+        self.store()
+    }
+}
+
 impl SourceStorageHandle<ReadWrite> {
     pub fn source_store(&self) -> &SourceStore {
         self.store()

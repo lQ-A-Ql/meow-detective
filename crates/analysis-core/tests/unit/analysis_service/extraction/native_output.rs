@@ -24,12 +24,11 @@ fn setup() -> (tempfile::TempDir, Connection, SourceStore) {
         &source_dir.join("source.db"),
     )
     .unwrap();
-    let shared = persistence_source::fjall::open_shared_source_store(
-        source_dir.join("source.fjall"),
-        DatabaseConfig::default(),
-    )
-    .unwrap();
-    let store = (*shared).clone();
+    let runtime =
+        persistence_source::runtime::ReadWriteStorageRuntime::open(source_dir.join("source.fjall"))
+            .unwrap();
+    let handle = runtime.source();
+    let store = handle.source_store().clone();
     let artifacts = ArtifactRecordStore::from_source_store(store.clone());
     artifacts
         .upsert(

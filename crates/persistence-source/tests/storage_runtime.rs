@@ -5,8 +5,8 @@ use persistence_fjall::{
     ScanDirection, VersionedEnvelope,
 };
 use persistence_source::runtime::{
-    open_source_read_only, open_source_read_write, source_storage_root, ReadOnlyStorageRuntime,
-    ReadWriteStorageRuntime, StorageRuntimeError,
+    close_source_store_at_path, open_source_read_only, open_source_read_write, source_storage_root,
+    ReadOnlyStorageRuntime, ReadWriteStorageRuntime, StorageRuntimeError,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -45,6 +45,20 @@ fn read_write_runtime_exposes_case_and_source_handles() {
     assert_eq!(runtime.source_root(), root.path());
     assert_eq!(runtime.case().source_root(), root.path());
     assert_eq!(runtime.source().source_root(), root.path());
+}
+
+#[test]
+fn detail_store_handle_prevents_path_close() {
+    let root = tempdir().unwrap();
+    let id = domain::DataSourceId("source-detail-close".into());
+    let control = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+    let path = persistence_source::control::bound_source_generation_root(&control, &id).unwrap();
+    drop(ReadWriteStorageRuntime::open(&path).unwrap());
+    let held = persistence_source::runtime::require_source_store(&control).unwrap();
+    drop(control);
+    assert!(close_source_store_at_path(&path).unwrap().is_none());
+    drop(held);
+    assert!(close_source_store_at_path(&path).unwrap().is_some());
 }
 
 #[test]

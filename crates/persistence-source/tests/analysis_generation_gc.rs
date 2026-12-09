@@ -168,8 +168,9 @@ fn queued_gc_completes_after_last_sql_and_fjall_references_close() {
     let (_root, case, source) = fixture();
     let directory = source.database().path().parent().unwrap();
     let old = generation(&source);
-    let held = persistence_source::fjall::open_shared_source_store(&old, DatabaseConfig::default())
-        .unwrap();
+    let held = persistence_source::runtime::ReadWriteStorageRuntime::open(&old)
+        .unwrap()
+        .source();
     let connection = control::open_source_db(&case, &DataSourceId("source".into())).unwrap();
     request_analysis_generation_gc(directory).unwrap();
     assert!(old.is_dir());
@@ -246,11 +247,11 @@ fn reclamation_keeps_the_catalog_generation_referenced_by_the_current_results() 
     assert!(!old.exists());
     assert!(base_path.is_dir());
     assert!(current.is_dir());
-    let reopened =
-        persistence_source::fjall::open_shared_source_store(current, DatabaseConfig::default())
-            .unwrap();
+    let reopened = persistence_source::runtime::ReadOnlyStorageRuntime::open(current)
+        .unwrap()
+        .source();
     persistence_source::fjall::verify_source_generation_with_control(
-        &reopened,
+        reopened.source_store(),
         "source",
         &AtomicBool::new(false),
         |_, _| {},

@@ -98,13 +98,13 @@ fn source_detail_records_are_written_only_to_fjall() {
         assert_eq!(count, 0, "source SQLite must not contain {table}");
     }
 
-    let store = persistence_fjall::open_shared_source_store(
-        root.path().join("source.fjall"),
-        persistence_fjall::DatabaseConfig::default(),
-    )
-    .unwrap();
+    let handle =
+        persistence_source::runtime::ReadWriteStorageRuntime::open(root.path().join("source.fjall"))
+            .unwrap()
+            .source();
+    let store = handle.source_store();
     let snapshot = store.database().read_snapshot();
-    let catalog = CatalogRecordStore::from_source_store((*store).clone());
+    let catalog = CatalogRecordStore::from_source_store(store.clone());
     assert_eq!(
         catalog
             .get(&snapshot, "source-1", "file-1")
@@ -113,11 +113,11 @@ fn source_detail_records_are_written_only_to_fjall() {
             .path,
         "evidence.txt"
     );
-    let artifacts = ArtifactRecordStore::from_source_store((*store).clone())
+    let artifacts = ArtifactRecordStore::from_source_store(store.clone())
         .list_by_source(&snapshot, "source-1", None, ScanDirection::Forward, 10)
         .unwrap();
     assert_eq!(artifacts.records.len(), 1);
-    let timeline = TimelineRecordStore::from_source_store((*store).clone())
+    let timeline = TimelineRecordStore::from_source_store(store.clone())
         .list_by_source(&snapshot, "source-1", None, ScanDirection::Forward, 10)
         .unwrap();
     assert_eq!(timeline.records.len(), 1);

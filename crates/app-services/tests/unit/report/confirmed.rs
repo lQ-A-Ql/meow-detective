@@ -582,13 +582,10 @@ fn changed_artifact_records_cannot_complete_a_formal_report() {
         .join("sources")
         .join(&source.data_source_id)
         .join(&source.generation);
-    let store = persistence_source::fjall::open_shared_source_store(
-        &path,
-        persistence_source::fjall::DatabaseConfig::default(),
-    )
-    .unwrap();
-    let records =
-        persistence_source::fjall::ArtifactRecordStore::from_source_store((*store).clone());
+    let runtime = persistence_source::runtime::ReadWriteStorageRuntime::open(&path).unwrap();
+    let handle = runtime.source();
+    let store = handle.source_store().clone();
+    let records = persistence_source::fjall::ArtifactRecordStore::from_source_store(store);
     let mut page = records
         .list_by_source(
             &records.read_snapshot(),

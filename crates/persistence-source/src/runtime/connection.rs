@@ -77,7 +77,7 @@ fn open_store_with_policy(
         }
         std::fs::create_dir_all(&path)?;
     }
-    persistence_fjall::open_shared_source_store(path, DatabaseConfig::default())
+    super::registry::open_shared_source_store(&path, DatabaseConfig::default())
         .map(Some)
         .map_err(|error| DbError::System(error.to_string()))
 }

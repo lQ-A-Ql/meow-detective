@@ -7,10 +7,7 @@ use std::{
 use domain::structure::SourceBinding;
 use persistence_source::{
     analysis_results::{read_analysis_result, AnalysisResult, AnalysisResultRef},
-    fjall::{
-        DatabaseConfig, FjallStorageError, SourceGenerationManifest, SourceReadSnapshot,
-        SourceStore,
-    },
+    fjall::{FjallStorageError, SourceGenerationManifest, SourceReadSnapshot, SourceStore},
     runtime::ReadOnlySourceStorageHandle,
 };
 use persistence_sqlite::repositories::{
@@ -101,11 +98,7 @@ impl AnalysisBaseline {
                 "analysis baseline catalog changed".into(),
             ));
         }
-        let store = persistence_source::fjall::open_shared_source_store(
-            handle.source_root(),
-            DatabaseConfig::default(),
-        )
-        .map_err(super::native_output::clone_error)?;
+        let store = Arc::new(handle.source_store().clone());
         let (snapshot, sequence) = super::baseline_validation::verified_snapshot(
             &store,
             &handle,

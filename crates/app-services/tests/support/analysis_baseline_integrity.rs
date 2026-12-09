@@ -1,9 +1,8 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::RunState;
 use persistence_source::fjall::{
-    ArtifactRecordStore, DatabaseConfig, PersistMode, ScanDirection, SourceStore,
-    TimelineRecordStore,
+    ArtifactRecordStore, PersistMode, ScanDirection, SourceStore, TimelineRecordStore,
 };
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use structure_runtime::{
@@ -73,11 +72,11 @@ fn confirmed_store(fixture: &PluginCase) -> std::sync::Arc<SourceStore> {
         &fixture.active.case_root,
         &fixture.source_id(),
     );
-    persistence_source::fjall::open_shared_source_store(
+    let runtime = persistence_source::runtime::ReadOnlyStorageRuntime::open(
         source_directory.join(confirmed.manifest.generation),
-        DatabaseConfig::default(),
     )
-    .unwrap()
+    .unwrap();
+    Arc::new(runtime.source().source_store().clone())
 }
 
 pub fn modify_artifact(fixture: &PluginCase) {

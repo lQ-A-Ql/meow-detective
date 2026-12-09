@@ -328,11 +328,11 @@ fn source_connection() -> SourceFixture {
             [],
         )
         .expect("register source database owner");
-    let store = persistence_source::fjall::open_shared_source_store(
-        source_dir.join("source.fjall"),
-        persistence_source::fjall::DatabaseConfig::default(),
-    )
-    .expect("open source store");
+    let runtime =
+        persistence_source::runtime::ReadWriteStorageRuntime::open(source_dir.join("source.fjall"))
+            .expect("open source runtime");
+    let handle = runtime.source();
+    let store = handle.source_store().clone();
     persistence_source::fjall::seal_source_generation_with_control(
         &store,
         "source-linux",

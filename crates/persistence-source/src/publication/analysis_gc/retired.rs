@@ -10,26 +10,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-struct ClosedTarget {
-    _runtime: crate::runtime::SourceStoreCloseGuard,
-    _shared: persistence_fjall::SharedSourceStoreCloseGuard,
-}
-
-fn close(path: &Path) -> DbResult<Option<ClosedTarget>> {
-    let Some(runtime) = crate::runtime::close_source_store_at_path(path)
-        .map_err(|error| DbError::System(error.to_string()))?
-    else {
-        return Ok(None);
-    };
-    let Some(shared) = persistence_fjall::close_shared_source_stores_under(path)
-        .map_err(|error| DbError::System(error.to_string()))?
-    else {
-        return Ok(None);
-    };
-    Ok(Some(ClosedTarget {
-        _runtime: runtime,
-        _shared: shared,
-    }))
+fn close(path: &Path) -> DbResult<Option<crate::runtime::SourceStoreCloseGuard>> {
+    crate::runtime::close_source_store_at_path(path)
+        .map_err(|error| DbError::System(error.to_string()))
 }
 
 pub(super) fn stage(
