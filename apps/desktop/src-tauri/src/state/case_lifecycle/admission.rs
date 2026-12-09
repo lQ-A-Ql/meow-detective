@@ -14,8 +14,8 @@ pub(crate) enum Retirement<'a> {
 }
 
 pub(crate) struct CaseLifecycleAccess {
-    _exclusive: OwnedRwLockWriteGuard<()>,
     _owner: Arc<TransitionOwnership>,
+    _exclusive: OwnedRwLockWriteGuard<()>,
 }
 
 struct TransitionOwnership {
@@ -38,11 +38,14 @@ impl Drop for TransitionOwnership {
         let Some(previous) = &self.previous else {
             return;
         };
-        if active_case_identity(&self.state)
-            .expect("case identity must remain available while releasing lifecycle access")
-            .as_ref()
-            == Some(previous)
-        {
+        let identity = match active_case_identity(&self.state) {
+            Ok(identity) => identity,
+            Err(error) => {
+                tracing::error!(%error, "Failed to read active case during lifecycle release");
+                return;
+            }
+        };
+        if identity.as_ref() == Some(previous) {
             if let Some(source) = &self.source {
                 self.state
                     .task_manager

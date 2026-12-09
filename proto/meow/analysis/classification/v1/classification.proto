@@ -43,8 +43,9 @@ message FileClassificationBoard {
 }
 
 message GetFileClassificationBoardRequest {
-  string data_source_id = 1;
-  optional uint32 sample_size = 2;
+  string case_id = 1;
+  string data_source_id = 2;
+  optional uint32 sample_size = 3;
 }
 
 message GetFileClassificationBoardResponse {

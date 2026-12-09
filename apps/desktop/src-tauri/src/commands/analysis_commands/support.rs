@@ -10,7 +10,6 @@ use crate::state::{
 };
 
 pub(super) use crate::commands::command_support::run_bound_case_read_command as run_bound_read;
-pub(super) use crate::commands::command_support::run_case_read_command as run_read_case_command;
 
 pub(super) fn case_request(
     state: &AppState,

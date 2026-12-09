@@ -31,6 +31,7 @@ import { DEFAULT_REPORT_SCOPE } from '@/features/reports/report-config';
 import { selectAnalysisCandidates } from '@/features/analysis/capability-filter';
 import { useDeletedRecoveryModel } from '@/features/recovery/hooks';
 import { subscribeToEvent } from '@/lib/events/subscribers';
+import { isApiErrorDto } from '@/lib/errors';
 import { labeledProgress, useAnalysisStore } from '@/stores/analysis-store';
 import type { AnalysisExtractionProgress, EvtxEventView } from '@/types/models';
 
@@ -180,6 +181,13 @@ export function useAnalysisWorkspaceModel() {
     setExtractionRunning,
     sourceEpoch,
   ]);
+
+  useEffect(() => {
+    if (!isApiErrorDto(classificationBoard.error) || classificationBoard.error.code !== 'CONFLICT') {
+      return;
+    }
+    void currentCase.refetch();
+  }, [classificationBoard.error, currentCase.refetch]);
 
   useEffect(() => {
     if (!readyDataSources.length) {

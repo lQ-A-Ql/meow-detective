@@ -69,8 +69,10 @@ pub struct FileClassificationBoard {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetFileClassificationBoardRequest {
     #[prost(string, tag = "1")]
+    pub case_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
     pub data_source_id: ::prost::alloc::string::String,
-    #[prost(uint32, optional, tag = "2")]
+    #[prost(uint32, optional, tag = "3")]
     pub sample_size: ::core::option::Option<u32>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]

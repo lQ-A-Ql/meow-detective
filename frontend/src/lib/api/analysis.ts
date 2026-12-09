@@ -59,11 +59,11 @@ export async function getKubernetesClusterSummary(caseId: string, dataSourceId: 
   return analysisProjection(Cluster.KubernetesClusterSummarySchema, protobufValue(response.result));
 }
 
-export async function getFileClassificationBoard(dataSourceId: string, magicLimit = 300) {
+export async function getFileClassificationBoard(caseId: string, dataSourceId: string, magicLimit = 300) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_FILE_CLASSIFICATION_BOARD,
     GetFileClassificationBoardRequestSchema,
-    { dataSourceId, sampleSize: magicLimit },
+    { caseId, dataSourceId, sampleSize: magicLimit },
     GetFileClassificationBoardResponseSchema,
   );
   return protobufValue(response.result);

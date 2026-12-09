@@ -283,7 +283,7 @@ describe('analysis hooks', () => {
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.getFileClassificationBoard).toHaveBeenCalledWith('ds-windows', 250);
+    expect(mocks.getFileClassificationBoard).toHaveBeenCalledWith('case-1', 'ds-windows', 250);
   });
 
   it('loads registry, browser and email extraction summaries with paging defaults', async () => {

@@ -62,3 +62,18 @@ fn active_case_operation_rejects_a_capture_from_another_case() {
     let error = state.with_active_case(&expected, |_| Ok(())).unwrap_err();
     assert_eq!(error.category, "validation");
 }
+
+#[test]
+fn case_bound_commands_reject_a_different_or_empty_case_identity() {
+    let parent =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.codex-tmp/case-access");
+    std::fs::create_dir_all(&parent).unwrap();
+    let directory = tempfile::tempdir_in(parent).unwrap();
+    let state = AppState::default();
+    state.set_test_case(Some(active_case(directory.path(), "bound")));
+    let conflicted = require_case(&state, "another-case").unwrap_err();
+    assert_eq!(conflicted.code, "CONFLICT");
+    assert_eq!(conflicted.category, "validation");
+    let missing = require_case(&state, "  ").unwrap_err();
+    assert_eq!(missing.code, "INVALID_INPUT");
+}

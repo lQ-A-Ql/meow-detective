@@ -63,7 +63,7 @@ export function useFileClassificationBoard(source?: AnalysisSource, magicLimit =
       source?.platform ?? null,
       magicLimit,
     ],
-    queryFn: () => getFileClassificationBoard(dataSourceId ?? '', magicLimit),
+    queryFn: () => getFileClassificationBoard(currentCase.data!.id, dataSourceId ?? '', magicLimit),
     enabled:
       currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
     retry: false,

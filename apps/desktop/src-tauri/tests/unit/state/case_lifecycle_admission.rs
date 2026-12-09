@@ -142,3 +142,67 @@ async fn opening_the_current_root_preserves_running_work_and_session() {
         Some(Ok(()))
     );
 }
+
+#[tokio::test]
+async fn lifecycle_release_reactivates_admission_before_unlocking_readers() {
+    let parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../.codex-tmp/case-lifecycle-admission");
+    std::fs::create_dir_all(&parent).unwrap();
+    let workspace = tempfile::tempdir_in(parent).unwrap();
+    let active = app_services::case_service::create_case(workspace.path(), "order", None).unwrap();
+    let state = AppState::default();
+    state.set_test_case(Some(active));
+    let identity = active_case_identity(&state).unwrap().unwrap();
+    let access = begin(&state, Retirement::Case(&identity)).await.unwrap();
+    let lifecycle = state.case_lifecycle.clone();
+    let (started_sender, started_receiver) = tokio::sync::oneshot::channel();
+    let (acquired_sender, mut acquired_receiver) = tokio::sync::oneshot::channel();
+    let (release_sender, release_receiver) = tokio::sync::oneshot::channel();
+    let reader = tokio::spawn(async move {
+        started_sender.send(()).unwrap();
+        let guard = lifecycle.read_owned().await;
+        acquired_sender.send(()).unwrap();
+        release_receiver.await.unwrap();
+        drop(guard);
+    });
+    started_receiver.await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut acquired_receiver)
+            .await
+            .is_err()
+    );
+    drop(access);
+    acquired_receiver.await.unwrap();
+    state
+        .task_manager()
+        .spawn_scoped(
+            "after-order".into(),
+            crate::state::TaskScope::case(&identity.case_id, "after-order"),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            || Ok(()),
+        )
+        .unwrap();
+    release_sender.send(()).unwrap();
+    reader.await.unwrap();
+}
+
+#[tokio::test]
+async fn lifecycle_release_ignores_a_poisoned_case_mutex() {
+    let parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../.codex-tmp/case-lifecycle-admission");
+    std::fs::create_dir_all(&parent).unwrap();
+    let workspace = tempfile::tempdir_in(parent).unwrap();
+    let active = app_services::case_service::create_case(workspace.path(), "poison", None).unwrap();
+    let state = AppState::default();
+    state.set_test_case(Some(active));
+    let identity = active_case_identity(&state).unwrap().unwrap();
+    let access = begin(&state, Retirement::Case(&identity)).await.unwrap();
+    let poisoned = state.clone();
+    let _ = std::thread::spawn(move || {
+        let _guard = poisoned.active_case.lock().unwrap();
+        panic!("poison active case mutex");
+    })
+    .join();
+    drop(access);
+    assert!(state.active_case.lock().is_err());
+}

@@ -7,9 +7,25 @@ import {
   EvidenceClassificationSummarySchema,
 } from '@/gen/proto/meow/analysis/v1/system_pb';
 import { PluginFamilyEntriesSchema } from '@/gen/proto/meow/analysis/v1/plugin_pb';
+import { GetFileClassificationBoardRequestSchema } from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
 import { analysisProjection } from '@/lib/api/analysis-projection';
 
 describe('analysis Protobuf projections', () => {
+  it('carries the case identity in classification requests', () => {
+    const message = create(GetFileClassificationBoardRequestSchema, {
+      caseId: 'case-1',
+      dataSourceId: 'ds-windows',
+      sampleSize: 250,
+    });
+    const decoded = fromBinary(
+      GetFileClassificationBoardRequestSchema,
+      toBinary(GetFileClassificationBoardRequestSchema, message),
+    );
+    expect(decoded.caseId).toBe('case-1');
+    expect(decoded.dataSourceId).toBe('ds-windows');
+    expect(decoded.sampleSize).toBe(250);
+  });
+
   it('retains counts beyond the numeric precision limit', () => {
     const count = 9_007_199_254_740_993n;
     const message = create(AndroidPackageSummarySchema, {
