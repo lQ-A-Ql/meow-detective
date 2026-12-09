@@ -59,7 +59,7 @@ impl Fixture {
         configure(&evidence);
         let connection = persistence_sqlite::open_or_create(&root.join("app.db")).unwrap();
         persistence_sqlite::runner::run_all(&connection).unwrap();
-        let case = CaseId("android-fjall-case".into());
+        let case = CaseId(format!("android-fjall-case-{}", uuid::Uuid::new_v4()));
         CaseRepo::new(&connection)
             .create(&CaseMeta {
                 id: case.clone(),
@@ -72,7 +72,7 @@ impl Fixture {
             })
             .unwrap();
         let source = DataSource {
-            id: DataSourceId("android-fjall-source".into()),
+            id: DataSourceId(format!("android-fjall-source-{}", uuid::Uuid::new_v4())),
             name: "Android".into(),
             kind: DataSourceKind::LogicalDirectory,
             source_path: evidence.clone(),

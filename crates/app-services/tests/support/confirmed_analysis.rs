@@ -17,23 +17,6 @@ pub fn artifacts(
     source: &DataSourceId,
     cancel: &Arc<AtomicBool>,
 ) -> import_core::native_processing_service::NativeProcessingResult {
-    if let Some(receipt_id) = SourceCapabilityRepo::new(connection)
-        .get(&case.0, &source.0, "artifacts")
-        .unwrap()
-        .and_then(|row| row.result_receipt_id)
-    {
-        let receipt = StructureReceiptRepo::new(connection)
-            .confirmed_snapshot(&case.0, &receipt_id)
-            .unwrap()
-            .unwrap();
-        let result = persistence_source::analysis_results::read_analysis_result(
-            root,
-            &receipt.source_revision,
-            &receipt_id,
-        )
-        .unwrap();
-        return serde_json::from_value(result.output).unwrap();
-    }
     let capture = if DataSourceRepo::new(connection)
         .find_storage(source)
         .unwrap()
@@ -46,6 +29,17 @@ pub fn artifacts(
             .unwrap();
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap()
     };
+    run_processing(connection, root, case, source, cancel, &capture)
+}
+
+fn run_processing(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    case: &CaseId,
+    source: &DataSourceId,
+    cancel: &Arc<AtomicBool>,
+    capture: &domain::structure::SourceCaptureRef,
+) -> import_core::native_processing_service::NativeProcessingResult {
     let job = JobRepo::new(connection)
         .create(&case.0, "Confirm artifact analysis")
         .unwrap();
@@ -53,7 +47,7 @@ pub fn artifacts(
         structure_runtime::structure_import_service::StructureProcessingRequest {
             connection,
             case_root: root,
-            capture: &capture,
+            capture,
             job_id: &job,
             request_key: &format!("confirm-artifacts:{}", job.0),
             selection:
@@ -68,7 +62,7 @@ pub fn artifacts(
         case,
         source,
         cancel,
-        &capture,
+        capture,
         &created.run.registration.owner,
     )
 }
