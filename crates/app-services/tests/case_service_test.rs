@@ -290,7 +290,7 @@ fn open_case_rejects_ready_source_schema_that_requires_migration() {
     let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
     storage.import_state = "ready".to_string();
 
-    active
+    let obsolete_schema = active
         .with_conn(|case_conn| {
             DataSourceRepo::new(case_conn).insert_with_storage(
                 &active.meta.id,
@@ -300,20 +300,19 @@ fn open_case_rejects_ready_source_schema_that_requires_migration() {
             let source_conn = source_db::open_source_db(&case_root, &source.id)?;
             DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&active.meta.id, &source)?;
-            source_conn.execute(
-                "DELETE FROM schema_migrations
-                 WHERE name = 'source_022_file_partition_index_repair'",
-                [],
-            )?;
+            assert_eq!(
+                source_conn.execute(
+                    "DELETE FROM schema_migrations WHERE name = ?1",
+                    [persistence_sqlite::runner::latest_source_version()],
+                )?,
+                1
+            );
+            let obsolete_schema = persistence_sqlite::runner::current_version(&source_conn)?
+                .expect("source schema has a predecessor");
             source_db::checkpoint_source_db(&source_conn)?;
             drop(source_conn);
-            case_conn.execute(
-                "UPDATE data_sources
-                 SET schema_version = 'source_021_cephfs_assembly_capability'
-                 WHERE id = ?1",
-                [&source.id.0],
-            )?;
-            Ok(())
+            DataSourceRepo::new(case_conn).update_schema_version(&source.id, &obsolete_schema)?;
+            Ok(obsolete_schema)
         })
         .unwrap();
     drop(active);
@@ -325,6 +324,56 @@ fn open_case_rejects_ready_source_schema_that_requires_migration() {
     assert!(
         error.to_string().contains("re-import is required"),
         "unexpected case-open error: {error}"
+    );
+    let source_conn = rusqlite::Connection::open_with_flags(
+        source_db::source_db_path(&case_root, &source.id),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert_eq!(
+        persistence_sqlite::runner::current_version(&source_conn)
+            .unwrap()
+            .as_deref(),
+        Some(obsolete_schema.as_str())
+    );
+    let case_conn =
+        persistence_sqlite::open_existing_case_read_only(&case_root.join("app.db")).unwrap();
+    assert_eq!(
+        DataSourceRepo::new(&case_conn)
+            .find_storage(&source.id)
+            .unwrap()
+            .unwrap()
+            .schema_version
+            .as_deref(),
+        Some(obsolete_schema.as_str())
+    );
+    drop(case_conn);
+    let case_conn = persistence_sqlite::open_existing(&case_root.join("app.db")).unwrap();
+    DataSourceRepo::new(&case_conn)
+        .update_schema_version(
+            &source.id,
+            persistence_sqlite::runner::latest_source_version(),
+        )
+        .unwrap();
+    drop(case_conn);
+    let error = match case_service::open_case(&case_root) {
+        Ok(_) => panic!("obsolete physical source schema unexpectedly opened"),
+        Err(error) => error,
+    };
+    assert!(
+        matches!(
+            error,
+            case_service::CaseServiceError::InvalidCaseDir(ref message)
+                if message.contains("physical source DB schema is obsolete")
+                    && message.contains("re-import is required")
+        ),
+        "unexpected case-open error: {error}"
+    );
+    assert_eq!(
+        persistence_sqlite::runner::current_version(&source_conn)
+            .unwrap()
+            .as_deref(),
+        Some(obsolete_schema.as_str())
     );
 }
 
@@ -418,10 +467,13 @@ fn open_case_rejects_stale_schema_without_running_migrations() {
     let case_root = active.case_root.clone();
     active
         .with_conn(|conn| {
-            conn.execute(
-                "DELETE FROM schema_migrations WHERE name = ?1",
-                [persistence_sqlite::runner::latest_version()],
-            )?;
+            assert_eq!(
+                conn.execute(
+                    "DELETE FROM schema_migrations WHERE name = ?1",
+                    [persistence_sqlite::runner::latest_version()],
+                )?,
+                1
+            );
             Ok(())
         })
         .expect("mark schema stale");
@@ -431,11 +483,14 @@ fn open_case_rejects_stale_schema_without_running_migrations() {
         Ok(_) => panic!("stale schema unexpectedly opened"),
         Err(error) => error,
     };
-    assert!(matches!(
-        error,
-        case_service::CaseServiceError::InvalidCaseDir(ref message)
-            if message.contains("schema is incompatible") && message.contains("re-import")
-    ));
+    assert!(
+        matches!(
+            error,
+            case_service::CaseServiceError::InvalidCaseDir(ref message)
+                if message.contains("schema is incompatible") && message.contains("re-import")
+        ),
+        "unexpected case-open error: {error}"
+    );
 
     let conn = rusqlite::Connection::open(case_root.join("app.db")).expect("reopen case database");
     let latest_count: i64 = conn
