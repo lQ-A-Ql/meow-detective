@@ -8,6 +8,35 @@ use crate::{
     structure_access::{version_block_view_id, RegisteredMappingError},
 };
 
+pub(super) fn validate_page(
+    selected: &ReadOperationNode,
+    page: &ReadOperationPlan,
+) -> Result<(), RegisteredMappingError> {
+    let ReadOperation::NativeRange {
+        mapping: expected, ..
+    } = &selected.operation
+    else {
+        return Err(RegisteredMappingError::Changed);
+    };
+    let actual = page
+        .operations
+        .iter()
+        .find(|node| node.id == page.root_operation_id)
+        .and_then(|node| node.operation.mapping())
+        .ok_or(RegisteredMappingError::MissingInput)?;
+    if page.view_id != selected.view_id
+        || actual.view_id != expected.view_id
+        || actual.adapter_id != expected.adapter_id
+        || actual.adapter_version != expected.adapter_version
+        || actual.mapping_sha256 != expected.mapping_sha256
+        || actual.object_version != expected.object_version
+        || actual.native_versions != expected.native_versions
+    {
+        return Err(RegisteredMappingError::Changed);
+    }
+    Ok(())
+}
+
 pub(super) fn entry(
     input: &MappedCollectionInput,
     range: ByteRange,

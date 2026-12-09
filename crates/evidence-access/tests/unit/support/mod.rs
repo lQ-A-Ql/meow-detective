@@ -111,7 +111,7 @@ macro_rules! native_source_test_support {
                     let connection = if root.join("app.db").exists() {
                         persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap()
                     } else {
-                        crate::tests::support::publish_source(&self.connection, 0)
+                        $crate::tests::support::publish_source(&self.connection, 0)
                     };
                     let case = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&self.connection)
                         .case_id(&domain::DataSourceId(self.source_id.clone())).unwrap();

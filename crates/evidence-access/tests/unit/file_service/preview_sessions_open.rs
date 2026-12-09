@@ -1,11 +1,8 @@
 use super::*;
-use crate as evidence;
 use crate::file_service::PreviewPartitionCandidate;
 use domain::DataSourceId;
 
-#[allow(dead_code)]
-#[path = "../../support/registered_verification.rs"]
-mod fixture;
+use crate::tests::registered_source as fixture;
 
 fn descriptor(path: &Path) -> PreviewDescriptor {
     PreviewDescriptor {

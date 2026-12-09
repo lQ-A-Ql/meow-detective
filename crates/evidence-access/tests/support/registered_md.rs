@@ -1,4 +1,4 @@
-use std::{fs::File, path::PathBuf, sync::atomic::AtomicBool};
+use std::{fs::File, io::Read, path::PathBuf, sync::atomic::AtomicBool};
 
 use chrono::Utc;
 use domain::{
@@ -73,9 +73,12 @@ pub fn array(fixture: &Fixture) -> RegisteredArray {
     let mut plans = mdraid::discover_linux_evidence_set_mdraid(&members).unwrap();
     assert_eq!(plans.len(), 1);
     let plan = plans.pop().unwrap();
-    let size = mdraid::open_mdraid_reader(&plan, &AtomicBool::new(false))
-        .unwrap()
-        .logical_size();
+    let mut native = mdraid::open_mdraid_reader(&plan, &AtomicBool::new(false)).unwrap();
+    let size = native.logical_size();
+    let mut oracle = vec![0; 2 * 1024 * 1024];
+    native.read_exact(&mut oracle).unwrap();
+    assert!(oracle.starts_with(&std::fs::read(root.join("oracle.bin")).unwrap()));
+    drop(native);
     let fingerprint = mdraid::mdraid_array_fingerprint(&plan).unwrap();
     let source = DataSource {
         id: DataSourceId(mdraid::registered_source_id(
@@ -101,7 +104,7 @@ pub fn array(fixture: &Fixture) -> RegisteredArray {
         parents,
         size,
         physical_bytes,
-        oracle: std::fs::read(root.join("oracle.bin")).unwrap(),
+        oracle,
     }
 }
 
@@ -169,7 +172,7 @@ fn bind_version(
         .unwrap()
 }
 
-fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerprint: &str) {
+pub(super) fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerprint: &str) {
     let control =
         persistence_source::control::open_source_db(fixture.root.path(), &source.id).unwrap();
     DataSourceRepo::new(&control)
@@ -197,7 +200,7 @@ fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerprint: &str) {
         .write_envelope(keyspace, key, &marker, fjall::PersistMode::SyncAll)
         .unwrap();
     drop(store);
-    super::support::seal(&control, &source.id.0, attempt, fingerprint);
+    super::support::registered_source::seal(&control, &source.id.0, attempt, fingerprint);
     let store = persistence_source::runtime::require_source_store(&control).unwrap();
     let generation = persistence_source::control::generation::generation_name(&control).unwrap();
     let digest = fjall::read_source_generation_manifest(&store, &source.id.0)

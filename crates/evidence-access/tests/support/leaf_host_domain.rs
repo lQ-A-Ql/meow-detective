@@ -5,7 +5,7 @@ use source_kernel::source_runtime::{
     identify_host_io_domain as identify, leaf_admission::global_leaf_admission,
 };
 
-use super::support::{bytes, demand, Fixture};
+use super::support::{demand, registered_source::bytes, Fixture};
 
 fn verify_registered_host_domain(e01: bool) {
     let fixture = Fixture::new();

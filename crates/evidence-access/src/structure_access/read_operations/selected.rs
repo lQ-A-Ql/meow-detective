@@ -33,7 +33,7 @@ pub(in crate::structure_access) struct PreparedReadPlan {
 
 enum PreparedBody {
     Detailed(Arc<RegisteredBlockMapping>),
-    Deferred,
+    Deferred(source_kernel::source_runtime::read_scope::SourceReadScope),
     Observed,
 }
 
@@ -80,10 +80,11 @@ pub(in crate::structure_access) fn prepare(
                 .map_err(|_| RegisteredMappingError::Changed)?;
         let input = MappedCollectionInput::registered(connection, root, &capture)
             .map_err(|error| RegisteredMappingError::Io(std::io::Error::other(error)))?;
+        let scope = crate::structure_access::acquire_registered_scope(connection, root, source)?;
         return retained(
             source,
             Arc::new(native::entry(&input, range)?),
-            PreparedBody::Deferred,
+            PreparedBody::Deferred(scope),
         );
     }
     let mapping = Arc::new(plan_registered_block_mapping(
@@ -105,7 +106,7 @@ fn retained(
         PreparedBody::Detailed(mapping) => serde_json::to_vec(mapping.as_ref())
             .map_err(std::io::Error::other)?
             .len(),
-        PreparedBody::Deferred | PreparedBody::Observed => 0,
+        PreparedBody::Deferred(_) | PreparedBody::Observed => 0,
     };
     let bytes = serialized
         .checked_add(native)
@@ -200,8 +201,8 @@ impl PreparedReadPlan {
                 mapping: mapping.clone(),
                 expansion: None,
             }),
-            PreparedBody::Deferred => {
-                self.validate_entry(connection, root)?;
+            PreparedBody::Deferred(scope) => {
+                scope.validate_cached()?;
                 let mapping = Arc::new(plan_registered_block_mapping(
                     connection,
                     &self.source,
@@ -209,7 +210,8 @@ impl PreparedReadPlan {
                     cancel,
                 )?);
                 let page = Arc::new(project_mapping(connection, root, &mapping, cancel)?);
-                self.validate_entry(connection, root)?;
+                native::validate_page(selected_root, &page)?;
+                scope.validate_cached()?;
                 let selected = reference(&self.plan)?;
                 Ok(PreparedReadPage {
                     plan: page,
@@ -229,28 +231,6 @@ impl PreparedReadPlan {
                 })
             }
         }
-    }
-
-    fn validate_entry(
-        &self,
-        connection: &rusqlite::Connection,
-        root: &Path,
-    ) -> Result<(), RegisteredMappingError> {
-        let node = self
-            .plan
-            .operations
-            .iter()
-            .find(|node| node.id == self.plan.root_operation_id)
-            .ok_or(RegisteredMappingError::MissingInput)?;
-        let ReadOperation::NativeRange { capture, range, .. } = &node.operation else {
-            return Err(RegisteredMappingError::Changed);
-        };
-        let input = MappedCollectionInput::registered(connection, root, capture)
-            .map_err(|error| RegisteredMappingError::Io(std::io::Error::other(error)))?;
-        if native::entry(&input, *range)? != *self.plan {
-            return Err(RegisteredMappingError::Changed);
-        }
-        Ok(())
     }
 }
 

@@ -43,21 +43,27 @@ impl Executor<'_> {
         range: ByteRange,
         completed: &mut u64,
     ) -> io::Result<Arc<Vec<u8>>> {
-        if !self.readers.contains_key(&backing.instance_id) {
+        let source = &backing.capture.source;
+        if !self.readers.contains_key(&source.source_id) {
+            if !self.dependencies.contains(source) {
+                return Err(invalid(
+                    "native backing is outside the admitted source dependencies",
+                ));
+            }
             let reader = self.open_leaf(backing, range)?;
-            self.readers
-                .insert(backing.instance_id.clone(), (backing.clone(), reader));
+            self.readers.insert(source.source_id.clone(), reader);
         }
         self.charge(range.length())?;
-        let (known, reader) = self
+        let opened = self
             .readers
-            .get_mut(&backing.instance_id)
+            .get_mut(&source.source_id)
             .expect("native leaf reader was opened");
-        if known != backing {
+        if opened.backing != *backing {
             return Err(invalid(
                 "native backing identity conflicts with its open reader",
             ));
         }
+        let reader = &mut opened.reader;
         reader.validate_read_scope()?;
         range
             .validate(reader.info().size)
@@ -112,8 +118,8 @@ impl Executor<'_> {
         &self,
         backing: &BackingVersionRef,
         range: ByteRange,
-    ) -> io::Result<Box<dyn evidence_core::EvidenceReader>> {
-        let logical_size = self.require_manifest(backing)?;
+    ) -> io::Result<super::super::LeafReader> {
+        let (logical_size, store) = self.require_manifest(backing)?;
         let request = crate::structure_access::RegisteredAccessRequest {
             demand: domain::structure::ReadDemand::new(
                 backing.capture.source.clone(),
@@ -144,20 +150,29 @@ impl Executor<'_> {
         if self.fresh {
             reader.configure_fresh_read();
         }
-        Ok(reader)
+        Ok(super::super::LeafReader {
+            backing: backing.clone(),
+            reader,
+            _store: store,
+        })
     }
 
-    fn require_manifest(&self, backing: &BackingVersionRef) -> io::Result<u64> {
-        let (content, _manifest_permit) = crate::source_runtime::content::load_registered_content(
-            self.connection,
-            self.root,
-            &backing.capture.source,
-        )
-        .map_err(io::Error::other)?;
+    fn require_manifest(
+        &self,
+        backing: &BackingVersionRef,
+    ) -> io::Result<(u64, Arc<persistence_source::fjall::SourceStore>)> {
         let control = persistence_source::control::open_registered_source_db_read_only(
             self.connection,
             self.root,
             &domain::DataSourceId(backing.capture.source.source_id.clone()),
+        )
+        .map_err(io::Error::other)?;
+        let store = persistence_source::runtime::require_source_store(&control)
+            .map_err(io::Error::other)?;
+        let (content, _manifest_permit) = crate::source_runtime::content::load_registered_content(
+            self.connection,
+            self.root,
+            &backing.capture.source,
         )
         .map_err(io::Error::other)?;
         let binding =
@@ -171,6 +186,6 @@ impl Executor<'_> {
                 "physical manifest differs from the native read plan",
             ));
         }
-        Ok(content.logical_size)
+        Ok((content.logical_size, store))
     }
 }

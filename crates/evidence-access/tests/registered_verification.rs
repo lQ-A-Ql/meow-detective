@@ -3,6 +3,10 @@ mod isolated_process;
 #[cfg(windows)]
 #[path = "support/leaf_host_domain.rs"]
 mod leaf_host_domain;
+#[path = "registered/operation_session.rs"]
+mod operation_session;
+#[path = "support/registered_lvm.rs"]
+mod registered_lvm;
 #[path = "support/registered_md.rs"]
 mod registered_md;
 #[path = "support/registered_verification.rs"]
@@ -29,7 +33,8 @@ use source_kernel::source_runtime::{
     verification::{VerificationBatch, VerificationRequest},
     SourcePublicationLease,
 };
-use support::{attempt, bytes, demand, Fixture};
+use support::registered_source::{bytes, seal};
+use support::{attempt, demand, Fixture};
 
 fn replace_raw_bytes(path: &std::path::Path) {
     use std::io::Write;
@@ -400,7 +405,7 @@ fn same_content_generation_replacement_keeps_old_readers_and_other_sources() {
         &domain::DataSourceId("first".into()),
     )
     .unwrap();
-    support::seal(
+    seal(
         &control,
         "first",
         "replacement",
@@ -443,7 +448,7 @@ fn changed_catalog_generation_rejects_old_readers_without_affecting_other_source
             persistence_source::fjall::PersistMode::SyncAll,
         )
         .unwrap();
-    support::seal(
+    seal(
         &control,
         "first",
         "catalog-change",
@@ -484,7 +489,7 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
                 persistence_source::fjall::PersistMode::SyncAll,
             )
             .unwrap();
-        support::seal(
+        seal(
             &control,
             "source",
             "replacement",
@@ -813,7 +818,7 @@ fn concurrent_same_content_generation_replacement_keeps_borrowed_reader_active()
         &domain::DataSourceId(source.source_id),
     )
     .unwrap();
-    support::seal(
+    seal(
         &control,
         "source",
         "replacement",
