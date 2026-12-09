@@ -1,6 +1,6 @@
 pub mod analysis_results;
 pub mod control;
-pub mod detail;
+mod detail;
 pub mod error;
 pub mod paths;
 pub mod publication;

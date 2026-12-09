@@ -17,7 +17,7 @@ fn source_connection(root: &std::path::Path) -> Connection {
     let path = root.join("source.db");
     let connection =
         persistence_source::control::opening::open_source_database(&path, "source-1").unwrap();
-    persistence_source::detail::open_store_for_write(&connection)
+    persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .expect("initialize Fjall source generation");
     connection
@@ -128,7 +128,7 @@ fn native_queries_preserve_unknown_encryption_partition_and_read_only_boundary()
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("source.db");
     let conn = source_connection(root.path());
-    let store = persistence_source::detail::open_store(&conn)
+    let store = persistence_source::runtime::open_store(&conn)
         .unwrap()
         .unwrap();
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
@@ -208,7 +208,9 @@ fn native_queries_preserve_unknown_encryption_partition_and_read_only_boundary()
             .0,
         "source-1"
     );
-    assert!(persistence_source::detail::configure_source_identity(&conn, "foreign").is_err());
+    assert!(
+        persistence_source::control::identity::configure_source_identity(&conn, "foreign").is_err()
+    );
 }
 
 #[test]
@@ -266,7 +268,7 @@ fn staging_merge_folds_roots_and_replays_multiple_partitions_without_duplicates(
         }
         tx.commit().unwrap();
     }
-    let store = persistence_source::detail::open_store(&main)
+    let store = persistence_source::runtime::open_store(&main)
         .unwrap()
         .unwrap();
     let catalog = CatalogRecordStore::from_source_store((*store).clone());

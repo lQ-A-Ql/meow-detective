@@ -1,8 +1,8 @@
 use domain::DataSourceId;
 use persistence_source::control::connections::try_begin_generation_gc;
+use persistence_source::control::generation::bind_generation;
 use persistence_source::control::opening::open_source_database_read_only;
 use persistence_source::control::{bound_source_generation_root, open_source_db, source_db_path};
-use persistence_source::detail::bind_generation;
 use persistence_source::fjall::{KeyspaceName, PersistMode, VersionedEnvelope};
 use persistence_source::runtime::{open_source_read_only, ReadWriteStorageRuntime};
 use std::path::Path;
@@ -127,7 +127,7 @@ fn a_direct_detail_store_reference_blocks_retirement_after_sql_closes() {
         .join("source.fjall.build.analysis-next");
     seal(&original, &id);
     seal(&next, &id);
-    let direct = persistence_source::detail::require_source_store(&control).unwrap();
+    let direct = persistence_source::runtime::require_source_store(&control).unwrap();
     bind_generation(&control, "source.fjall.build.analysis-next").unwrap();
     drop(control);
     let exclusive = try_begin_generation_gc(original.parent().unwrap())
@@ -251,7 +251,7 @@ fn source_deletion_waits_for_a_direct_handle_to_a_retired_generation() {
             .unwrap(),
     );
     bind_generation(&control, "source.fjall.build.analysis-retired").unwrap();
-    let direct = persistence_source::detail::require_source_store(&control).unwrap();
+    let direct = persistence_source::runtime::require_source_store(&control).unwrap();
     bind_generation(&control, "source.fjall").unwrap();
     drop(control);
     assert!(

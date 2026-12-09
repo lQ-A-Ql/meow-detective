@@ -3,6 +3,11 @@ use domain::FileEntry;
 use persistence_sqlite::connection::{DbError, DbResult};
 use rusqlite::Connection;
 
+pub use crate::detail::{
+    assign_partition_index_to_subtree, partition_index, set_partition_index, update_catalog_parent,
+    update_catalog_path, upsert_files_with_partition,
+};
+
 pub struct CatalogFileRepo<'a> {
     conn: &'a Connection,
 }

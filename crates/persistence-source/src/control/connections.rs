@@ -198,7 +198,7 @@ impl SourceGenerationGcGuard {
         let connection = persistence_sqlite::open_existing_source_read_only(
             &self.source_directory.join("source.db"),
         )?;
-        let source = crate::detail::source_id(&connection)?
+        let source = super::identity::source_id(&connection)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         let source_id = DataSourceId(source);
         let current = self.current_generation_root(&source_id)?;

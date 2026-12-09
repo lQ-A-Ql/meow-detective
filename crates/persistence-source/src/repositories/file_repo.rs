@@ -26,6 +26,7 @@ pub(super) fn push_bounded<T>(rows: &mut Vec<T>, row: T) -> DbResult<()> {
     Ok(())
 }
 
+pub use super::record_mapping::{file_entry, file_record};
 pub use browse_paging::{FileSortDirection, FileSortKey};
 pub use mapping::file_encryption_status_from_row;
 pub use sorting::sort_entries;

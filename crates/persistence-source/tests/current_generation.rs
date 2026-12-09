@@ -1,6 +1,6 @@
 use domain::{structure::RevisionReadLease, DataSourceId};
+use persistence_source::control::generation::{bind_generation, bind_generation_if_current};
 use persistence_source::control::{open_source_db, source_db_path};
-use persistence_source::detail::{bind_generation, bind_generation_if_current};
 use persistence_source::fjall::{KeyspaceName, PersistMode, VersionedEnvelope};
 use persistence_source::runtime::{
     open_source_read_only, open_source_read_write, source_storage_root,
@@ -72,7 +72,7 @@ fn current_generation_changes_only_after_the_sqlite_binding_commits() {
         next
     );
     assert_eq!(read_value(&pinned_original), b"original");
-    let details = persistence_source::detail::require_source_store(&control).unwrap();
+    let details = persistence_source::runtime::require_source_store(&control).unwrap();
     assert_eq!(
         details.database().path(),
         std::fs::canonicalize(current.source_root()).unwrap()

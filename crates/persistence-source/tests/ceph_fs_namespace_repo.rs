@@ -31,7 +31,7 @@ fn setup() -> SourceFixture {
     let conn = persistence_source::control::opening::open_source_database(&path, SOURCE)
         .expect("open source database");
     runner::run_source_all(&conn).expect("run source migrations");
-    persistence_source::detail::open_store_for_write(&conn)
+    persistence_source::runtime::open_store_for_write(&conn)
         .unwrap()
         .expect("initialize Fjall source generation");
     conn.execute(
@@ -363,7 +363,7 @@ fn insert_file_catalog(conn: &Connection) {
 }
 
 fn native_catalog(conn: &Connection) -> persistence_fjall::CatalogRecordStore {
-    let store = persistence_source::detail::open_store(conn)
+    let store = persistence_source::runtime::open_store(conn)
         .unwrap()
         .unwrap();
     persistence_fjall::CatalogRecordStore::from_source_store((*store).clone())
@@ -400,7 +400,7 @@ fn published_catalog_verification_closes_the_file_entry_boundary() {
     let source_db_path = root.path().join("source.db");
     let conn = persistence_source::control::opening::open_source_database(&source_db_path, SOURCE)
         .unwrap();
-    persistence_source::detail::open_store_for_write(&conn)
+    persistence_source::runtime::open_store_for_write(&conn)
         .unwrap()
         .expect("initialize Fjall source generation");
     conn.execute("INSERT INTO data_sources (id,case_id,name,kind,source_path,imported_at) VALUES (?1,'case-1','CephFS','ceph_fs','cephfs://cluster-a/1','2026-07-20T00:00:00Z')", [SOURCE]).unwrap();

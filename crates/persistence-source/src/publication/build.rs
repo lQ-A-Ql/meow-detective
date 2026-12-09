@@ -61,7 +61,7 @@ pub fn open_fresh_source_build_db(
 }
 
 pub fn finalize_source_build_db(conn: &Connection) -> DbResult<()> {
-    let source_id = crate::detail::source_id(conn)?
+    let source_id = crate::control::identity::source_id(conn)?
         .ok_or_else(|| DbError::System("source identity is missing".to_string()))?;
     let database_path: String = conn.query_row(
         "SELECT file FROM pragma_database_list WHERE name = 'main'",
@@ -81,7 +81,7 @@ pub fn finalize_source_build_db(conn: &Connection) -> DbResult<()> {
             .is_some_and(|parent| parent.join(name).is_dir())
     });
     if generation_exists {
-        let store = crate::detail::open_store_for_write(conn)?
+        let store = crate::runtime::open_store_for_write(conn)?
             .ok_or_else(|| DbError::System("source store is missing".to_string()))?;
         persistence_fjall::pin_verified_immutable_catalog(
             &store,
@@ -90,7 +90,7 @@ pub fn finalize_source_build_db(conn: &Connection) -> DbResult<()> {
         )
         .map_err(|error| DbError::System(error.to_string()))?;
     }
-    crate::detail::bind_generation(conn, "source.fjall")?;
+    crate::control::generation::bind_generation(conn, "source.fjall")?;
     verify_source_db_integrity(conn)?;
     checkpoint_source_db(conn)?;
     let journal_mode: String =

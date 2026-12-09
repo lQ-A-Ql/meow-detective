@@ -22,12 +22,12 @@ pub fn write_observation_detail(
     index: &ObservationIndex,
     detail: &ObservationDetail,
 ) -> DbResult<()> {
-    let owner = super::source_id(conn)?
+    let owner = crate::control::identity::source_id(conn)?
         .ok_or_else(|| DbError::System("source identity is missing".into()))?;
     if owner != index.source.source_id {
         return Err(DbError::System("observation detail owner mismatch".into()));
     }
-    let store = super::open_store_for_write(conn)?
+    let store = crate::runtime::open_store_for_write(conn)?
         .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;
     let digest = observation_detail_digest(detail)?;
     if digest != index.detail_sha256 {
@@ -53,12 +53,12 @@ pub fn read_observation_detail(
     conn: &Connection,
     index: &ObservationIndex,
 ) -> DbResult<ObservationDetail> {
-    let owner = super::source_id(conn)?
+    let owner = crate::control::identity::source_id(conn)?
         .ok_or_else(|| DbError::System("source identity is missing".into()))?;
     if owner != index.source.source_id {
         return Err(DbError::System("observation detail owner mismatch".into()));
     }
-    let store = super::open_store(conn)?
+    let store = crate::runtime::open_store(conn)?
         .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;
     let key = observation_key(index)?;
     let envelope = store

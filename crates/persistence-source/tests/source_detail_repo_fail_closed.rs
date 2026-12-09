@@ -1,5 +1,5 @@
 use domain::{DataSourceId, FileEntryId};
-use persistence_source::detail::configure_source_identity;
+use persistence_source::control::identity::configure_source_identity;
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };

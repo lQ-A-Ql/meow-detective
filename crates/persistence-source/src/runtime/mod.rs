@@ -3,8 +3,10 @@
 
 mod artifact_pages;
 mod artifact_root;
+mod bound;
 mod catalog_browse;
 mod catalog_identity;
+mod connection;
 mod extensions;
 mod generation;
 mod open;
@@ -18,6 +20,8 @@ mod timeline_extensions;
 mod timeline_gate;
 mod timeline_pages;
 
+pub use bound::{open_source_for_build, open_source_read_only_from_source_db_path};
+pub use connection::{open_store, open_store_for_write, require_source_store};
 pub use generation::open_source_generation_read_only;
 use std::path::{Path, PathBuf};
 pub use timeline_gate::require_timeline_projection_complete;

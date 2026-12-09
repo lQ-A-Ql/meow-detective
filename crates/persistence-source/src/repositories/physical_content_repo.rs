@@ -16,7 +16,7 @@ pub fn write_physical_content(
             "physical content identity is invalid".into(),
         ));
     }
-    let store = super::open_store_for_write(conn)?
+    let store = crate::runtime::open_store_for_write(conn)?
         .ok_or_else(|| DbError::System("physical content generation is missing".into()))?;
     let snapshot = store.database().read_snapshot();
     for (family, payload) in [
@@ -85,7 +85,7 @@ fn read(
     family: &str,
 ) -> DbResult<Vec<u8>> {
     validate_owner(conn, source)?;
-    let store = super::require_source_store(conn)?;
+    let store = crate::runtime::require_source_store(conn)?;
     let envelope = store
         .read_envelope(
             &store.database().read_snapshot(),
@@ -106,7 +106,7 @@ fn read(
 }
 
 fn validate_owner(conn: &rusqlite::Connection, source: &SourceRevisionRef) -> DbResult<()> {
-    if super::source_id(conn)?.as_deref() != Some(source.source_id.as_str()) {
+    if crate::control::identity::source_id(conn)?.as_deref() != Some(source.source_id.as_str()) {
         return Err(DbError::System("physical content owner differs".into()));
     }
     Ok(())

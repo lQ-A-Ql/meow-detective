@@ -117,7 +117,7 @@ pub fn seal_catalog_generation(
     cancel: &AtomicBool,
 ) -> Result<String, StructurePublicationError> {
     ensure_not_cancelled(cancel)?;
-    let store = crate::detail::open_store_for_write(source_conn)?
+    let store = crate::runtime::open_store_for_write(source_conn)?
         .ok_or(StructurePublicationError::InvalidPublication)?;
     let expected = format!("source.fjall.build.{attempt_id}");
     if store

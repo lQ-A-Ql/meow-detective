@@ -7,7 +7,7 @@ fn source_connection(root: &std::path::Path) -> rusqlite::Connection {
         "source-1",
     )
     .unwrap();
-    persistence_source::detail::open_store_for_write(&connection)
+    persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .expect("initialize Fjall source generation");
     connection

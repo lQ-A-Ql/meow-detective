@@ -59,7 +59,7 @@ fn checkpointed_catalog_batch_persists_partition_index_with_parent_links() {
         .expect("insert catalog batch");
     transaction.commit().expect("commit catalog batch");
 
-    let store = persistence_source::detail::open_store(&connection)
+    let store = persistence_source::runtime::open_store(&connection)
         .unwrap()
         .unwrap();
     let catalog = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());

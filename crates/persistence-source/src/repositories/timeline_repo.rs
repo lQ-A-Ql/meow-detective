@@ -6,6 +6,7 @@ mod analysis_outputs;
 mod native;
 mod persistence;
 mod visit_sources;
+pub use super::record_mapping::timeline_record;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TimelineSortKey {

@@ -99,7 +99,7 @@ impl Fixture {
                 true,
             )
             .unwrap();
-        let store = persistence_source::detail::open_store_for_write(&control)
+        let store = persistence_source::runtime::open_store_for_write(&control)
             .unwrap()
             .unwrap();
         store
@@ -137,7 +137,7 @@ impl Fixture {
     ) -> SnapshotAnalysisReceipt {
         let control =
             open_source_db(self.root.path(), &DataSourceId(source.source_id.clone())).unwrap();
-        let store = persistence_source::detail::require_source_store(&control).unwrap();
+        let store = persistence_source::runtime::require_source_store(&control).unwrap();
         let manifest = read_source_generation_manifest(&store, &source.source_id).unwrap();
         SnapshotAnalysisReceipt::new(
             source.clone(),
@@ -784,7 +784,7 @@ fn receipt_generation_identity_must_match_the_current_real_input_manifest() {
         |_, _| {},
     )
     .unwrap();
-    persistence_source::detail::bind_generation(&control, next_name).unwrap();
+    persistence_source::control::generation::bind_generation(&control, next_name).unwrap();
     assert!(matches!(
         write_analysis_result(fixture.root.path(), &receipt, &output),
         Err(AnalysisResultError::GenerationMismatch)
@@ -824,7 +824,7 @@ fn same_content_result_generation_update_keeps_the_analysis_generation_identity_
     write_analysis_result(fixture.root.path(), &receipt, &output).unwrap();
     let control =
         open_source_db(fixture.root.path(), &DataSourceId(source.source_id.clone())).unwrap();
-    let current = persistence_source::detail::require_source_store(&control).unwrap();
+    let current = persistence_source::runtime::require_source_store(&control).unwrap();
     let next_name = "source.fjall.build.analysis-same-content";
     let next = source_db_path(fixture.root.path(), &DataSourceId(source.source_id.clone()))
         .parent()
@@ -848,7 +848,7 @@ fn same_content_result_generation_update_keeps_the_analysis_generation_identity_
         )
         .unwrap();
     drop(next_store);
-    persistence_source::detail::bind_generation(&control, next_name).unwrap();
+    persistence_source::control::generation::bind_generation(&control, next_name).unwrap();
     write_analysis_result(fixture.root.path(), &receipt, &output).unwrap();
     assert_eq!(
         read_analysis_result(fixture.root.path(), &source, &receipt.id)

@@ -1,6 +1,5 @@
-use super::mapping::{artifact_record, file_record, timeline_record};
-use super::open::require_owner;
 use super::open_store_for_write;
+use super::{artifact_record, file_record, require_owner, timeline_record};
 use domain::{Artifact, FileEntry, TimelineEvent};
 use persistence_fjall::{CatalogRecordStore, PersistMode};
 use persistence_sqlite::{DbError, DbResult};

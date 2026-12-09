@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 pub fn open_source_database(path: &Path, source_id: &str) -> DbResult<Connection> {
     let connection =
         super::connections::open_tracked(path, true, persistence_sqlite::open_or_create_source)?;
-    crate::detail::configure_source_identity(&connection, source_id)?;
-    crate::detail::configure_source_fjall(&connection, path)?;
+    super::identity::configure_source_identity(&connection, source_id)?;
+    super::generation::configure_source_fjall(&connection, path)?;
     Ok(connection)
 }
 

@@ -7,6 +7,62 @@ use persistence_sqlite::{DbError, DbResult};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
+const FJALL_ROOT_KEY: &str = "fjall_root";
+
+pub fn configure_source_fjall(conn: &Connection, source_db: &Path) -> DbResult<()> {
+    let file_name = source_db
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let root_name = file_name
+        .strip_prefix("source.db.build.")
+        .map(|attempt| format!("source.fjall.build.{attempt}"))
+        .unwrap_or_else(|| "source.fjall".to_owned());
+    conn.execute(
+        "INSERT INTO source_meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
+        rusqlite::params![FJALL_ROOT_KEY, root_name],
+    )?;
+    Ok(())
+}
+
+pub fn bind_generation(conn: &Connection, name: &str) -> DbResult<()> {
+    validate_generation_name(name)?;
+    let changed = conn.execute(
+        "UPDATE source_meta SET value = ?1 WHERE key = ?2",
+        rusqlite::params![name, FJALL_ROOT_KEY],
+    )?;
+    if changed != 1 {
+        return Err(DbError::System(
+            "source generation binding is missing".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn bind_generation_if_current(conn: &Connection, expected: &str, name: &str) -> DbResult<()> {
+    validate_generation_name(expected)?;
+    validate_generation_name(name)?;
+    let changed = conn.execute(
+        "UPDATE source_meta SET value = ?1 WHERE key = ?2 AND value = ?3",
+        rusqlite::params![name, FJALL_ROOT_KEY, expected],
+    )?;
+    if changed != 1 {
+        return Err(DbError::System(
+            "source generation changed before publication".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn generation_name(conn: &Connection) -> DbResult<String> {
+    conn.query_row(
+        "SELECT value FROM source_meta WHERE key = ?1",
+        [FJALL_ROOT_KEY],
+        |row| row.get(0),
+    )
+    .map_err(Into::into)
+}
+
 pub fn current_source_generation_root(
     case_root: &Path,
     source_id: &DataSourceId,
@@ -45,7 +101,7 @@ pub fn bound_source_generation_root(
     expected_source: &DataSourceId,
 ) -> DbResult<PathBuf> {
     validate_source_storage_id(expected_source)?;
-    crate::detail::require_owner(connection, &expected_source.0)?;
+    super::identity::require_owner(connection, &expected_source.0)?;
     let name: String = connection.query_row(
         "SELECT value FROM source_meta WHERE key = 'fjall_root'",
         [],

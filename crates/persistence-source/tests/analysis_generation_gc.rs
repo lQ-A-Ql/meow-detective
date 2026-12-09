@@ -1,6 +1,6 @@
 use domain::DataSourceId;
 use persistence_source::{
-    control, detail,
+    control,
     fjall::{
         clone_verified_generation_with_control, seal_source_generation_with_control,
         DatabaseConfig, SourceStore,
@@ -23,7 +23,9 @@ fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     let case = root.path().join("case");
     register_case(&case);
     let connection = control::open_source_db(&case, &DataSourceId("source".into())).unwrap();
-    let source = detail::open_store_for_write(&connection).unwrap().unwrap();
+    let source = persistence_source::runtime::open_store_for_write(&connection)
+        .unwrap()
+        .unwrap();
     let receipt = source
         .write_raw(
             persistence_source::fjall::KeyspaceName::Meta,
@@ -120,7 +122,8 @@ fn an_old_sqlite_transaction_blocks_gc_before_its_first_generation_resolution() 
     let old = generation(&source);
     let new = generation(&source);
     let reader = control::open_source_db(&case, &source_id).unwrap();
-    detail::bind_generation(&reader, old.file_name().unwrap().to_str().unwrap()).unwrap();
+    control::generation::bind_generation(&reader, old.file_name().unwrap().to_str().unwrap())
+        .unwrap();
     let transaction = reader.unchecked_transaction().unwrap();
     let observed: String = transaction
         .query_row(
@@ -130,7 +133,8 @@ fn an_old_sqlite_transaction_blocks_gc_before_its_first_generation_resolution() 
         )
         .unwrap();
     let writer = control::open_source_db(&case, &source_id).unwrap();
-    detail::bind_generation(&writer, new.file_name().unwrap().to_str().unwrap()).unwrap();
+    control::generation::bind_generation(&writer, new.file_name().unwrap().to_str().unwrap())
+        .unwrap();
     drop(writer);
     assert!(
         reclaim_analysis_generations(source.database().path().parent().unwrap())
@@ -213,8 +217,10 @@ fn reclamation_keeps_the_catalog_generation_referenced_by_the_current_results() 
     let source_id = DataSourceId("source".into());
     let connection = control::open_source_db(root.path(), &source_id).unwrap();
     let base_name = format!("source.fjall.build.analysis-{}", uuid::Uuid::new_v4());
-    detail::bind_generation(&connection, &base_name).unwrap();
-    let base = detail::open_store_for_write(&connection).unwrap().unwrap();
+    control::generation::bind_generation(&connection, &base_name).unwrap();
+    let base = persistence_source::runtime::open_store_for_write(&connection)
+        .unwrap()
+        .unwrap();
     seal_source_generation_with_control(
         &base,
         "source",
@@ -226,7 +232,11 @@ fn reclamation_keeps_the_catalog_generation_referenced_by_the_current_results() 
     .unwrap();
     let old = generation(&base);
     let current = generation(&base);
-    detail::bind_generation(&connection, current.file_name().unwrap().to_str().unwrap()).unwrap();
+    control::generation::bind_generation(
+        &connection,
+        current.file_name().unwrap().to_str().unwrap(),
+    )
+    .unwrap();
     let base_path = base.database().path().to_owned();
     let directory = base_path.parent().unwrap().to_owned();
     drop(base);

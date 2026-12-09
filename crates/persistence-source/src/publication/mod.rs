@@ -6,6 +6,7 @@ pub mod case_projection;
 pub mod catalog_phase;
 pub mod catalog_publication;
 mod gc_scheduler;
+pub mod generation;
 
 pub use analysis_gc::{
     has_pending_analysis_gc, reclaim_analysis_generations, AnalysisGenerationGcOutcome,

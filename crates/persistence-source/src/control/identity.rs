@@ -2,6 +2,55 @@
 
 use domain::{DataSourceId, FileEntryId};
 use persistence_sqlite::{DbError, DbResult};
+use rusqlite::Connection;
+
+const SOURCE_ID_KEY: &str = "data_source_id";
+
+pub fn configure_source_identity(conn: &Connection, source_id: &str) -> DbResult<()> {
+    if let Some(owner) = self::source_id(conn)? {
+        if owner != source_id {
+            return Err(DbError::System("source identity cannot be replaced".into()));
+        }
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO source_meta(key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rusqlite::params![SOURCE_ID_KEY, source_id],
+    )?;
+    Ok(())
+}
+
+pub fn source_id(conn: &Connection) -> DbResult<Option<String>> {
+    match conn.query_row(
+        "SELECT value FROM source_meta WHERE key = ?1",
+        [SOURCE_ID_KEY],
+        |row| row.get(0),
+    ) {
+        Ok(value) => Ok(Some(value)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(error) => {
+            let missing_table = matches!(
+                &error,
+                rusqlite::Error::SqliteFailure(code, message)
+                    if code.extended_code == rusqlite::ffi::SQLITE_ERROR
+                        && message.as_deref().is_some_and(|value| value.contains("no such table"))
+            );
+            if missing_table {
+                Ok(None)
+            } else {
+                Err(error.into())
+            }
+        }
+    }
+}
+
+pub(crate) fn require_owner(conn: &Connection, requested: &str) -> DbResult<()> {
+    if source_id(conn)?.as_deref() != Some(requested) {
+        return Err(DbError::System("source detail owner mismatch".into()));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GlobalFileId {

@@ -6,6 +6,7 @@ mod carving;
 mod persistence;
 mod visit_sources;
 mod visiting;
+pub use super::record_mapping::artifact_record;
 pub(crate) use visiting::decode as decode_fjall_artifact;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

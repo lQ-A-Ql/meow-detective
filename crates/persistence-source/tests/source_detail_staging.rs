@@ -2,7 +2,7 @@ fn source_connection(root: &std::path::Path) -> rusqlite::Connection {
     let path = root.join("source.db");
     let connection =
         persistence_source::control::opening::open_source_database(&path, "source-1").unwrap();
-    persistence_source::detail::open_store_for_write(&connection)
+    persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .expect("initialize Fjall source generation");
     connection
@@ -109,7 +109,7 @@ fn catalog_staging_merge_folds_roots_and_replays_without_duplicates() {
             );
         }
     }
-    let store = persistence_source::detail::open_store(&main)
+    let store = persistence_source::runtime::open_store(&main)
         .unwrap()
         .unwrap();
     let catalog = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
@@ -174,7 +174,7 @@ fn catalog_staging_groups_top_level_orphans_under_a_bounded_root_node() {
         .unwrap(),
         2
     );
-    let store = persistence_source::detail::open_store(&main)
+    let store = persistence_source::runtime::open_store(&main)
         .unwrap()
         .unwrap();
     let catalog = persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
