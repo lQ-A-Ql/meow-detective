@@ -17,8 +17,8 @@ function Read-StrictUtf8([string]$Path) {
 function Test-ReadySourceBatchRoute([string]$Content) {
   $compact = [regex]::Replace($Content, '\s+', '')
   foreach ($required in @(
-    'open_ready_source_connections_with(case_conn,case_root,case_id,super::opening::open_registered_source_db_with_storage,)',
-    'open_ready_source_connections_with(case_conn,case_root,case_id,super::opening::open_registered_source_db_read_only_with_storage,)',
+    'open_ready_source_connections_with(case_conn,case_root,case_id,persistence_source::control::opening::open_registered_source_db_with_storage,)',
+    'open_ready_source_connections_with(case_conn,case_root,case_id,persistence_source::control::opening::open_registered_source_db_read_only_with_storage,)',
     'letsources=super::ready_data_sources(case_conn,case_id)?;',
     'persistence_source::publication::catalog_publication::verify_registered_catalog(case_conn,case_root,case_id,&source.id,)',
     'letconnection=open(case_root,&source.id,&storage)?;'
@@ -33,8 +33,8 @@ if ($SelfTest) {
   if (-not (Test-ReadySourceBatchRoute $source)) { throw 'Current ready-source batch route is invalid' }
   foreach ($required in @(
     'super::ready_data_sources(case_conn, case_id)?',
-    'super::opening::open_registered_source_db_with_storage',
-    'super::opening::open_registered_source_db_read_only_with_storage',
+    'persistence_source::control::opening::open_registered_source_db_with_storage',
+    'persistence_source::control::opening::open_registered_source_db_read_only_with_storage',
     'persistence_source::publication::catalog_publication::verify_registered_catalog(',
     'open(case_root, &source.id, &storage)?'
   )) {
@@ -95,7 +95,7 @@ $nativeWriteRoutes = @{
     'lease.fence_connection(&control)',
     'lease.validate()?',
     'TransactionBehavior::Immediate',
-    'persistence_source::detail::bind_generation_if_current('
+    'persistence_source::control::generation::bind_generation_if_current('
   )
 }
 foreach ($serviceRoot in $serviceRoots) {

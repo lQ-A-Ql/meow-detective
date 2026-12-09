@@ -112,7 +112,7 @@ foreach ($mainDbSource in @($appState, $caseDatabase, $persistenceConnection)) {
 $caseDatabaseCode = [Stage0.RustGuardLexicalMasker]::Mask($caseDatabase)
 $transitionConnection = [regex]::Match(
   $caseDatabaseCode,
-  '(?ms)^    pub\(crate\) fn get_transition_connection\b.*?^    \}'
+  '(?ms)^    pub\(super\) fn get_transition_connection\b.*?^    \}'
 )
 if (-not $transitionConnection.Success -or
     $transitionConnection.Value -notmatch 'persistence_sqlite::connection::open_existing\s*\(\s*&db_path\s*\)') {
@@ -121,7 +121,7 @@ if (-not $transitionConnection.Success -or
 foreach ($method in @('init_db_pragmas', 'get_connection')) {
   $methodBody = [regex]::Match(
     $caseDatabaseCode,
-    "(?ms)^    pub fn $method\b.*?^    \}"
+    "(?ms)^    pub(?:\(super\))? fn $method\b.*?^    \}"
   )
   if (-not $methodBody.Success -or
       $methodBody.Value -notmatch 'self\.get_transition_connection\s*\(') {

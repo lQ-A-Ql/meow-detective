@@ -1,10 +1,11 @@
 # 案件生命周期统一数据流协议与开发方案
 
-> 版本：1.6
+> 版本：1.7
 > 日期：2026-12-09
 > 代码基线：`3f9d76f58`、`3232c27d7`、`35a270872`、`cadce5915`、`c9a69c06d`、`9568be128`、`ac967bd5c`、`a21a1280d`、`5899c6e8a`
 > 依据文档：《Meow Protobuf 选型与数据流协议修订评审》0.3、《Meow 案件生命周期统一数据流协议评审修订稿》0.2、能力封装评审
 > 编写方式：代码核对、受影响模块的 Nextest 并行验证与前端真实二进制验证；阶段六通过验收
+> 模块封装实施：M1—M6 已完成；M5/M6 代码提交 `826c5bf38`、`482c71256`、`1112c7009`、`442a58d21`、`5bdb18a`
 
 ## 1. 决策与范围
 
@@ -112,6 +113,14 @@ Protobuf 编解码和生成的消息类型只出现在 `transport` 与 IPC 边�
 
 业务错误分类由 `domain::error::{ErrorCategory, ServiceErrorCategory}` 定义，具体能力保留类型错误；`transport` 负责转换边界错误。业务分页统一返回 `domain::QueryPage<T>`，游标编码和范围检查由 `infrastructure::paging` 提供。
 
+错误类型直接提供 category、code、恢复属性和安全提示；错误消息仅用于日志与展示。协议适配不会根据消息文字推断类别或重新导入建议。
+
+导入的 `native_catalog_service` 提供目录构建、发布结果查询、真实进度与 profiling 接口；`import_pipeline`、`parallel_enum`、`staging` 和内部调度模块保持私有。Runtime 扩展使用 `BindingContext` 的只读匹配操作、`CapabilityEntry` 和明确的活动输入输出；`Frontier`、`CapabilityIndex`、worker 和 DAG 状态由 Runtime 管理。
+
+来源存储由 `persistence-source` 管理：`control` 负责来源身份与代次绑定，`runtime` 负责实际连接和存活句柄，记录操作由对应仓储拥有。`publication::generation::publish_generation` 完成同一次验证、seal、SyncAll 与发布；外部业务保留进度和类型错误转换，不重复扫描或重新组合存储步骤。
+
+`app-services::result_query` 是制品和时间线共享的私有结果身份实现。查询身份持有实际 generation 句柄和修订读取许可；同一页复用确认元数据，数据库版本变化时重新验证，逐条结果生成不增加确认回执查询。
+
 NTFS、图片元数据和图片统计报告的 Protobuf 转换位于桌面的 `commands/file_commands/preview/codec`。Tauri 命令与桌面 MCP 使用相同转换；`transport` 直接消费业务模型，不依赖文件系统或图片解析器。
 
 ### 案件归属与异步执行
@@ -121,6 +130,12 @@ NTFS、图片元数据和图片统计报告的 Protobuf 转换位于桌面的 `c
 - `run_bound_case_read_command` 使用只读连接执行已经绑定的查询。写入入口持有同一访问凭证直到操作结束；不通过可选案件查询返回空集合来表示归属变化。
 - 关闭案件、删除来源等需要案件写访问的操作，入口捕获 `ActiveCaseIdentity`，取得写访问后比较案件与 `session_id`。读取凭证不得跨越升级为写访问的等待过程。
 - 前端查询键中的案件身份与请求消息中的身份来自同一份当前案件结果。来源修订在查询键中使用精确十进制字符串。
+- `AppState` 的活动案件、连接池和资源字段由 `state` 私有管理。`state::case_access` 提供绑定访问，`state::case_lifecycle` 负责创建、打开、关闭、案件删除与来源删除。命令只完成协议适配和能力调用。
+- 案件切换、关闭与删除等待任务和会话结束，调用现有逻辑挂载、物理挂载与仿真清理；清理失败返回原错误，成功事件在生命周期操作完成后发送。
+- 生命周期串行所有权覆盖异步等待与 blocking worker；取消任务与等待已有案件凭证释放同时执行。等待 Future 取消后，工作线程保有原所有权直到结束，同 session 的任务准入恢复。重复打开当前 root 保留原 session 和后台工作。
+- EvidenceTask 准备对象保存完整请求、来源身份和案件目录，字段私有。执行与完成消费同一准备对象；完成时核对持久化请求及输入，成功结果在原 scope 许可内验证，任务与 Job 终态使用同一案件事务。
+- 摘要完成与结果复用共同核对已有摘要仓储中的来源、文件、分区、范围、算法、输入指纹、结果值与字节长度；不会增加证据文件读取或重新计算摘要。成功结果被发布校验拒绝时，原准备输入参与失败终态事务。
+- Rust 测试用例、测试 fixture 和测试专用辅助方法位于所属 package 的物理 `tests/`；生产源码只登记私有测试模块入口。
 
 ## 4. Protobuf Schema 设计
 
@@ -1734,7 +1749,7 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 - 新增 `proto/meow/report/v1/report.proto`，在 `proto/meow/evidence/v1/reference.proto` 中补齐共享 `ReceiptRef`。报告请求使用 `analysis_receipts`；生成 `crates/transport/src/proto/meow/report/v1.rs` 与 `frontend/src/gen/proto/meow/report/v1/report_pb.ts`，更新共享引用生成文件和模块登记。
 - 修改 `crates/transport/src/commands/report_export.rs`、`dto/{reports,report_export,report_document}.rs` 及报告适配入口，迁移后删除重复手写传输消息；前端 `lib/api/reports.ts`、`types/reports.ts` 与 `features/reports/use-reports-workspace-model.ts` 传递生成引用。
 - 修改 `apps/desktop/src-tauri/src/commands/report_commands.rs`：转换生成请求后调用报告能力，内部业务操作保持 Rust 类型传递。
-- 扩充 `crates/import-core/tests/native_processing_service.rs`、`crates/structure-runtime/tests/structure_runtime_native_processing.rs`、`crates/persistence-source/tests/snapshot_analysis_results.rs`、`crates/persistence-sqlite/tests/source_capability_repo.rs` 及分析 GC 定向测试。
+- 扩充 `crates/import-core/tests/native_processing_service.rs`、`crates/structure-runtime/tests/unit/structure_runtime_native_processing.rs`、`crates/persistence-source/tests/snapshot_analysis_results.rs`、`crates/persistence-sqlite/tests/source_capability_repo.rs` 及分析 GC 定向测试。Runtime 私有实现验证使用 `--lib` 和对应测试名称过滤。
 - 修改 `crates/app-services/tests/unit/report/{mod,lineage}.rs` 与 `tests/report_export_acceptance.rs`：夹具通过真实 Runtime 成功事务发布分析结果；覆盖未确认代次不可见、所选回执、记录摘要和来源变化。
 - 保留并运行 `crates/analysis-core/tests/unit/analysis_service/extraction/native_output.rs` 的代次切换、控制提交与失败清理用例。
 
@@ -1872,12 +1887,17 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 | Viewer 二进制 | `crates/transport/tests/viewer_proto.rs`、`apps/desktop/src-tauri/tests/unit/commands/file_commands/viewer_proto.rs` |
 | MCP 会话 | `crates/app-services/tests/mcp_host_session.rs` |
 | 搜索标记 | `crates/app-services/tests/content_index.rs` |
-| 分析执行前绑定 | `crates/import-core/tests/native_processing_service.rs`、`crates/structure-runtime/tests/structure_runtime_native_processing.rs` |
+| 分析执行前绑定 | `crates/import-core/tests/native_processing_service.rs`、`crates/structure-runtime/tests/unit/structure_runtime_native_processing.rs`（`--lib` 过滤） |
 | 分析基线身份与集合完整性 | `crates/app-services/tests/analysis_baseline_identity.rs`、`crates/app-services/tests/analysis_baseline_integrity.rs` |
 | 固定快照与目录身份 | `crates/persistence-fjall/tests/verified_generation_clone.rs` |
 | 插件运行确认与资源 | `crates/app-services/tests/plugin_runtime_confirmation.rs`、`crates/app-services/tests/plugin_empty_generation.rs`、`crates/app-services/tests/structure_analysis_resources.rs` |
 | 确认代次与 Linux 缓存复用 | `crates/app-services/tests/analysis_generation_reuse.rs` |
 | 分析结果与代次 | `crates/persistence-source/tests/snapshot_analysis_results.rs`、`crates/analysis-core/tests/unit/analysis_service/extraction/native_output.rs` |
+| 来源代次发布与句柄释放 | `crates/persistence-source/tests/generation_publication.rs`、`crates/persistence-source/tests/source_connections.rs` |
+| 准备请求与任务终态 | `crates/app-services/tests/evidence_task_protocol.rs`、`crates/app-services/tests/evidence_task_protocol/cancellation.rs` |
+| 案件凭证与生命周期资格 | `apps/desktop/src-tauri/tests/unit/state/case_access.rs`、`apps/desktop/src-tauri/tests/unit/state/case_database.rs`、`apps/desktop/src-tauri/tests/unit/state/case_lifecycle_admission.rs` |
+| 导入私有实现 | `crates/import-core/tests/unit/{staging_merge,staging_partition_root,staging_schema,catalog_partition_identity,android_sparse_import}.rs`（`--lib` 过滤） |
+| Runtime 私有索引与执行 | `crates/structure-runtime/tests/unit/{structure_runtime_frontier,structure_runtime_dag,structure_analysis_inputs,structure_runtime_publication_race}.rs`（`--lib` 过滤） |
 | 能力结果与代次保留 | `crates/persistence-sqlite/tests/source_capability_repo.rs`、`crates/persistence-source/tests/unit/analysis_gc_intent.rs` |
 | 报告已确认输入 | `crates/app-services/tests/unit/report`、`crates/app-services/tests/report_export_acceptance.rs` |
 | 嵌套来源 | `crates/app-services/tests/nested_evidence.rs` |

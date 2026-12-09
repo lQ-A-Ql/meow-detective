@@ -66,7 +66,7 @@ function Assert-NoModuleReferencesUnder(
     $masked = Get-MaskedRust (Read-StrictUtf8 $file.FullName)
     foreach ($moduleName in $ForbiddenModules) {
       if (Test-ModuleToken $masked $moduleName) {
-        $relative = Get-RustGuardRelativePath -RepoRoot $repoRoot -Path $file.FullName
+        $relative = $file.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
         $errors.Add("${BoundaryMessage}: $relative references $moduleName")
       }
     }
@@ -263,6 +263,31 @@ foreach ($packageName in @('app-services', 'analysis-core', 'analysis-plugins', 
   }
 }
 
+foreach ($packageName in @(
+  'source-kernel', 'analysis-core', 'analysis-plugins', 'emulation-services',
+  'import-core', 'source-reconstruction', 'structure-runtime'
+)) {
+  $package = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
+  if ($package.Count -ne 1) {
+    $errors.Add("cargo metadata must contain exactly one $packageName package")
+    continue
+  }
+  foreach ($dependency in @($package[0].dependencies)) {
+    if ($dependency.name -ceq 'transport' -and $dependency.kind -cne 'dev') {
+      $errors.Add("$packageName production code must not depend on transport")
+    }
+  }
+}
+foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/evidence-access/src') -Recurse -File -Filter '*.rs') {
+  $relative = $file.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
+  if ($relative -ceq 'crates/evidence-access/src/bolt_reader_service/process/protocol.rs') {
+    continue
+  }
+  if ((Get-MaskedRust (Read-StrictUtf8 $file.FullName)) -match '\btransport\s*(?:::|\bas\b)') {
+    $errors.Add("evidence-access protocol types belong only to the Bolt process adapter: $relative")
+  }
+}
+
 $serviceRoots = @(
   (Join-Path $repoRoot 'crates/app-services/src'),
   (Join-Path $repoRoot 'crates/analysis-core/src'),
@@ -383,7 +408,20 @@ foreach ($relativePath in @(
   'crates/app-services/src/analysis_service.rs',
   'crates/app-services/src/registry_browser_service.rs',
   'crates/app-services/src/plugin_loader.rs',
-  'crates/app-services/src/plugin_action_service.rs'
+  'crates/app-services/src/plugin_action_service.rs',
+  'crates/app-services/src/ceph_reconstruction.rs',
+  'crates/app-services/src/cluster_service.rs',
+  'crates/app-services/src/deleted_recovery.rs',
+  'crates/app-services/src/derived_source_service.rs',
+  'crates/app-services/src/emulation_bypass.rs',
+  'crates/app-services/src/emulation_cow_reader.rs',
+  'crates/app-services/src/emulation_efi_fallback.rs',
+  'crates/app-services/src/emulation_ext4_repair.rs',
+  'crates/app-services/src/emulation_fs_repair.rs',
+  'crates/app-services/src/emulation_linux_bypass.rs',
+  'crates/app-services/src/emulation_osdata.rs',
+  'crates/app-services/src/v2_governance_service.rs',
+  'crates/source-kernel/src/storage_runtime.rs'
 )) {
   if (Test-Path -LiteralPath (Join-Path $repoRoot $relativePath)) {
     $errors.Add("application service duplicates its capability owner: $relativePath")

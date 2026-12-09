@@ -147,7 +147,8 @@
         "id": "registry.filesystem-kinds", "code": {"path": "crates/source-kernel/src/partition_probe/types.rs", "anchor": "pub enum ImageFilesystemKind"}, "symbol": "ImageFilesystemKind",
         "members": [
           {"key": "Ntfs", "producer_ids": ["fs_ntfs::NtfsReader", "import_core::parallel_enum::ntfs"]},
-          {"key": "Fat", "producer_ids": ["fs_fat::FatReader", "fs_exfat::ExfatReader"]},
+          {"key": "Fat", "producer_ids": ["fs_fat::FatReader"]},
+          {"key": "Exfat", "producer_ids": ["fs_exfat::ExfatReader"]},
           {"key": "Iso9660", "producer_ids": ["evidence_core::Iso9660Reader"]},
           {"key": "BitLocker", "producer_ids": ["volume_bitlocker::BitLockerReader"]},
           {"key": "Ext4", "producer_ids": ["fs_ext4::Ext4Reader"]},
@@ -159,12 +160,14 @@
         ]
       },
       {
-        "id": "registry.image-readers", "code": {"path": "crates/evidence-access/src/datasource_service/reader.rs", "anchor": "pub fn open_evidence_reader("}, "symbol": "open_evidence_reader",
+        "id": "registry.image-readers", "code": {"path": "crates/evidence-access/src/source_runtime/factory.rs", "anchor": "pub fn open_factory_with_cancel("}, "symbol": "open_factory_with_cancel",
         "members": [
-          {"key": "image_e01::E01Reader", "producer_ids": ["image_e01::E01Reader"]},
-          {"key": "evidence_core::RawImageReader", "producer_ids": ["evidence_core::RawImageReader"]},
-          {"key": "evidence_core::LocalDiskReader", "producer_ids": ["evidence_core::LocalDiskReader"]},
-          {"key": "image_android::AndroidSparseReader", "producer_ids": ["image_android::AndroidSparseReader"]}
+          {"key": "E01", "producer_ids": ["image_e01::E01Reader"]},
+          {"key": "Raw", "producer_ids": ["evidence_core::RawImageReader"]},
+          {"key": "LocalDisk", "producer_ids": ["evidence_core::LocalDiskReader"]},
+          {"key": "AndroidSparse", "producer_ids": ["image_android::AndroidSparseReader"]},
+          {"key": "MdRaid", "producer_ids": ["fs_lvm::mdraid::MdRaidReader"]},
+          {"key": "LvmLogicalVolume", "producer_ids": ["fs_lvm::LvmPool"]}
         ]
       },
       {
@@ -211,7 +214,7 @@
         "id": "runtime.native-discovery", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_discovery.rs", "anchor": "pub fn register_native_discovery("},
         "activation": "Imports with persisted import_options register native discovery; ordinary range requests do not",
         "descriptors": ["native-probe-physical/probe-native-source", "native-probe-derived/probe-native-source", "native-collection/bind-native-members", "native-materialize/materialize-native-plan"],
-        "producer_ids": ["fs_lvm::mdraid::probe_superblock", "fs_lvm::metadata::select_committed_metadata", "fs_btrfs::BtrfsReader::open_pool"]
+        "producer_ids": ["fs_lvm::mdraid::probe_superblock", "fs_lvm::select_committed_metadata", "fs_btrfs::BtrfsReader::open_pool"]
       },
       {
         "id": "runtime.native-catalog", "code": {"path": "crates/structure-runtime/src/structure_runtime/native_catalog.rs", "anchor": "pub fn register_native_catalog("},
@@ -295,7 +298,7 @@
       {"producer_id": "fs_lvm::mdraid::probe_superblock", "capability_id": "storage.md-metadata"},
       {"producer_id": "fs_lvm::mdraid::MdRaidReader", "capability_id": "storage.md-metadata"},
       {"producer_id": "fs_lvm::mdraid::recovery::recover_range", "capability_id": "storage.md-recovery"},
-      {"producer_id": "fs_lvm::metadata::select_committed_metadata", "capability_id": "storage.lvm-committed"},
+      {"producer_id": "fs_lvm::select_committed_metadata", "capability_id": "storage.lvm-committed"},
       {"producer_id": "fs_lvm::LvmPool", "capability_id": "storage.lvm-committed"},
       {"producer_id": "fs_lvm::segment::linear", "capability_id": "storage.lvm-linear"},
       {"producer_id": "fs_lvm::segment::striped", "capability_id": "storage.lvm-striped"},
@@ -446,7 +449,7 @@
       {"producer_id": "evidence_access::file_service::open_file_content_by_id", "capability_id": "downstream.preview"},
       {"producer_id": "evidence_access::file_service::extraction", "capability_id": "downstream.extraction"},
       {"producer_id": "evidence_access::file_service::media_preview_plan_for_file", "capability_id": "downstream.media"},
-      {"producer_id": "evidence_access::file_service::media_range_for_file", "capability_id": "downstream.media"},
+      {"producer_id": "app_services::evidence::EvidenceService::read", "capability_id": "downstream.media"},
       {"producer_id": "source_reconstruction::mount_service::prepare_mount_session", "capability_id": "downstream.mount"},
       {"producer_id": "source_reconstruction::mount_service::prepare_physical_mount_source", "capability_id": "downstream.physical-mount"},
       {"producer_id": "evidence_block::ReadOnlyScsiDevice", "capability_id": "downstream.physical-mount"},
@@ -454,7 +457,7 @@
       {"producer_id": "source_reconstruction::deleted_recovery::ntfs", "capability_id": "downstream.deleted-recovery"},
       {"producer_id": "source_reconstruction::deleted_recovery::ext4", "capability_id": "downstream.deleted-recovery"},
       {"producer_id": "source_reconstruction::deleted_recovery::xfs", "capability_id": "downstream.deleted-recovery"},
-      {"producer_id": "source_reconstruction::mount_service::prepare_emulation_source", "capability_id": "downstream.emulation"},
+      {"producer_id": "source_reconstruction::mount_service::EmulationService::prepare", "capability_id": "downstream.emulation"},
       {"producer_id": "source_reconstruction::mount_service::emulation_preflight", "capability_id": "downstream.emulation"},
       {"producer_id": "evidence_access::structure_access::OperationReader", "capability_id": "downstream.registered-range"},
       {"producer_id": "evidence_access::structure_access::LeafContentReader", "capability_id": "downstream.registered-range"},
@@ -591,7 +594,8 @@
       "trigger": "source-scoped file preview, content range, extraction and media requests",
       "code": [
         {"path": "crates/evidence-access/src/file_service/viewer/range/api.rs", "anchor": "read_file_range_for_case"},
-        {"path": "crates/evidence-access/src/file_service/viewer/media.rs", "anchor": "media_range_for_file"}
+        {"path": "crates/evidence-access/src/file_service/preview_runtime/session.rs", "anchor": "pub fn read_range("},
+        {"path": "apps/desktop/src-tauri/src/media_protocol.rs", "anchor": "fn read_media_protocol_bytes("}
       ],
       "boundaries": ["Use registered FileEntryId and partition metadata with current source identity", "Secrets and arbitrary host evidence paths are not media handles"]
     },
@@ -608,7 +612,7 @@
       "id": "entry.unlocked-catalog",
       "trigger": "explicit active-case BitLocker unlocked partition catalog import",
       "code": [
-        {"path": "apps/desktop/src-tauri/src/commands/file_commands/bitlocker.rs", "anchor": "schedule_unlocked_catalog("},
+        {"path": "apps/desktop/src-tauri/src/commands/file_commands/bitlocker/catalog.rs", "anchor": "schedule_unlocked_catalog("},
         {"path": "crates/app-services/src/structure_unlocked_import_service.rs", "anchor": "pub fn schedule_unlocked_catalog("},
         {"path": "crates/app-services/src/bitlocker_service/catalog/configuration.rs", "anchor": "pub(crate) fn register("}
       ],
@@ -620,7 +624,7 @@
       "code": [
         {"path": "crates/source-reconstruction/src/mount_service/open.rs", "anchor": "prepare_mount_session"},
         {"path": "crates/source-reconstruction/src/deleted_recovery/query.rs", "anchor": "list_deleted_recoveries"},
-        {"path": "crates/source-reconstruction/src/mount_service/emulation.rs", "anchor": "prepare_emulation_source"}
+        {"path": "crates/source-reconstruction/src/mount_service/emulation_resources.rs", "anchor": "pub fn prepare("}
       ],
       "boundaries": ["These requests retain their explicit trigger; unified import does not launch them automatically", "Read-only original evidence and controlled derived/export destinations"]
     }
@@ -646,7 +650,7 @@
     {"id": "test.vhdx", "package": "evidence-core", "target": "vhd_reader", "filter": "opens_vhdx_with_bat_mapped_payload", "code": {"path": "crates/evidence-core/tests/vhd_reader.rs", "anchor": "fn opens_vhdx_with_bat_mapped_payload("}, "ignored": false, "environment": [], "limits": ["Synthetic VHDX BAT; full native log-replay acceptance absent"]},
     {"id": "test.nested", "package": "app-services", "target": "nested_evidence", "filter": "nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes", "code": {"path": "crates/app-services/tests/nested_evidence.rs", "anchor": "fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes("}, "ignored": false, "environment": [], "limits": ["Fixed VHD parent file, child catalog and bytes; not general nested virtual formats"]},
     {"id": "test.sparse", "package": "image-android", "target": "sparse", "filter": "parses_and_reads_all_data_chunk_kinds", "code": {"path": "crates/image-android/tests/sparse.rs", "anchor": "fn parses_and_reads_all_data_chunk_kinds("}, "ignored": false, "environment": [], "limits": ["Authored RAW/FILL/DONT_CARE/CRC chunks"]},
-    {"id": "test.android-import", "package": "app-services", "target": "android_sparse_import", "filter": "android_sparse_images_reach_the_matching_filesystem_reader", "code": {"path": "crates/app-services/tests/android_sparse_import.rs", "anchor": "fn android_sparse_images_reach_the_matching_filesystem_reader("}, "ignored": false, "environment": [], "limits": ["Direct sparse ext4/F2FS/EROFS; super and encryption are excluded"]},
+    {"id": "test.android-import", "package": "import-core", "target": "lib", "filter": "android_sparse_images_reach_the_matching_filesystem_reader", "code": {"path": "crates/import-core/tests/unit/android_sparse_import.rs", "anchor": "fn android_sparse_images_reach_the_matching_filesystem_reader("}, "ignored": false, "environment": [], "limits": ["Direct sparse ext4/F2FS/EROFS; super and encryption are excluded"]},
     {"id": "test.partition", "package": "app-services", "target": "gpt_partition_uuid", "filter": "gpt_unique_uuid_survives_probe_and_source_partition_storage", "code": {"path": "crates/app-services/tests/gpt_partition_uuid.rs", "anchor": "fn gpt_unique_uuid_survives_probe_and_source_partition_storage("}, "ignored": false, "environment": [], "limits": ["Authored GPT UUID, distinct from filesystem identity"]},
     {"id": "test.ntfs", "package": "fs-ntfs", "target": "initialized_data", "filter": "buffered_and_range_reads_zero_uninitialized_tail_without_changing_eof", "code": {"path": "crates/fs-ntfs/tests/initialized_data.rs", "anchor": "fn buffered_and_range_reads_zero_uninitialized_tail_without_changing_eof("}, "ignored": false, "environment": [], "limits": ["Generated NTFS attributes and byte oracle; other streams have separate tests in this target"]},
     {"id": "test.md", "package": "fs-lvm", "target": "mdraid_native", "filter": "native_arrays_preserve_kernel_bytes_and_logical_capacity", "code": {"path": "crates/fs-lvm/tests/mdraid_native.rs", "anchor": "fn native_arrays_preserve_kernel_bytes_and_logical_capacity("}, "ignored": false, "environment": [], "limits": ["Only retained native array/profile/version combinations"]},
@@ -715,7 +719,7 @@
     {"id": "test.emulation", "package": "app-services", "target": "emulation_preflight_cache", "filter": "fresh_ext4_image_cache_rejects_changed_or_missing_sources", "code": {"path": "crates/app-services/tests/emulation_preflight_cache.rs", "anchor": "fn fresh_ext4_image_cache_rejects_changed_or_missing_sources("}, "ignored": false, "environment": [], "limits": ["Source validation/preflight; full VMware guest boot remains unaccepted"]},
     {"id": "test.registered", "package": "evidence-access", "target": "registered_verification", "filter": "registered_ranges_match_source_bytes_and_receipt_covers_every_declared_byte", "code": {"path": "crates/evidence-access/tests/registered_verification.rs", "anchor": "fn registered_ranges_match_source_bytes_and_receipt_covers_every_declared_byte("}, "ignored": false, "environment": [], "limits": ["Actual registered RAW range proof; namespace/native checksum proof types remain distinct"]},
     {"id": "test.shared-leaf", "package": "evidence-access", "target": "registered_leaf_content", "filter": "overlapping_registered_raw_receipts_share_one_complete_verified_unit", "code": {"path": "crates/evidence-access/tests/registered_leaf_content.rs", "anchor": "fn overlapping_registered_raw_receipts_share_one_complete_verified_unit("}, "ignored": false, "environment": [], "limits": ["Actual shared RAW validation; unknown HostIoDomain remains bounded"]},
-    {"id": "test.layer-analysis", "package": "structure-runtime", "target": "structure_layer_analysis", "filter": "control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_backend", "code": {"path": "crates/structure-runtime/tests/structure_layer_analysis.rs", "anchor": "fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_backend("}, "ignored": false, "environment": [], "limits": ["Library runtime proof and native service reuse; no desktop production run entry"]},
+    {"id": "test.layer-analysis", "package": "structure-runtime", "target": "lib", "filter": "control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_backend", "code": {"path": "crates/structure-runtime/tests/unit/structure_layer_analysis.rs", "anchor": "fn control_plane_metadata_analysis_completes_without_a_guest_platform_or_disk_backend("}, "ignored": false, "environment": [], "limits": ["Library runtime proof and native service reuse; no desktop production run entry"]},
     {"id": "test.fat-range", "package": "evidence-access", "target": "lib", "filter": "raw_fat_mid_file_range_uses_fat_range_reader_without_materialize", "code": {"path": "crates/evidence-access/tests/unit/file_service/viewer.rs", "anchor": "fn raw_fat_mid_file_range_uses_fat_range_reader_without_materialize("}, "ignored": false, "environment": [], "limits": ["Generated real FAT image and independent authored content range"]},
     {"id": "test.exfat-range", "package": "evidence-access", "target": "lib", "filter": "raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize", "code": {"path": "crates/evidence-access/tests/unit/file_service/viewer.rs", "anchor": "fn raw_exfat_mid_file_range_uses_exfat_range_reader_without_materialize("}, "ignored": false, "environment": [], "limits": ["Generated real exFAT image and independent authored content range"]},
     {"id": "test.ntfs-ads", "package": "fs-ntfs", "target": "initialized_data", "filter": "named_nonresident_stream_obeys_its_own_valid_data_length", "code": {"path": "crates/fs-ntfs/tests/initialized_data.rs", "anchor": "fn named_nonresident_stream_obeys_its_own_valid_data_length("}, "ignored": false, "environment": [], "limits": ["Authored named-stream initialized-data contract"]},
@@ -733,7 +737,7 @@
     {"id": "test.web-time", "package": "analysis-core", "target": "lib", "filter": "nginx_error_timestamp_converts_with_inferred_zone", "code": {"path": "crates/analysis-core/tests/unit/analysis_service/extraction/linux/web.rs", "anchor": "fn nginx_error_timestamp_converts_with_inferred_zone("}, "ignored": false, "environment": [], "limits": ["Authored error log/time context"]},
     {"id": "test.extraction", "package": "evidence-access", "target": "lib", "filter": "reader_copy_hashes_and_verifies_the_logical_stream", "code": {"path": "crates/evidence-access/tests/unit/file_service/extraction/copy.rs", "anchor": "fn reader_copy_hashes_and_verifies_the_logical_stream("}, "ignored": false, "environment": [], "limits": ["Actual stream/export bytes and hash verification; destination/cancel tests share owning module"]},
     {"id": "test.pool-policy", "package": "ceph-reconstruction", "target": "lib", "filter": "pool_binding_selects_matching_record_and_ambiguous_binding_fails_closed", "code": {"path": "crates/ceph-reconstruction/tests/unit/ceph_reconstruction/pool_evidence.rs", "anchor": "fn pool_binding_selects_matching_record_and_ambiguous_binding_fails_closed("}, "ignored": false, "environment": [], "limits": ["Explicit authored evidence document; no independent native PG acting-set oracle"]},
-    {"id": "test.carving", "package": "app-services", "target": "carving_service", "filter": "raw_and_e01_logical_views_yield_identical_png_ranges_and_digests", "code": {"path": "crates/app-services/tests/carving_service.rs", "anchor": "fn raw_and_e01_logical_views_yield_identical_png_ranges_and_digests("}, "ignored": false, "environment": [], "limits": ["Authored real PNG bytes in RAW/E01; no original filename/deletion/MACB inference"]}
+    {"id": "test.carving", "package": "app-services", "target": "carving_service", "filter": "raw_and_e01_tasks_yield_identical_png_ranges_and_digests", "code": {"path": "crates/app-services/tests/carving_service.rs", "anchor": "fn raw_and_e01_tasks_yield_identical_png_ranges_and_digests("}, "ignored": false, "environment": [], "limits": ["Authored real PNG bytes in RAW/E01; no original filename/deletion/MACB inference"]}
   ],
   "fixtures": [
     {
@@ -839,7 +843,7 @@
     {
       "id": "fixture.android-generated",
       "status": "generated",
-      "paths": ["crates/image-android/tests/sparse.rs", "crates/app-services/tests/android_sparse_import.rs", "crates/artifacts-android/tests/android_artifacts.rs", "crates/app-services/tests/android_auto_artifact_import.rs"],
+      "paths": ["crates/image-android/tests/sparse.rs", "crates/import-core/tests/unit/android_sparse_import.rs", "crates/artifacts-android/tests/android_artifacts.rs", "crates/app-services/tests/android_auto_artifact_import.rs"],
       "oracle_kind": "authored_bytes",
       "oracle_paths": ["crates/image-android/tests/sparse.rs", "crates/artifacts-android/tests/android_artifacts.rs", "crates/app-services/tests/android_auto_artifact_import.rs"],
       "test_ids": ["test.sparse", "test.android-import", "test.android-metadata", "test.android-auto"],
@@ -1424,7 +1428,7 @@
     },
     {
       "id": "storage.lvm-committed", "group": "storage", "production_state": "automatic",
-      "producer_ids": ["fs_lvm::metadata::select_committed_metadata", "fs_lvm::LvmPool"], "entrypoint_ids": ["entry.import-auto", "entry.evidence-set"],
+      "producer_ids": ["fs_lvm::select_committed_metadata", "fs_lvm::LvmPool"], "entrypoint_ids": ["entry.import-auto", "entry.evidence-set"],
       "format": "LVM2 PV/VG/LV committed metadata", "features": ["PV label identity, committed VG seqno selection and source-bound cross-PV mapping", "Complete cloned VGs preserve source identity; PV without metadata records label facts"],
       "fields": ["PV UUID", "VG UUID/seqno", "LV UUID", "segments", "parents", "logical capacity"],
       "boundaries": ["Same VG UUID+seqno with conflicting metadata rejected", "Ordinary source cannot search unrelated case sources; cross-source duplicate PV completion rejected"],
@@ -2590,11 +2594,11 @@
     },
     {
       "id": "downstream.media", "group": "downstream", "production_state": "service",
-      "producer_ids": ["evidence_access::file_service::media_preview_plan_for_file", "evidence_access::file_service::media_range_for_file"], "entrypoint_ids": ["entry.file-read"],
+      "producer_ids": ["evidence_access::file_service::media_preview_plan_for_file", "app_services::evidence::EvidenceService::read"], "entrypoint_ids": ["entry.file-read"],
       "format": "evidence-media controlled range protocol", "features": ["Bounded token handles and shared prepared file bytes"],
       "fields": ["handle", "range", "content length/type", "bytes"],
       "boundaries": ["Validate token/range/source lifetime; no raw host paths in media handles"],
-      "retained_code": [{"path": "crates/evidence-access/src/file_service/viewer/media.rs", "anchor": "media_range_for_file"}, {"path": "apps/desktop/src-tauri/src/commands/file_commands/media.rs", "anchor": "pub async fn read_media_range("}],
+      "retained_code": [{"path": "crates/evidence-access/src/file_service/preview_runtime/session.rs", "anchor": "pub fn read_range("}, {"path": "apps/desktop/src-tauri/src/media_protocol.rs", "anchor": "fn read_media_protocol_bytes("}],
       "planned_capabilities": ["file_range"], "test_ids": [], "fixture_ids": ["fixture.downstream"], "gaps": ["Actual protocol/viewer byte equality and lifecycle target registration pending"]
     },
     {
@@ -2626,11 +2630,11 @@
     },
     {
       "id": "downstream.emulation", "group": "downstream", "production_state": "explicit",
-      "producer_ids": ["source_reconstruction::mount_service::prepare_emulation_source", "source_reconstruction::mount_service::emulation_preflight"], "entrypoint_ids": ["entry.manual-services"],
+      "producer_ids": ["source_reconstruction::mount_service::EmulationService::prepare", "source_reconstruction::mount_service::emulation_preflight"], "entrypoint_ids": ["entry.manual-services"],
       "format": "Controlled source-bound COW emulation", "features": ["Preflight/source identity, current partition/native readers and COW writes"],
       "fields": ["source manifest", "partition plan", "preflight identity", "COW block bytes"],
       "boundaries": ["Original evidence stays read-only; no automatic emulation launch", "Full guest boot is separate acceptance"],
-      "retained_code": [{"path": "crates/source-reconstruction/src/mount_service/emulation.rs", "anchor": "prepare_emulation_source"}, {"path": "crates/source-reconstruction/src/mount_service/emulation_parent.rs", "anchor": "fn prepare_emulation_parent("}],
+      "retained_code": [{"path": "crates/source-reconstruction/src/mount_service/emulation_resources.rs", "anchor": "pub fn prepare("}, {"path": "crates/source-reconstruction/src/mount_service/emulation_parent.rs", "anchor": "fn prepare_parent_layout("}],
       "planned_capabilities": ["block_range", "namespace"], "test_ids": ["test.emulation"], "fixture_ids": ["fixture.downstream"], "gaps": ["Full Windows/Linux guest boot and controlled-helper acceptance unexecuted"]
     },
     {
