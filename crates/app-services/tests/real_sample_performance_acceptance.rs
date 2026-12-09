@@ -5,12 +5,13 @@ use app_services::{
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform};
-use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
+use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use persistence_source::control as source_db;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use serde::Serialize;
 use serde_json::{json, Value};
-use source_kernel::{active_case::ActiveCase, source_db};
+use source_kernel::active_case::ActiveCase;
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
@@ -348,7 +349,7 @@ fn run_import(
         let source = sources.first().expect("import must register a source");
         let storage = DataSourceRepo::new(connection).find_storage(&source.id)?.unwrap();
         let source_conn = source_db::open_registered_source_db_read_only(connection, &active.case_root, &source.id)?;
-        let owner = persistence_source::detail::source_id(&source_conn)?.unwrap();
+        let owner = persistence_source::control::identity::source_id(&source_conn)?.unwrap();
         assert_eq!(owner, source.id.0, "source storage owner mismatch");
         let source_path = source_db::source_db_path(&active.case_root, &source.id);
         assert!(source_path.starts_with(active.case_root.join("sources")));

@@ -9,7 +9,8 @@ use super::{
     file_metadata::scoped_row,
     shared::{catalog_scope, open_source_for_data_source},
 };
-use crate::{file_service::FileServiceError, source_db::GlobalFileId};
+use crate::file_service::FileServiceError;
+use persistence_source::control::GlobalFileId;
 
 pub fn list_file_entries_page_for_case(
     case_conn: &Connection,

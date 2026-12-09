@@ -62,15 +62,18 @@ fn flat_vmdk_observation_preserves_native_bytes_and_metadata_members() {
         .unwrap();
     assert_eq!(content, result.content);
     assert_metadata_only_content(&content);
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.connection,
         fixture.root.path(),
         &DataSourceId(input.source_id.clone()),
     )
     .unwrap();
     let (binding, _) =
-        persistence_source::detail::read_physical_content(&control, &result.capture.source)
-            .unwrap();
+        persistence_source::repositories::physical_content_repo::read_physical_content(
+            &control,
+            &result.capture.source,
+        )
+        .unwrap();
     let mut backing_paths = binding.backing_paths.clone();
     backing_paths.sort();
     assert_eq!(backing_paths, snapshot_paths);

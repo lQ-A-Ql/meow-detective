@@ -1,4 +1,4 @@
-use super::{encode, index_error, manifest, projection, CommandError, ContentIndexSummary};
+use super::{encode, index_error, manifest, projection, ContentIndexError, ContentIndexSummary};
 use domain::DataSourceId;
 use persistence_source::repositories::content_index_repo::{
     ContentIndexCheckpoint, ContentIndexRepo,
@@ -26,12 +26,9 @@ pub(super) fn prepare(
     current: &Path,
     next: &Path,
     expected: u64,
-) -> Result<Prepared, CommandError> {
+) -> Result<Prepared, ContentIndexError> {
     let key = manifest::fingerprint(&source.0, revision);
-    if let Some(stored) = repository
-        .checkpoint(&key)
-        .map_err(CommandError::from_service_error)?
-    {
+    if let Some(stored) = repository.checkpoint(&key)? {
         if !stored.published {
             if let Some(prepared) = recover(&stored, revision, current, next, expected)? {
                 return Ok(prepared);
@@ -41,12 +38,10 @@ pub(super) fn prepare(
     if next.exists() {
         let parent = next
             .parent()
-            .ok_or_else(|| CommandError::internal("Index workspace has no parent"))?
+            .ok_or(ContentIndexError::InvalidWorkspace)?
             .canonicalize()?;
         if next.canonicalize()?.parent() != Some(parent.as_path()) {
-            return Err(CommandError::security(
-                "Index workspace is outside its managed directory",
-            ));
+            return Err(ContentIndexError::InvalidWorkspace);
         }
         std::fs::remove_dir_all(next)?;
     }
@@ -59,16 +54,14 @@ pub(super) fn prepare(
         expected,
         ..Default::default()
     };
-    repository
-        .restart(
-            &key,
-            &source.0,
-            revision,
-            &encode(&summary)?,
-            &build_id,
-            index.generation(),
-        )
-        .map_err(CommandError::from_service_error)?;
+    repository.restart(
+        &key,
+        &source.0,
+        revision,
+        &encode(&summary)?,
+        &build_id,
+        index.generation(),
+    )?;
     Ok(Prepared::Build {
         index,
         summary,
@@ -83,12 +76,11 @@ fn recover(
     current: &Path,
     next: &Path,
     expected: u64,
-) -> Result<Option<Prepared>, CommandError> {
+) -> Result<Option<Prepared>, ContentIndexError> {
     let Some(build_id) = stored.build_id.as_deref() else {
         return Ok(None);
     };
-    let summary: ContentIndexSummary =
-        serde_json::from_str(&stored.summary_json).map_err(CommandError::from_service_error)?;
+    let summary: ContentIndexSummary = serde_json::from_str(&stored.summary_json)?;
     if summary.expected != expected {
         return Ok(None);
     }
@@ -134,7 +126,7 @@ fn recover(
 fn identity_matches(
     stored: &ContentIndexCheckpoint,
     index: &SearchIndex,
-) -> Result<bool, CommandError> {
+) -> Result<bool, ContentIndexError> {
     Ok(
         stored.index_generation.as_deref() == Some(index.generation())
             && stored.index_opstamp == index.snapshot_opstamp().map_err(index_error)?,

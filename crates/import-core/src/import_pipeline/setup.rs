@@ -14,7 +14,7 @@ pub(crate) fn open_source(
 ) -> Result<(rusqlite::Connection, bool), CatalogBuildError> {
     let conn = measure_command(ctx.profiler.as_ref(), Phase::SourceDatabaseOpen, || {
         // Includes connection configuration, migrations and bulk-load recovery.
-        source_kernel::source_db::open_source_db(ctx.case_root, &source.id)
+        persistence_source::control::open_source_db(ctx.case_root, &source.id)
             .map_err(CatalogBuildError::from)
     })?;
     let operation_id =
@@ -31,7 +31,7 @@ pub(crate) fn open_source(
         &ctx.job_id.0,
     )?;
     if !layout.published_path().is_dir() {
-        persistence_source::detail::bind_generation(
+        persistence_source::control::generation::bind_generation(
             &conn,
             &format!("source.fjall.build.{}", ctx.job_id.0),
         )?;

@@ -66,7 +66,7 @@ fn insert_data_source(conn: &rusqlite::Connection, id: &str, name: &str) {
 
 fn seed_source_db(case_root: &Path, data_source_id: &str) {
     let source_id = DataSourceId(data_source_id.to_string());
-    let conn = crate::source_db::open_source_db(case_root, &source_id).unwrap();
+    let conn = persistence_source::control::open_source_db(case_root, &source_id).unwrap();
     FileRepo::new(&conn)
         .insert_batch(&[FileEntry {
             id: FileEntryId("file-1".into()),
@@ -91,7 +91,7 @@ fn seed_source_db(case_root: &Path, data_source_id: &str) {
             hash_sha256: None,
         }])
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&conn)
+    let store = persistence_source::runtime::open_store_for_write(&conn)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(
@@ -145,7 +145,7 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
         .find(|source| source.kind == domain::DataSourceKind::CephRbd)
         .expect("ready derived RBD source");
     let source_conn =
-        crate::source_db::open_registered_source_db(&case_conn, &case_root, &source.id)
+        persistence_source::control::open_registered_source_db(&case_conn, &case_root, &source.id)
             .expect("open derived RBD source database");
     let file_id = source_conn
         .query_row(

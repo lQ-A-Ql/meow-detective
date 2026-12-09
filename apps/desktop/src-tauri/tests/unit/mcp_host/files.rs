@@ -7,10 +7,10 @@ use domain::{
     evidence_io::FileRangeRequest, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use evidence_access::file_service;
+use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use serde_json::{json, Value};
-use source_kernel::source_db::{self, GlobalFileId};
 use tokio_util::sync::CancellationToken;
 use transport::proto::meow::{evidence::v1 as evidence_wire, mcp::v1 as wire};
 
@@ -64,7 +64,7 @@ fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {
         .find(|entry| entry.name == "proof.txt")
         .unwrap();
     let file_id = GlobalFileId::new(source.id, entry.id).encode().0;
-    *state.active_case.lock().unwrap() = Some(case);
+    state.set_test_case(Some(case));
     file_id
 }
 
@@ -135,7 +135,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     assert!(chunk.binding.is_some());
     assert_eq!(content["structuredContent"]["size"], "14");
     assert!(content["structuredContent"]["sourceRevision"]["revision"].is_string());
-    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 1);
+    assert_eq!(state.preview_runtime().stats().unwrap().session_count, 1);
     let handle_id = chunk.handle_id.clone();
     let continue_request = wire::ReadFileRequest {
         target: Some(wire::read_file_request::Target::HandleId(handle_id.clone())),
@@ -153,7 +153,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     assert_eq!(continuation["isError"], false);
     assert_eq!(continuation["structuredContent"]["text"], "byte proof");
     assert_eq!(continuation["structuredContent"]["handleId"], handle_id);
-    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 1);
+    assert_eq!(state.preview_runtime().stats().unwrap().session_count, 1);
     let multiple_targets = call(
         &endpoint,
         "forensics.read_file",
@@ -178,7 +178,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     .await;
     assert_eq!(closed["isError"], false);
     assert_eq!(closed["structuredContent"]["closed"], true);
-    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
+    assert_eq!(state.preview_runtime().stats().unwrap().session_count, 0);
     let closed_read = call(
         &endpoint,
         "forensics.read_file",
@@ -219,7 +219,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     .await;
     assert_eq!(wrong_source["isError"], true);
     assert_eq!(wrong_source["structuredContent"]["error"]["category"], "io");
-    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
+    assert_eq!(state.preview_runtime().stats().unwrap().session_count, 0);
     let extracted_path = temporary.path().join("desktop-extracted.txt");
     let rejected = call(
         &endpoint,
@@ -253,7 +253,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     assert_eq!(bad["isError"], true);
     assert!(!bad.to_string().contains("private.txt"));
     state
-        .mcp_host
+        .mcp_host()
         .configure(
             state.clone(),
             HostPolicy {
@@ -284,13 +284,13 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
         .iter()
         .all(|event| !event.details.contains("MCP byte proof")));
     state
-        .mcp_host
+        .mcp_host()
         .configure(state.clone(), HostPolicy::default())
         .await
         .unwrap();
-    *state.active_case.lock().unwrap() = Some(
+    state.set_test_case(Some(
         case_service::create_case(&temporary.path().join("cases"), "Other Case", None).unwrap(),
-    );
+    ));
     let stale = call(
         &endpoint,
         "forensics.read_file",
@@ -299,12 +299,12 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     .await;
     assert_eq!(stale["isError"], true);
     assert_eq!(stale["structuredContent"]["error"]["category"], "security");
-    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
+    assert_eq!(state.preview_runtime().stats().unwrap().session_count, 0);
     assert_eq!(
         std::fs::read(temporary.path().join("evidence/proof.txt")).unwrap(),
         b"MCP byte proof"
     );
-    state.mcp_host.shutdown();
+    state.mcp_host().shutdown();
 }
 
 fn open_evidence_handle(
@@ -312,9 +312,8 @@ fn open_evidence_handle(
     file_id: &str,
 ) -> (EvidenceService, domain::CaseId, String) {
     let (case_root, case_meta) = {
-        let active = state.active_case.lock().unwrap();
-        let active = active.as_ref().unwrap();
-        (active.case_root.clone(), active.meta.clone())
+        let active = crate::state::case_access::require_active_case(state).unwrap();
+        (active.case_root, active.meta)
     };
     let connection = rusqlite::Connection::open_with_flags(
         case_root.join("app.db"),
@@ -322,8 +321,8 @@ fn open_evidence_handle(
     )
     .unwrap();
     let evidence = EvidenceService::new(
-        state.preview_runtime.clone(),
-        state.bitlocker_runtime.clone(),
+        state.preview_runtime().clone(),
+        state.bitlocker_runtime().clone(),
     );
     let opened = evidence
         .open(
@@ -347,10 +346,7 @@ fn open_evidence_handle(
 #[tokio::test]
 async fn invocation_drop_closes_unpublished_file_sessions() {
     let temporary = tempfile::tempdir().unwrap();
-    let state = AppState {
-        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
-        ..Default::default()
-    };
+    let state = AppState::new(temporary.path().to_owned());
     let file_id = attach_evidence(&state, &temporary);
     let (evidence, case_id, handle_id) = open_evidence_handle(&state, &file_id);
     let invocation =
@@ -359,15 +355,15 @@ async fn invocation_drop_closes_unpublished_file_sessions() {
     invocation
         .track_file_session(
             EvidenceService::new(
-                state.preview_runtime.clone(),
-                state.bitlocker_runtime.clone(),
+                state.preview_runtime().clone(),
+                state.bitlocker_runtime().clone(),
             ),
             case_id.clone(),
             handle_id.clone(),
         )
         .unwrap();
     drop(invocation);
-    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
+    assert_eq!(state.preview_runtime().stats().unwrap().session_count, 0);
     let error = evidence
         .read(
             &case_id,
@@ -384,10 +380,7 @@ async fn invocation_drop_closes_unpublished_file_sessions() {
 #[tokio::test]
 async fn cancelled_invocation_cannot_publish_its_new_file_session() {
     let temporary = tempfile::tempdir().unwrap();
-    let state = AppState {
-        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
-        ..Default::default()
-    };
+    let state = AppState::new(temporary.path().to_owned());
     let file_id = attach_evidence(&state, &temporary);
     let (evidence, case_id, handle_id) = open_evidence_handle(&state, &file_id);
     let cancel = CancellationToken::new();
@@ -396,8 +389,8 @@ async fn cancelled_invocation_cannot_publish_its_new_file_session() {
     invocation
         .track_file_session(
             EvidenceService::new(
-                state.preview_runtime.clone(),
-                state.bitlocker_runtime.clone(),
+                state.preview_runtime().clone(),
+                state.bitlocker_runtime().clone(),
             ),
             case_id.clone(),
             handle_id.clone(),
@@ -409,7 +402,7 @@ async fn cancelled_invocation_cannot_publish_its_new_file_session() {
         "CANCELLED"
     );
     drop(invocation);
-    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
+    assert_eq!(state.preview_runtime().stats().unwrap().session_count, 0);
     let error = evidence
         .read(
             &case_id,
@@ -426,10 +419,7 @@ async fn cancelled_invocation_cannot_publish_its_new_file_session() {
 #[tokio::test]
 async fn published_file_sessions_survive_invocation_drop_until_closed() {
     let temporary = tempfile::tempdir().unwrap();
-    let state = AppState {
-        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
-        ..Default::default()
-    };
+    let state = AppState::new(temporary.path().to_owned());
     let file_id = attach_evidence(&state, &temporary);
     let (evidence, case_id, handle_id) = open_evidence_handle(&state, &file_id);
     let invocation =
@@ -438,8 +428,8 @@ async fn published_file_sessions_survive_invocation_drop_until_closed() {
     invocation
         .track_file_session(
             EvidenceService::new(
-                state.preview_runtime.clone(),
-                state.bitlocker_runtime.clone(),
+                state.preview_runtime().clone(),
+                state.bitlocker_runtime().clone(),
             ),
             case_id.clone(),
             handle_id.clone(),
@@ -447,7 +437,7 @@ async fn published_file_sessions_survive_invocation_drop_until_closed() {
         .unwrap();
     invocation.publish_file_session().unwrap();
     drop(invocation);
-    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 1);
+    assert_eq!(state.preview_runtime().stats().unwrap().session_count, 1);
     let range = evidence
         .read(
             &case_id,
@@ -460,7 +450,7 @@ async fn published_file_sessions_survive_invocation_drop_until_closed() {
         .unwrap();
     assert_eq!(range.range.raw_bytes, b"MCP byte proof");
     assert!(evidence.close(&case_id, &handle_id).unwrap());
-    assert_eq!(state.preview_runtime.stats().unwrap().session_count, 0);
+    assert_eq!(state.preview_runtime().stats().unwrap().session_count, 0);
 }
 
 #[tokio::test]
@@ -496,14 +486,9 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
     )
     .unwrap();
     assert_eq!(result.bytes_written, 14);
-    let case_root = state
-        .active_case
-        .lock()
+    let case_root = crate::state::case_access::require_active_case(&state)
         .unwrap()
-        .as_ref()
-        .unwrap()
-        .case_root
-        .clone();
+        .case_root;
     let destination = case_root.join("exports/mcp/mcp-http-files/nested/proof.txt");
     assert_eq!(std::fs::read(&destination).unwrap(), b"MCP byte proof");
     assert_eq!(
@@ -541,8 +526,8 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
     std::fs::create_dir_all(&protected_root).unwrap();
     std::fs::write(protected_root.join("proof.txt"), b"PROTECTED EVIDENCE").unwrap();
     {
-        let active = state.active_case.lock().unwrap();
-        let case = active.as_ref().unwrap();
+        let active = crate::state::case_access::require_active_case(&state).unwrap();
+        let connection = state.get_connection().unwrap();
         let protected_source = DataSource {
             id: DataSourceId("protected-evidence".into()),
             name: "Protected evidence".into(),
@@ -551,9 +536,9 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        DataSourceRepo::new(&case.connection().unwrap())
+        DataSourceRepo::new(&connection)
             .insert_with_storage(
-                &case.meta.id,
+                &active.meta.id,
                 &protected_source,
                 &DataSourceStorage::source_db(&protected_source.id.0, Some("windows"), None),
             )
@@ -575,5 +560,5 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
         std::fs::read(temporary.path().join("evidence/proof.txt")).unwrap(),
         b"MCP byte proof"
     );
-    state.mcp_host.shutdown();
+    state.mcp_host().shutdown();
 }

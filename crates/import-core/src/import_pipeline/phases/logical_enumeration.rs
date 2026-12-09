@@ -37,7 +37,7 @@ pub(super) fn enumerate_logical_source(
         layout.build_path()
     };
     std::fs::create_dir_all(&target)?;
-    let catalog = source_kernel::storage_runtime::open_source_read_write_at_path(target)?;
+    let catalog = persistence_source::runtime::open_source_read_write_at_path(target)?;
     let progress = |percent: u32| {
         super::super::emit::emit_job_progress(
             ctx.event_sink(),

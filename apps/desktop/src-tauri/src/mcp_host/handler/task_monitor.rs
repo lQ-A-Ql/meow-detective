@@ -55,14 +55,9 @@ fn read_background_task(
     task_key: &str,
     task_id: &str,
 ) -> Result<(String, serde_json::Value), TaskExit> {
-    let active_guard = state
-        .active_case
-        .lock()
+    let active = crate::state::case_access::require_active_case(state)
         .map_err(|_| TaskExit::Error(ErrorData::internal_error("案件状态不可用", None)))?;
-    let active = active_guard
-        .as_ref()
-        .ok_or_else(|| TaskExit::Error(ErrorData::invalid_request("案件上下文已失效", None)))?;
-    if active.meta.id.0 != case.case_id || active.session_id != case.session_id {
+    if active.case_id != case.case_id || active.session_id != case.session_id {
         return Err(TaskExit::Error(ErrorData::invalid_request(
             "案件上下文已失效",
             None,
@@ -96,13 +91,10 @@ fn read_background_task(
 }
 
 fn cancel_background_task(state: &AppState, case: &CaseContext, task_id: &str) {
-    let Ok(active) = state.active_case.lock() else {
+    let Ok(active) = crate::state::case_access::require_active_case(state) else {
         return;
     };
-    let Some(active) = active.as_ref() else {
-        return;
-    };
-    if active.meta.id.0 != case.case_id || active.session_id != case.session_id {
+    if active.case_id != case.case_id || active.session_id != case.session_id {
         return;
     }
     if let Ok(connection) = source_kernel::connection::open_existing_case_db(&active.db_path()) {
@@ -112,5 +104,5 @@ fn cancel_background_task(state: &AppState, case: &CaseContext, task_id: &str) {
             "Cancellation requested by MCP Tasks client",
         );
     }
-    let _ = state.task_manager.cancel(task_id);
+    let _ = state.task_manager().cancel(task_id);
 }

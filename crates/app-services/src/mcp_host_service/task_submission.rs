@@ -34,9 +34,11 @@ pub fn content(
     let hash = sha256_bytes(source_id.as_bytes());
     let transaction =
         Transaction::new_unchecked(context.connection, TransactionBehavior::Immediate)
-            .map_err(CommandError::from_service_error)?;
+            .map_err(persistence_sqlite::DbError::from)
+            .map_err(CommandError::from_typed_service_error)?;
     if let Some(id) = find(&transaction, &context, "start_content_index", &hash)? {
-        return evidence_tasks::plan_relaunch(&transaction, context.root, context.case_id, &id);
+        return evidence_tasks::plan_relaunch(&transaction, context.root, context.case_id, &id)
+            .map_err(CommandError::from_typed_service_error);
     }
     let mut plan = evidence_tasks::plan(
         &transaction,
@@ -48,11 +50,12 @@ pub fn content(
                     &transaction,
                 )
                 .current(&context.case_id.0, source_id)
-                .map_err(CommandError::from_service_error)?
+                .map_err(CommandError::from_typed_service_error)?
                 .0,
         }),
         None,
-    )?;
+    )
+    .map_err(CommandError::from_typed_service_error)?;
     bind(
         &transaction,
         &context,
@@ -60,14 +63,16 @@ pub fn content(
         &hash,
         &plan.task.task_id,
     )?;
-    let payload = serde_json::to_string(&plan.request).map_err(CommandError::from_service_error)?;
+    let payload =
+        serde_json::to_string(&plan.request).map_err(CommandError::from_typed_service_error)?;
     McpTaskBindingRepo::new(&transaction)
         .prepare_dispatch(&plan.task.task_id, &payload)
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CommandError::from_typed_service_error)?;
     plan.launch = plan.task.state == EvidenceTaskState::Queued;
     transaction
         .commit()
-        .map_err(CommandError::from_service_error)?;
+        .map_err(persistence_sqlite::DbError::from)
+        .map_err(CommandError::from_typed_service_error)?;
     Ok(plan)
 }
 
@@ -79,23 +84,24 @@ pub fn report(
         &serde_json::to_vec(&serde_json::json!({
             "templateId": "report-summary", "format": format,
         }))
-        .map_err(CommandError::from_service_error)?,
+        .map_err(CommandError::from_typed_service_error)?,
     );
     let transaction =
         Transaction::new_unchecked(context.connection, TransactionBehavior::Immediate)
-            .map_err(CommandError::from_service_error)?;
+            .map_err(persistence_sqlite::DbError::from)
+            .map_err(CommandError::from_typed_service_error)?;
     if let Some(id) = find(&transaction, &context, "start_report_export", &hash)? {
         let repository = McpTaskBindingRepo::new(&transaction);
         let request = serde_json::from_str(
             &repository
                 .dispatch_request(&id)
-                .map_err(CommandError::from_service_error)?,
+                .map_err(CommandError::from_typed_service_error)?,
         )
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CommandError::from_typed_service_error)?;
         return Ok(ReportTaskAdmission {
             launch: repository
                 .awaiting_dispatch(&id)
-                .map_err(CommandError::from_service_error)?,
+                .map_err(CommandError::from_typed_service_error)?,
             job_id: JobId(id),
             request,
             created: false,
@@ -110,7 +116,7 @@ pub fn report(
     };
     let job_id = JobRepo::new(&transaction)
         .create(&context.case_id.0, "Report export")
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CommandError::from_typed_service_error)?;
     bind(
         &transaction,
         &context,
@@ -121,12 +127,13 @@ pub fn report(
     McpTaskBindingRepo::new(&transaction)
         .prepare_dispatch(
             &job_id.0,
-            &serde_json::to_string(&request).map_err(CommandError::from_service_error)?,
+            &serde_json::to_string(&request).map_err(CommandError::from_typed_service_error)?,
         )
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CommandError::from_typed_service_error)?;
     transaction
         .commit()
-        .map_err(CommandError::from_service_error)?;
+        .map_err(persistence_sqlite::DbError::from)
+        .map_err(CommandError::from_typed_service_error)?;
     Ok(ReportTaskAdmission {
         job_id,
         request,
@@ -146,7 +153,7 @@ fn find(
     };
     let binding = McpTaskBindingRepo::new(connection)
         .find(&context.case_id.0, context.principal_id, operation, key)
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CommandError::from_typed_service_error)?;
     binding
         .map(|binding| {
             if binding.arguments_sha256 != hash {
@@ -177,5 +184,5 @@ fn bind(
             arguments_sha256: hash.into(),
             task_id: task_id.into(),
         })
-        .map_err(CommandError::from_service_error)
+        .map_err(CommandError::from_typed_service_error)
 }

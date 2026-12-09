@@ -21,20 +21,21 @@ pub fn get_graph_node_for_case_read_only(
             })?;
         return lookup_node(&overlay.connection, case_id, node_id);
     }
-    let (source_id, local_id) = source_db::parse_source_scoped_id("Graph node id", node_id)
-        .map_err(|error| GraphServiceError::InvalidInput(error.to_string()))?;
+    let (source_id, local_id) =
+        persistence_source::control::parse_source_scoped_id("Graph node id", node_id)
+            .map_err(|error| GraphServiceError::InvalidInput(error.to_string()))?;
     let source = source_db::open_ready_source_read_only_by_id(
         case_conn,
         case_root,
         &CaseId(case_id.into()),
         &source_id,
     )?;
-    let store = persistence_source::detail::require_source_store(&source.connection)?;
+    let store = persistence_source::runtime::require_source_store(&source.connection)?;
     let native = ReadOnlyStorageRuntime::open(store.database().path())?.source();
     native.require_projection_complete(&native.snapshot(), &source_id.0)?;
     Ok(
         lookup_node(&source.connection, case_id, &local_id)?.map(|mut node| {
-            node.id = source_db::encode_source_scoped_id(&source_id, &node.id);
+            node.id = persistence_source::control::encode_source_scoped_id(&source_id, &node.id);
             node
         }),
     )

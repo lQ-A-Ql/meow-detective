@@ -486,7 +486,7 @@ impl ImportedSet {
             panic!("the native derived source must retain its complete EXT4 partition");
         };
         assert_eq!(partition.filesystem.as_deref(), Some("Ext4"));
-        let control = source_kernel::source_db::open_registered_source_db_read_only(
+        let control = persistence_source::control::open_registered_source_db_read_only(
             &self.case.connection,
             &self.case.root,
             &id,

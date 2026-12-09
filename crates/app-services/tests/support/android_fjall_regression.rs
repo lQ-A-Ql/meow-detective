@@ -6,12 +6,12 @@ use domain::analysis_query::{
     AnalysisParseStatusDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto,
 };
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use persistence_source::control as source_db;
 use persistence_source::fjall::{ParserRecord, ParserRecordStore, PersistMode, ScanDirection};
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
-use source_kernel::source_db;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -114,7 +114,7 @@ impl Fixture {
             true,
         )
         .unwrap();
-        let store = persistence_source::detail::require_source_store(&source_connection).unwrap();
+        let store = persistence_source::runtime::require_source_store(&source_connection).unwrap();
         let key = persistence_source::fjall::encode_key(
             "projection",
             &[persistence_source::fjall::KeyPart::Text(
@@ -193,7 +193,8 @@ impl Fixture {
 
     fn store(&self) -> ParserRecordStore {
         let handle =
-            source_db::open_registered_fjall_source_read_write(&self.root, &self.source).unwrap();
+            persistence_source::runtime::open_source_read_write(&self.root, &self.source.0)
+                .unwrap();
         ParserRecordStore::from_source_store(handle.source_store().clone())
     }
 

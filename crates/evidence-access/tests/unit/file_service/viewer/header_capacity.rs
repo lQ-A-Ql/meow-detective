@@ -183,7 +183,7 @@ fn log_phase(
 #[ignore = "explicit 100K real-file header cache benchmark"]
 fn header_read_cache_real_100k_files_remains_bounded() {
     let (_root, fixture) = prepare_files(100_000);
-    let _store = persistence_source::detail::open_store(&fixture.connection)
+    let _store = persistence_source::runtime::open_store(&fixture.connection)
         .unwrap()
         .unwrap();
     let result = read_files(&fixture.source_dir.join("source.db"), 100_000);
@@ -201,7 +201,7 @@ fn header_read_cache_real_100k_files_remains_bounded() {
 fn header_read_cache_real_worker_matrix_remains_bounded() {
     let count = MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES + 257;
     let (_root, fixture) = prepare_files(count);
-    let _store = persistence_source::detail::open_store(&fixture.connection)
+    let _store = persistence_source::runtime::open_store(&fixture.connection)
         .unwrap()
         .unwrap();
     for workers in [1, 2, 4] {

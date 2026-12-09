@@ -1,4 +1,4 @@
-use super::{CommandError, ContentIndexSummary};
+use super::{ContentIndexError, ContentIndexSummary};
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
@@ -19,7 +19,7 @@ pub(super) fn fingerprint(source: &str, revision: &str) -> String {
     hex::encode(Sha256::digest(format!("content-v6:{source}:{revision}")))
 }
 
-pub(super) fn read(path: &Path) -> Result<Option<Manifest>, CommandError> {
+pub(super) fn read(path: &Path) -> Result<Option<Manifest>, ContentIndexError> {
     let file = match std::fs::File::open(path.join("content-coverage.json")) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -28,18 +28,14 @@ pub(super) fn read(path: &Path) -> Result<Option<Manifest>, CommandError> {
     let mut bytes = Vec::new();
     file.take(16385).read_to_end(&mut bytes)?;
     if bytes.len() > 16384 {
-        return Err(CommandError::parser(
-            "Content index manifest exceeds its size limit",
-        ));
+        return Err(ContentIndexError::ManifestLimit);
     }
-    Ok(Some(
-        serde_json::from_slice(&bytes).map_err(CommandError::from_service_error)?,
-    ))
+    Ok(Some(serde_json::from_slice(&bytes)?))
 }
 
-pub(super) fn write(path: &Path, manifest: &Manifest) -> Result<(), CommandError> {
+pub(super) fn write(path: &Path, manifest: &Manifest) -> Result<(), ContentIndexError> {
     let mut file = std::fs::File::create(path.join("content-coverage.json"))?;
-    file.write_all(&serde_json::to_vec(manifest).map_err(CommandError::from_service_error)?)?;
+    file.write_all(&serde_json::to_vec(manifest)?)?;
     file.sync_all()?;
     Ok(())
 }

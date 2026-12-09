@@ -124,7 +124,7 @@ impl StructurePublicationValidator for CephFsPublicationValidator<'_> {
         if actual != expected {
             return Err(StructurePublicationError::InvalidPublication);
         }
-        let source_path = source_kernel::source_db::source_db_path(self.case_root, &source.id);
+        let source_path = persistence_source::control::source_db_path(self.case_root, &source.id);
         if source_path.is_file() {
             let published = validate_published_database(self.case_root, conn, source, self.lineage)
                 .map_err(|error| StructurePublicationError::Validation(error.to_string()))?;

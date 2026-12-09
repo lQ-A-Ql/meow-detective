@@ -1,7 +1,6 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use crate::import_analysis;
 use crate::import_pipeline::emit::ImportEventSink;
 
 /// Aggregated outcome counts for an import job.
@@ -15,13 +14,10 @@ pub struct JobOutcomeCounts {
 /// Options controlling import job execution.
 #[derive(Clone, Copy)]
 pub struct ImportJobOptions<'a> {
-    pub projection_policy: timeline::TimelineProjectionPolicy,
     pub event_sink: Option<&'a dyn ImportEventSink>,
     pub cancel_token: &'a Arc<AtomicBool>,
     pub deadline_unix_ms: Option<u64>,
     pub max_import_workers: Option<usize>,
-    pub max_analysis_workers: Option<usize>,
-    pub analysis_mode: import_analysis::ImportAnalysisMode,
 }
 
 impl JobOutcomeCounts {
@@ -35,15 +31,5 @@ impl JobOutcomeCounts {
 
     pub(crate) fn is_partial(&self) -> bool {
         self.warning_count > 0 || self.skipped_count > 0 || self.failed_count > 0
-    }
-}
-
-impl From<import_analysis::JobOutcomeCounts> for JobOutcomeCounts {
-    fn from(counts: import_analysis::JobOutcomeCounts) -> Self {
-        Self {
-            warning_count: counts.warning_count,
-            skipped_count: counts.skipped_count,
-            failed_count: counts.failed_count,
-        }
     }
 }

@@ -424,7 +424,7 @@ fn one_cpu_activity_performs_actual_leaf_read_then_digest_with_no_nested_cpu_res
         key,
         range,
         consumer,
-        source_kernel::source_runtime::host_io_domain::identify([&File::open(&path).unwrap()])
+        source_kernel::source_runtime::identify_host_io_domain([&File::open(&path).unwrap()])
             .unwrap(),
         Resources {
             cpu: 1,
@@ -575,7 +575,7 @@ fn an_activity_larger_than_the_process_limit_fails_without_waiting() {
 #[test]
 fn actual_leaf_readers_wait_for_the_run_io_domain_budget_and_release_it() {
     use source_kernel::source_runtime::{
-        host_io_domain::identify, leaf_admission::global_leaf_admission,
+        identify_host_io_domain as identify, leaf_admission::global_leaf_admission,
     };
     use std::time::{Duration, Instant};
 

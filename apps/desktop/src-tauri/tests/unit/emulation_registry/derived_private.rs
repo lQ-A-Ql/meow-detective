@@ -77,7 +77,8 @@ fn direct_volume_disk_and_winpe_session() {
         mapping.guest_volume_offset
     );
     {
-        let reader = app_services::emulation_cow_reader::CowDiskReader::new(Arc::clone(&disk));
+        let reader =
+            emulation_services::emulation_cow_reader::CowDiskReader::new(Arc::clone(&disk));
         let ntfs =
             fs_ntfs::NtfsReader::open(Box::new(reader), mapping.guest_volume_offset).unwrap();
         let nodes = ntfs.list_children("").unwrap();

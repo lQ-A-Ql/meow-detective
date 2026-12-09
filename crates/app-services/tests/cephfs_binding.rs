@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use app_services::ceph_reconstruction::{
+use ceph_reconstruction::ceph_reconstruction::{
     bind_cephfs_descriptors, CephFsBindingError, CephFsDescriptorState, CephFsMapEvidence,
     CephFsPoolEvidence, CephFsPoolRole,
 };

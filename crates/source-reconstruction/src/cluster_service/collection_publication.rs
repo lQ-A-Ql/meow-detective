@@ -60,7 +60,7 @@ pub fn validate_collection_publication(
         {
             return Err(ClusterServiceError::IncompleteImportSet);
         }
-        let source_conn = source_kernel::source_db::open_registered_source_db_read_only(
+        let source_conn = persistence_source::control::open_registered_source_db_read_only(
             &transaction,
             case_root,
             &DataSourceId(source_id),

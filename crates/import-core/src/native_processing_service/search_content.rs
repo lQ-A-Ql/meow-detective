@@ -32,7 +32,7 @@ pub(super) fn execute(
             },
             &request.cancel,
         )?;
-    let index_path = source_kernel::source_db::registered_source_index_dir(
+    let index_path = persistence_source::control::registered_source_index_dir(
         request.case_conn,
         request.case_root,
         &input.source_id,
@@ -43,7 +43,7 @@ pub(super) fn execute(
     let mut reader = SourceReadSession::open_bound(request.case_root, input.scope.clone())?;
     let native =
         persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         request.case_conn,
         request.case_root,
         &input.source_id,
@@ -113,7 +113,7 @@ fn index_content(
         )?;
         for record in page.records {
             check_cancel(&request.cancel)?;
-            let file = persistence_source::detail::file_entry(record);
+            let file = persistence_source::repositories::file_repo::file_entry(record);
             let document = projection
                 .entry(&file)
                 .map_err(|_| NativeProcessingError::OutputUnavailable("search metadata"))?;

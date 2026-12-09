@@ -1,8 +1,6 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::{
-    case_service, cluster_service, structure_run_capabilities::StructureRunCapabilityPort,
-};
+use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
 use domain::{
     structure::{
         ActivityState, ConflictReason, RunState, StructureBootstrapResult, StructureGoal,
@@ -18,6 +16,7 @@ use persistence_sqlite::repositories::{
     structure_run_input_repo::StructureRunInputRepo,
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
+use source_reconstruction::cluster_service;
 use structure_runtime::{
     structure_import_service::{
         publish_import_outcome, submit_structure_import, StructureImportRequest,

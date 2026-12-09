@@ -1,4 +1,4 @@
-use app_services::{case_service, deleted_recovery};
+use app_services::case_service;
 use evidence_access::datasource_service;
 use image_e01::E01Reader;
 use persistence_sqlite::repositories::{
@@ -6,6 +6,7 @@ use persistence_sqlite::repositories::{
     deleted_recovery_repo::DeletedRecoveryRepo,
 };
 use sha2::{Digest, Sha256};
+use source_reconstruction::deleted_recovery;
 use std::io::Read;
 use tempfile::TempDir;
 
@@ -51,7 +52,7 @@ fn register_windows_source(
         })
         .unwrap();
 
-    let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &source_id)
+    let source_conn = persistence_source::control::open_source_db(&active.case_root, &source_id)
         .expect("create source database");
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
@@ -73,7 +74,7 @@ fn register_windows_source(
         "Liu Yang fixture must expose an NTFS candidate"
     );
     evidence_access::partition_storage_service::replace_from_probe(
-        &source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &source_id.0)
+        &persistence_source::runtime::open_source_read_write(&active.case_root, &source_id.0)
             .unwrap(),
         &source_id,
         &probe.partitions,
@@ -247,7 +248,7 @@ fn liuyang_ntfs_deleted_recovery_scans_reads_and_exports_verified_candidates() {
         content_candidate.content_sha256
     );
 
-    let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &source_id)
+    let source_conn = persistence_source::control::open_source_db(&active.case_root, &source_id)
         .expect("open source database after recovery");
     let persisted_scan = DeletedRecoveryRepo::new(&source_conn)
         .list_by_partition(&source_id.0, content_candidate.partition_index)

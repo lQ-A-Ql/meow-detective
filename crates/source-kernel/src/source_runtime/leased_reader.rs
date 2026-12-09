@@ -9,29 +9,27 @@ use evidence_core::{
     EvidenceReader, ReaderInfo,
 };
 
-pub struct LeasedReader {
+struct LeasedReader {
     inner: Box<dyn EvidenceReader>,
     lease: SourcePublicationLease,
     cancel: Arc<AtomicBool>,
     deadline_unix_ms: Option<u64>,
 }
 
-impl LeasedReader {
-    pub fn wrap(
-        inner: Box<dyn EvidenceReader>,
-        lease: SourcePublicationLease,
-        cancel: Arc<AtomicBool>,
-        deadline_unix_ms: Option<u64>,
-    ) -> io::Result<Box<dyn EvidenceReader>> {
-        evidence_core::reader::check_read_control(&cancel, deadline_unix_ms)?;
-        lease.validate_epoch()?;
-        Ok(Box::new(Self {
-            inner,
-            lease,
-            cancel,
-            deadline_unix_ms,
-        }))
-    }
+pub fn bind_reader(
+    inner: Box<dyn EvidenceReader>,
+    lease: SourcePublicationLease,
+    cancel: Arc<AtomicBool>,
+    deadline_unix_ms: Option<u64>,
+) -> io::Result<Box<dyn EvidenceReader>> {
+    evidence_core::reader::check_read_control(&cancel, deadline_unix_ms)?;
+    lease.validate_epoch()?;
+    Ok(Box::new(LeasedReader {
+        inner,
+        lease,
+        cancel,
+        deadline_unix_ms,
+    }))
 }
 
 impl Read for LeasedReader {

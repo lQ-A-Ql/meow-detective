@@ -13,13 +13,13 @@ use domain::analysis_query::ReleaseGateStatusDto;
 use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, CaseMeta, DataSourceId, DataSourcePlatform, FileEntryId};
 use import_core::import_analysis::ImportAnalysisMode;
+use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
 };
-use source_kernel::source_db::{self, GlobalFileId};
 use tempfile::TempDir;
 
 #[path = "../../../../crates/app-services/tests/support/bound_analysis.rs"]

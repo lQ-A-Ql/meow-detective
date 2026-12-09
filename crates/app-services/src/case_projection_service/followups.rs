@@ -38,7 +38,7 @@ pub(super) fn source_requests(
         }) {
             continue;
         }
-        let source_connection = source_kernel::source_db::open_registered_source_db_read_only(
+        let source_connection = persistence_source::control::open_registered_source_db_read_only(
             connection, root, &source.id,
         )?;
         if let Some(generation) =

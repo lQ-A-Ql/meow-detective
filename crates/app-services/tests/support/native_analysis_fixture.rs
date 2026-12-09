@@ -26,10 +26,13 @@ impl NativeAnalysisFixture {
         let database_path = source_dir.join("source.db");
         let connection = persistence_sqlite::open_or_create_source(&database_path)
             .expect("open native analysis source database");
-        persistence_source::detail::configure_source_identity(&connection, source_id)
+        persistence_source::control::identity::configure_source_identity(&connection, source_id)
             .expect("configure native analysis source identity");
-        persistence_source::detail::configure_source_fjall(&connection, &database_path)
-            .expect("configure native analysis source details");
+        persistence_source::control::generation::configure_source_fjall(
+            &connection,
+            &database_path,
+        )
+        .expect("configure native analysis source details");
         let source = DataSource {
             id: DataSourceId(source_id.to_owned()),
             name: source_id.to_owned(),
@@ -60,7 +63,7 @@ impl NativeAnalysisFixture {
 
     pub(crate) fn insert_partitioned_file(&self, entry: FileEntry, partition_index: usize) {
         self.prepare_catalog_update();
-        persistence_source::detail::upsert_files_with_partition(
+        persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
             &self.connection,
             &[entry],
             partition_index,
@@ -81,7 +84,7 @@ impl NativeAnalysisFixture {
     }
 
     pub(crate) fn reject_partition_index_above_u32(&self, entry: FileEntry) {
-        persistence_source::detail::upsert_files_with_partition(
+        persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
             &self.connection,
             &[entry],
             u32::MAX as usize + 1,
@@ -95,7 +98,7 @@ impl NativeAnalysisFixture {
         update: impl FnOnce(&mut persistence_source::fjall::FileEntryRecord),
     ) {
         self.prepare_catalog_update();
-        let store = persistence_source::detail::open_store_for_write(&self.connection)
+        let store = persistence_source::runtime::open_store_for_write(&self.connection)
             .expect("open native analysis store")
             .expect("configured native analysis store");
         let records =
@@ -117,7 +120,7 @@ impl NativeAnalysisFixture {
     }
 
     fn refresh_generation(&self) {
-        let store = persistence_source::detail::open_store_for_write(&self.connection)
+        let store = persistence_source::runtime::open_store_for_write(&self.connection)
             .expect("open native analysis store")
             .expect("configured native analysis store");
         persistence_source::fjall::replace_source_generation(

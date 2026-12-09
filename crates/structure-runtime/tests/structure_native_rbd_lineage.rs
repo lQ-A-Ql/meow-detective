@@ -241,3 +241,4 @@ fn native_three_osd_rbd_records_real_object_versions_sparse_proofs_and_leaf_read
     rbd_fixture::verify_corrupt_native_data(&fixture, &capture, &expected, &device_ranges);
     eprintln!("stage-d RBD objects={objects} sparse_objects={holes} devices={} content_facts={} elapsed_ms={}", devices.len(), facts.len(), started.elapsed().as_millis());
 }
+use structure_runtime;

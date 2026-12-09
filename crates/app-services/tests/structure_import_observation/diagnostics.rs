@@ -167,7 +167,7 @@ fn assert_catalog_gap(
         serde_json::json!([diagnostics[0]["message"]])
     );
     let source = DataSourceId(source_id.clone());
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.connection,
         fixture.root.path(),
         &source,

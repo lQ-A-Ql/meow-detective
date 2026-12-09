@@ -46,7 +46,7 @@ impl NetworkInput {
         )?;
         let generation = scope.generation_ref().map_err(error)?;
         let reader = SourceReadSession::open_bound(root, scope.clone()).map_err(error)?;
-        let connection = source_kernel::source_db::open_registered_source_db_read_only(
+        let connection = persistence_source::control::open_registered_source_db_read_only(
             connection, root, source,
         )?;
         Ok(Self {

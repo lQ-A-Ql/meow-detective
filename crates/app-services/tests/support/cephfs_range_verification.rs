@@ -185,7 +185,7 @@ fn cephfs_structure_execution_verifies_actual_file_bytes_and_records_complete_co
 fn cached_cephfs_file_reader_rejects_a_changed_parent_after_its_first_success() {
     let fixture = fixture();
     let source = materialize(&fixture, true);
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.case_conn,
         fixture.root.path(),
         &source.data_source.id,

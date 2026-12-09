@@ -1,6 +1,6 @@
 mod activity;
 mod analysis;
-pub mod analysis_inputs;
+pub(crate) mod analysis_inputs;
 pub mod analysis_pages;
 mod analysis_result;
 mod binding_window;
@@ -13,7 +13,7 @@ mod coordinator_drive;
 mod coordinator_work;
 mod dag;
 mod execution;
-pub mod frontier;
+pub(crate) mod frontier;
 pub mod goal_requirements;
 mod lineage_completion;
 pub mod namespace_file_verifier;
@@ -32,7 +32,7 @@ mod persistence;
 mod proof;
 mod proof_state;
 mod read_plan_proof;
-mod readiness;
+pub(crate) mod readiness;
 mod recovery_inputs;
 mod registered;
 mod registry;
@@ -45,31 +45,32 @@ pub mod target_control;
 mod window;
 mod window_archive;
 mod window_availability;
-pub mod workers;
+mod workers;
 
 pub use activity::{source_scope_id, ActivityDefinition, RuntimeError};
 pub use analysis::{
     analysis_source_seeds, register_layer_analysis, LayerAnalysisProfile, LayerAnalysisResult,
 };
+pub(crate) use analysis_inputs::match_inputs;
 pub use analysis_inputs::{
-    match_inputs, AnalysisInputError, AnalysisInputMatch, AnalysisInputRequirement,
-    MinimumIntegrity,
+    AnalysisInputError, AnalysisInputMatch, AnalysisInputRequirement, MinimumIntegrity,
 };
 pub use capability_port::{RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort};
 pub(crate) use coordinator::run_validated;
 pub use coordinator::{run, RuntimeReport, RuntimeStart, RuntimeWindowStats};
-pub use dag::ActivityDag;
+pub(crate) use dag::ActivityDag;
 pub use domain::structure::ActivitySubject;
 pub use execution::{ActivityOutput, ExecutionContext};
+pub use frontier::{BindingPrerequisite, CapabilityEntry, FrontierError, FrontierResource};
 pub use namespace_run::{
     NamespaceRun, NamespaceRunError, NamespaceRunMode, NamespaceRunReport, NamespaceRunRequest,
 };
 pub use native_result::NativeActivityResult;
 pub use proof::ActivityProof;
 pub use proof_state::proof_failure as classify_input_error;
-pub use readiness::Readiness;
 pub use registered::{registered_registry, registered_source_seed};
+pub(crate) use registry::SourceBindingQueries;
 pub use registry::{
     BindingContext, BindingDecision, BindingPage, ExecutableDescriptor, ExecutableRegistry,
-    SourceBindingQueries, StructureOperation,
+    StructureOperation,
 };

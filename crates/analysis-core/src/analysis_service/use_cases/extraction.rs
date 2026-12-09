@@ -105,7 +105,7 @@ fn execute(
     let mut extraction = processing.result;
     if extraction.is_ok() {
         request.baseline.require_reused_generation(
-            &persistence_source::detail::generation_name(input.source_connection())?,
+            &persistence_source::control::generation::generation_name(input.source_connection())?,
         )?;
     }
     super::completion::finish(

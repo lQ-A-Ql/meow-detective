@@ -139,7 +139,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
-    let connection = source_kernel::source_db::open_source_db(&case_root, &source_id).unwrap();
+    let connection = persistence_source::control::open_source_db(&case_root, &source_id).unwrap();
     DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
@@ -168,7 +168,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
     persistence_source::repositories::file_repo::FileRepo::new(&connection)
         .insert_batch(&[entry])
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&connection)
+    let store = persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(

@@ -279,3 +279,4 @@ fn versions(connection: &rusqlite::Connection) -> Vec<(String, String)> {
         .map(Result::unwrap)
         .collect()
 }
+use structure_runtime;

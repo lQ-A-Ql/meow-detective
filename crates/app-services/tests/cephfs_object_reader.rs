@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
-use app_services::ceph_reconstruction::{
+use ceph_reconstruction::ceph_reconstruction::{
     BluestoreDeviceOpener, CephFsObjectReadError, SourceBoundLvmError, SourceDbCephFsObjectReader,
     MAX_CEPHFS_OBJECT_RANGE_LENGTH,
 };

@@ -57,7 +57,7 @@ pub(super) fn inspect(
         return Ok((requested, snapshot(requested, path)?));
     }
     let _admission =
-        evidence_access::source_runtime::resources::raw_parse(None).map_err(|error| {
+        source_kernel::source_runtime::resources::raw_parse(None).map_err(|error| {
             match ResourceError::find(&error) {
                 Some(error) => StructureIntakeServiceError::Resource(*error),
                 None => input_io(error),

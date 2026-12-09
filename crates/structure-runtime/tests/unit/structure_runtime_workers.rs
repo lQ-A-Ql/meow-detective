@@ -37,6 +37,18 @@ use crate::structure_runtime::{
 };
 use fixture::Fixture;
 
+impl<P: Send> ActivityWorkerPool<'_, P> {
+    pub(crate) fn poll(&mut self) -> Result<Option<ActivityCompletion<P>>, RuntimeError> {
+        self.wait(Duration::ZERO)
+    }
+}
+
+impl<P> ActivityWorkItem<P> {
+    pub(crate) fn input_proof_count(&self) -> usize {
+        self.input_proofs.len()
+    }
+}
+
 struct Prepared {
     owner: domain::structure::RunOwner,
     resources: RunResources,
@@ -752,3 +764,4 @@ fn dropping_a_pool_discards_completed_messages_and_releases_their_permits() {
         assert_eq!(resources.snapshot().0.handles, 0);
     });
 }
+use crate as structure_runtime;

@@ -1,3 +1,4 @@
+use crate as structure_runtime;
 use std::collections::BTreeMap;
 
 use domain::structure::{canonical_identity, SourceCaptureRef, StructureGoal, StructureRequest};
@@ -12,7 +13,7 @@ use structure_runtime::structure_runtime::{
     NativeActivityResult, RuntimeError,
 };
 
-use crate::fixture::Fixture;
+use super::fixture::Fixture;
 
 pub fn request(fixture: &Fixture, capture: &SourceCaptureRef) -> StructureRequest {
     let mut request = fixture.request(vec![capture.clone()]);
@@ -141,7 +142,7 @@ pub fn bound(
 }
 
 pub fn graph_count(fixture: &Fixture, capture: &SourceCaptureRef) -> u64 {
-    let connection = source_kernel::source_db::open_registered_source_db_read_only(
+    let connection = persistence_source::control::open_registered_source_db_read_only(
         &fixture.connection,
         fixture.root.path(),
         &domain::DataSourceId(capture.source.source_id.clone()),

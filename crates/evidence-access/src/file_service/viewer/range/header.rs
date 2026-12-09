@@ -122,7 +122,7 @@ impl FileHeaderReadCache {
         &self,
         conn: &Connection,
     ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, FileServiceError> {
-        let source = persistence_source::detail::source_id(conn)?.ok_or_else(|| {
+        let source = persistence_source::control::identity::source_id(conn)?.ok_or_else(|| {
             FileServiceError::security("source-bound header read requires a source database")
         })?;
         if let Some(scope) = self.scopes.borrow().get(&source) {

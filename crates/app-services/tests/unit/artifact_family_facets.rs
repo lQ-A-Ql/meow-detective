@@ -106,7 +106,7 @@ fn nonempty_source_without_counts_is_rejected() {
         "ds-1",
     )
     .unwrap();
-    let store = persistence_source::detail::require_source_store(&source).unwrap();
+    let store = persistence_source::runtime::require_source_store(&source).unwrap();
     store
         .database()
         .write_batch(
@@ -133,7 +133,7 @@ fn malformed_type_count_marker_is_reported_without_scanning_records() {
     let root = tempfile::tempdir().unwrap();
     let case_conn = in_memory_case_db();
     let source = open_fixture_source(root.path(), &DataSourceId("ds-1".into()));
-    let store = persistence_source::detail::require_source_store(&source).unwrap();
+    let store = persistence_source::runtime::require_source_store(&source).unwrap();
     store
         .database()
         .write_batch(

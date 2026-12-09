@@ -1,6 +1,6 @@
 use super::invocation::Invocation;
 use crate::{
-    commands::command_support::{snapshot_active_case, ActiveCaseSnapshot},
+    state::case_access::{snapshot_active_case, ActiveCaseSnapshot},
     state::AppState,
 };
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};

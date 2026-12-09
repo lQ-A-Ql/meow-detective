@@ -4,7 +4,7 @@ use domain::error::ServiceErrorCategory;
 use domain::import::benchmark::ImportBenchmarkState;
 use domain::structure::{RunState, StructureSubmission};
 use import_core::{
-    import_pipeline::source_import_operation_id,
+    native_catalog_service::source_import_operation_id,
     step_recorder::{record_step, CaseStepInput},
 };
 use persistence_sqlite::repositories::storage_control_repo::{

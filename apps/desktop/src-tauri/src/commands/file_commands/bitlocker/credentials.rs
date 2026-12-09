@@ -31,9 +31,9 @@ pub(super) async fn execute(
     input: UnlockRequest,
     recovery: bool,
 ) -> Result<domain::bitlocker::BitLockerVolumeStatus, CommandError> {
-    let preview = state.preview_runtime.clone();
-    let runtime = state.bitlocker_runtime.clone();
-    let keys = state.bitlocker_key_store.clone();
+    let preview = state.preview_runtime().clone();
+    let runtime = state.bitlocker_runtime().clone();
+    let keys = state.bitlocker_key_store().clone();
     run_active_case_command(state, move |connection, active| {
         let context = app_services::bitlocker_service::BitLockerRuntimeContext::new(
             &preview,

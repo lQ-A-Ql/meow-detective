@@ -4,9 +4,9 @@ use domain::analysis_query::requests::{
 use tauri::ipc::Request;
 use transport::{analysis::requests, proto::meow::analysis::v1 as wire, CommandError};
 
-use crate::{
-    commands::command_support::{require_case, ActiveCaseSnapshot},
-    state::AppState,
+use crate::state::{
+    case_access::{require_case, ActiveCaseSnapshot},
+    AppState,
 };
 
 pub(super) use crate::commands::command_support::run_bound_case_read_command as run_bound_read;

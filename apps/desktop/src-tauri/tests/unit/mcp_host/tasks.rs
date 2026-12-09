@@ -30,11 +30,11 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
     drop(active);
     let reopened = app_services::case_service::open_case(&case_root).unwrap();
     app_services::job_service::recover_interrupted_jobs(&reopened.connection().unwrap()).unwrap();
-    *state.active_case.lock().unwrap() = Some(reopened);
-    let snapshot = crate::commands::command_support::require_active_case(&state).unwrap();
+    state.set_test_case(Some(reopened));
+    let snapshot = crate::state::case_access::require_active_case(&state).unwrap();
     crate::mcp_host::recovery::recover_pending(&state, &snapshot).unwrap();
     for (_, result) in state
-        .task_manager
+        .task_manager()
         .wait_all(std::time::Duration::from_secs(10))
     {
         result.unwrap();
@@ -64,15 +64,15 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
             .len(),
         1
     );
-    state.mcp_host.shutdown();
+    state.mcp_host().shutdown();
 }
 
 #[tokio::test]
 async fn report_requests_share_idempotency_across_connections() {
     let (state, endpoint, temporary) = server().await;
-    *state.active_case.lock().unwrap() = Some(
+    state.set_test_case(Some(
         app_services::case_service::create_case(temporary.path(), "Report requests", None).unwrap(),
-    );
+    ));
     let input = wire::StartReportExportRequest {
         template_id: "report-summary".into(),
         format: "json".into(),
@@ -147,7 +147,7 @@ async fn report_requests_share_idempotency_across_connections() {
     .unwrap();
     let history = call(&endpoint, "forensics.get_report_history", json!({})).await;
     assert_eq!(history["structuredContent"].as_array().unwrap().len(), 1);
-    state.mcp_host.shutdown();
+    state.mcp_host().shutdown();
 }
 
 #[tokio::test]
@@ -156,7 +156,7 @@ async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session
     let active =
         app_services::case_service::create_case(temporary.path(), "Protocol task", None).unwrap();
     let case_root = active.case_root.clone();
-    *state.active_case.lock().unwrap() = Some(active);
+    state.set_test_case(Some(active));
     let metadata = json!({
         "io.modelcontextprotocol/clientCapabilities":{
             "extensions":{"io.modelcontextprotocol/tasks":{}}
@@ -205,9 +205,10 @@ async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session
     })
     .await
     .unwrap();
-    *state.active_case.lock().unwrap() =
-        Some(app_services::case_service::open_case(&case_root).unwrap());
+    state.set_test_case(Some(
+        app_services::case_service::open_case(&case_root).unwrap(),
+    ));
     let stale: Value = request(&endpoint, query).await.json().await.unwrap();
     assert!(stale["error"].is_object(), "{stale}");
-    state.mcp_host.shutdown();
+    state.mcp_host().shutdown();
 }

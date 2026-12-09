@@ -93,62 +93,63 @@ impl AppState {
     }
 
     /// Apply the canonical writer policy during an exclusive lifecycle operation.
-    pub fn init_db_pragmas(&self) -> Result<(), String> {
+    pub(super) fn init_db_pragmas(&self) -> Result<(), CommandError> {
         self.get_transition_connection().map(drop)
     }
 
     /// Get a fresh writable connection to the active case's database.
     /// Read-only browsing and preview commands use `get_read_connection`.
-    pub fn get_connection(&self) -> Result<CaseWriteConnection, String> {
-        let access = self.case_access().map_err(|error| error.message)?;
+    pub fn get_connection(&self) -> Result<CaseWriteConnection, CommandError> {
+        let access = self.case_access()?;
         let connection = self.get_transition_connection()?;
         Ok(CaseWriteConnection::new(connection, access))
     }
 
     /// Lifecycle code already owns exclusive case access and cannot acquire
     /// another shared lease. This path never creates or migrates a database.
-    pub(crate) fn get_transition_connection(&self) -> Result<rusqlite::Connection, String> {
+    pub(super) fn get_transition_connection(&self) -> Result<rusqlite::Connection, CommandError> {
         let guard = self
             .active_case
             .lock()
-            .map_err(|e| format!("Lock poisoned: {}", e))?;
-        let active = guard
-            .as_ref()
-            .ok_or("No active case — open or create a case first")?;
+            .map_err(|error| CommandError::from_lock_error("Case", error))?;
+        let active = guard.as_ref().ok_or_else(CommandError::no_active_case)?;
         let db_path = active.db_path();
         drop(guard);
         persistence_sqlite::connection::open_existing(&db_path)
-            .map_err(|error| format!("Failed to open database: {error}"))
+            .map_err(CommandError::from_typed_service_error)
     }
 
     /// Acquire a pooled read-only case connection. The pool is replaced when
     /// the active case path changes, so a closed case cannot retain its DB.
-    pub fn get_read_connection(&self) -> Result<CaseReadConnection, String> {
-        let access = self.case_access().map_err(|error| error.message)?;
+    pub fn get_read_connection(&self) -> Result<CaseReadConnection, CommandError> {
+        let access = self.case_access()?;
         let db_path = {
             let guard = self
                 .active_case
                 .lock()
-                .map_err(|e| format!("Lock poisoned: {e}"))?;
+                .map_err(|error| CommandError::from_lock_error("Case", error))?;
             guard
                 .as_ref()
-                .ok_or("No active case — open or create a case first")?
+                .ok_or_else(CommandError::no_active_case)?
                 .db_path()
         };
         let pool = self.read_pool_for(&db_path)?;
         // Do not hold the registry mutex while waiting for a pool slot. A
         // long-running read must not block case close or replacement of the
         // pool for another active case.
-        let connection = pool.get().map_err(|error| error.to_string())?;
+        let connection = pool.get().map_err(CommandError::from_typed_service_error)?;
         Ok(CaseReadConnection::new(connection, access))
     }
 
     fn read_pool_for(
         &self,
         db_path: &std::path::Path,
-    ) -> Result<Arc<persistence_sqlite::read_pool::ReadOnlyDbPool>, String> {
+    ) -> Result<Arc<persistence_sqlite::read_pool::ReadOnlyDbPool>, CommandError> {
         {
-            let pool = self.read_pool.lock().map_err(|error| error.to_string())?;
+            let pool = self
+                .read_pool
+                .lock()
+                .map_err(|error| CommandError::from_lock_error("Case read pool", error))?;
             if let Some((_, pool)) = pool.as_ref().filter(|(path, _)| path == db_path) {
                 return Ok(Arc::clone(pool));
             }
@@ -156,33 +157,16 @@ impl AppState {
         // Opening SQLite/r2d2 can block. Keep it outside the registry lock.
         let candidate = Arc::new(
             persistence_sqlite::read_pool::ReadOnlyDbPool::open(db_path)
-                .map_err(|error| error.to_string())?,
+                .map_err(CommandError::from_typed_service_error)?,
         );
-        let mut pool = self.read_pool.lock().map_err(|error| error.to_string())?;
+        let mut pool = self
+            .read_pool
+            .lock()
+            .map_err(|error| CommandError::from_lock_error("Case read pool", error))?;
         if pool.as_ref().is_none_or(|(path, _)| path != db_path) {
             *pool = Some((db_path.to_path_buf(), candidate));
         }
         Ok(Arc::clone(&pool.as_ref().expect("read pool initialized").1))
-    }
-
-    /// Clear the database state on case close.
-    pub fn clear_db_state(&self) -> Result<(), String> {
-        let _access = self
-            .case_lifecycle
-            .try_write()
-            .map_err(|_| "Case operations must drain before clearing database state".to_string())?;
-        self.ledger.clear().map_err(|error| error.to_string())?;
-        let mut guard = self
-            .active_case
-            .lock()
-            .map_err(|e| format!("Lock poisoned: {}", e))?;
-        *guard = None;
-        let mut read_pool = self
-            .read_pool
-            .lock()
-            .map_err(|e| format!("Lock poisoned: {}", e))?;
-        *read_pool = None;
-        Ok(())
     }
 
     pub(crate) fn case_access(&self) -> Result<CaseAccess, CommandError> {
@@ -193,16 +177,17 @@ impl AppState {
             .map_err(|_| CommandError::conflict("Case lifecycle transition is in progress"))
     }
 
-    pub(crate) async fn case_transition(
+    pub(crate) async fn wait_case_access(&self) -> CaseAccess {
+        Arc::new(self.case_lifecycle.clone().read_owned().await)
+    }
+
+    pub(crate) fn try_case_transition(
         &self,
-    ) -> Result<Arc<tokio::sync::OwnedRwLockWriteGuard<()>>, CommandError> {
-        tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            self.case_lifecycle.clone().write_owned(),
-        )
-        .await
-        .map(Arc::new)
-        .map_err(|_| CommandError::timeout("Timed out waiting for active case operations"))
+    ) -> Result<tokio::sync::OwnedRwLockWriteGuard<()>, CommandError> {
+        self.case_lifecycle
+            .clone()
+            .try_write_owned()
+            .map_err(|_| CommandError::conflict("Case lifecycle transition is in progress"))
     }
 }
 

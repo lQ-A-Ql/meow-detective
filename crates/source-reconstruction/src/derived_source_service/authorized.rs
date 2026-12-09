@@ -105,8 +105,9 @@ pub fn validate_rbd_registration(
             "RBD output source does not identify the requested native image".into(),
         ));
     }
-    let control =
-        source_kernel::source_db::open_registered_source_db_read_only(connection, root, source_id)?;
+    let control = persistence_source::control::open_registered_source_db_read_only(
+        connection, root, source_id,
+    )?;
     let case_id =
         persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
             .case_id(source_id)?;

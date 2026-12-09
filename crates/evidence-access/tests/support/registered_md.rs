@@ -171,7 +171,7 @@ fn bind_version(
 
 fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerprint: &str) {
     let control =
-        source_kernel::source_db::open_source_db(fixture.root.path(), &source.id).unwrap();
+        persistence_source::control::open_source_db(fixture.root.path(), &source.id).unwrap();
     DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&fixture.case_id, source)
         .unwrap();
@@ -189,7 +189,7 @@ fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerprint: &str) {
         panic!("new native array must acquire its publication");
     };
     let attempt = claim.attempt_id.as_deref().unwrap();
-    let store = persistence_source::detail::open_store_for_write(&control)
+    let store = persistence_source::runtime::open_store_for_write(&control)
         .unwrap()
         .unwrap();
     let (keyspace, key, marker) = partition_projection_marker(&source.id.0).unwrap();
@@ -198,8 +198,8 @@ fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerprint: &str) {
         .unwrap();
     drop(store);
     super::support::seal(&control, &source.id.0, attempt, fingerprint);
-    let store = persistence_source::detail::require_source_store(&control).unwrap();
-    let generation = persistence_source::detail::generation_name(&control).unwrap();
+    let store = persistence_source::runtime::require_source_store(&control).unwrap();
+    let generation = persistence_source::control::generation::generation_name(&control).unwrap();
     let digest = fjall::read_source_generation_manifest(&store, &source.id.0)
         .unwrap()
         .immutable_data_digest;

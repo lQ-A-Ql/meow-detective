@@ -12,38 +12,36 @@ pub(crate) async fn install(
 ) -> Result<(), CommandError> {
     let state = app.state::<AppState>();
     let _operation = state
-        .app_update
+        .app_update()
         .operation
         .try_lock()
         .map_err(|_| failure("UPDATE_BUSY"))?;
     let _lifecycle = state
-        .case_lifecycle
-        .try_write()
+        .try_case_transition()
         .map_err(|_| failure("UPDATE_CASE_BUSY"))?;
     if state
-        .active_case
-        .lock()
+        .current_case_meta()
         .map_err(|_| failure("UPDATE_STATE"))?
         .is_some()
     {
         return Err(failure("UPDATE_CLOSE_CASE"));
     }
     let task_guard = state
-        .task_manager
+        .task_manager()
         .begin_update()
         .ok_or_else(|| failure("UPDATE_TASKS_BUSY"))?;
     if !state
-        .mount_registry
+        .mount_registry()
         .list()
         .map_err(|_| failure("UPDATE_STATE"))?
         .is_empty()
         || !state
-            .physical_mount_registry
+            .physical_mount_registry()
             .list()
             .map_err(|_| failure("UPDATE_STATE"))?
             .is_empty()
         || !state
-            .emulation_registry
+            .emulation_registry()
             .list()
             .map_err(|_| failure("UPDATE_STATE"))?
             .is_empty()
@@ -52,7 +50,7 @@ pub(crate) async fn install(
     }
     let root = portable_root().ok_or_else(|| failure("UPDATE_PORTABLE_REQUIRED"))?;
     let update = state
-        .app_update
+        .app_update()
         .pending
         .lock()
         .map_err(|_| failure("UPDATE_STATE"))?

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use app_services::ceph_reconstruction::{
+use ceph_reconstruction::ceph_reconstruction::{
     assess_cephfs_presence, assess_cephfs_presence_for_scope, CephFsFilesystemPresenceRecord,
     CephFsMapPresenceSnapshot, CephFsMdsFilesystemPresenceRecord, CephFsMdsMapPresenceSnapshot,
     CephFsPresenceAssessment, CephFsPresenceDiagnostic, CephFsPresenceEvidence,
@@ -412,7 +412,7 @@ fn cluster_assessment_reads_real_source_meta_and_stays_indeterminate_without_sna
             provenance_json: "{}".to_string(),
         })
         .expect("bind source to Ceph scope");
-    drop(source_kernel::source_db::open_source_db(
+    drop(persistence_source::control::open_source_db(
         case_root.path(),
         &source_id,
     ));

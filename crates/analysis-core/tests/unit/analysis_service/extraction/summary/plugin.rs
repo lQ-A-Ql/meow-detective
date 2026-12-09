@@ -10,8 +10,9 @@ fn source_connection() -> Connection {
     let db_path = root.join("source.db");
     let connection =
         persistence_sqlite::open_or_create_source(&db_path).expect("open source database");
-    persistence_source::detail::configure_source_identity(&connection, "source-1").unwrap();
-    persistence_source::detail::configure_source_fjall(&connection, &db_path).unwrap();
+    persistence_source::control::identity::configure_source_identity(&connection, "source-1")
+        .unwrap();
+    persistence_source::control::generation::configure_source_fjall(&connection, &db_path).unwrap();
     connection
 }
 

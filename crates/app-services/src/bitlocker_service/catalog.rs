@@ -10,7 +10,7 @@ use std::{path::Path, sync::Arc};
 
 use domain::bitlocker::BitLockerCatalogImport;
 use structure_runtime::structure_runtime::{
-    frontier::CapabilityEntry, native_unlocked_catalog::UNLOCKED_CATALOG_ROLE, ExecutableRegistry,
+    native_unlocked_catalog::UNLOCKED_CATALOG_ROLE, CapabilityEntry, ExecutableRegistry,
 };
 
 use super::{

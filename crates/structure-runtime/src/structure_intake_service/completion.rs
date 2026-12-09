@@ -29,7 +29,10 @@ pub(super) fn complete(
         &captured.content,
     )?;
     let (binding, manifest) =
-        persistence_source::detail::read_physical_content(control, &capture.source)?;
+        persistence_source::repositories::physical_content_repo::read_physical_content(
+            control,
+            &capture.source,
+        )?;
     if serde_json::from_slice::<evidence_access::source_runtime::content::SourceContent>(&manifest)?
         != captured.content
         || binding

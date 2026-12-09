@@ -177,7 +177,7 @@ pub(super) fn register_inputs(
                 )
                 .unwrap();
             let control =
-                source_kernel::source_db::open_source_db(case.root.path(), &source.id).unwrap();
+                persistence_source::control::open_source_db(case.root.path(), &source.id).unwrap();
             DataSourceRepo::new(&control)
                 .upsert_source_local_metadata(&case.case_id, &source)
                 .unwrap();

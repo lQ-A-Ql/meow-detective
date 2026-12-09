@@ -1,0 +1,64 @@
+use super::*;
+
+fn active_case(parent: &std::path::Path, name: &str) -> source_kernel::active_case::ActiveCase {
+    app_services::case_service::create_case(parent, name, None).unwrap()
+}
+
+#[test]
+fn active_case_operation_uses_the_captured_session_and_rejects_a_reopened_case() {
+    let parent =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.codex-tmp/case-access");
+    std::fs::create_dir_all(&parent).unwrap();
+    let directory = tempfile::tempdir_in(parent).unwrap();
+    let active = active_case(directory.path(), "captured-session");
+    let case_root = active.case_root.clone();
+    let state = AppState::default();
+    state.set_test_case(Some(active));
+    let expected = require_active_case(&state).unwrap();
+    let session = state
+        .with_active_case(&expected, |active| {
+            let connection = active.connection().map_err(|error| {
+                CommandError::internal(format!("Case connection lock is unavailable: {error}"))
+            })?;
+            let count: u64 = connection
+                .query_row(
+                    "SELECT count(*) FROM cases WHERE id=?1",
+                    [&expected.case_id],
+                    |row| row.get(0),
+                )
+                .map_err(|error| {
+                    CommandError::from_typed_service_error(persistence_sqlite::DbError::from(error))
+                })?;
+            assert_eq!(count, 1);
+            Ok(active.session_id.clone())
+        })
+        .unwrap();
+    assert_eq!(session, expected.session_id);
+    state.set_test_case(None);
+    state.set_test_case(Some(
+        app_services::case_service::open_case(&case_root).unwrap(),
+    ));
+    let called = std::cell::Cell::new(false);
+    let error = state
+        .with_active_case(&expected, |_| {
+            called.set(true);
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(error.category, "validation");
+    assert!(!called.get());
+}
+
+#[test]
+fn active_case_operation_rejects_a_capture_from_another_case() {
+    let parent =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.codex-tmp/case-access");
+    std::fs::create_dir_all(&parent).unwrap();
+    let directory = tempfile::tempdir_in(parent).unwrap();
+    let state = AppState::default();
+    state.set_test_case(Some(active_case(directory.path(), "first")));
+    let expected = require_active_case(&state).unwrap();
+    state.set_test_case(Some(active_case(directory.path(), "second")));
+    let error = state.with_active_case(&expected, |_| Ok(())).unwrap_err();
+    assert_eq!(error.category, "validation");
+}

@@ -176,7 +176,9 @@ pub(super) fn published_result(
         publication: CatalogPublication {
             operation_id,
             attempt_id: ctx.job_id.0.clone(),
-            generation: persistence_source::detail::generation_name(ctx.source_connection()?)?,
+            generation: persistence_source::control::generation::generation_name(
+                ctx.source_connection()?,
+            )?,
             manifest,
             batch_receipt: catalog.projection_digest,
         },

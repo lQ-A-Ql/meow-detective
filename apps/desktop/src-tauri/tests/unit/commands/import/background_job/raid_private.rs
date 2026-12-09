@@ -5,9 +5,7 @@ use std::{
     time::Instant,
 };
 
-use app_services::{
-    case_service, cluster_service, structure_run_capabilities::StructureRunCapabilityPort,
-};
+use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
 use domain::{
     structure::{RunOwner, RunState},
     CaseId, DataSourceKind,
@@ -18,6 +16,7 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
 };
 use source_kernel::source_db;
+use source_reconstruction::cluster_service;
 use structure_runtime::{
     structure_import_service::{
         publish_import_outcome, submit_structure_import, StructureImportRequest,
@@ -145,7 +144,7 @@ fn assert_import(
                 .require_current(input)
                 .unwrap();
         }
-        let control = source_db::open_source_db(root, &source.id).unwrap();
+        let control = persistence_source::control::open_source_db(root, &source.id).unwrap();
         let records = FileRepo::new(&control)
             .count_by_data_source(&source.id)
             .unwrap();
@@ -162,7 +161,8 @@ fn assert_import(
         assert_eq!(descriptor.members.len(), 3);
         assert_eq!(descriptor.chunk_sectors, 1024);
         assert_eq!(records, 243, "native TSK allocated inventory");
-        let native = source_db::open_registered_fjall_source_read_only(root, &source.id).unwrap();
+        let native =
+            persistence_source::runtime::open_source_read_only(root, &source.id.0).unwrap();
         let partitions = native
             .partition_list_by_source(
                 &native.snapshot(),

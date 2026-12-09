@@ -2,10 +2,10 @@ use super::{call, server};
 use crate::state::AppState;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::file_service;
+use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use serde_json::json;
-use source_kernel::source_db::{self, GlobalFileId};
 use transport::proto::meow::preview::steg::v1::{ImageSteg, Status};
 
 fn attach_images(state: &AppState, directory: &std::path::Path) -> Vec<(String, String)> {
@@ -64,7 +64,7 @@ fn attach_images(state: &AppState, directory: &std::path::Path) -> Vec<(String, 
             )
         })
         .collect();
-    *state.active_case.lock().unwrap() = Some(case);
+    state.set_test_case(Some(case));
     ids
 }
 
@@ -129,5 +129,5 @@ async fn http_image_inspection_preserves_protojson_and_actual_evidence_bytes() {
         assert!(report.get("planes").is_none());
         assert_eq!(std::fs::read(evidence.join(name)).unwrap(), original);
     }
-    state.mcp_host.shutdown();
+    state.mcp_host().shutdown();
 }

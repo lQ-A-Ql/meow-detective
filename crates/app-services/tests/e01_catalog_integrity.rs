@@ -23,8 +23,6 @@ use evidence_access::datasource_service::{
 use evidence_access::file_service;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use image_e01::E01Reader;
-use import_core::{parallel_enum, staging};
-use persistence_source::repositories::staging_repo::StagingRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -134,93 +132,55 @@ fn enumerate_staged_catalog(
     cancel_token: Arc<AtomicBool>,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<(u64, u64, u64)> {
-    evidence_access::partition_storage_service::replace_from_probe(
-        &source_kernel::source_db::open_fjall_source_read_write(case_root, &data_source_id.0)
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?,
-        data_source_id,
-        &probe.partitions,
-        probe.gpt_disk_guid.as_deref(),
-    )
-    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-
-    let mut work = Vec::new();
-    for partition in &probe.partitions {
-        if partition.status != evidence_access::datasource_service::PartitionStatus::Supported {
-            continue;
-        }
-        let Some(fs_kind) = partition.filesystem else {
-            continue;
-        };
-        let fs_kind_label = match fs_kind {
-            ImageFilesystemKind::Ntfs => "NTFS",
-            ImageFilesystemKind::Fat => "FAT",
-            ImageFilesystemKind::Exfat => "EXFAT",
-            ImageFilesystemKind::Iso9660 => "ISO9660",
-            ImageFilesystemKind::Ext4 => "EXT4",
-            ImageFilesystemKind::F2fs => "F2FS",
-            ImageFilesystemKind::Erofs => "EROFS",
-            ImageFilesystemKind::Xfs => "XFS",
-            ImageFilesystemKind::Btrfs => "BTRFS",
-            ImageFilesystemKind::BitLocker | ImageFilesystemKind::LvmPool => continue,
-        };
-        let partition_work = import_core::import_pipeline::build_partition_work(
-            fixture,
-            &domain::DataSourceKind::E01,
-            partition.index,
-            &partition.name,
-            fs_kind_label,
-            &probe.candidates,
-        )
-        .expect("prepare supported filesystem partition");
-        work.push(partition_work);
-    }
-
-    let results = parallel_enum::enumerate_partitions_parallel(
+    use import_core::native_catalog_service::{
+        build_native_catalog, CatalogInputPolicy, NativeCatalogRequest,
+    };
+    let connection = persistence_sqlite::open_existing(&case_root.join("app.db"))?;
+    let case = DataSourceRepo::new(source_conn).case_id(data_source_id)?;
+    let source = DataSourceRepo::new(&connection)
+        .find_by_case(&case)?
+        .into_iter()
+        .find(|source| source.id == *data_source_id)
+        .expect("registered E01 catalog source");
+    let platform = DataSourceRepo::new(&connection)
+        .find_storage(data_source_id)?
+        .expect("registered E01 storage")
+        .platform
+        .parse()
+        .expect("registered E01 platform");
+    let mut config =
+        import_core::import_precheck::ImportSourceConfig::from_registered(&source, platform, None)
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+    config.prepared_probe = Some(probe.clone());
+    let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
+        .create(&case.0, env_name)?;
+    let result = build_native_catalog(NativeCatalogRequest {
+        connection: &connection,
+        case_id: &case,
         case_root,
-        data_source_id,
-        work,
-        1,
-        cancel_token,
-        None,
-        &|partition_index, percent, detail| {
-            if percent == 0 || percent >= 60 {
-                eprintln!("{env_name}: partition={partition_index} {percent}% {detail}");
-            }
-        },
-    )
+        source: &source,
+        job_id: &job,
+        import_config: config,
+        input_policy: CatalogInputPolicy::Observe(
+            domain::structure::AcquisitionId::new(format!("{env_name}:catalog")).unwrap(),
+        ),
+        cancel: &cancel_token,
+        deadline_unix_ms: None,
+        max_workers: Some(1),
+        event_sink: None,
+        profiler: None,
+        validate_publication: None,
+    })
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-
-    let mut files = 0;
-    let mut directories = 0;
-    let mut total_size = 0;
-    for result in results {
-        if let Some(error) = result.error {
-            return Err(persistence_sqlite::DbError::System(format!(
-                "Partition {} enumeration failed: {error}",
-                result.index
-            )));
-        }
-        let partition_name = probe
-            .partitions
-            .iter()
-            .find(|partition| partition.index == result.index)
-            .map(|partition| partition.name.as_str())
-            .unwrap_or("Windows partition");
-        let staging_conn =
-            staging::open_partition_staging(case_root, &data_source_id.0, result.index)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-        StagingRepo::merge_enum_staging_to_main(
-            source_conn,
-            &staging_conn,
-            &data_source_id.0,
-            result.index,
-            partition_name,
-        )?;
-        files += result.file_count;
-        directories += result.dir_count;
-        total_size += result.total_size;
-    }
-    Ok((files, directories, total_size))
+    assert_eq!(
+        source.source_path.canonicalize().unwrap(),
+        fixture.canonicalize().unwrap()
+    );
+    Ok((
+        result.counts.files,
+        result.counts.directories,
+        result.counts.total_bytes,
+    ))
 }
 
 fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
@@ -267,15 +227,11 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                 platform,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &source.id)
+            let source_conn = persistence_source::control::open_source_db(&active.case_root, &source.id)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            DataSourceRepo::new(case_conn)
-                .update_import_state(&source.id, "ready", None)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-
             let cancel_token = Arc::new(AtomicBool::new(false));
             let completed = Arc::new(AtomicBool::new(false));
             let timeout_cancel = Arc::clone(&cancel_token);
@@ -398,7 +354,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                 }
             }
 
-            let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &source.id)
+            let source_conn = persistence_source::control::open_source_db(&active.case_root, &source.id)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
             let counts = read_catalog_counts(&source_conn, &source.id)?;
@@ -494,7 +450,7 @@ fn assert_source_file_extraction(
     let export_root = TempDir::new()?;
     let mut failures = Vec::new();
     for (local_id, size) in candidates {
-        let global_id = source_kernel::source_db::GlobalFileId::new(
+        let global_id = persistence_source::control::GlobalFileId::new(
             data_source_id.clone(),
             domain::FileEntryId(local_id),
         )
@@ -572,13 +528,14 @@ fn assert_bitlocker_analysis_and_recovery(
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
     for partition_index in partition_indices.iter().copied() {
-        let recovery_context = app_services::deleted_recovery::DeletedRecoveryContext::new(
-            case_conn,
-            case_root,
-            case_id,
-            data_source_id,
-        )
-        .with_bitlocker_runtime(Arc::clone(bitlocker_runtime));
+        let recovery_context =
+            source_reconstruction::deleted_recovery::DeletedRecoveryContext::new(
+                case_conn,
+                case_root,
+                case_id,
+                data_source_id,
+            )
+            .with_bitlocker_runtime(Arc::clone(bitlocker_runtime));
         let recovery = recovery_context
             .run(Some(partition_index))
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
@@ -673,10 +630,10 @@ fn assert_bitlocker_recovery_content(
     case_id: &domain::CaseId,
     data_source_id: &DataSourceId,
     partition_index: u32,
-    context: &app_services::deleted_recovery::DeletedRecoveryContext<'_>,
+    context: &source_reconstruction::deleted_recovery::DeletedRecoveryContext<'_>,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
-    let page = app_services::deleted_recovery::list_deleted_recoveries(
+    let page = source_reconstruction::deleted_recovery::list_deleted_recoveries(
         case_conn,
         case_root,
         case_id,

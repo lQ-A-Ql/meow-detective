@@ -244,9 +244,7 @@ fn ordered_files(pool: &LvmPool, paths: &[PathBuf]) -> Vec<PathBuf> {
         .map(|path| {
             let mut reader = RawImageReader::open(path).unwrap();
             (
-                fs_lvm::label::parse_pv_label(&mut reader, 0)
-                    .unwrap()
-                    .pv_uuid,
+                fs_lvm::parse_pv_label(&mut reader, 0).unwrap().pv_uuid,
                 path,
             )
         })

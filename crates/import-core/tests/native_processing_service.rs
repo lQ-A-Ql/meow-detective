@@ -35,7 +35,7 @@ fn unknown_guest_runs_graph_search_and_file_timeline_from_the_actual_catalog() {
         search.counts.catalog_records
     );
     assert!(search.counts.indexed_documents > 0);
-    let index_dir = source_kernel::source_db::registered_source_index_dir(
+    let index_dir = persistence_source::control::registered_source_index_dir(
         &fixture.conn,
         &fixture.case_root,
         &fixture.source().id,
@@ -128,7 +128,7 @@ fn linux_artifacts_persist_real_system_and_command_parser_records_without_search
     assert!(output.contains("Native Test Linux"));
     assert!(output.contains("whoami"));
     assert!(result.counts.scanned_inputs > 0);
-    let index = source_kernel::source_db::registered_source_index_dir(
+    let index = persistence_source::control::registered_source_index_dir(
         &fixture.conn,
         &fixture.case_root,
         &fixture.source().id,
@@ -235,13 +235,13 @@ fn search_content_mode_reads_actual_source_bytes_into_the_content_index() {
     request.analysis_mode = ImportAnalysisMode::FullContent;
     request.max_workers = Some(1);
     let result = execute_native_processing(request).unwrap();
-    let metadata = source_kernel::source_db::registered_source_index_dir(
+    let metadata = persistence_source::control::registered_source_index_dir(
         &fixture.conn,
         &fixture.case_root,
         &fixture.source().id,
     )
     .unwrap();
-    let index = search::SearchIndex::open(&source_kernel::source_db::source_content_index_dir(
+    let index = search::SearchIndex::open(&persistence_source::control::source_content_index_dir(
         &metadata,
     ))
     .unwrap();

@@ -234,7 +234,7 @@ fn require_presence(
 ) -> Result<(), RuntimeError> {
     let id = domain::DataSourceId(evidence.capture.source.source_id.clone());
     let control =
-        source_kernel::source_db::open_registered_source_db_read_only(connection, root, &id)?;
+        persistence_source::control::open_registered_source_db_read_only(connection, root, &id)?;
     let source = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&control)
         .find_by_case(&domain::CaseId(evidence.capture.source.case_id.clone()))?
         .into_iter()

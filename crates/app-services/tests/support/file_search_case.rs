@@ -4,10 +4,11 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
+use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use search::{SearchFileDocument, SearchIndex};
-use source_kernel::{active_case::ActiveCase, source_db};
+use source_kernel::active_case::ActiveCase;
 use std::path::PathBuf;
 
 pub struct SearchCase {
@@ -98,7 +99,7 @@ impl SearchCase {
             })
             .collect::<Vec<_>>();
         FileRepo::new(&local).insert_batch(&entries).unwrap();
-        let store = persistence_source::detail::open_store_for_write(&local)
+        let store = persistence_source::runtime::open_store_for_write(&local)
             .unwrap()
             .unwrap();
         persistence_source::fjall::replace_source_generation(
@@ -109,9 +110,11 @@ impl SearchCase {
         )
         .unwrap();
         drop(store);
-        let handle =
-            source_db::open_registered_fjall_source_read_write(&self.active.case_root, &source_id)
-                .unwrap();
+        let handle = persistence_source::runtime::open_source_read_write(
+            &self.active.case_root,
+            &source_id.0,
+        )
+        .unwrap();
         super::fjall_projection::mark_source_projection_complete(&handle, id);
         drop(handle);
         let index = SearchIndex::create(&self.index_path(id)).unwrap();

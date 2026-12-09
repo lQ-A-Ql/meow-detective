@@ -90,7 +90,7 @@ fn insert_native_preview_file(
     persistence_source::repositories::file_repo::FileRepo::new(&fixture.connection)
         .insert_batch(&[entry])
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&fixture.connection)
+    let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
         .unwrap()
         .unwrap();
     let repository =
@@ -107,7 +107,7 @@ fn insert_native_preview_file(
 }
 
 fn set_native_encryption(fixture: &NativeSourceFixture, id: &str, encrypted: Option<bool>) {
-    let store = persistence_source::detail::open_store_for_write(&fixture.connection)
+    let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
         .unwrap()
         .unwrap();
     let repository =
@@ -134,7 +134,7 @@ fn insert_native_partition(fixture: &NativeSourceFixture, index: u32, filesystem
     let length = std::fs::metadata(source_path)
         .map(|metadata| metadata.len())
         .unwrap_or(2 * 1024 * 1024);
-    let store = persistence_source::detail::open_store_for_write(&fixture.connection)
+    let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
         .unwrap()
         .unwrap();
     persistence_source::fjall::PartitionRecordStore::from_source_store((*store).clone())
@@ -172,7 +172,7 @@ fn insert_native_partition(fixture: &NativeSourceFixture, index: u32, filesystem
         .and_then(std::path::Path::parent)
         .unwrap();
     let storage =
-        crate::source_db::open_fjall_source_read_write(case_root, &fixture.source_id).unwrap();
+        persistence_source::runtime::open_source_read_write(case_root, &fixture.source_id).unwrap();
     storage
         .partition_projection_publish(&fixture.source_id)
         .unwrap();
@@ -534,7 +534,7 @@ fn build_synthetic_lvm_disk() -> Vec<u8> {
         sec[80..88].copy_from_slice(&(pv_size - 2560).to_le_bytes());
         sec[104..112].copy_from_slice(&1024u64.to_le_bytes());
         sec[112..120].copy_from_slice(&(4 * 512u64).to_le_bytes());
-        let crc = fs_lvm::crc::lvm_crc32(&sec[20..512]);
+        let crc = fs_lvm::lvm_crc32(&sec[20..512]);
         sec[16..20].copy_from_slice(&crc.to_le_bytes());
     }
 
@@ -592,19 +592,19 @@ fn write_synthetic_lvm_metadata(disk: &mut [u8], metadata_text: &str) {
     disk[text_offset..text_end].copy_from_slice(text_bytes);
 
     let text_size = text_bytes.len() as u64;
-    let text_crc = fs_lvm::crc::lvm_crc32(text_bytes);
+    let text_crc = fs_lvm::lvm_crc32(text_bytes);
     {
         let mda = &mut disk[1024..1536];
         mda[48..56].copy_from_slice(&text_size.to_le_bytes());
         mda[56..60].copy_from_slice(&text_crc.to_le_bytes());
-        let mda_crc = fs_lvm::crc::lvm_crc32(&mda[4..512]);
+        let mda_crc = fs_lvm::lvm_crc32(&mda[4..512]);
         mda[0..4].copy_from_slice(&mda_crc.to_le_bytes());
     }
 }
 
 fn refresh_synthetic_lvm_label_crc(disk: &mut [u8]) {
     let sec = &mut disk[512..1024];
-    let crc = fs_lvm::crc::lvm_crc32(&sec[20..512]);
+    let crc = fs_lvm::lvm_crc32(&sec[20..512]);
     sec[16..20].copy_from_slice(&crc.to_le_bytes());
 }
 
@@ -1289,7 +1289,7 @@ fn setup_e01_preview_routing_case(
         .and_then(std::path::Path::parent)
         .unwrap();
     let storage =
-        crate::source_db::open_fjall_source_read_write(case_root, &data_source_id.0).unwrap();
+        persistence_source::runtime::open_source_read_write(case_root, &data_source_id.0).unwrap();
     storage
         .partition_replace_by_source(
             &data_source_id.0,
@@ -1321,7 +1321,7 @@ fn preview_descriptor_uses_persisted_partition_index() {
         &descriptor
     ));
 
-    let store = persistence_source::detail::open_store_for_write(&fixture.connection)
+    let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
         .unwrap()
         .unwrap();
     let catalog =
@@ -2178,9 +2178,10 @@ fn e01_ntfs_lvm_record_uses_logical_volume_reader() {
         changed_at: None,
         hash_sha256: None,
     };
-    let conn = crate::source_db::open_source_db(dir.path(), &entry.data_source_id).unwrap();
+    let conn =
+        persistence_source::control::open_source_db(dir.path(), &entry.data_source_id).unwrap();
     let storage =
-        crate::source_db::open_fjall_source_for_build(&conn, &entry.data_source_id).unwrap();
+        persistence_source::runtime::open_source_for_build(&conn, &entry.data_source_id).unwrap();
     storage
         .partition_replace_by_source(
             &entry.data_source_id.0,

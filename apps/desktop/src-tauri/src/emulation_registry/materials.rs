@@ -165,7 +165,7 @@ pub(super) fn prepare_machine_materials(
 pub(super) fn detect_firmware(
     disk: &std::sync::Arc<CowDisk>,
 ) -> Result<VmwareFirmware, EmulationError> {
-    let mut reader = app_services::emulation_cow_reader::CowDiskReader::new(disk.clone());
+    let mut reader = emulation_services::emulation_cow_reader::CowDiskReader::new(disk.clone());
     let partitions = evidence_core::volume::gpt::read_gpt_partitions(&mut reader, disk.len())?;
     Ok(match partitions {
         Some(partitions)

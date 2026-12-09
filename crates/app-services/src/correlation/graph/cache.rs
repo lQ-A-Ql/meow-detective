@@ -53,7 +53,7 @@ pub fn invalidate_correlation_cache(
 }
 
 pub(super) fn artifact_generation_key(conn: &Connection) -> Result<String, CorrelationError> {
-    let source = persistence_source::detail::require_source_store(conn)?;
+    let source = persistence_source::runtime::require_source_store(conn)?;
     let snapshot = source.database().read_snapshot();
     let artifact = ArtifactRecordStore::from_source_store((*source).clone())
         .cursor_revision(&snapshot)

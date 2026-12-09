@@ -26,11 +26,9 @@ pub fn inspect_emulation_linux_bypass(
         "inspect-linux-bypass",
         move || {
             let (active, input) = decoded?;
-            let connection = state
-                .get_read_connection()
-                .map_err(CommandError::from_service_error)?;
+            let connection = state.get_read_connection()?;
             state
-                .emulation_registry
+                .emulation_registry()
                 .inspect_linux_bypass(
                     &crate::emulation_registry::BypassCaseRef {
                         case_conn: &connection,
@@ -65,7 +63,7 @@ pub fn install_emulation_efi_fallback(
         move || {
             let (_active, input) = decoded?;
             let result = state
-                .emulation_registry
+                .emulation_registry()
                 .install_efi_fallback(&input.session_id)
                 .map_err(CommandError::from_typed_service_error)?;
             write_emulation_edit_audit_log(
@@ -102,11 +100,9 @@ pub fn repair_emulation_fs_journals(
         "filesystem-repair",
         move || {
             let (active, input) = decoded?;
-            let connection = state
-                .get_connection()
-                .map_err(CommandError::from_service_error)?;
+            let connection = state.get_connection()?;
             let result = state
-                .emulation_registry
+                .emulation_registry()
                 .repair_fs_journals(
                     &crate::emulation_registry::BypassCaseRef {
                         case_conn: &connection,

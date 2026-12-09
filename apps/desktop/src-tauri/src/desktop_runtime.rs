@@ -7,18 +7,15 @@ pub(crate) fn run_app(app: tauri::App, logs: infrastructure::logging::LogRuntime
         if matches!(event, tauri::RunEvent::Exit) {
             app.state::<EventStreams>().close();
             let state = app.state::<AppState>();
-            let active = state.active_case.lock().ok().and_then(|guard| {
-                guard.as_ref().map(|active| {
-                    (
-                        active.meta.id.0.clone(),
-                        active.db_path(),
-                        active.case_root.clone(),
-                    )
-                })
-            });
-            if let Some((case_id, db_path, case_root)) = active {
+            let active = crate::state::case_lifecycle::transition::active_case_identity(&state)
+                .ok()
+                .flatten();
+            if let Some(active) = active {
+                let case_id = active.case_id;
+                let case_root = active.case_root;
+                let db_path = case_root.join("app.db");
                 state
-                    .task_manager
+                    .task_manager()
                     .retire_case_and_drain(&case_id, Duration::from_secs(10));
                 if let Ok(connection) = source_kernel::connection::open_existing_case_db(&db_path) {
                     if let Err(error) =
@@ -35,9 +32,9 @@ pub(crate) fn run_app(app: tauri::App, logs: infrastructure::logging::LogRuntime
                     tracing::warn!(%error, %case_id, "Exit mount cleanup failed");
                 }
             } else {
-                state.task_manager.cancel_all();
+                state.task_manager().cancel_all();
             }
-            state.mcp_host.shutdown();
+            state.mcp_host().shutdown();
             if let Err(error) = logs.shutdown() {
                 crate::application_logging::show_failure(&error.to_string());
             }
@@ -63,7 +60,7 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
                 .set_app_handle(app.handle().clone())
                 .map_err(std::io::Error::other)?;
             tauri::async_runtime::spawn(async move {
-                state.mcp_host.clone().initialize(state).await;
+                state.mcp_host().clone().initialize(state).await;
             });
             Ok(())
         })

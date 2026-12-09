@@ -1,5 +1,13 @@
 use super::*;
 use domain::{DataSourceId, FileEntryId};
+use persistence_source::control::{
+    checkpoint_source_db, open_registered_source_db, open_source_db, registered_source_index_dir,
+    safe_case_relative_path, safe_existing_case_path, source_db_path, source_dir, GlobalFileId,
+};
+use persistence_source::publication::{
+    discard_source_build_db, finalize_source_build_db, open_fresh_source_build_db,
+    publish_source_build_db, source_build_db_path, SOURCE_BUILD_WAL_AUTOCHECKPOINT_PAGES,
+};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use std::path::{Path, PathBuf};
 
@@ -40,16 +48,15 @@ fn global_file_id_rejects_unsafe_source_ids() {
 #[test]
 fn opening_source_db_rejects_an_unsafe_storage_id() {
     let root = tempfile::TempDir::new().unwrap();
-    let error =
-        crate::source_db::open_source_db(root.path(), &DataSourceId("../outside".to_string()))
-            .expect_err("unsafe source id must not create a case-managed database");
+    let error = open_source_db(root.path(), &DataSourceId("../outside".to_string()))
+        .expect_err("unsafe source id must not create a case-managed database");
     assert!(error.to_string().contains("case-managed directory"));
 }
 
 #[test]
 fn source_directory_never_uses_an_unsafe_id_as_a_path_component() {
     let root = Path::new("D:/cases/case-1");
-    let path = crate::source_db::source_dir(root, &DataSourceId("../outside".to_string()));
+    let path = source_dir(root, &DataSourceId("../outside".to_string()));
     assert!(path.starts_with(root.join("sources")));
     assert!(!path.to_string_lossy().contains("..\\outside"));
 }
@@ -227,7 +234,7 @@ fn open_registered_source_db_rejects_schema_version_mismatch() {
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&domain::CaseId("case-1".to_string()), &ds, &storage)
         .unwrap();
-    crate::source_db::open_source_db(tmp.path(), &ds.id).unwrap();
+    open_source_db(tmp.path(), &ds.id).unwrap();
 
     let error = open_registered_source_db(&case_conn, tmp.path(), &ds.id)
         .expect_err("obsolete source schema must be rejected");
@@ -342,17 +349,13 @@ fn source_build_database_is_hidden_until_atomic_publish() {
     let tmp = tempfile::TempDir::new().unwrap();
     let data_source_id = DataSourceId("derived-build".to_string());
     let attempt_id = "11111111-1111-4111-8111-111111111111";
-    let build_path =
-        super::build::source_build_db_path(tmp.path(), &data_source_id, attempt_id).unwrap();
+    let build_path = source_build_db_path(tmp.path(), &data_source_id, attempt_id).unwrap();
     let final_path = source_db_path(tmp.path(), &data_source_id);
     let connection = open_fresh_source_build_db(tmp.path(), &data_source_id, attempt_id).unwrap();
     let wal_autocheckpoint: u32 = connection
         .query_row("PRAGMA wal_autocheckpoint", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(
-        wal_autocheckpoint,
-        super::build::SOURCE_BUILD_WAL_AUTOCHECKPOINT_PAGES
-    );
+    assert_eq!(wal_autocheckpoint, SOURCE_BUILD_WAL_AUTOCHECKPOINT_PAGES);
     connection
         .execute(
             "INSERT INTO source_meta (key, value) VALUES ('catalogState', 'complete')",
@@ -402,7 +405,7 @@ fn source_build_rejects_duplicate_attempt_without_overwriting_the_first_build() 
 
     assert!(error.to_string().contains("already has a build database"));
     let preserved = persistence_sqlite::open_existing_source_read_only(
-        &super::build::source_build_db_path(tmp.path(), &data_source_id, attempt_id).unwrap(),
+        &source_build_db_path(tmp.path(), &data_source_id, attempt_id).unwrap(),
     )
     .unwrap();
     assert_eq!(
@@ -434,7 +437,7 @@ fn source_build_publish_rejects_an_unsealed_database() {
     );
     assert!(!source_db_path(tmp.path(), &data_source_id).exists());
     assert!(
-        super::build::source_build_db_path(tmp.path(), &data_source_id, attempt_id)
+        source_build_db_path(tmp.path(), &data_source_id, attempt_id)
             .unwrap()
             .is_file()
     );
@@ -462,8 +465,7 @@ fn controlled_discard_removes_unpublished_source_build_files() {
     let tmp = tempfile::TempDir::new().unwrap();
     let data_source_id = DataSourceId("derived-discard".to_string());
     let attempt_id = "33333333-3333-4333-8333-333333333333";
-    let build_path =
-        super::build::source_build_db_path(tmp.path(), &data_source_id, attempt_id).unwrap();
+    let build_path = source_build_db_path(tmp.path(), &data_source_id, attempt_id).unwrap();
     let connection = open_fresh_source_build_db(tmp.path(), &data_source_id, attempt_id).unwrap();
     connection
         .execute(
@@ -489,10 +491,8 @@ fn source_build_attempts_use_isolated_physical_paths() {
 
     let first = open_fresh_source_build_db(tmp.path(), &data_source_id, first_attempt).unwrap();
     let second = open_fresh_source_build_db(tmp.path(), &data_source_id, second_attempt).unwrap();
-    let first_path =
-        super::build::source_build_db_path(tmp.path(), &data_source_id, first_attempt).unwrap();
-    let second_path =
-        super::build::source_build_db_path(tmp.path(), &data_source_id, second_attempt).unwrap();
+    let first_path = source_build_db_path(tmp.path(), &data_source_id, first_attempt).unwrap();
+    let second_path = source_build_db_path(tmp.path(), &data_source_id, second_attempt).unwrap();
 
     assert_ne!(first_path, second_path);
     assert!(first_path.is_file());

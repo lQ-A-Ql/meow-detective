@@ -48,7 +48,7 @@ fn register_source(
         .insert_with_storage(case_id, &source, &storage)
         .expect("register source");
     drop(
-        source_kernel::source_db::open_source_db(case_root, &source.id)
+        persistence_source::control::open_source_db(case_root, &source.id)
             .expect("create source database"),
     );
     source.id

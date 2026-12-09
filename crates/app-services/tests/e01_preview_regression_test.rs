@@ -60,7 +60,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
             )
             .map_err(|e| persistence_sqlite::DbError::System(format!("attach: {e}")))?;
             let source_conn =
-                source_kernel::source_db::open_source_db(&active.case_root, &ds.id)
+                persistence_source::control::open_source_db(&active.case_root, &ds.id)
                     .map_err(|e| persistence_sqlite::DbError::System(format!("source db: {e}")))?;
             DataSourceRepo::new(conn)
                 .update_import_state(&ds.id, "ready", None)
@@ -79,7 +79,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
 
             // 3. Store partition metadata in the source Fjall generation.
             let partition_storage =
-                source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &ds.id.0)
+                persistence_source::runtime::open_source_read_write(&active.case_root, &ds.id.0)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             evidence_access::partition_storage_service::replace_from_probe(
                 &partition_storage,
@@ -177,7 +177,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
 fn preview_and_assert(active: &source_kernel::active_case::ActiveCase, ds_id: &str, label: &str) {
     active
         .with_conn(|_conn| {
-            let source_conn = source_kernel::source_db::open_source_db(
+            let source_conn = persistence_source::control::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -215,7 +215,7 @@ fn preview_and_assert(active: &source_kernel::active_case::ActiveCase, ds_id: &s
 fn preview_chinese_path(active: &source_kernel::active_case::ActiveCase, ds_id: &str, label: &str) {
     active
         .with_conn(|_conn| {
-            let source_conn = source_kernel::source_db::open_source_db(
+            let source_conn = persistence_source::control::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -263,7 +263,7 @@ fn preview_large_7z_head_range(
 ) {
     active
         .with_conn(|_conn| {
-            let source_conn = source_kernel::source_db::open_source_db(
+            let source_conn = persistence_source::control::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -352,7 +352,7 @@ fn is_liuyang_attribute_list_7z_target(file: &domain::FileEntry) -> bool {
 fn preview_liuyang_attribute_list_7z(active: &source_kernel::active_case::ActiveCase, ds_id: &str) {
     active
         .with_conn(|_conn| {
-            let source_conn = source_kernel::source_db::open_source_db(
+            let source_conn = persistence_source::control::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -548,7 +548,7 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
                 .update_import_state(&data_source_id, "ready", None)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let source_conn =
-                source_kernel::source_db::open_source_db(&active.case_root, &data_source_id)
+                persistence_source::control::open_source_db(&active.case_root, &data_source_id)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(
@@ -563,7 +563,7 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
                     },
                 )
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            let partition_storage = source_kernel::source_db::open_fjall_source_read_write(
+            let partition_storage = persistence_source::runtime::open_source_read_write(
                 &active.case_root,
                 &data_source_id.0,
             )

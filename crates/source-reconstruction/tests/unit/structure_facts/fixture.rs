@@ -64,7 +64,8 @@ impl CaseFixture {
         DataSourceRepo::new(&self.connection)
             .insert_with_storage(&self.case_id, &source, &storage)
             .unwrap();
-        let conn = source_kernel::source_db::open_source_db(self.root.path(), &source.id).unwrap();
+        let conn =
+            persistence_source::control::open_source_db(self.root.path(), &source.id).unwrap();
         DataSourceRepo::new(&conn)
             .upsert_source_local_metadata(&self.case_id, &source)
             .unwrap();
@@ -115,7 +116,7 @@ impl CaseFixture {
                 true,
             )
             .unwrap();
-        let store = persistence_source::detail::open_store_for_write(&conn)
+        let store = persistence_source::runtime::open_store_for_write(&conn)
             .unwrap()
             .unwrap();
         persistence_source::fjall::replace_source_generation(

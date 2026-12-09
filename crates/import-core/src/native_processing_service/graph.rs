@@ -14,7 +14,7 @@ pub(crate) fn project(
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<WorkOutput, NativeProcessingError> {
     check_cancel(cancel)?;
-    let store = persistence_source::detail::require_source_store(source)?;
+    let store = persistence_source::runtime::require_source_store(source)?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
     GraphRepo::new(source).project_file_tree(
@@ -47,7 +47,7 @@ pub(crate) fn project(
         },
     )?;
     check_cancel(cancel)?;
-    source_kernel::source_db::checkpoint_source_db(source)?;
+    persistence_source::control::checkpoint_source_db(source)?;
     let (nodes, edges): (u64, u64) = source.query_row(
         "SELECT (SELECT COUNT(*) FROM graph_nodes WHERE node_type='file'),
             (SELECT COUNT(*) FROM graph_edges WHERE edge_type='contains')",

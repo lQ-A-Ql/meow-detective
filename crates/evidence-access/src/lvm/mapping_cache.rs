@@ -278,12 +278,10 @@ fn open_inputs(
                 ));
             }
             let label =
-                fs_lvm::label::parse_pv_label(&mut reader, *offset).map_err(
-                    |error| match error {
-                        fs_lvm::LvmError::Io(error) => error,
-                        error => io::Error::new(io::ErrorKind::InvalidData, error),
-                    },
-                )?;
+                fs_lvm::parse_pv_label(&mut reader, *offset).map_err(|error| match error {
+                    fs_lvm::LvmError::Io(error) => error,
+                    error => io::Error::new(io::ErrorKind::InvalidData, error),
+                })?;
             if crate::datasource_service::normalize_lvm_uuid_for_match(&label.pv_uuid) != expected {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,

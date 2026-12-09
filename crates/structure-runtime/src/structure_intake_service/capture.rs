@@ -12,9 +12,10 @@ use domain::{
 };
 use evidence_access::source_runtime::{
     content::{ContentError, SourceContent},
-    open_factory_with_cancel, SourceInvalidated,
+    open_factory_with_cancel,
 };
 use evidence_core::SharedReaderFactory;
+use source_kernel::source_runtime::SourceInvalidated;
 
 use super::{locator::IntakeLocator, StructureIntakeServiceError};
 

@@ -27,7 +27,7 @@ pub fn snapshot(
     target: &DigestTarget<'_>,
 ) -> Result<DigestIdentity, DigestServiceError> {
     if let Some(id) = target.file_id {
-        let global = crate::source_db::GlobalFileId::parse(&FileEntryId(id.to_owned()))
+        let global = persistence_source::control::GlobalFileId::parse(&FileEntryId(id.to_owned()))
             .map_err(|_| DigestServiceError::InvalidInput)?;
         if target
             .data_source_id
@@ -71,7 +71,7 @@ pub fn snapshot_files(
     }
     let files = ids
         .iter()
-        .map(|id| crate::source_db::GlobalFileId::parse(&FileEntryId((*id).to_owned())))
+        .map(|id| persistence_source::control::GlobalFileId::parse(&FileEntryId((*id).to_owned())))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| DigestServiceError::InvalidInput)?;
     if files.iter().any(|file| file.data_source_id != *source_id) {

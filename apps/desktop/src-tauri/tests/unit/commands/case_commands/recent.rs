@@ -1,6 +1,5 @@
-use super::super::{
-    recent::remember_recent_case,
-    recent_store::{read_recent_cases, recent_cases_path, save_recent_cases, RecentCase},
+use crate::state::case_lifecycle::recent_store::{
+    read_recent_cases, recent_cases_path, remember_recent_case, save_recent_cases, RecentCase,
 };
 use app_services::case_service;
 use std::sync::{Mutex, OnceLock};

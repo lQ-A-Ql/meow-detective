@@ -237,7 +237,8 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
             let file = FileRepo::new(&ready.connection)
                 .find_by_partition_and_path(&source.id, partition_index as usize, "test.txt")?
                 .expect("browsable nested ext4 file");
-            let file_id = source_kernel::source_db::encode_source_scoped_id(&source.id, &file.id.0);
+            let file_id =
+                persistence_source::control::encode_source_scoped_id(&source.id, &file.id.0);
             let file_ref = case.file_reference(conn, &file_id);
             let evidence = EvidenceService::new(preview_runtime.clone(), bitlocker_runtime.clone());
             let opened = evidence

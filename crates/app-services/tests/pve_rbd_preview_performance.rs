@@ -10,11 +10,12 @@ use evidence_access::file_service::{
     PreviewRuntimeRegistry, PreviewRuntimeStats,
 };
 use import_core::import_analysis::{current_rss_mb, peak_rss_mb};
+use persistence_source::control::GlobalFileId;
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use source_kernel::source_db::{GlobalFileId, SourceConnectionManager};
+use source_kernel::source_db::SourceConnectionManager;
 
 const CASE_ROOT_ENV: &str = "FORENSICS_PVE_RBD_PREVIEW_CASE_ROOT";
 const ORACLE_ENV: &str = "FORENSICS_PVE_RBD_PREVIEW_ORACLE";

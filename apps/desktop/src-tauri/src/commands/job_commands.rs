@@ -4,7 +4,8 @@ use tauri::{
 };
 use transport::{proto::meow::jobs::v1 as wire, CommandError};
 
-use super::command_support::{require_case, run_bound_case_read_command};
+use super::command_support::run_bound_case_read_command;
+use crate::state::case_access::require_case;
 use crate::state::AppState;
 
 #[tauri::command(async)]

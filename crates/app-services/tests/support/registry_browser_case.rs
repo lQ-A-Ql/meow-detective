@@ -86,7 +86,8 @@ impl BrowserCase {
                 )
                 .unwrap();
         let source_conn =
-            source_kernel::source_db::open_source_db(&self.active.case_root, &source.id).unwrap();
+            persistence_source::control::open_source_db(&self.active.case_root, &source.id)
+                .unwrap();
         DataSourceRepo::new(&source_conn)
             .upsert_source_local_metadata(&CaseId(self.active.meta.id.0.clone()), &source)
             .unwrap();
@@ -158,7 +159,7 @@ pub fn entry(conn: &rusqlite::Connection, source: &str, id: &str, path: &str, si
             hash_sha256: None,
         }])
         .unwrap();
-    let store = persistence_source::detail::require_source_store(conn).unwrap();
+    let store = persistence_source::runtime::require_source_store(conn).unwrap();
     let key = persistence_source::fjall::encode_key(
         "projection",
         &[persistence_source::fjall::KeyPart::Text(source.into())],

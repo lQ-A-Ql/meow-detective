@@ -1,15 +1,16 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
-use app_services::{case_service, cluster_service};
+use app_services::case_service;
 use chrono::{Duration, TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use persistence_source::control as source_db;
 use persistence_source::fjall::{PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
 };
-use source_kernel::source_db;
+use source_reconstruction::cluster_service;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -68,7 +69,8 @@ fn publish_source(
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
-    let native = source_db::open_fjall_source_for_build(&source_conn, &source.id).unwrap();
+    let native =
+        persistence_source::runtime::open_source_for_build(&source_conn, &source.id).unwrap();
     native
         .timeline_upsert_batch(records, PersistMode::SyncAll)
         .unwrap();

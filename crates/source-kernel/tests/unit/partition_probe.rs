@@ -141,7 +141,7 @@ fn read_boot_filesystem_prefers_lvm_over_stale_xfs_magic() {
     sector[64..72].copy_from_slice(&image_len.to_le_bytes());
     sector[72..80].copy_from_slice(&2048u64.to_le_bytes());
     sector[80..88].copy_from_slice(&(image_len - 2048).to_le_bytes());
-    let crc = fs_lvm::crc::lvm_crc32(&sector[20..512]);
+    let crc = fs_lvm::lvm_crc32(&sector[20..512]);
     sector[16..20].copy_from_slice(&crc.to_le_bytes());
 
     let detected = read_boot_filesystem(&mut std::io::Cursor::new(image), 0).unwrap();

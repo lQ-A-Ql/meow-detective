@@ -26,7 +26,7 @@ fn target(value: CitationTarget) -> Result<wire::CitationTarget, CommandError> {
         value: Some(match value {
             CitationTarget::Evidence(reference) => Value::Evidence(
                 transport::evidence_reference::to_proto(&reference)
-                    .map_err(CommandError::from_service_error)?,
+                    .map_err(|error| CommandError::internal(error.to_string()))?,
             ),
             CitationTarget::Entity(id) => Value::EntityId(id),
             CitationTarget::Lead(id) => Value::LeadId(id),

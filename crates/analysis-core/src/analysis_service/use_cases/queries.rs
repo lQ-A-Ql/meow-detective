@@ -122,7 +122,7 @@ pub fn get_source_linux_summary(
     let generation = scope.generation_ref()?;
     let mut summary = get_linux_artifact_summary(&source.connection, offset, limit)?;
     for record in &mut summary.system_configs {
-        let global = source_kernel::source_db::GlobalFileId::parse(&domain::FileEntryId(
+        let global = persistence_source::control::GlobalFileId::parse(&domain::FileEntryId(
             record.file_id.clone(),
         ))?;
         record.evidence_ref = Some(
@@ -154,8 +154,8 @@ pub fn materialize_source_linux_summary(
 fn open_linux_storage(
     case_root: &Path,
     data_source_id: &DataSourceId,
-) -> Result<source_kernel::source_db::FjallReadOnlySourceStorageHandle, AnalysisServiceError> {
-    source_kernel::source_db::open_registered_fjall_source_read_only(case_root, data_source_id)
+) -> Result<persistence_source::runtime::ReadOnlySourceStorageHandle, AnalysisServiceError> {
+    persistence_source::runtime::open_source_read_only(case_root, &data_source_id.0)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))
 }
 

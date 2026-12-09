@@ -5,11 +5,11 @@ mod validation;
 
 use std::sync::Arc;
 
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use persistence_sqlite::repositories::{
     ceph_bluestore_semantic_repo::{CephBluestoreObjectReadPlan, CephBluestoreReadPlanSession},
     ceph_fs_metadata_inventory_repo::CephFsMetadataInventoryRepo,
 };
-use source_kernel::source_db::FjallReadOnlySourceStorageHandle;
 
 use super::{CephFsDescriptor, CephFsObjectLocator};
 use crate::ceph_reconstruction::{
@@ -39,7 +39,7 @@ struct SourceRuntime {
     binding: CephFsObjectSource,
     session: Option<CephBluestoreReadPlanSession>,
     device: Option<SharedEvidenceReader>,
-    fjall: Option<FjallReadOnlySourceStorageHandle>,
+    fjall: Option<ReadOnlySourceStorageHandle>,
 }
 
 pub(super) struct ResolvedReplica {
@@ -378,7 +378,7 @@ fn ensure_session(runtime: &mut SourceRuntime) -> Result<(), CephFsObjectReadErr
             },
         )?,
     );
-    runtime.fjall = source_kernel::source_db::open_fjall_source_read_only_from_source_db_path(
+    runtime.fjall = persistence_source::runtime::open_source_read_only_from_source_db_path(
         &runtime.binding.source_db_path,
         &runtime.binding.data_source_id,
     )

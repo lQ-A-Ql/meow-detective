@@ -9,9 +9,12 @@ use source_kernel::source_db;
 use std::{collections::BTreeSet, io::Write, path::Path};
 
 fn scoped(source: &DataSourceId, local: &str) -> String {
-    source_db::GlobalFileId::new(source.clone(), domain::FileEntryId(local.into()))
-        .encode()
-        .0
+    persistence_source::control::GlobalFileId::new(
+        source.clone(),
+        domain::FileEntryId(local.into()),
+    )
+    .encode()
+    .0
 }
 
 fn rows(
@@ -140,9 +143,11 @@ fn snapshot(conn: &Connection, root: &Path, case: &CaseId) -> Value {
             queries.push(json!({"key":["files","jump-context",case.0,id,hidden,500,"name","asc"],"data":location}));
             let entry = repo
                 .find_by_id(
-                    &source_db::GlobalFileId::parse(&domain::FileEntryId(id.clone()))
-                        .unwrap()
-                        .local_id,
+                    &persistence_source::control::GlobalFileId::parse(&domain::FileEntryId(
+                        id.clone(),
+                    ))
+                    .unwrap()
+                    .local_id,
                 )
                 .unwrap()
                 .unwrap();

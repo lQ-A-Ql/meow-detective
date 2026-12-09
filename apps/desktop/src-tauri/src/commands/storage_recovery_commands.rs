@@ -6,8 +6,8 @@ use tauri::{
 use transport::{proto::meow::storage::recovery::v1 as wire, CommandError};
 
 use crate::{
-    commands::command_support::{require_case, run_bound_case_write_command},
-    state::AppState,
+    commands::command_support::run_bound_case_write_command,
+    state::{case_access::require_case, AppState},
 };
 
 mod codec;

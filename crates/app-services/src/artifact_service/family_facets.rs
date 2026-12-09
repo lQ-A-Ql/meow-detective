@@ -58,7 +58,7 @@ pub(crate) fn get_source_attributed_artifact_family_counts_for_case(
     for (source, storage) in source_db::ready_data_sources(case_conn, case_id)? {
         let platform = DataSourcePlatform::parse_explicit(&storage.platform)
             .map_err(|error| ArtifactServiceError::Unsupported(error.to_string()))?;
-        let handle = source_db::open_registered_fjall_source_read_only(case_root, &source.id)
+        let handle = persistence_source::runtime::open_source_read_only(case_root, &source.id.0)
             .map_err(|error| ArtifactServiceError::Other(error.to_string()))?;
         let snapshot = handle.snapshot();
         handle

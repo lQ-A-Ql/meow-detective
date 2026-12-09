@@ -6,7 +6,6 @@ use std::{collections::BTreeMap, path::Path};
 use super::epoch_to_datetime;
 use super::histogram::Histogram;
 use crate::timeline_service::TimelineServiceError;
-use source_kernel::source_db;
 
 pub(super) struct FacetFilter<'a> {
     pub start: Option<i64>,
@@ -28,7 +27,7 @@ impl NativeFacetSource {
         id: &DataSourceId,
         filter: &FacetFilter<'_>,
     ) -> Result<Option<Self>, TimelineServiceError> {
-        let handle = source_db::open_registered_fjall_source_read_only(case_root, id)?;
+        let handle = persistence_source::runtime::open_source_read_only(case_root, &id.0)?;
         let snapshot = handle.snapshot();
         handle.require_projection_complete(&snapshot, &id.0)?;
         if let Err(error) = handle.require_timeline_projection_complete(&snapshot, &id.0) {

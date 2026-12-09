@@ -5,12 +5,12 @@
 //! helpers live here so the evidence layer never has to reach up into the
 //! import pipeline.
 
-use crate::storage_runtime::ReadWriteSourceStorageHandle;
 use evidence_core::reader::check_read_control;
 use persistence_source::fjall::{
     encode_key, CatalogRecordStore, KeyPart, KeyspaceName, PersistMode, ScanDirection, SourceStore,
     VersionedEnvelope,
 };
+use persistence_source::runtime::ReadWriteSourceStorageHandle;
 use rusqlite::Connection;
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -23,7 +23,7 @@ pub enum CatalogProjectionError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Storage(#[from] crate::storage_runtime::StorageRuntimeError),
+    Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error(transparent)]
     Fjall(#[from] persistence_source::fjall::FjallStorageError),
     #[error(transparent)]
@@ -51,10 +51,10 @@ impl domain::error::ServiceErrorCategory for CatalogProjectionError {
 }
 
 fn storage_category(
-    error: &crate::storage_runtime::StorageRuntimeError,
+    error: &persistence_source::runtime::StorageRuntimeError,
 ) -> domain::error::ErrorCategory {
-    use crate::storage_runtime::StorageRuntimeError;
     use domain::error::{ErrorCategory, ServiceErrorCategory};
+    use persistence_source::runtime::StorageRuntimeError;
     match error {
         StorageRuntimeError::Control(error) => ServiceErrorCategory::category(error),
         StorageRuntimeError::Source(error) => fjall_category(error),
@@ -89,11 +89,11 @@ fn origin(
     connection: &Connection,
     source_id: &str,
 ) -> Result<Arc<SourceStore>, CatalogProjectionError> {
-    let owner = persistence_source::detail::source_id(connection)?;
+    let owner = persistence_source::control::identity::source_id(connection)?;
     if owner.as_deref() != Some(source_id) {
         return Err(CatalogProjectionError::SourceOwnerMismatch);
     }
-    persistence_source::detail::open_store(connection)?
+    persistence_source::runtime::open_store(connection)?
         .ok_or(CatalogProjectionError::GenerationMissing)
 }
 

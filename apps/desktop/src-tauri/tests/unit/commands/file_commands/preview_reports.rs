@@ -51,7 +51,8 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
     DataSourceRepo::new(&connection)
         .insert_with_storage(&active.meta.id, &source, &storage)
         .unwrap();
-    let control = source_kernel::source_db::open_source_db(&active.case_root, &source.id).unwrap();
+    let control =
+        persistence_source::control::open_source_db(&active.case_root, &source.id).unwrap();
     DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .unwrap();
@@ -64,7 +65,7 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
         .into_iter()
         .find(|entry| entry.name == "sample.png")
         .unwrap();
-    let global = source_kernel::source_db::GlobalFileId::new(source.id, entry.id).encode();
+    let global = persistence_source::control::GlobalFileId::new(source.id, entry.id).encode();
     let reference = evidence_access::file_service::get_file_metadata_for_case(
         &connection,
         &active.case_root,

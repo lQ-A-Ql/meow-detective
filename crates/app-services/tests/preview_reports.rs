@@ -47,7 +47,7 @@ fn real_image_session_returns_original_reports_and_preserves_the_opened_binding(
                 DataSourceKind::LogicalDirectory,
             );
             fixture::entry(&source, "source", "image", "sample.png", bytes.len() as u64);
-            let global = source_kernel::source_db::GlobalFileId::new(
+            let global = persistence_source::control::GlobalFileId::new(
                 domain::DataSourceId("source".into()),
                 FileEntryId("image".into()),
             )
@@ -123,7 +123,7 @@ fn nonimage_session_preserves_the_original_unsupported_report_without_touching_e
                 DataSourceKind::LogicalDirectory,
             );
             fixture::entry(&source, "source", "text", "note.txt", bytes.len() as u64);
-            let global = source_kernel::source_db::GlobalFileId::new(
+            let global = persistence_source::control::GlobalFileId::new(
                 domain::DataSourceId("source".into()),
                 FileEntryId("text".into()),
             )

@@ -18,7 +18,7 @@ pub fn get_file_classification_board(
         crate::commands::protobuf::decode::<wire::GetFileClassificationBoardRequest>(&request);
     let app_state = state.inner().clone();
     let source_runtime = analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-        app_state.bitlocker_runtime.clone(),
+        app_state.bitlocker_runtime().clone(),
     );
     async move {
         let result = match request {

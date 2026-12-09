@@ -4,7 +4,8 @@ use domain::graph_query::{GraphProvenanceEntry, GraphQuery, GraphQueryResult, Gr
 use domain::{CaseId, DataSourceId, GraphNode};
 use rusqlite::Connection;
 
-use source_kernel::source_db::{self, encode_source_scoped_id};
+use persistence_source::control::encode_source_scoped_id;
+use source_kernel::source_db;
 
 use super::{
     case_graph::{ensure_case_graph, query_case_graph},
@@ -245,7 +246,7 @@ fn parse_scoped_id(
     value: &str,
     subject: &str,
 ) -> Result<(DataSourceId, String), GraphServiceError> {
-    source_db::parse_source_scoped_id(label, value).map_err(|error| {
+    persistence_source::control::parse_source_scoped_id(label, value).map_err(|error| {
         GraphServiceError::InvalidInput(format!(
             "{error}; source database {subject} require ds:<dataSourceId>:<localId>"
         ))

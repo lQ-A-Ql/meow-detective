@@ -86,7 +86,7 @@ fn finish_result(
     if request.kind == NativeProcessingKind::Android {
         output.counts.parser_records = record_sets[0].record_count;
     }
-    let generation = persistence_source::detail::generation_name(&input.source)?;
+    let generation = persistence_source::control::generation::generation_name(&input.source)?;
     if let Some(baseline) = &baseline {
         baseline.require_reused_generation(&generation)?;
     }

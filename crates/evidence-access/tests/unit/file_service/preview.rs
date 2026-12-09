@@ -156,10 +156,7 @@ fn oversized_media_preview_returns_protocol_plan_without_host_path() {
                 mime_type,
                 size,
                 can_read_ranges,
-            } = plan
-            else {
-                panic!("large media should use protocol delivery");
-            };
+            } = plan;
             assert_eq!(mime_type, "video/mp4");
             assert_eq!(size, oversized.len() as u64);
             assert!(can_read_ranges);

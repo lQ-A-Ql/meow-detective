@@ -3,7 +3,7 @@ use std::time::Duration;
 use app_services::case_service;
 use uuid::Uuid;
 
-use super::super::transition::{
+use crate::state::case_lifecycle::transition::{
     active_case_identity, begin_active_case_transition, clear_active_case_if_matches,
 };
 use crate::state::AppState;
@@ -16,7 +16,7 @@ fn rollback_restores_previous_active_case() {
     let second = case_service::create_case(&parent, "second", Some("tester")).unwrap();
     let second_id = second.meta.id.0.clone();
     let state = AppState::default();
-    *state.active_case.lock().unwrap() = Some(first);
+    state.set_test_case(Some(first));
 
     let transition =
         begin_active_case_transition(&state, second, Duration::from_millis(100)).unwrap();
@@ -41,13 +41,13 @@ fn conditional_clear_does_not_remove_a_different_case() {
     let first = case_service::create_case(&parent, "first", Some("tester")).unwrap();
     let first_identity = {
         let state = AppState::default();
-        *state.active_case.lock().unwrap() = Some(first);
+        state.set_test_case(Some(first));
         active_case_identity(&state).unwrap().unwrap()
     };
     let second = case_service::create_case(&parent, "second", Some("tester")).unwrap();
     let second_id = second.meta.id.0.clone();
     let state = AppState::default();
-    *state.active_case.lock().unwrap() = Some(second);
+    state.set_test_case(Some(second));
 
     assert!(!clear_active_case_if_matches(&state, &first_identity).unwrap());
     assert_eq!(
@@ -64,14 +64,14 @@ fn conditional_clear_rejects_a_reopened_session_of_the_same_case() {
     let active = case_service::create_case(&parent, "current", None).unwrap();
     let root = active.case_root.clone();
     let state = AppState::default();
-    *state.active_case.lock().unwrap() = Some(active);
+    state.set_test_case(Some(active));
     let expected = active_case_identity(&state).unwrap().unwrap();
-    *state.active_case.lock().unwrap() = None;
+    state.set_test_case(None);
     let reopened = case_service::open_case(&root).unwrap();
     assert_ne!(reopened.session_id, expected.session_id);
-    *state.active_case.lock().unwrap() = Some(reopened);
+    state.set_test_case(Some(reopened));
     assert!(!clear_active_case_if_matches(&state, &expected).unwrap());
-    assert!(state.active_case.lock().unwrap().is_some());
+    assert!(state.current_case_meta().unwrap().is_some());
     drop(state);
     std::fs::remove_dir_all(parent).unwrap();
 }
@@ -81,14 +81,14 @@ async fn conditional_clear_releases_the_case_read_pool() {
     let parent = test_parent("read-pool-clear");
     let active = case_service::create_case(&parent, "pool", None).unwrap();
     let state = AppState::default();
-    *state.active_case.lock().unwrap() = Some(active);
+    state.set_test_case(Some(active));
     let identity = active_case_identity(&state).unwrap().unwrap();
     drop(state.get_read_connection().unwrap());
-    assert!(state.read_pool.lock().unwrap().is_some());
+    assert!(state.test_read_pool_is_initialized());
     let _access = state.case_transition().await.unwrap();
     assert!(clear_active_case_if_matches(&state, &identity).unwrap());
-    assert!(state.read_pool.lock().unwrap().is_none());
-    assert!(state.active_case.lock().unwrap().is_none());
+    assert!(!state.test_read_pool_is_initialized());
+    assert!(state.current_case_meta().unwrap().is_none());
     std::fs::remove_dir_all(parent).unwrap();
 }
 
@@ -103,7 +103,7 @@ fn test_parent(label: &str) -> std::path::PathBuf {
 
 #[tokio::test]
 async fn reopening_the_active_root_preserves_the_session_and_running_background_work() {
-    use crate::commands::case_commands::open::current_case_summary;
+    use crate::state::case_lifecycle::open::current_case_summary;
     use source_kernel::task_runtime::TaskScope;
     use std::sync::{atomic::AtomicBool, mpsc, Arc};
 
@@ -114,11 +114,11 @@ async fn reopening_the_active_root_preserves_the_session_and_running_background_
     let case_id = active.meta.id.0.clone();
     let session = active.session_id.clone();
     let state = AppState::default();
-    *state.active_case.lock().unwrap() = Some(active);
+    state.set_test_case(Some(active));
     let (entered, started) = mpsc::channel();
     let (release, waiting) = mpsc::channel();
     state
-        .task_manager
+        .task_manager()
         .spawn_scoped(
             "same-case-reader".into(),
             TaskScope::case(&case_id, "same-case-reader"),
@@ -142,20 +142,14 @@ async fn reopening_the_active_root_preserves_the_session_and_running_background_
         .unwrap();
     assert_eq!(current.id.0, case_id);
     assert_eq!(
-        state
-            .active_case
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .session_id,
+        active_case_identity(&state).unwrap().unwrap().session_id,
         session
     );
-    assert!(state.task_manager.is_running("same-case-reader"));
+    assert!(state.task_manager().is_running("same-case-reader"));
     drop(lifecycle);
     release.send(()).unwrap();
     state
-        .task_manager
+        .task_manager()
         .wait_task("same-case-reader", Duration::from_secs(5))
         .unwrap()
         .unwrap();

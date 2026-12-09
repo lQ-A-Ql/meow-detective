@@ -55,7 +55,7 @@ pub fn enumerate_filesystem_with_root_name_and_cancel(
     progress: Option<&dyn Fn(u32)>,
     cancel: Option<&AtomicBool>,
 ) -> DbResult<EnumerationStats> {
-    let store = persistence_source::detail::open_store_for_write(conn)?
+    let store = persistence_source::runtime::open_store_for_write(conn)?
         .ok_or_else(|| DbError::System("Source detail storage is missing".into()))?;
     enumerate(
         conn,
@@ -75,7 +75,7 @@ pub fn enumerate_filesystem_with_root_name_and_cancel_with_catalog(
     progress: Option<&dyn Fn(u32)>,
     cancel: Option<&AtomicBool>,
     deadline_unix_ms: Option<u64>,
-    catalog: &crate::storage_runtime::ReadWriteSourceStorageHandle,
+    catalog: &persistence_source::runtime::ReadWriteSourceStorageHandle,
 ) -> DbResult<EnumerationStats> {
     enumerate(
         conn,
@@ -93,7 +93,7 @@ fn enumerate(
     options: EnumerationOptions<'_>,
     store: persistence_source::fjall::SourceStore,
 ) -> DbResult<EnumerationStats> {
-    if persistence_source::detail::source_id(conn)?.as_deref() != Some(&source.0) {
+    if persistence_source::control::identity::source_id(conn)?.as_deref() != Some(&source.0) {
         return Err(DbError::System(
             "Enumeration source identity mismatch".into(),
         ));
@@ -138,14 +138,14 @@ fn enumerate(
             repository
                 .replace_subtree_streamed(
                     &source.0,
-                    &persistence_source::detail::file_record(&root),
+                    &persistence_source::repositories::file_repo::file_record(&root),
                     0,
                     persistence_source::fjall::PersistMode::SyncAll,
                     || {
                         walker.next_batch().map(|batch| {
                             batch.map(|rows| {
                                 rows.iter()
-                                    .map(persistence_source::detail::file_record)
+                                    .map(persistence_source::repositories::file_repo::file_record)
                                     .collect()
                             })
                         })

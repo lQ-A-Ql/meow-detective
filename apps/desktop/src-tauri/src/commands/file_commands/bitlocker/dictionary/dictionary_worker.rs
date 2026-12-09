@@ -33,7 +33,7 @@ pub(super) fn run_dictionary_attack(state: AppState, job: DictionaryJob) -> Resu
         }
         Err(error) => {
             let code = error.code().unwrap_or("BITLOCKER_DICTIONARY_FAILED");
-            state.bitlocker_dictionary_attacks.finish(
+            state.bitlocker_dictionary_attacks().finish(
                 &job.task_id,
                 BitLockerDictionaryPhase::Failed,
                 None,
@@ -42,7 +42,7 @@ pub(super) fn run_dictionary_attack(state: AppState, job: DictionaryJob) -> Resu
             return Err(code.into());
         }
     };
-    state.bitlocker_dictionary_attacks.finish(
+    state.bitlocker_dictionary_attacks().finish(
         &job.task_id,
         phase,
         Some((
@@ -70,13 +70,13 @@ fn execute(
             backend: job.backend,
             cancel_token: &job.cancel_token,
             runtimes: BitLockerRuntimeContext::new(
-                &state.preview_runtime,
-                &state.bitlocker_runtime,
-                state.bitlocker_key_store.as_ref(),
+                state.preview_runtime(),
+                state.bitlocker_runtime(),
+                state.bitlocker_key_store().as_ref(),
             ),
         },
         |progress: DictionaryAttackProgress| {
-            state.bitlocker_dictionary_attacks.progress(
+            state.bitlocker_dictionary_attacks().progress(
                 &job.task_id,
                 progress.tested_candidates,
                 progress.bytes_processed,

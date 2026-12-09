@@ -41,7 +41,7 @@ pub fn logical_source_with_platform(
         .insert_with_storage(&fixture.case_id, &source, &storage)
         .unwrap();
     let control =
-        source_kernel::source_db::open_source_db(fixture.root.path(), &source.id).unwrap();
+        persistence_source::control::open_source_db(fixture.root.path(), &source.id).unwrap();
     DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&fixture.case_id, &source)
         .unwrap();
@@ -96,7 +96,7 @@ pub fn logical_source_with_platform(
             true,
         )
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&control)
+    let store = persistence_source::runtime::open_store_for_write(&control)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(&store, id, "import", &digest).unwrap();

@@ -1,9 +1,9 @@
 use analysis_core::analysis_service;
-use app_services::cluster_service;
 use domain::DataSourceKind;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use sha2::{Digest, Sha256};
 use source_kernel::source_db;
+use source_reconstruction::cluster_service;
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
@@ -117,7 +117,9 @@ fn artifact_inventory(
     root: &std::path::Path,
     source: &domain::DataSourceId,
 ) -> (u64, String) {
-    let control = source_db::open_registered_source_db_read_only(case, root, source).unwrap();
+    let control =
+        persistence_source::control::open_registered_source_db_read_only(case, root, source)
+            .unwrap();
     let mut digest = Sha256::new();
     let mut count = 0;
     persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)

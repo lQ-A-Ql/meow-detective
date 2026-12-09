@@ -14,7 +14,7 @@ pub fn retry_structure_run(
     let decoded = crate::commands::protobuf::decode::<wire::RetryRunRequest>(&request)
         .and_then(codec::retry_request)
         .and_then(|input| {
-            let expected = crate::commands::command_support::require_case(&state, &input.case_id)?;
+            let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
             let capabilities = super::support::capabilities(&state, &input.case_id)?;
             Ok((input, expected, capabilities))
         });

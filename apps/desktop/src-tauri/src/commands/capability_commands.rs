@@ -1,7 +1,6 @@
-use crate::commands::command_support::{
-    get_case_connection, get_case_read_connection, require_active_case,
-};
+use crate::commands::command_support::{get_case_connection, get_case_read_connection};
 use crate::post_import_scheduler::{cancel_source, retry_admission, Admission, QueuedCapability};
+use crate::state::case_access::require_active_case;
 use crate::state::AppState;
 use app_services::capability_service;
 use domain::capability::CapabilityKind;

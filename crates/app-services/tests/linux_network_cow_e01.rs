@@ -37,10 +37,10 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
         .expect("attach source");
-    let db_path = source_kernel::source_db::source_db_path(&active.case_root, &source.id);
+    let db_path = persistence_source::control::source_db_path(&active.case_root, &source.id);
     let _db = persistence_sqlite::open_or_create_source(&db_path).expect("source db");
     evidence_access::partition_storage_service::replace_from_probe(
-        &source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &source.id.0)
+        &persistence_source::runtime::open_source_read_write(&active.case_root, &source.id.0)
             .expect("source Fjall store"),
         &source.id,
         &probe.partitions,
@@ -85,9 +85,9 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
                     row.partition_index, row.filesystem, row.lvm_lv_name
                 );
             }
-            app_services::emulation_linux_bypass::prepare_network_for_emulation(
+            emulation_services::emulation_linux_bypass::prepare_network_for_emulation(
                 &disk,
-                &app_services::emulation_bypass::BypassCaseContext {
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn: conn,
                     case_root: &active.case_root,
                     case_id: &active.meta.id,

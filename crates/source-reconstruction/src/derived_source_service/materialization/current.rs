@@ -31,7 +31,7 @@ pub(in crate::derived_source_service) fn ready_source_summary_if_current(
     if !catalog_phase_is_current(case_conn, &data_source_id, &lineage_fingerprint)? {
         return Ok(None);
     }
-    let source_connection = source_kernel::source_db::open_registered_source_db_read_only(
+    let source_connection = persistence_source::control::open_registered_source_db_read_only(
         case_conn,
         case_root,
         &data_source_id,
@@ -90,7 +90,7 @@ pub fn verify_derived_source_catalog(
         })?;
     let lineage_fingerprint = load_lineage_fingerprint(case_conn, data_source_id)
         .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
-    let connection = source_kernel::source_db::open_registered_source_db_read_only(
+    let connection = persistence_source::control::open_registered_source_db_read_only(
         case_conn,
         case_root,
         data_source_id,

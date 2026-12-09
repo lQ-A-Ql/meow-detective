@@ -55,7 +55,7 @@ fn register_ready_source(case: &TestCase, case_id: &str, source_id: &str) -> std
     DataSourceRepo::new(&case.conn)
         .insert_with_storage(&CaseId(case_id.to_string()), &source, &storage)
         .expect("register source");
-    let source_path = source_kernel::source_db::source_db_path(
+    let source_path = persistence_source::control::source_db_path(
         &case.case_root,
         &DataSourceId(source_id.to_string()),
     );
@@ -63,9 +63,9 @@ fn register_ready_source(case: &TestCase, case_id: &str, source_id: &str) -> std
         .expect("create source directory");
     let source_conn =
         persistence_sqlite::open_or_create_source(&source_path).expect("create source db");
-    persistence_source::detail::configure_source_identity(&source_conn, source_id)
+    persistence_source::control::identity::configure_source_identity(&source_conn, source_id)
         .expect("configure source identity");
-    persistence_source::detail::configure_source_fjall(&source_conn, &source_path)
+    persistence_source::control::generation::configure_source_fjall(&source_conn, &source_path)
         .expect("configure native source");
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&CaseId(case_id.to_string()), &source)
@@ -95,7 +95,7 @@ fn case_state_hash_changes_when_counts_change() {
         compute_case_state_hash(&case.conn, &case.case_root, "case-hash-change").unwrap();
     let _source_path = register_ready_source(&case, "case-hash-change", "ds-1");
 
-    let source_conn = source_kernel::source_db::open_source_db(
+    let source_conn = persistence_source::control::open_source_db(
         &case.case_root,
         &DataSourceId("ds-1".to_string()),
     )
@@ -143,7 +143,7 @@ fn case_state_hash_changes_when_counts_change() {
             "ds-1",
         )
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&source_conn)
+    let store = persistence_source::runtime::open_store_for_write(&source_conn)
         .expect("open source store")
         .expect("configured source store");
     persistence_source::fjall::replace_source_generation(

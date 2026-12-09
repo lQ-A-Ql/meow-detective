@@ -74,7 +74,7 @@ pub(super) fn open(
     admit_kind(request.kind, platform)?;
     let revision = request.capture.source.clone();
     let scope = request.scope.clone();
-    let source = source_kernel::source_db::open_registered_source_db(
+    let source = persistence_source::control::open_registered_source_db(
         request.case_conn,
         request.case_root,
         &source_id,

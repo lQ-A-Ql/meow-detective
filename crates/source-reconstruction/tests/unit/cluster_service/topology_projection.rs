@@ -10,7 +10,6 @@ use persistence_sqlite::repositories::{
     ceph_osd_repo::{CephOsdInventoryRecord, CephOsdRepo},
     datasource_repo::DataSourceRepo,
 };
-use source_kernel::source_db;
 
 #[test]
 fn observation_collects_original_scope_ids_and_source_file_evidence() {
@@ -262,7 +261,7 @@ impl SourceFixture {
         let root = tempfile::TempDir::new_in(scratch).unwrap();
         let id = DataSourceId(source_id.to_string());
         let case_id = CaseId("case-topology-facts".to_string());
-        let connection = source_db::open_source_db(root.path(), &id).unwrap();
+        let connection = persistence_source::control::open_source_db(root.path(), &id).unwrap();
         DataSourceRepo::new(&connection)
             .upsert_source_local_metadata(
                 &case_id,
@@ -282,7 +281,7 @@ impl SourceFixture {
             .map(|(index, path)| catalog_entry(source_id, index, path))
             .collect::<Vec<_>>();
         FileRepo::new(&connection).insert_batch(&files).unwrap();
-        let store = persistence_source::detail::open_store_for_write(&connection)
+        let store = persistence_source::runtime::open_store_for_write(&connection)
             .unwrap()
             .unwrap();
         persistence_source::fjall::replace_source_generation(
@@ -309,7 +308,7 @@ impl SourceFixture {
     }
 
     fn read_only(&self) -> rusqlite::Connection {
-        let path = source_db::source_db_path(
+        let path = persistence_source::control::source_db_path(
             self.root.path(),
             &DataSourceId(self.capture.source.source_id.clone()),
         );

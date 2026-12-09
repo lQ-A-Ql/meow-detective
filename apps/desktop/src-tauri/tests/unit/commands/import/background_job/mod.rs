@@ -12,13 +12,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant, SystemTime};
 
-use app_services::ceph_reconstruction::{
+use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use ceph_reconstruction::ceph_reconstruction::{
     discover_rbd_images_from_source_dbs, open_rbd_head_image, RadosReplicaSource,
     SourceDbRadosObjectProvider,
 };
-use app_services::cluster_service::{plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan};
-use app_services::derived_source_service::verify_derived_source_catalog;
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::evidence_io::FileRangeRequest;
 use domain::{
     file_catalog::FileSortDirection,
@@ -30,6 +28,7 @@ use domain::{
 };
 use evidence_access::datasource_service::{self, ImageFilesystemKind, PartitionStatus};
 use import_core::import_analysis::ImportAnalysisMode;
+use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
@@ -46,7 +45,10 @@ use persistence_sqlite::repositories::{
     job_repo::JobRepo,
     source_revision_repo::SourceRevisionRepo,
 };
-use source_kernel::source_db::{self, GlobalFileId};
+use source_reconstruction::cluster_service::{
+    plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
+};
+use source_reconstruction::derived_source_service::verify_derived_source_catalog;
 use structure_runtime::structure_import_service::{
     publish_import_outcome, submit_structure_import, StructureImportRequest,
 };
@@ -234,7 +236,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         .expect("create cluster import job");
     let total_started = Instant::now();
     let cancel_token = Arc::new(AtomicBool::new(false));
-    let scheduler_before = import_core::import_scheduler::global_import_activity().snapshot();
+    let scheduler_before = import_core::native_catalog_service::global_import_activity().snapshot();
     let submission_started = Instant::now();
     let run = submit_structure_import(StructureImportRequest {
         connection: &case_conn,
@@ -264,7 +266,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         capabilities: &StructureRunCapabilityPort::ordinary(),
     });
     let execution_elapsed = execution_started.elapsed();
-    let scheduler_after = import_core::import_scheduler::global_import_activity().snapshot();
+    let scheduler_after = import_core::native_catalog_service::global_import_activity().snapshot();
     eprintln!(
         "PVE scheduler: activeBefore={} activeAfter={} peakSources={} rssMb={} peakRssMb={}",
         scheduler_before.active_sources,
@@ -975,7 +977,7 @@ fn filesystem_oracle_offset(kind: ImageFilesystemKind, base: u64) -> u64 {
 }
 
 fn hash_reader_range(
-    reader: &mut app_services::ceph_reconstruction::RbdEvidenceReader,
+    reader: &mut ceph_reconstruction::ceph_reconstruction::RbdEvidenceReader,
     offset: u64,
     length: usize,
 ) -> String {

@@ -93,11 +93,8 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         &std::sync::atomic::AtomicBool::new(false),
     )
     .expect("rerun Android analysis");
-    let fjall = source_kernel::source_db::open_registered_fjall_source_read_only(
-        case_root.path(),
-        &source.id,
-    )
-    .expect("open Android parser projection");
+    let fjall = persistence_source::runtime::open_source_read_only(case_root.path(), &source.id.0)
+        .expect("open Android parser projection");
     let snapshot = fjall.snapshot();
     let parser_records = fjall
         .parser_list_by_family(
@@ -164,13 +161,13 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
             .err()
             .expect("missing publication must fail");
     assert!(error.to_string().contains("manifest"));
-    let source_connection = source_kernel::source_db::open_registered_source_db_read_only(
+    let source_connection = persistence_source::control::open_registered_source_db_read_only(
         &connection,
         case_root.path(),
         &source.id,
     )
     .unwrap();
-    let store = persistence_source::detail::require_source_store(&source_connection).unwrap();
+    let store = persistence_source::runtime::require_source_store(&source_connection).unwrap();
     let records = persistence_source::fjall::ParserRecordStore::from_source_store((*store).clone());
     assert!(records
         .list_by_family(
@@ -204,7 +201,7 @@ fn source_manifest(
     root: &std::path::Path,
     source_id: &DataSourceId,
 ) -> persistence_source::fjall::SourceGenerationManifest {
-    source_kernel::source_db::open_registered_fjall_source_read_only(root, source_id)
+    persistence_source::runtime::open_source_read_only(root, &source_id.0)
         .expect("open published Android source")
         .verify_source_generation_with_control(
             &source_id.0,
@@ -234,7 +231,7 @@ fn register_ready_source(
         .insert_with_storage(case_id, &source, &storage)
         .expect("register source");
 
-    let source_connection = source_kernel::source_db::open_source_db(case_root, &source.id)
+    let source_connection = persistence_source::control::open_source_db(case_root, &source.id)
         .expect("open source database");
     DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(case_id, &source)
@@ -281,7 +278,7 @@ fn register_ready_source(
         true,
     )
     .expect("bind Android source revision");
-    let store = persistence_source::detail::open_store_for_write(&source_connection)
+    let store = persistence_source::runtime::open_store_for_write(&source_connection)
         .expect("open Android builder")
         .expect("Android source has a builder");
     let key = persistence_source::fjall::encode_key(

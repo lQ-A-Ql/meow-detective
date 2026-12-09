@@ -4,7 +4,6 @@ use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationState,
 };
 use rusqlite::Connection;
-use source_kernel::source_db;
 use std::path::Path;
 
 pub(super) fn finish_import_recovery(
@@ -14,7 +13,9 @@ pub(super) fn finish_import_recovery(
     operation_id: &str,
 ) -> Result<(), StorageRecoveryError> {
     let source_id = domain::DataSourceId(source_id.to_owned());
-    let source = source_db::open_registered_source_db_read_only(connection, case_root, &source_id)?;
+    let source = persistence_source::control::open_registered_source_db_read_only(
+        connection, case_root, &source_id,
+    )?;
     let target = persistence_source::control::import_state::read_import_target(&source)?;
     let transaction = connection
         .unchecked_transaction()

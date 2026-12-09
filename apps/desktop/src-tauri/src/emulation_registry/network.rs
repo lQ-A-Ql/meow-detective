@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use app_services::emulation_bypass::BypassCaseContext;
 use domain::{CaseId, DataSourceId};
+use emulation_services::emulation_bypass::BypassCaseContext;
 use evidence_emulation::{CowDisk, VmNetworkMode, VmOptions};
 
 use super::EmulationRegistryError;
@@ -39,7 +39,7 @@ pub(super) fn prepare_linux_network_if_needed(
     data_source_id: &DataSourceId,
 ) -> Result<(), EmulationRegistryError> {
     if is_linux && options.network_mode != VmNetworkMode::Off {
-        app_services::emulation_linux_bypass::prepare_network_for_emulation(
+        emulation_services::emulation_linux_bypass::prepare_network_for_emulation(
             disk,
             &BypassCaseContext {
                 case_conn,

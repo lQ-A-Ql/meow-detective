@@ -11,7 +11,8 @@ fn open_source_connection(
     active: &source_kernel::active_case::ActiveCase,
     data_source: &domain::DataSource,
 ) -> Result<rusqlite::Connection, persistence_sqlite::DbError> {
-    let connection = source_kernel::source_db::open_source_db(&active.case_root, &data_source.id)?;
+    let connection =
+        persistence_source::control::open_source_db(&active.case_root, &data_source.id)?;
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&active.meta.id, data_source)?;
     Ok(connection)

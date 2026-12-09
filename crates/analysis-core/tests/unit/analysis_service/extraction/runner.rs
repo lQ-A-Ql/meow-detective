@@ -313,9 +313,9 @@ fn source_connection() -> SourceFixture {
     let db_path = source_dir.join("source.db");
     let connection =
         persistence_sqlite::open_or_create_source(&db_path).expect("open source database");
-    persistence_source::detail::configure_source_identity(&connection, "source-linux")
+    persistence_source::control::identity::configure_source_identity(&connection, "source-linux")
         .expect("configure source identity");
-    persistence_source::detail::configure_source_fjall(&connection, &db_path)
+    persistence_source::control::generation::configure_source_fjall(&connection, &db_path)
         .expect("configure source storage");
     connection
         .execute(
@@ -380,10 +380,10 @@ fn native_event_ids(connection: &Connection) -> Vec<String> {
 }
 
 fn native_event_exists(connection: &Connection, id: &str) -> bool {
-    let store = persistence_source::detail::open_store(connection)
+    let store = persistence_source::runtime::open_store(connection)
         .expect("open source store")
         .expect("configured source store");
-    let source_id = persistence_source::detail::source_id(connection)
+    let source_id = persistence_source::control::identity::source_id(connection)
         .expect("read source identity")
         .expect("source identity");
     let repository =
@@ -395,10 +395,10 @@ fn native_event_exists(connection: &Connection, id: &str) -> bool {
 }
 
 fn native_artifact_exists(connection: &Connection, id: &str) -> bool {
-    let store = persistence_source::detail::open_store(connection)
+    let store = persistence_source::runtime::open_store(connection)
         .expect("open source store")
         .expect("configured source store");
-    let source_id = persistence_source::detail::source_id(connection)
+    let source_id = persistence_source::control::identity::source_id(connection)
         .expect("read source identity")
         .expect("source identity");
     let repository =
@@ -429,7 +429,7 @@ fn inject_corrupt_timeline(connection: &Connection) {
     TimelineRepo::new(connection)
         .insert_batch_with_case(&[corrupt], "case-1")
         .expect("insert indexed event in the replacement scope");
-    let store = persistence_source::detail::open_store_for_write(connection)
+    let store = persistence_source::runtime::open_store_for_write(connection)
         .expect("open source store")
         .expect("configured source store");
     let record_key = persistence_source::fjall::encode_key(
@@ -462,7 +462,7 @@ fn publish_catalog_change(connection: &Connection, file: FileEntry) {
         ArtifactRecordStore, CatalogRecordStore, DatabaseConfig, PersistMode, ScanDirection,
         SourceStore, TimelineRecordStore,
     };
-    let current = persistence_source::detail::require_source_store(connection).unwrap();
+    let current = persistence_source::runtime::require_source_store(connection).unwrap();
     let catalog = CatalogRecordStore::from_source_store((*current).clone());
     let page = catalog
         .list_all(
@@ -476,16 +476,25 @@ fn publish_catalog_change(connection: &Connection, file: FileEntry) {
     assert!(page.next_cursor.is_none());
     let mut records = page.records;
     records.retain(|record| record.id != file.id.0);
-    records.push(persistence_source::detail::file_record(&file));
+    records.push(persistence_source::repositories::file_repo::file_record(
+        &file,
+    ));
     let artifacts = native_files(connection)
         .iter()
-        .map(|artifact| persistence_source::detail::artifact_record(artifact, "source-linux"))
+        .map(|artifact| {
+            persistence_source::repositories::artifact_repo::artifact_record(
+                artifact,
+                "source-linux",
+            )
+        })
         .collect::<Vec<_>>();
     let events = native_events(connection)
         .iter()
-        .map(|event| persistence_source::detail::timeline_record(event, "source-linux"))
+        .map(|event| {
+            persistence_source::repositories::timeline_repo::timeline_record(event, "source-linux")
+        })
         .collect::<Vec<_>>();
-    let original = persistence_source::detail::generation_name(connection).unwrap();
+    let original = persistence_source::control::generation::generation_name(connection).unwrap();
     let name = format!("source.fjall.build.catalog-{}", uuid::Uuid::new_v4());
     let path = current.database().path().parent().unwrap().join(&name);
     let next = SourceStore::open(path, DatabaseConfig::default()).unwrap();
@@ -509,17 +518,24 @@ fn publish_catalog_change(connection: &Connection, file: FileEntry) {
     )
     .unwrap();
     drop(next);
-    persistence_source::detail::bind_generation_if_current(connection, &original, &name).unwrap();
+    persistence_source::control::generation::bind_generation_if_current(
+        connection, &original, &name,
+    )
+    .unwrap();
 }
 
 fn insert_partitioned_file(connection: &Connection, file: FileEntry, partition: usize) {
-    persistence_source::detail::upsert_files_with_partition(connection, &[file], partition)
-        .expect("insert partitioned native file catalog entry");
+    persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
+        connection,
+        &[file],
+        partition,
+    )
+    .expect("insert partitioned native file catalog entry");
     reseal_native_generation(connection);
 }
 
 fn reseal_native_generation(connection: &Connection) {
-    let store = persistence_source::detail::open_store_for_write(connection)
+    let store = persistence_source::runtime::open_store_for_write(connection)
         .expect("open source store")
         .expect("configured source store");
     persistence_source::fjall::replace_source_generation(
@@ -1666,7 +1682,7 @@ fn persisting_progress_cancellation_preserves_the_published_generation() {
     let fixture = source_connection();
     let bytes = std::fs::read(testing::fixtures::tiny_system_evtx()).unwrap();
     insert_event_log_candidate(&fixture, bytes.len() as u64);
-    let original = persistence_source::detail::require_source_store(&fixture).unwrap();
+    let original = persistence_source::runtime::require_source_store(&fixture).unwrap();
     let cancel = AtomicBool::new(false);
     let mut reads = 0;
     let mut progress = |update: super::ExtractionProgressUpdate| {
@@ -1690,7 +1706,7 @@ fn persisting_progress_cancellation_preserves_the_published_generation() {
     );
     assert_eq!(reads, 1);
     assert!(matches!(result, Err(AnalysisServiceError::Cancelled)));
-    let current = persistence_source::detail::require_source_store(&fixture).unwrap();
+    let current = persistence_source::runtime::require_source_store(&fixture).unwrap();
     assert_eq!(current.database().path(), original.database().path());
     assert_eq!(ArtifactRepo::new(&fixture).count().unwrap(), 0);
     let source_dir = fixture._root.path().join("case/sources/source-linux");

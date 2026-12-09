@@ -121,7 +121,7 @@ pub(super) fn build_catalog_on_connection(
 }
 
 fn store_rbd_partitions(
-    fjall_source: &source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
+    fjall_source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     data_source_id: &DataSourceId,
     partitions: &[PartitionRecord],
     gpt_disk_guid: Option<&str>,
@@ -151,8 +151,7 @@ fn enumerate_rbd_candidates(context: RbdEnumerationContext<'_>) -> DerivedSource
         )?;
         let open_elapsed = candidate_started.elapsed();
         let enumeration_started = Instant::now();
-        let root_name =
-            import_core::import_pipeline::partition::format_partition_root_name(candidate);
+        let root_name = import_core::native_catalog_service::format_partition_root_name(candidate);
         let stats = enumerate_rbd_candidate(RbdCandidateContext {
             source_conn: context.source_conn,
             data_source_id: &context.data_source.id,

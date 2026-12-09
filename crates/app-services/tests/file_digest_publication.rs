@@ -9,11 +9,11 @@ use domain::{
 use evidence_access::digest_service;
 use evidence_access::file_service;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::{detail, repositories::file_repo::FileRepo};
+use persistence_source::control as source_db;
+use persistence_source::{repositories::file_repo::FileRepo, runtime::require_source_store};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, evidence_digest_repo::EvidenceDigestRepo, job_repo::JobRepo,
 };
-use source_kernel::source_db;
 use std::sync::{atomic::AtomicBool, Arc};
 
 #[path = "support/unified_import_fixture.rs"]
@@ -70,7 +70,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 .into_iter()
                 .find(|file| file.name == "payload.txt")
                 .unwrap();
-            let store = detail::require_source_store(&source_connection)?;
+            let store = require_source_store(&source_connection)?;
             let before = persistence_source::fjall::verify_source_generation_with_control(
                 &store,
                 &source_id.0,

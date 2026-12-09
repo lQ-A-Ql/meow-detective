@@ -1,3 +1,4 @@
+use crate as structure_runtime;
 use std::collections::BTreeSet;
 
 use domain::structure::{ActivityState, CapabilityKind, TargetStatus};

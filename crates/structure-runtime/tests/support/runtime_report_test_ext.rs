@@ -1,3 +1,4 @@
+use super::structure_runtime;
 use domain::structure::{StructureGoalReport, TargetStatus};
 use structure_runtime::structure_runtime::{RuntimeError, RuntimeReport};
 

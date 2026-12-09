@@ -57,10 +57,6 @@ impl<P> ActivityWorkItem<P> {
         &self.key
     }
 
-    pub fn input_proof_count(&self) -> usize {
-        self.input_proofs.len()
-    }
-
     /// The coordinator selects a token shared by every still-needed physical consumer.
     /// Without an override the work item inherits the worker context's run token.
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {

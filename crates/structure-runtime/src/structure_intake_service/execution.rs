@@ -200,7 +200,7 @@ fn terminal_result(
         }),
         StructureIntakeState::Observed => {
             let id = DataSourceId(execution.definition.input.source_id.clone());
-            let control = source_kernel::source_db::open_registered_source_db_read_only(
+            let control = persistence_source::control::open_registered_source_db_read_only(
                 execution.connection,
                 execution.case_root,
                 &id,

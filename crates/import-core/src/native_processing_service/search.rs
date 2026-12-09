@@ -1,7 +1,7 @@
 use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
 
 use domain::{CaseId, DataSourceId, DataSourcePlatform};
-use source_kernel::source_db;
+use persistence_source::control as source_db;
 
 use crate::import_analysis::{run_search_index_phase, SearchIndexPhaseOptions};
 

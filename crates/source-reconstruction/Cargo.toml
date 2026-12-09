@@ -30,7 +30,6 @@ xz2.workspace = true
 zstd.workspace = true
 
 domain.workspace = true
-transport.workspace = true
 infrastructure.workspace = true
 persistence-sqlite.workspace = true
 persistence-source.workspace = true

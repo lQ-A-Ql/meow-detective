@@ -75,7 +75,8 @@ pub(super) fn execute(
     output.diagnostics = execution.dto.warnings;
     if input.platform == domain::DataSourcePlatform::Linux
         && request.kind == NativeProcessingKind::Artifacts
-        && persistence_source::detail::generation_name(&input.source)? != baseline.generation_name()
+        && persistence_source::control::generation::generation_name(&input.source)?
+            != baseline.generation_name()
     {
         input.publication.validate()?;
         let _fence = input.publication.fence_connection(&input.source);

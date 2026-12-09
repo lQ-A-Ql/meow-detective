@@ -66,7 +66,7 @@ fn sample_regions(
     disk: &Arc<evidence_emulation::CowDisk>,
     regions: &[(u64, usize)],
 ) -> Vec<(u64, Vec<u8>)> {
-    let mut reader = app_services::emulation_cow_reader::CowDiskReader::new(Arc::clone(disk));
+    let mut reader = emulation_services::emulation_cow_reader::CowDiskReader::new(Arc::clone(disk));
     regions
         .iter()
         .map(|(offset, length)| {
@@ -205,9 +205,9 @@ fn xfs_log_repair_and_materialization() {
 
     let repair = active
         .with_conn(|case_conn| {
-            app_services::emulation_fs_repair::repair_xfs_logs(
+            emulation_services::emulation_fs_repair::repair_xfs_logs(
                 &disk,
-                &app_services::emulation_bypass::BypassCaseContext {
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,
@@ -229,14 +229,14 @@ fn xfs_log_repair_and_materialization() {
 
     let (partition_index, username) = active
         .with_conn(|case_conn| {
-            let context = app_services::emulation_bypass::BypassCaseContext {
+            let context = emulation_services::emulation_bypass::BypassCaseContext {
                 case_conn,
                 case_root: &case_root,
                 case_id: &case_id,
                 data_source_id: &data_source_id,
             };
             for partition_index in &xfs_partitions {
-                let Ok(accounts) = app_services::emulation_linux_bypass::list_linux_accounts(
+                let Ok(accounts) = emulation_services::emulation_linux_bypass::list_linux_accounts(
                     &context,
                     *partition_index,
                 ) else {
@@ -252,9 +252,9 @@ fn xfs_log_repair_and_materialization() {
         .expect("an XFS root must expose a password-protected shadow account");
     let bypass = active
         .with_conn(|case_conn| {
-            app_services::emulation_linux_bypass::apply_linux_bypass(
+            emulation_services::emulation_linux_bypass::apply_linux_bypass(
                 &disk,
-                &app_services::emulation_bypass::BypassCaseContext {
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,
@@ -304,9 +304,9 @@ fn xfs_log_repair_and_materialization() {
 
             let repeated = active
                 .with_conn(|case_conn| {
-                    app_services::emulation_linux_bypass::apply_linux_bypass(
+                    emulation_services::emulation_linux_bypass::apply_linux_bypass(
                         &disk,
-                        &app_services::emulation_bypass::BypassCaseContext {
+                        &emulation_services::emulation_bypass::BypassCaseContext {
                             case_conn,
                             case_root: &case_root,
                             case_id: &case_id,
@@ -346,7 +346,8 @@ fn xfs_log_repair_and_materialization() {
 
     if let Some(out_path) = std::env::var_os("BOOT_DIAG_OUT").map(PathBuf::from) {
         use std::io::Write;
-        let mut reader = app_services::emulation_cow_reader::CowDiskReader::new(Arc::clone(&disk));
+        let mut reader =
+            emulation_services::emulation_cow_reader::CowDiskReader::new(Arc::clone(&disk));
         let total = disk.len();
         let mut out =
             std::io::BufWriter::new(std::fs::File::create(&out_path).expect("create output"));

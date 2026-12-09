@@ -24,7 +24,7 @@ pub(super) fn recover_published_source(
     lineage: &CephFsDerivedLineageAggregate,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> CephFsSourceResult<Option<MaterializedCephFsSource>> {
-    let source_path = source_kernel::source_db::source_db_path(case_root, &source.id);
+    let source_path = persistence_source::control::source_db_path(case_root, &source.id);
     let fingerprint = catalog_input_fingerprint(&lineage.lineage.lineage_fingerprint);
     let restored = if !source_path.is_file() {
         Some(restore_catalog_files(
@@ -123,8 +123,8 @@ pub(super) fn validate_published_database(
     lineage: &CephFsDerivedLineageAggregate,
 ) -> CephFsSourceResult<Option<rusqlite::Connection>> {
     let path =
-        source_kernel::source_db::registered_source_db_path(case_conn, case_root, &source.id)?;
-    source_kernel::source_db::verify_finalized_source_db(&path, &source.id)?;
+        persistence_source::control::registered_source_db_path(case_conn, case_root, &source.id)?;
+    persistence_source::publication::verify_finalized_source_db(&path, &source.id)?;
     let connection = persistence_source::control::opening::open_source_database_read_only(&path)?;
     let Some(manifest) = CephFsNamespaceRepo::new(&connection)
         .find_manifest(&lineage.lineage.filesystem_identity, &source.id.0)?

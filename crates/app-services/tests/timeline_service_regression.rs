@@ -143,7 +143,7 @@ fn register_ready_source(
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(case_id, &source, &storage)?;
     query_identity::register(case_conn, case_id, &source.id)?;
-    let source_conn = source_kernel::source_db::open_source_db(case_root, &source.id)?;
+    let source_conn = persistence_source::control::open_source_db(case_root, &source.id)?;
     DataSourceRepo::new(&source_conn).upsert_source_local_metadata(case_id, &source)?;
     mark_source_projection_complete(&source_conn, source_id)?;
     Ok(source_conn)
@@ -154,7 +154,7 @@ fn mark_source_projection_complete(
     source_id: &str,
 ) -> persistence_sqlite::DbResult<()> {
     let source =
-        persistence_source::detail::open_store_for_write(connection)?.ok_or_else(|| {
+        persistence_source::runtime::open_store_for_write(connection)?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source fixture has no builder".into())
         })?;
     let (timeline_key, timeline_marker) =
@@ -268,7 +268,7 @@ fn timeline_file_activity_projection_inserts_expected_events_and_handles_empty_i
             .already_projected
     );
     let empty = in_memory_db_with_timeline();
-    persistence_source::detail::open_store_for_write(&empty)
+    persistence_source::runtime::open_store_for_write(&empty)
         .unwrap()
         .unwrap();
     source_generation::seal(&empty, &DataSourceId("ds-1".into()));
@@ -286,7 +286,7 @@ fn timeline_source_database_query_wraps_event_and_source_object_ids() {
     std::fs::create_dir_all(tmp.path().join("artifacts/objects")).unwrap();
     let case_conn = in_memory_case_db_with_source();
     let source_id = DataSourceId("ds-1".to_string());
-    let source_conn = source_kernel::source_db::open_source_db(tmp.path(), &source_id).unwrap();
+    let source_conn = persistence_source::control::open_source_db(tmp.path(), &source_id).unwrap();
     let event = domain::TimelineEvent {
         id: domain::TimelineEventId("event-1".to_string()),
         source_object_id: "file-1".to_string(),
@@ -578,7 +578,7 @@ fn timeline_cursor_freezes_snapshot_and_tracks_only_consumed_keys() {
                 .next_cursor
                 .expect("cursor for remaining snapshot rows");
 
-            let source_b = source_kernel::source_db::open_source_db(
+            let source_b = persistence_source::control::open_source_db(
                 &active.case_root,
                 &DataSourceId("source-b".to_string()),
             )?;
@@ -744,11 +744,9 @@ fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
                 TimelineServiceError::InvalidInput(_)
             ));
 
-            let source = source_kernel::source_db::open_registered_fjall_source_read_write(
-                &active.case_root,
-                &DataSourceId("source-a".to_string()),
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let source =
+                persistence_source::runtime::open_source_read_write(&active.case_root, "source-a")
+                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             source
                 .timeline_delete(
                     "source-a",
@@ -832,11 +830,9 @@ fn timeline_cursor_rejects_equal_count_replacement() {
             for event in &mut replacements {
                 event.source_object_id = "shared-source".to_string();
             }
-            let source = source_kernel::source_db::open_registered_fjall_source_read_write(
-                &active.case_root,
-                &DataSourceId("source-a".to_string()),
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let source =
+                persistence_source::runtime::open_source_read_write(&active.case_root, "source-a")
+                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             for event in ["newest", "middle", "oldest"] {
                 source
                     .timeline_delete(
@@ -847,7 +843,9 @@ fn timeline_cursor_rejects_equal_count_replacement() {
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             }
             for event in &replacements {
-                let record = persistence_source::detail::timeline_record(event, "source-a");
+                let record = persistence_source::repositories::timeline_repo::timeline_record(
+                    event, "source-a",
+                );
                 source
                     .timeline_upsert(&record, persistence_source::fjall::PersistMode::Buffer)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;

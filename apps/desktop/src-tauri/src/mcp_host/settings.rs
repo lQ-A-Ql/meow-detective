@@ -6,7 +6,7 @@ use super::McpHostError;
 use crate::state::AppState;
 
 pub(super) fn load_settings(state: &AppState) -> Result<HostPolicy, McpHostError> {
-    let file = match std::fs::File::open(&state.mcp_host_settings_path) {
+    let file = match std::fs::File::open(state.mcp_host_settings_path()) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(HostPolicy::default())
@@ -33,7 +33,7 @@ pub(super) fn load_settings(state: &AppState) -> Result<HostPolicy, McpHostError
 }
 
 pub(super) fn persist_settings(state: &AppState, policy: &HostPolicy) -> Result<(), McpHostError> {
-    let path = &state.mcp_host_settings_path;
+    let path = state.mcp_host_settings_path();
     let parent = path.parent().ok_or(McpHostError::State)?;
     std::fs::create_dir_all(parent)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;

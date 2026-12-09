@@ -6,13 +6,11 @@ use domain::file_catalog::{
 use domain::{CaseId, DataSourceId, FileEntryId};
 use rusqlite::Connection;
 
-use crate::{
-    file_service::{
-        browse::{get_file_children_lazy_with_visibility, get_file_rows_for_request},
-        FileServiceError,
-    },
-    source_db::GlobalFileId,
+use crate::file_service::{
+    browse::{get_file_children_lazy_with_visibility, get_file_rows_for_request},
+    FileServiceError,
 };
+use persistence_source::control::GlobalFileId;
 
 use super::shared::{catalog_scope, open_source_for_file_id, resolve_catalog_file_reference};
 

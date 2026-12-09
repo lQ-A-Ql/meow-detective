@@ -5,7 +5,7 @@ use std::time::Instant;
 use domain::{CaseId, DataSource, DataSourceId};
 use persistence_source::publication::catalog_publication::CatalogProjection;
 
-use source_kernel::source_db;
+use persistence_source::publication as source_db;
 
 use super::catalog_manifest::persist_current_source_manifest;
 use super::filesystem::build_catalog_on_connection;
@@ -31,7 +31,7 @@ pub(super) struct CatalogBuildRequest<'a> {
 
 pub(super) struct RbdCatalogBuildContext<'a> {
     pub(super) source_conn: &'a rusqlite::Connection,
-    pub(super) fjall_source: &'a source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
+    pub(super) fjall_source: &'a persistence_source::runtime::ReadWriteSourceStorageHandle,
     pub(super) case_id: &'a CaseId,
     pub(super) data_source: &'a DataSource,
     pub(super) replicas: &'a [RadosReplicaSource],
@@ -104,7 +104,7 @@ pub(super) fn build_and_enumerate_source(
 
 fn finalize_source_generation(
     source_conn: rusqlite::Connection,
-    fjall_source: source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
+    fjall_source: persistence_source::runtime::ReadWriteSourceStorageHandle,
     request: &CatalogBuildRequest<'_>,
     summary: &MaterializedRbdSource,
 ) -> DerivedSourceResult<String> {
@@ -134,7 +134,7 @@ fn finalize_source_generation(
 fn prepare_fjall_source(
     request: &CatalogBuildRequest<'_>,
     conn: &rusqlite::Connection,
-) -> DerivedSourceResult<source_kernel::storage_runtime::ReadWriteSourceStorageHandle> {
+) -> DerivedSourceResult<persistence_source::runtime::ReadWriteSourceStorageHandle> {
     let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
         request.case_root,
         &request.data_source.id.0,
@@ -153,9 +153,9 @@ fn prepare_fjall_source(
         .ok_or_else(|| {
             DerivedSourceError::InconsistentState("source generation component is missing".into())
         })?;
-    persistence_source::detail::bind_generation(conn, name)?;
+    persistence_source::control::generation::bind_generation(conn, name)?;
     std::fs::create_dir_all(&root)?;
-    let source = source_kernel::storage_runtime::open_source_read_write_at_path(&root)
+    let source = persistence_source::runtime::open_source_read_write_at_path(&root)
         .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
     Ok(source)
 }

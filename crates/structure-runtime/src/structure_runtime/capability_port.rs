@@ -29,13 +29,13 @@ pub trait RuntimeCapabilityPort: Send + Sync {
     fn timeline_policy(&self) -> import_core::native_processing_service::TimelineProjectionPolicy;
     fn analysis_runtime(&self) -> analysis_core::analysis_service::AnalysisSourceReadRuntime;
 
-    fn import_profiler(&self) -> Option<import_core::import_pipeline::ImportProfiler>;
+    fn import_profiler(&self) -> Option<import_core::native_catalog_service::ImportProfiler>;
 
     fn processing_progress(&self) -> Option<Arc<dyn NativeProcessingProgress>>;
 
     fn import_events(
         &self,
-    ) -> Option<Arc<dyn import_core::import_pipeline::ImportEventSink + Send>>;
+    ) -> Option<Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>>;
 
     fn configure(
         &self,

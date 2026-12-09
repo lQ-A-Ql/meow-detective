@@ -237,11 +237,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                 after_rows.extend(snapshot(conn, queries::EDGES, &normalizer.replacements()));
                 streaming::fingerprint_rows(after_rows, &normalizer)
             });
-            let fjall = source_kernel::source_db::open_registered_fjall_source_read_write(
-                root,
-                &DataSourceId(source.into()),
-            )
-            .unwrap();
+            let fjall = persistence_source::runtime::open_source_read_write(root, source).unwrap();
             let invalidation_event = persistence_source::fjall::TimelineRecord {
                 id: "__cursor-invalidation__".into(),
                 data_source_id: source.into(),

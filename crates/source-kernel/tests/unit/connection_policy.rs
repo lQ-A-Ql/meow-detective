@@ -1,7 +1,8 @@
-use crate::source_db::{
-    self, finalize_source_build_db, open_fresh_source_build_db, publish_source_build_db,
-};
 use domain::DataSourceId;
+use persistence_source::control::{self as source_db};
+use persistence_source::publication::{
+    finalize_source_build_db, open_fresh_source_build_db, publish_source_build_db,
+};
 use rusqlite::Connection;
 
 fn observe(role: &str, conn: &Connection) -> serde_json::Value {
@@ -75,7 +76,9 @@ fn busy_checkpoint_prevents_build_sealing_and_publication_then_retry_succeeds() 
     let temp = tempfile::tempdir().unwrap();
     let source = DataSourceId("checkpoint-busy".into());
     let attempt = "11111111-1111-4111-8111-111111111111";
-    let build_path = source_db::build::source_build_db_path(temp.path(), &source, attempt).unwrap();
+    let build_path =
+        persistence_source::publication::source_build_db_path(temp.path(), &source, attempt)
+            .unwrap();
     let writer = open_fresh_source_build_db(temp.path(), &source, attempt).unwrap();
     writer.pragma_update(None, "busy_timeout", 0).unwrap();
     writer

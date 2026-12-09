@@ -115,7 +115,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
         .unwrap();
     assert_ne!(source.id, unrelated.id);
     let source_connection =
-        source_kernel::source_db::open_source_db(&case.case_root, &source.id).unwrap();
+        persistence_source::control::open_source_db(&case.case_root, &source.id).unwrap();
     let partitions =
         evidence_access::partition_query_service::PartitionQueryRepo::new(&source_connection)
             .find_by_data_source(&source.id.0)

@@ -2,7 +2,7 @@ use crate::import_pipeline::error::CatalogBuildError;
 use persistence_source::fjall::{encode_key, KeyPart, PersistMode, VersionedEnvelope};
 
 pub(super) fn publish_projection_marker(
-    source: &source_kernel::source_db::FjallReadWriteSourceStorageHandle,
+    source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     source_id: &str,
 ) -> Result<String, CatalogBuildError> {
     let marker = VersionedEnvelope::new(
@@ -24,7 +24,7 @@ pub(super) fn publish_projection_marker(
 }
 
 pub(super) fn ensure_projection_building(
-    source: &source_kernel::source_db::FjallReadWriteSourceStorageHandle,
+    source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     source_id: &str,
     family: &str,
 ) -> Result<(), CatalogBuildError> {
@@ -63,7 +63,7 @@ pub(super) fn ensure_projection_building(
 }
 
 pub(super) fn catalog_projection_is_published(
-    source: &source_kernel::source_db::FjallReadWriteSourceStorageHandle,
+    source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     source_id: &str,
 ) -> Result<bool, CatalogBuildError> {
     let snapshot = source.snapshot();

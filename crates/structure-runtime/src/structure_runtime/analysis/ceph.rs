@@ -109,7 +109,7 @@ fn open_control(
             EvidenceRequirement::ReferencedContent,
         ));
     }
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         context.connection,
         context.case_root,
         &source_id,
@@ -120,7 +120,7 @@ fn open_control(
         }
         error => RuntimeError::Database(error),
     })?;
-    if persistence_source::detail::source_id(&control)?.as_deref()
+    if persistence_source::control::identity::source_id(&control)?.as_deref()
         != Some(source.source_id.as_str())
     {
         return Err(RuntimeError::corrupt(

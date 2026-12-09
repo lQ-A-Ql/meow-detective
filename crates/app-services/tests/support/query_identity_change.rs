@@ -19,7 +19,7 @@ pub fn clone_generation(
     source: &domain::DataSourceId,
     name: &str,
 ) -> persistence_sqlite::DbResult<()> {
-    let store = persistence_source::detail::require_source_store(connection)?;
+    let store = persistence_source::runtime::require_source_store(connection)?;
     let parent = store.database().path().parent().ok_or_else(|| {
         persistence_sqlite::DbError::System("source generation has no parent".into())
     })?;
@@ -38,5 +38,5 @@ pub fn clone_generation(
         .seal(&generation, "query-generation-replacement", &cancel)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     drop(generation);
-    persistence_source::detail::bind_generation(connection, name)
+    persistence_source::control::generation::bind_generation(connection, name)
 }

@@ -87,10 +87,8 @@ pub(super) fn persist(
     if stats.warnings.is_empty() && stats.diagnostics.is_empty() {
         return Ok(None);
     }
-    let native = source_kernel::source_db::open_fjall_source_for_build(
-        ctx.source_connection()?,
-        &source.id,
-    )?;
+    let native =
+        persistence_source::runtime::open_source_for_build(ctx.source_connection()?, &source.id)?;
     let object = write_diagnostics(native.artifacts(), &source.id.0, &ctx.job_id.0, stats)?;
     Ok(Some(CatalogDiagnosticLocator {
         object: object.address,

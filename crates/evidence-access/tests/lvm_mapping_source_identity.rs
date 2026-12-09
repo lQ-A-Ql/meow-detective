@@ -235,7 +235,7 @@ fn native_initial_discovery_and_cache_reopen_preserve_the_complete_kernel_byte_o
         let source = sources.next().unwrap();
         assert!(sources.next().is_none());
         let mut reader = File::open(&source.source_path).unwrap();
-        let actual = fs_lvm::label::parse_pv_label(&mut reader, source.offset).unwrap();
+        let actual = fs_lvm::parse_pv_label(&mut reader, source.offset).unwrap();
         assert_eq!(
             normalize_lvm_uuid_for_match(&actual.pv_uuid),
             normalize_lvm_uuid_for_match(pv_uuid)

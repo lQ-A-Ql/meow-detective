@@ -18,7 +18,7 @@ pub fn populate_file_graph_for_data_source(
     // Cross-store orchestration: the case graph owns the transaction, the source
     // crate owns the detail store, so the paged catalog read is injected as a
     // closure instead of being reached from the persistence crate.
-    let store = persistence_source::detail::open_store(conn)?
+    let store = persistence_source::runtime::open_store(conn)?
         .ok_or_else(|| DbError::System("source identity is missing".into()))?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();

@@ -12,13 +12,13 @@ pub(super) fn summarize(
     connection: &rusqlite::Connection,
     data_source: DataSource,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
-    let owner = persistence_source::detail::source_id(connection)?;
+    let owner = persistence_source::control::identity::source_id(connection)?;
     if owner.as_deref() != Some(data_source.id.0.as_str()) {
         return Err(DerivedSourceError::InconsistentState(
             "catalog summary source owner mismatch".into(),
         ));
     }
-    let store = persistence_source::detail::require_source_store(connection)?;
+    let store = persistence_source::runtime::require_source_store(connection)?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
     let mut after = None;

@@ -1,3 +1,4 @@
+use crate as structure_runtime;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{atomic::AtomicBool, Arc},

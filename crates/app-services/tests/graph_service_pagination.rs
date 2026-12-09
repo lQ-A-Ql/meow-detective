@@ -4,12 +4,13 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EdgeType, GraphEdge, GraphNode,
     NodeType,
 };
+use persistence_source::control as source_db;
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     graph_repo::GraphRepo,
 };
 use rusqlite::Connection;
-use source_kernel::{active_case::ActiveCase, source_db};
+use source_kernel::active_case::ActiveCase;
 
 fn make_node(id: &str, case_id: &str, created_at: String) -> GraphNode {
     GraphNode {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::import_pipeline::{build_partition_work, ImportProfiler};
+use crate::import_pipeline::{partition::build_partition_work_typed_with_factory, ImportProfiler};
 use crate::parallel_enum::partition_work::enumerate_single_partition_profiled;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use domain::DataSourceKind;
@@ -22,7 +22,8 @@ fn candidate() -> ImageFilesystemCandidate {
 }
 
 fn deferred(path: &std::path::Path, kind: DataSourceKind) -> PartitionWork {
-    build_partition_work(path, &kind, 1, "NTFS", "ntfs", &[candidate()]).unwrap()
+    build_partition_work_typed_with_factory(path, &kind, 1, "NTFS", "ntfs", &[candidate()], None)
+        .unwrap()
 }
 
 #[test]
@@ -31,13 +32,14 @@ fn lazy_planning_does_not_open_the_evidence_and_preserves_the_candidate() {
     plan.source = ImageFilesystemSource::GptPartition;
     plan.offset = 4096;
     plan.length = Some(1234567);
-    let work = build_partition_work(
+    let work = build_partition_work_typed_with_factory(
         std::path::Path::new("missing-synthetic.E01"),
         &DataSourceKind::E01,
         1,
         "NTFS",
         "ntfs",
         &[plan.clone()],
+        None,
     )
     .unwrap();
     match work.strategy {
@@ -104,8 +106,16 @@ fn prefixed_volume_keeps_its_read_offset_and_only_builds_the_backfill_reader() {
     plan.offset = 512;
     plan.length = Some(volume.len() as u64);
     plan.source = ImageFilesystemSource::MbrPartition;
-    let work =
-        build_partition_work(&path, &DataSourceKind::Raw, 1, "NTFS", "ntfs", &[plan]).unwrap();
+    let work = build_partition_work_typed_with_factory(
+        &path,
+        &DataSourceKind::Raw,
+        1,
+        "NTFS",
+        "ntfs",
+        &[plan],
+        None,
+    )
+    .unwrap();
     let profiler = ImportProfiler::default();
     let result = enumerate_single_partition_profiled(
         temp.path(),
@@ -159,7 +169,6 @@ fn invalid_mft_stream_preserves_unmodified_staging_and_reports_failure() {
         "{:?}",
         result.error
     );
-    assert!(result.warnings.is_empty());
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM file_entries WHERE id = 'old-mft-row'",
@@ -198,7 +207,6 @@ fn cancelled_scan_reports_cancelled_enumeration() {
         Some(profiler.clone()),
     );
     assert!(matches!(result.error, Some(ParallelEnumError::Cancelled)));
-    assert!(result.warnings.is_empty());
     let report = profiler.report();
     let enumeration = report
         .samples
@@ -228,7 +236,6 @@ fn sqlite_stage_failure_restores_empty_staging() {
     );
     let conn = staging::open_partition_staging(temp.path(), "db-source", 1).unwrap();
     assert!(matches!(result.error, Some(ParallelEnumError::Db(_))));
-    assert!(result.warnings.is_empty());
     assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
 }
 
@@ -280,7 +287,6 @@ fn invalid_deferred_offset_is_rejected_before_reader_initialization() {
         Some(profiler.clone()),
     );
     assert!(matches!(result.error, Some(ParallelEnumError::InvalidPlan)));
-    assert!(result.warnings.is_empty());
     assert!(!profiler
         .report()
         .samples
@@ -310,7 +316,6 @@ fn cancellation_after_a_parallel_batch_restores_empty_staging() {
         Some(&progress),
     );
     assert!(matches!(result.error, Some(ParallelEnumError::Cancelled)));
-    assert!(result.warnings.is_empty());
     let conn = staging::open_partition_staging(temp.path(), "cancel-parallel", 1).unwrap();
     assert_eq!(staging::staging_db_row_count(&conn).unwrap(), 0);
     assert_ne!(

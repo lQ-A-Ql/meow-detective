@@ -115,7 +115,7 @@ impl StructureOperation for TopologyOperation {
         .map_err(super::proof_state::classify)?;
         let session = context.snapshot_session(activity, scope)?;
         let (projection, member_index) = projection_scope(context, capture)?;
-        let source = source_kernel::source_db::open_registered_source_db_read_only(
+        let source = persistence_source::control::open_registered_source_db_read_only(
             context.connection,
             context.case_root,
             &domain::DataSourceId(capture.source.source_id.clone()),

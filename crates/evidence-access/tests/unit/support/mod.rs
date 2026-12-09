@@ -3,7 +3,10 @@ pub(crate) use published_source::publish_source;
 
 /// Minimal case bootstrap shared by unit tests whose legacy helper lived in the
 /// application-service `case_service` before the evidence layer moved out.
-pub(crate) fn create_case(root: &std::path::Path, name: &str) -> crate::active_case::ActiveCase {
+pub(crate) fn create_case(
+    root: &std::path::Path,
+    name: &str,
+) -> source_kernel::active_case::ActiveCase {
     use chrono::Utc;
     use domain::{CaseId, CaseMeta};
     use persistence_sqlite::{open_or_create, repositories::case_repo::CaseRepo, runner};
@@ -27,9 +30,9 @@ pub(crate) fn create_case(root: &std::path::Path, name: &str) -> crate::active_c
     CaseRepo::new(&connection)
         .create(&meta)
         .expect("create case record");
-    crate::storage_manifest::initialize_case(&case_root, &meta.id.0)
+    source_kernel::storage_manifest::initialize_case(&case_root, &meta.id.0)
         .expect("initialize case storage manifest");
-    crate::active_case::ActiveCase::new(meta, case_root, connection)
+    source_kernel::active_case::ActiveCase::new(meta, case_root, connection)
 }
 
 #[macro_export]
@@ -60,9 +63,9 @@ macro_rules! native_source_test_support {
                     let database_path = source_dir.join("source.db");
                     let connection = persistence_sqlite::open_or_create_source(&database_path)
                         .expect("open native source database");
-                    persistence_source::detail::configure_source_identity(&connection, source_id)
+                    persistence_source::control::identity::configure_source_identity(&connection, source_id)
                         .expect("configure native source identity");
-                    persistence_source::detail::configure_source_fjall(&connection, &database_path)
+                    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
                         .expect("configure native source details");
                     connection
                         .execute(
@@ -127,7 +130,7 @@ macro_rules! native_source_test_support {
                 connection: &Connection,
                 source_id: &str,
             ) {
-                let store = persistence_source::detail::open_store_for_write(connection)
+                let store = persistence_source::runtime::open_store_for_write(connection)
                     .expect("open native source store")
                     .expect("configured native source store");
                 let key = persistence_source::fjall::encode_key(

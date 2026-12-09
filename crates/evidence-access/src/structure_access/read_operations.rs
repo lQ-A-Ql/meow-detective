@@ -4,7 +4,7 @@ use domain::structure::{
     canonical_identity, canonical_identity_digest, AddressSpace, ByteRange, NativeMappingRef,
     OperationInput, ReadOperation, ReadOperationNode, ReadOperationPlan, SourceRevisionRef,
 };
-use persistence_source::detail::read_physical_content_binding;
+use persistence_source::repositories::physical_content_repo::read_physical_content_binding;
 use serde::Serialize;
 
 use super::{
@@ -191,7 +191,7 @@ impl Projection<'_> {
             self.case_root,
             &source.source,
         )?;
-        let control = source_kernel::source_db::open_registered_source_db_read_only(
+        let control = persistence_source::control::open_registered_source_db_read_only(
             self.connection,
             self.case_root,
             &domain::DataSourceId(source.source.source_id.clone()),

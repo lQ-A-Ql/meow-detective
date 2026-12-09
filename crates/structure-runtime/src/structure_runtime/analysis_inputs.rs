@@ -40,7 +40,7 @@ pub struct AnalysisInputMatch {
     pub missing: BTreeSet<BindingPrerequisite>,
 }
 
-pub fn match_inputs(
+pub(crate) fn match_inputs(
     scope_id: &str,
     requirements: &[AnalysisInputRequirement],
     capabilities: &CapabilityIndex,

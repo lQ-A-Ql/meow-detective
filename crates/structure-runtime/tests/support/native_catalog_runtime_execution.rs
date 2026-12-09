@@ -1,3 +1,4 @@
+use super::structure_runtime;
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{ActivityState, RunOwner, StructureAttemptRef, StructureRequest};

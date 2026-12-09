@@ -48,8 +48,8 @@ fn data_version(connection: &rusqlite::Connection) -> u64 {
 
 fn clone_generation(fixture: &Fixture, name: &str) -> PathBuf {
     let control = fixture.control();
-    let previous = persistence_source::detail::generation_name(&control).unwrap();
-    let source = persistence_source::detail::require_source_store(&control).unwrap();
+    let previous = persistence_source::control::generation::generation_name(&control).unwrap();
+    let source = persistence_source::runtime::require_source_store(&control).unwrap();
     let target = source.database().path().parent().unwrap().join(name);
     let cancel = AtomicBool::new(false);
     let (cloned, receipt) = fjall::clone_verified_generation_with_control(
@@ -63,14 +63,15 @@ fn clone_generation(fixture: &Fixture, name: &str) -> PathBuf {
     )
     .unwrap();
     receipt.seal(&cloned, name, &cancel).unwrap();
-    persistence_source::detail::bind_generation_if_current(&control, &previous, name).unwrap();
+    persistence_source::control::generation::bind_generation_if_current(&control, &previous, name)
+        .unwrap();
     target
 }
 
 fn publish_changed_catalog(fixture: &Fixture, name: &str) {
     let control = fixture.control();
-    let previous = persistence_source::detail::generation_name(&control).unwrap();
-    let source = persistence_source::detail::require_source_store(&control).unwrap();
+    let previous = persistence_source::control::generation::generation_name(&control).unwrap();
+    let source = persistence_source::runtime::require_source_store(&control).unwrap();
     let target = source.database().path().parent().unwrap().join(name);
     let cancel = AtomicBool::new(false);
     let successor = fjall::clone_catalog_generation_with_control(
@@ -86,7 +87,7 @@ fn publish_changed_catalog(fixture: &Fixture, name: &str) {
     changed.data_source_id = domain::DataSourceId(fixture.source.source_id.clone());
     fjall::CatalogRecordStore::from_source_store(successor.clone())
         .upsert(
-            &persistence_source::detail::file_record(&changed),
+            &persistence_source::repositories::file_repo::file_record(&changed),
             fjall::PersistMode::SyncAll,
         )
         .unwrap();
@@ -118,7 +119,8 @@ fn publish_changed_catalog(fixture: &Fixture, name: &str) {
     )
     .unwrap();
     fjall::pin_verified_immutable_catalog(&successor, source_id, &cancel).unwrap();
-    persistence_source::detail::bind_generation_if_current(&control, &previous, name).unwrap();
+    persistence_source::control::generation::bind_generation_if_current(&control, &previous, name)
+        .unwrap();
 }
 
 #[test]

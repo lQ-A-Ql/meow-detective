@@ -137,14 +137,14 @@ fn empty_analysis_reuses_the_current_confirmed_generation_without_writes() {
     assert_eq!(case.generations(), before);
     assert_eq!(instrumentation::snapshot().write_batches, 0);
     assert_eq!(instrumentation::snapshot().bytes_written, 0);
-    let source = source_kernel::source_db::open_registered_source_db_read_only(
+    let source = persistence_source::control::open_registered_source_db_read_only(
         &case.connection,
         &case.root,
         &case.source_id,
     )
     .unwrap();
     assert_eq!(
-        persistence_source::detail::generation_name(&source).unwrap(),
+        persistence_source::control::generation::generation_name(&source).unwrap(),
         confirmed.manifest.generation
     );
 }
@@ -179,7 +179,7 @@ fn empty_analysis_without_a_confirmed_baseline_excludes_unpublished_records() {
             |_| {},
         )
         .unwrap();
-        let source = source_kernel::source_db::open_registered_source_db_read_only(
+        let source = persistence_source::control::open_registered_source_db_read_only(
             &case.connection,
             &case.root,
             &case.source_id,

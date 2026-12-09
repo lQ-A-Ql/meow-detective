@@ -21,14 +21,16 @@ impl EmulationRegistry {
         )?;
         let _op_guard = session.op_lock.lock().map_err(|_| Self::lock_error())?;
         self.require_state(session_id, EmulationState::DescriptorReady)?;
-        let ctx = app_services::emulation_bypass::BypassCaseContext {
+        let ctx = emulation_services::emulation_bypass::BypassCaseContext {
             case_conn: case.case_conn,
             case_root: case.case_root,
             case_id: case.case_id,
             data_source_id: &DataSourceId(session.data_source_id),
         };
-        let mut inspection =
-            app_services::emulation_linux_bypass::inspect_linux_bypass(&ctx, partition_index)?;
+        let mut inspection = emulation_services::emulation_linux_bypass::inspect_linux_bypass(
+            &ctx,
+            partition_index,
+        )?;
         inspection.session_id = session_id.to_string();
         Ok(inspection)
     }
@@ -46,13 +48,13 @@ impl EmulationRegistry {
         )?;
         let _op_guard = session.op_lock.lock().map_err(|_| Self::lock_error())?;
         self.require_state(session_id, EmulationState::DescriptorReady)?;
-        let ctx = app_services::emulation_bypass::BypassCaseContext {
+        let ctx = emulation_services::emulation_bypass::BypassCaseContext {
             case_conn: case.case_conn,
             case_root: case.case_root,
             case_id: case.case_id,
             data_source_id: &DataSourceId(session.data_source_id),
         };
-        let mut result = app_services::emulation_linux_bypass::apply_linux_bypass(
+        let mut result = emulation_services::emulation_linux_bypass::apply_linux_bypass(
             &session.disk,
             &ctx,
             partition_index,

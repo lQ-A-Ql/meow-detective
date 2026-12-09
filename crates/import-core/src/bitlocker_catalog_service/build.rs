@@ -43,7 +43,7 @@ pub(super) fn execute(
         return Ok(result);
     }
     let id = &request.source.id;
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         request.connection,
         request.case_root,
         id,
@@ -103,10 +103,11 @@ impl CatalogBuild {
         id: &DataSourceId,
     ) -> Result<(), BitLockerCatalogError> {
         drop(self.connection);
-        source_kernel::source_db::discard_source_build_db(root, id, &self.attempt)?;
+        persistence_source::publication::discard_source_build_db(root, id, &self.attempt)?;
         if self.workspace.exists() {
-            let path = source_kernel::source_db::safe_existing_case_path(root, &self.workspace)?;
-            let source_directory = source_kernel::source_db::source_dir(root, id).canonicalize()?;
+            let path = persistence_source::control::safe_existing_case_path(root, &self.workspace)?;
+            let source_directory =
+                persistence_source::control::source_dir(root, id).canonicalize()?;
             if path.parent() != Some(source_directory.as_path())
                 || path.file_name().and_then(|name| name.to_str())
                     != Some(format!("bitlocker-catalog.{}", self.attempt).as_str())
@@ -123,8 +124,8 @@ impl CatalogBuild {
         control: &rusqlite::Connection,
     ) -> Result<Self, BitLockerCatalogError> {
         let id = &request.source.id;
-        let parent_generation = persistence_source::detail::generation_name(control)?;
-        let parent_store = persistence_source::detail::require_source_store(control)?;
+        let parent_generation = persistence_source::control::generation::generation_name(control)?;
+        let parent_store = persistence_source::runtime::require_source_store(control)?;
         let parent_manifest = pin_verified_immutable_catalog(&parent_store, &id.0, request.cancel)?;
         let parent_sequence = parent_store.catalog_update_sequence()?;
         let attempt = uuid::Uuid::new_v4().to_string();
@@ -134,8 +135,10 @@ impl CatalogBuild {
             id,
             &attempt,
         )?;
-        let database =
-            source_kernel::source_db::safe_case_managed_destination(request.case_root, &database)?;
+        let database = persistence_source::control::safe_case_managed_destination(
+            request.case_root,
+            &database,
+        )?;
         if database.exists() {
             return Err(BitLockerCatalogError::GenerationChanged);
         }

@@ -136,10 +136,9 @@ fn setup(image: &[u8]) -> RepairFixture {
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
     let source_conn =
-        source_kernel::source_db::open_source_db(&case_root, &data_source_id).unwrap();
+        persistence_source::control::open_source_db(&case_root, &data_source_id).unwrap();
     let storage =
-        source_kernel::source_db::open_fjall_source_for_build(&source_conn, &data_source_id)
-            .unwrap();
+        persistence_source::runtime::open_source_for_build(&source_conn, &data_source_id).unwrap();
     storage
         .partition_replace_by_source(
             "ds-xfs",
@@ -249,13 +248,11 @@ fn unsupported_second_volume_prevents_writes_to_the_first() {
     let image = dirty_xfs_disk();
     let fixture = setup(&image);
     let source_conn =
-        source_kernel::source_db::open_source_db(&fixture.case_root, &fixture.data_source_id)
+        persistence_source::control::open_source_db(&fixture.case_root, &fixture.data_source_id)
             .unwrap();
-    let storage = source_kernel::source_db::open_fjall_source_for_build(
-        &source_conn,
-        &fixture.data_source_id,
-    )
-    .unwrap();
+    let storage =
+        persistence_source::runtime::open_source_for_build(&source_conn, &fixture.data_source_id)
+            .unwrap();
     let snapshot = storage.snapshot();
     let existing = storage
         .partition_list_by_source(

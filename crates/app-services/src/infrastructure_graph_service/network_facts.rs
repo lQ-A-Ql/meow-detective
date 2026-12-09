@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use super::network_input::{is_cni_candidate, NetworkFile, NetworkInput};
-use crate::cluster_service::parse_cni_config;
+use source_reconstruction::cluster_service::parse_cni_config;
 
 const MAX_NETWORK_CONFIG_ROWS: usize = 8_192;
 const PARSER_ID: &str = "linux.network.config.v1";
@@ -165,7 +165,7 @@ fn append_cni_facts(
     source: &DataSourceId,
     host_id: &str,
     entry: &NetworkFile<'_>,
-    summary: crate::cluster_service::CniNetworkSummary,
+    summary: source_reconstruction::cluster_service::CniNetworkSummary,
 ) {
     if let Some(name) = summary.name.as_deref() {
         push_cni_fact(facts, case_id, source, host_id, entry, "name", name);

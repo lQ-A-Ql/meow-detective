@@ -76,7 +76,10 @@ pub(crate) fn mirror_source_records(
         },
     )?;
     ctx.check_active()?;
-    persistence_source::detail::bind_generation(ctx.source_connection()?, "source.fjall")?;
+    persistence_source::control::generation::bind_generation(
+        ctx.source_connection()?,
+        "source.fjall",
+    )?;
     ctx.report_job_progress(97, "Queryable record projection completed")?;
     Ok(projection_digest)
 }
@@ -94,7 +97,7 @@ pub(crate) fn mirror_partition_data_for_import(
     )?;
     let (_, target_root) = active_generation_root(&layout);
     std::fs::create_dir_all(&target_root)?;
-    let source = source_kernel::storage_runtime::open_source_read_write_at_path(&target_root)?;
+    let source = persistence_source::runtime::open_source_read_write_at_path(&target_root)?;
     if target_root == layout.published_path() {
         ensure_projection_building(&source, source_id, "projection")?;
     }
@@ -119,7 +122,7 @@ fn mirror_source_records_into_root(
     generation::check_active(cancel, deadline_unix_ms)?;
     let started = Instant::now();
     let transaction = source_connection.unchecked_transaction()?;
-    let source = source_kernel::storage_runtime::open_source_read_write_at_path(source_root)?;
+    let source = persistence_source::runtime::open_source_read_write_at_path(source_root)?;
     let catalog_published = catalog_projection_is_published(&source, source_id)?;
     ensure_projection_building(&source, source_id, "projection")?;
     if !catalog_published {
@@ -149,7 +152,7 @@ fn mirror_source_records_into_root(
 }
 
 pub(crate) fn mark_catalog_projection_seeded(
-    source: &source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
+    source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     source_id: &str,
 ) -> Result<(), evidence_access::catalog_projection::CatalogProjectionError> {
     ::evidence_access::catalog_projection::mark_catalog_projection_seeded(source, source_id)
@@ -160,13 +163,13 @@ pub fn begin_partition_projection(
     source_id: &domain::DataSourceId,
 ) -> Result<(), crate::native_catalog_service::NativeCatalogError> {
     let control = persistence_source::control::opening::open_source_database_read_only(
-        &source_kernel::source_db::source_db_path(case_root, source_id),
+        &persistence_source::control::source_db_path(case_root, source_id),
     )?;
     let root = persistence_source::control::bound_source_generation_root(&control, source_id)?;
     if !root.is_dir() {
         return Ok(());
     }
-    let source = source_kernel::source_db::open_fjall_source_for_build(&control, source_id)?;
+    let source = persistence_source::runtime::open_source_for_build(&control, source_id)?;
     ensure_projection_building(&source, &source_id.0, "projection")
 }
 

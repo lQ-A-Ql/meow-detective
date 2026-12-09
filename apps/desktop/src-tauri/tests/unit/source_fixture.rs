@@ -53,7 +53,7 @@ pub(crate) fn seal_source(
             connection, &reference, content,
         )?;
     }
-    let source = source_kernel::source_db::open_fjall_source_for_build(connection, source_id)
+    let source = persistence_source::runtime::open_source_for_build(connection, source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let key =
         persistence_source::fjall::encode_key("projection", &[KeyPart::Text(source_id.0.clone())])

@@ -186,7 +186,7 @@ fn notebook_citations_keep_artifact_and_timeline_record_generations() {
                 .insert_batch_with_case(&[event.clone()], &case.active.meta.id.0)
                 .unwrap();
             fixture::entry(&source, "source", "file", "evidence.txt", 8);
-            let store = persistence_source::detail::require_source_store(&source).unwrap();
+            let store = persistence_source::runtime::require_source_store(&source).unwrap();
             timeline_projection::mark_complete(&store, "source", 1);
             let artifacts = app_services::artifact_service::get_artifact_rows_page_for_case(
                 connection,

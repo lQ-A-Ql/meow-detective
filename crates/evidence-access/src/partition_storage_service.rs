@@ -9,11 +9,11 @@ pub enum PartitionStorageError {
     #[error("partition metadata serialization failed: {0}")]
     Serialization(#[from] serde_json::Error),
     #[error("Fjall partition storage failed: {0}")]
-    Storage(#[from] crate::storage_runtime::StorageRuntimeError),
+    Storage(#[from] persistence_source::runtime::StorageRuntimeError),
 }
 
 pub fn replace_from_probe(
-    source: &crate::storage_runtime::ReadWriteSourceStorageHandle,
+    source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     data_source_id: &DataSourceId,
     partitions: &[crate::datasource_service::PartitionRecord],
     gpt_disk_guid: Option<&str>,

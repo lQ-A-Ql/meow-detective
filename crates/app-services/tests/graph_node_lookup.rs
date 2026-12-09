@@ -106,7 +106,7 @@ fn scoped_lookup_requires_a_complete_source_projection() {
                     NodeType::Entity,
                 )])
                 .unwrap();
-            let store = persistence_source::detail::require_source_store(&source).unwrap();
+            let store = persistence_source::runtime::require_source_store(&source).unwrap();
             let key = persistence_source::fjall::encode_key(
                 "projection",
                 &[KeyPart::Text("source-a".into())],
@@ -221,7 +221,7 @@ fn case_entity_lookup_requires_the_current_published_overlay() {
             )
             .unwrap_err();
             assert!(matches!(foreign_case, GraphServiceError::NotFound(_)));
-            let source = source_kernel::source_db::open_source_db(
+            let source = persistence_source::control::open_source_db(
                 &case.active.case_root,
                 &DataSourceId("source-a".into()),
             )

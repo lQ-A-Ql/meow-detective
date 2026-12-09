@@ -46,7 +46,7 @@ fn run_extraction(
         .file_ref
         .local_id()
         .ok_or_else(|| CommandError::invalid_input("file entry is missing"))?;
-    let file_id = source_kernel::source_db::GlobalFileId::new(
+    let file_id = persistence_source::control::GlobalFileId::new(
         domain::DataSourceId(source.source_id.clone()),
         domain::FileEntryId(local.to_owned()),
     )
@@ -58,15 +58,15 @@ fn run_extraction(
     let mut last_total_bytes = None;
     let result = (|| {
         let connection = crate::commands::command_support::get_case_connection(&app_state)?;
-        let active = crate::commands::command_support::require_active_case(&app_state)?;
+        let active = crate::state::case_access::require_active_case(&app_state)?;
         let mut report_progress = |update: FileExtractionProgressUpdate| {
             last_bytes_written = update.bytes_written;
             last_total_bytes = update.total_bytes;
             emit_copy_update(&app, &operation_id, &file_id, update);
         };
         EvidenceService::new(
-            app_state.preview_runtime.clone(),
-            app_state.bitlocker_runtime.clone(),
+            app_state.preview_runtime().clone(),
+            app_state.bitlocker_runtime().clone(),
         )
         .extract(
             &connection,
@@ -77,6 +77,7 @@ fn run_extraction(
             request.overwrite,
             &mut report_progress,
         )
+        .map_err(CommandError::from_typed_service_error)
     })();
 
     emit_terminal(

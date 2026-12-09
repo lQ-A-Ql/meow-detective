@@ -13,7 +13,7 @@ pub(super) fn volume_request(
 
 pub(super) fn resolve(
     connection: &rusqlite::Connection,
-    active: &crate::commands::command_support::ActiveCaseSnapshot,
+    active: &crate::state::case_access::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<app_services::bitlocker_service::BitLockerSource, CommandError> {
     if request.source_revision.case_id != active.case_id {
@@ -37,9 +37,9 @@ pub(super) async fn execute(
     operation: app_services::bitlocker_service::VolumeOperation,
 ) -> Result<domain::bitlocker::BitLockerVolumeStatus, CommandError> {
     let request = request?;
-    let preview = state.preview_runtime.clone();
-    let runtime = state.bitlocker_runtime.clone();
-    let keys = state.bitlocker_key_store.clone();
+    let preview = state.preview_runtime().clone();
+    let runtime = state.bitlocker_runtime().clone();
+    let keys = state.bitlocker_key_store().clone();
     if writable {
         run_active_case_command(state, move |connection, active| {
             execute_operation(
@@ -75,7 +75,7 @@ fn execute_operation(
     keys: &dyn app_services::bitlocker_service::BitLockerKeyStore,
     operation: app_services::bitlocker_service::VolumeOperation,
     connection: &rusqlite::Connection,
-    active: &crate::commands::command_support::ActiveCaseSnapshot,
+    active: &crate::state::case_access::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<domain::bitlocker::BitLockerVolumeStatus, CommandError> {
     let context =

@@ -14,7 +14,7 @@ where
     if publication::recover_prepared_publication(request).map_err(&map_error)? {
         return Ok(());
     }
-    let source = source_kernel::source_db::open_fresh_source_build_db(
+    let source = persistence_source::publication::open_fresh_source_build_db(
         request.case_root,
         &request.source.id,
         request.attempt.attempt_id(),
@@ -29,7 +29,7 @@ where
             .refresh(request.case_conn, &request.source.id, request.fingerprint)
             .map_err(&map_error)?;
         let digest = publication::seal_catalog(request, &source).map_err(&map_error)?;
-        source_kernel::source_db::finalize_source_build_db(&source)?;
+        persistence_source::publication::finalize_source_build_db(&source)?;
         Ok(digest)
     })();
     drop(source);

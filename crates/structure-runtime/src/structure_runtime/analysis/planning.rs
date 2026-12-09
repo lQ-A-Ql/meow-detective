@@ -186,11 +186,8 @@ pub(in crate::structure_runtime) fn generation_identity(
     source: &SourceRevisionRef,
 ) -> Result<String, RuntimeError> {
     SourceRevisionRepo::new(connection).require_current(source)?;
-    let native = source_kernel::source_db::open_registered_fjall_source_read_only(
-        root,
-        &domain::DataSourceId(source.source_id.clone()),
-    )
-    .map_err(|error| RuntimeError::Io(std::io::Error::other(error)))?;
+    let native = persistence_source::runtime::open_source_read_only(root, &source.source_id)
+        .map_err(|error| RuntimeError::Io(std::io::Error::other(error)))?;
     let manifest = native
         .catalog_handle(&source.source_id)
         .map_err(|_| RuntimeError::InvalidDefinition)?

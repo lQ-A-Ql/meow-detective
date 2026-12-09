@@ -6,7 +6,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::{case_service, cluster_service};
+use app_services::case_service;
 use domain::structure::{
     NamespaceFilter, NamespaceOrdering, NamespaceQuery, ReadPriority, StructureAttemptRef,
     StructureResourcePolicy,
@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::namespace_snapshot::{
     FileNamespaceSnapshot, FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
 };
+use source_reconstruction::cluster_service;
 use structure_runtime::structure_runtime::{
     namespace_file_verifier::NamespaceFileVerifier, NamespaceRun, NamespaceRunMode,
     NamespaceRunRequest,

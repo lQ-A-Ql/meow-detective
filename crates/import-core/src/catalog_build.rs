@@ -42,12 +42,10 @@ pub fn enumerate_block_catalog(
     request: CatalogRequest<'_>,
     factory: impl Fn(&ImageFilesystemCandidate) -> DbResult<FilesystemFactory>,
 ) -> DbResult<()> {
-    persistence_source::detail::open_store_for_write(request.connection)?;
-    let storage = source_kernel::source_db::open_fjall_source_for_build(
-        request.connection,
-        &request.source.id,
-    )
-    .map_err(|error| DbError::System(error.to_string()))?;
+    persistence_source::runtime::open_store_for_write(request.connection)?;
+    let storage =
+        persistence_source::runtime::open_source_for_build(request.connection, &request.source.id)
+            .map_err(|error| DbError::System(error.to_string()))?;
     evidence_access::partition_storage_service::replace_from_probe(
         &storage,
         &request.source.id,

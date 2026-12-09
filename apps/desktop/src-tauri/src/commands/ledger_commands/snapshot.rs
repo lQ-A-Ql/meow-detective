@@ -12,8 +12,7 @@ pub fn get_ledger_snapshot(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded =
         crate::commands::protobuf::decode::<wire::SnapshotRequest>(&request).and_then(|input| {
-            let expected =
-                crate::commands::command_support::require_case(state.inner(), &input.case_id)?;
+            let expected = crate::state::case_access::require_case(state.inner(), &input.case_id)?;
             Ok((input, expected))
         });
     let state = state.inner().clone();
@@ -23,7 +22,7 @@ pub fn get_ledger_snapshot(
                 let database = expected.db_path();
                 let _access = expected._access;
                 app_services::ledger_service::LedgerService::snapshot(
-                    &state.ledger,
+                    state.ledger(),
                     &database,
                     &expected.case_id,
                     &expected.session_id,

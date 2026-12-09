@@ -74,7 +74,7 @@ fn register_ready_source(
     let mut storage = DataSourceStorage::source_db(source_id, Some("linux"), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(case_id, &source, &storage)?;
-    let source_conn = source_kernel::source_db::open_source_db(case_root, &source.id)?;
+    let source_conn = persistence_source::control::open_source_db(case_root, &source.id)?;
     DataSourceRepo::new(&source_conn).upsert_source_local_metadata(case_id, &source)?;
     mark_source_projection_complete(&source_conn, source_id)?;
     Ok(source_conn)
@@ -84,7 +84,7 @@ fn mark_source_projection_complete(
     source_conn: &rusqlite::Connection,
     source_id: &str,
 ) -> persistence_sqlite::DbResult<()> {
-    let source = persistence_source::detail::open_store_for_write(source_conn)?
+    let source = persistence_source::runtime::open_store_for_write(source_conn)?
         .expect("source fixture must have a builder");
     let key = persistence_source::fjall::encode_key(
         "projection",
@@ -132,11 +132,7 @@ fn publish_source(
     records: &[TimelineRecord],
     mode: WriteMode,
 ) {
-    let handle = source_kernel::source_db::open_registered_fjall_source_read_write(
-        case_root,
-        &DataSourceId(source_id.to_string()),
-    )
-    .unwrap();
+    let handle = persistence_source::runtime::open_source_read_write(case_root, source_id).unwrap();
     let store = TimelineRecordStore::from_source_store(handle.source_store().clone());
     match mode {
         WriteMode::Counted => store.upsert_batch(records, PersistMode::SyncAll).unwrap(),
@@ -615,11 +611,8 @@ fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
             Ok(())
         })
         .unwrap();
-    let handle = source_kernel::source_db::open_registered_fjall_source_read_write(
-        &active.case_root,
-        &DataSourceId(SOURCE.to_owned()),
-    )
-    .unwrap();
+    let handle =
+        persistence_source::runtime::open_source_read_write(&active.case_root, SOURCE).unwrap();
     let store = TimelineRecordStore::from_source_store(handle.source_store().clone());
     store
         .upsert_batch_independent(&records, PersistMode::SyncAll)
@@ -875,11 +868,8 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
         &records,
         WriteMode::Counted,
     );
-    let handle = source_kernel::source_db::open_registered_fjall_source_read_write(
-        &active.case_root,
-        &DataSourceId(SOURCE.into()),
-    )
-    .unwrap();
+    let handle =
+        persistence_source::runtime::open_source_read_write(&active.case_root, SOURCE).unwrap();
     let snapshot = handle.snapshot();
     let keys = records
         .iter()

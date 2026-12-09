@@ -130,7 +130,7 @@ impl EvidenceReaderFactory for LeasedFactory {
         evidence_core::reader::check_read_control(&self.cancel, self.deadline_unix_ms)?;
         self.lease.validate_epoch()?;
         let reader = self.inner.try_open_reader_with_cancel(cancel)?;
-        source_kernel::source_runtime::leased_reader::LeasedReader::wrap(
+        source_kernel::source_runtime::bind_reader(
             reader,
             self.lease.clone(),
             self.cancel.clone(),

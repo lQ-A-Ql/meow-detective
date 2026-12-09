@@ -67,7 +67,7 @@ impl Fixture {
         DataSourceRepo::new(&case)
             .insert_with_storage(&case_id, &source, &storage)
             .unwrap();
-        let control = kernel::source_db::open_source_db(root.path(), &source_id).unwrap();
+        let control = persistence_source::control::open_source_db(root.path(), &source_id).unwrap();
         DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case_id, &source)
             .unwrap();
@@ -101,7 +101,7 @@ impl Fixture {
     }
 
     pub fn control(&self) -> rusqlite::Connection {
-        kernel::source_db::open_registered_source_db(
+        persistence_source::control::open_registered_source_db(
             &self.case,
             self.root.path(),
             &DataSourceId(self.source.source_id.clone()),
@@ -136,7 +136,7 @@ impl Drop for Fixture {
 }
 
 pub fn seal(control: &rusqlite::Connection, source: &str, attempt: &str) -> String {
-    let store = persistence_source::detail::open_store_for_write(control)
+    let store = persistence_source::runtime::open_store_for_write(control)
         .unwrap()
         .unwrap();
     let catalog = fjall::CatalogRecordStore::from_source_store((*store).clone());

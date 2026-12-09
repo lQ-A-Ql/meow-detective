@@ -45,28 +45,6 @@ impl Channels {
     }
 }
 
-/// Enumerate partitions into independent staging databases.
-pub fn enumerate_partitions_parallel(
-    case_root: &Path,
-    data_source_id: &DataSourceId,
-    partitions: Vec<PartitionWork>,
-    max_workers: usize,
-    cancel_token: Arc<AtomicBool>,
-    deadline_unix_ms: Option<u64>,
-    progress_cb: &dyn Fn(usize, u32, &str),
-) -> Result<Vec<PartitionResult>, ParallelEnumError> {
-    enumerate_partitions_profiled(
-        case_root,
-        data_source_id,
-        partitions,
-        max_workers,
-        cancel_token,
-        deadline_unix_ms,
-        None,
-        progress_cb,
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn enumerate_partitions_profiled(
     case_root: &Path,
@@ -315,11 +293,6 @@ fn join_workers(handles: Vec<JoinHandle<()>>) -> Result<(), ParallelEnumError> {
     } else {
         Ok(())
     }
-}
-
-/// Get the opt-in upper bound for explicit worker settings.
-pub fn default_worker_count() -> usize {
-    crate::import_scheduler::resolve_import_worker_count(None)
 }
 
 /// Resolve worker count from settings.

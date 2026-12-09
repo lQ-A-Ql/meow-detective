@@ -106,7 +106,7 @@ fn page_key(
 }
 
 fn source_id(conn: &Connection) -> Result<String, AnalysisServiceError> {
-    persistence_source::detail::source_id(conn)?
+    persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))
 }
 
@@ -114,7 +114,7 @@ fn read<T: DeserializeOwned>(
     conn: &Connection,
     key: Vec<u8>,
 ) -> Result<Option<T>, AnalysisServiceError> {
-    let Some(store) = persistence_source::detail::open_store(conn)? else {
+    let Some(store) = persistence_source::runtime::open_store(conn)? else {
         return Err(AnalysisServiceError::InvalidInput(
             "source detail storage is missing".into(),
         ));
@@ -136,7 +136,7 @@ fn write<T: Serialize>(
     key: Vec<u8>,
     value: &T,
 ) -> Result<(), AnalysisServiceError> {
-    let Some(store) = persistence_source::detail::open_store(conn)? else {
+    let Some(store) = persistence_source::runtime::open_store(conn)? else {
         return Err(AnalysisServiceError::InvalidInput(
             "source detail storage is missing".into(),
         ));

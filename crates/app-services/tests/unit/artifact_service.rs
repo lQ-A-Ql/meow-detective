@@ -96,7 +96,7 @@ fn register_ready_source(
         .insert_with_storage(&domain::CaseId("case-1".to_string()), &source, &storage)
         .unwrap();
     query_identity::register(case_conn, &domain::CaseId("case-1".into()), &source.id).unwrap();
-    let source_conn = source_kernel::source_db::open_source_db(case_root, &source.id).unwrap();
+    let source_conn = persistence_source::control::open_source_db(case_root, &source.id).unwrap();
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&domain::CaseId("case-1".to_string()), &source)
         .unwrap();
@@ -108,16 +108,16 @@ fn open_fixture_source(
     case_root: &std::path::Path,
     source_id: &DataSourceId,
 ) -> rusqlite::Connection {
-    let connection = source_kernel::source_db::open_source_db(case_root, source_id).unwrap();
+    let connection = persistence_source::control::open_source_db(case_root, source_id).unwrap();
     seal_source(&connection);
     connection
 }
 
 fn seal_source(connection: &rusqlite::Connection) {
-    let Some(store) = persistence_source::detail::open_store_for_write(connection).unwrap() else {
+    let Some(store) = persistence_source::runtime::open_store_for_write(connection).unwrap() else {
         return;
     };
-    let source_id = persistence_source::detail::source_id(connection)
+    let source_id = persistence_source::control::identity::source_id(connection)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(
@@ -151,10 +151,10 @@ fn seal_source(connection: &rusqlite::Connection) {
 }
 
 fn delete_native_artifact(connection: &rusqlite::Connection, artifact_id: &str) {
-    let store = persistence_source::detail::open_store_for_write(connection)
+    let store = persistence_source::runtime::open_store_for_write(connection)
         .unwrap()
         .unwrap();
-    let source_id = persistence_source::detail::source_id(connection)
+    let source_id = persistence_source::control::identity::source_id(connection)
         .unwrap()
         .unwrap();
     persistence_source::fjall::ArtifactRecordStore::from_source_store((*store).clone())

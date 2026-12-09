@@ -237,3 +237,4 @@ fn verify_results(
 #[path = "support/runtime_report_test_ext.rs"]
 pub mod runtime_report_test_ext;
 use runtime_report_test_ext::RuntimeReportTestExt;
+use structure_runtime;

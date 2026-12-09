@@ -124,7 +124,7 @@ fn register_source(case_conn: &Connection, case_id: &CaseId, source_id: &str) {
 
 fn insert_source_correlation_fixture(case_root: &std::path::Path, source_id: &str, title: &str) {
     let ds_id = DataSourceId(source_id.to_string());
-    let source_conn = source_kernel::source_db::open_source_db(case_root, &ds_id).unwrap();
+    let source_conn = persistence_source::control::open_source_db(case_root, &ds_id).unwrap();
     FileRepo::new(&source_conn)
         .insert_batch(&[FileEntry {
             id: FileEntryId("file-1".to_string()),
@@ -186,7 +186,7 @@ fn insert_source_correlation_fixture(case_root: &std::path::Path, source_id: &st
             "case-1",
         )
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&source_conn)
+    let store = persistence_source::runtime::open_store_for_write(&source_conn)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(

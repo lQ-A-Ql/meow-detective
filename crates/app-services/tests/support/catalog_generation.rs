@@ -3,7 +3,7 @@ use persistence_source::fjall::{
 };
 
 pub fn prepare_update(connection: &rusqlite::Connection) {
-    let current = persistence_source::detail::require_source_store(connection).unwrap();
+    let current = persistence_source::runtime::require_source_store(connection).unwrap();
     let generation = format!("source.fjall.build.{}", uuid::Uuid::new_v4());
     let next = SourceStore::open(
         current
@@ -39,5 +39,5 @@ pub fn prepare_update(connection: &rusqlite::Connection) {
                 .unwrap();
         }
     }
-    persistence_source::detail::bind_generation(connection, &generation).unwrap();
+    persistence_source::control::generation::bind_generation(connection, &generation).unwrap();
 }

@@ -117,15 +117,16 @@ impl StructureOperation for RegisteredRangeOperation {
             VERSION,
             Some(&selected),
         )?;
-        let control = source_kernel::source_db::open_registered_source_db_read_only(
+        let control = persistence_source::control::open_registered_source_db_read_only(
             context.connection,
             context.case_root,
             &domain::DataSourceId(parameters.source.source_id.clone()),
         )?;
-        let content_binding = persistence_source::detail::read_physical_content_binding(
-            &control,
-            &parameters.source,
-        )?;
+        let content_binding =
+            persistence_source::repositories::physical_content_repo::read_physical_content_binding(
+                &control,
+                &parameters.source,
+            )?;
         let integrity = CapabilityIntegrity::ContentVerified {
             manifest_sha256: content_binding.manifest_sha256,
             content_sha256: proof.receipt().output_sha256.clone(),

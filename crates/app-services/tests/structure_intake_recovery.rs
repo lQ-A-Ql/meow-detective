@@ -269,7 +269,7 @@ fn recovery_cas_revokes_old_source_leases_and_new_scan_uses_actual_authorization
             &std::fs::read(recovery.fixture.root.path().join("source-0.raw")).unwrap(),
         )
     );
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &recovery.fixture.connection,
         recovery.fixture.root.path(),
         &domain::DataSourceId(input.source_id.clone()),

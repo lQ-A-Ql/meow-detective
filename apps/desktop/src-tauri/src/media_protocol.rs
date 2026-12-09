@@ -213,19 +213,19 @@ fn handle_media_protocol_request_inner(
 }
 
 fn active_media_case(state: &AppState) -> Result<String, ProtocolError> {
-    let guard = state.active_case.lock().map_err(|_| {
+    let active = state.current_case_meta().map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             "media backend unavailable".to_string(),
         )
     })?;
-    let active = guard.as_ref().ok_or_else(|| {
+    let active = active.ok_or_else(|| {
         (
             StatusCode::NOT_FOUND,
             "media handle unavailable".to_string(),
         )
     })?;
-    Ok(active.meta.id.0.clone())
+    Ok(active.id.0)
 }
 
 fn preview_session_metadata(
@@ -240,8 +240,8 @@ fn preview_session_metadata(
         )
     };
     EvidenceService::new(
-        state.preview_runtime.clone(),
-        state.bitlocker_runtime.clone(),
+        state.preview_runtime().clone(),
+        state.bitlocker_runtime().clone(),
     )
     .session_metadata(case_id, handle_id)
     .map_err(unavailable)
@@ -255,8 +255,8 @@ fn read_media_protocol_bytes(
     length: u32,
 ) -> Result<Vec<u8>, (StatusCode, String)> {
     let response = EvidenceService::new(
-        state.preview_runtime.clone(),
-        state.bitlocker_runtime.clone(),
+        state.preview_runtime().clone(),
+        state.bitlocker_runtime().clone(),
     )
     .read(
         case_id,

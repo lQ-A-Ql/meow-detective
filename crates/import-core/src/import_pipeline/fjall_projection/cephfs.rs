@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 use crate::import_pipeline::error::CatalogBuildError;
-use source_kernel::storage_runtime::ReadWriteSourceStorageHandle;
+use persistence_source::runtime::ReadWriteSourceStorageHandle;
 
 const BATCH_SIZE: usize = 512;
 

@@ -9,12 +9,11 @@ use source_kernel::source_runtime::{
     snapshot_analysis::SnapshotAnalysisSession, SourcePublicationLease,
 };
 use structure_runtime::structure_runtime::{
-    frontier::CapabilityEntry,
     native_unlocked_catalog::{
         catalog_error, UnlockedCatalogParameters, UnlockedCatalogResult, UNLOCKED_CATALOG_ROLE,
     },
-    ActivityDefinition, ActivityOutput, ActivityProof, ExecutionContext, NativeActivityResult,
-    RuntimeError,
+    ActivityDefinition, ActivityOutput, ActivityProof, CapabilityEntry, ExecutionContext,
+    NativeActivityResult, RuntimeError,
 };
 
 use super::super::{source::open_source_read_only, BitLockerServiceError};

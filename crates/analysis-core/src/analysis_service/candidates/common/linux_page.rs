@@ -15,10 +15,10 @@ pub fn linux_evidence_candidate(
     connection: &Connection,
     file_id: &domain::FileEntryId,
 ) -> Result<Option<EvidenceCandidate>, AnalysisServiceError> {
-    let store = persistence_source::detail::open_store(connection)?.ok_or_else(|| {
+    let store = persistence_source::runtime::open_store(connection)?.ok_or_else(|| {
         AnalysisServiceError::InvalidInput("source detail storage is missing".into())
     })?;
-    let owner = persistence_source::detail::source_id(connection)?
+    let owner = persistence_source::control::identity::source_id(connection)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let Some(entry) = catalog
@@ -47,10 +47,10 @@ pub fn linux_evidence_candidate_page(
     cancel: &AtomicBool,
 ) -> Result<LinuxCandidatePage, AnalysisServiceError> {
     super::ensure_not_cancelled(cancel)?;
-    let store = persistence_source::detail::open_store(connection)?.ok_or_else(|| {
+    let store = persistence_source::runtime::open_store(connection)?.ok_or_else(|| {
         AnalysisServiceError::InvalidInput("source detail storage is missing".into())
     })?;
-    let owner = persistence_source::detail::source_id(connection)?
+    let owner = persistence_source::control::identity::source_id(connection)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let page = catalog

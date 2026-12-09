@@ -36,8 +36,9 @@ impl SourceReadSession {
         let case = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
             .require_current(read_scope.source())?;
-        let source =
-            source_kernel::source_db::open_registered_source_db_read_only(&case, root, &source_id)?;
+        let source = persistence_source::control::open_registered_source_db_read_only(
+            &case, root, &source_id,
+        )?;
         read_scope.validate_cached()?;
         Ok(Self {
             state: SourceReadState::default(),

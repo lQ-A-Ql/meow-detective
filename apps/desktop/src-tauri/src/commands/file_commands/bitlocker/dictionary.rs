@@ -11,7 +11,7 @@ use tauri::{
 };
 use transport::{proto::meow::bitlocker::v1 as wire, CommandError};
 
-use crate::commands::command_support::require_active_case;
+use crate::state::case_access::require_active_case;
 use crate::state::{AppState, TaskScope};
 
 mod dictionary_worker;
@@ -58,7 +58,7 @@ async fn start(
             Ok((active.case_root.clone(), source, total))
         })
         .await?;
-    let registry = &state.bitlocker_dictionary_attacks;
+    let registry = state.bitlocker_dictionary_attacks();
     let queued = registry
         .admit(
             source.binding(),
@@ -82,7 +82,7 @@ async fn start(
     let worker_state = state.clone();
     if let Err(error) =
         state
-            .task_manager
+            .task_manager()
             .spawn_scoped(task_id.clone(), scope, cancel_token, move || {
                 run_dictionary_attack(worker_state, job)
             })
@@ -93,10 +93,12 @@ async fn start(
             None,
             Some("BITLOCKER_DICTIONARY_TASK_START_FAILED".into()),
         );
-        return Err(CommandError::from_service_error(error));
+        return Err(CommandError::internal(format!(
+            "BitLocker dictionary task registration failed: {error}"
+        )));
     }
     if registry.registered(&task_id) {
-        state.task_manager.cancel(&task_id);
+        state.task_manager().cancel(&task_id);
     }
     Ok(queued)
 }
@@ -126,10 +128,10 @@ pub fn get_bitlocker_dictionary_attack_status(
                 "sourceRevision belongs to a different case",
             ));
         }
-        Ok(state.bitlocker_dictionary_attacks.reconcile_volume(
+        Ok(state.bitlocker_dictionary_attacks().reconcile_volume(
             &target.source_revision,
             target.partition_index,
-            |task| state.task_manager.is_running(task),
+            |task| state.task_manager().is_running(task),
         ))
     });
     Response::new(transport::bitlocker::dictionary::optional_response(result))
@@ -142,12 +144,12 @@ pub fn cancel_bitlocker_dictionary_attack(
 ) -> Response {
     let result = task_request(state.inner(), &request).map(|(task_id, revision)| {
         if !state
-            .bitlocker_dictionary_attacks
+            .bitlocker_dictionary_attacks()
             .request_cancel(&task_id, &revision)
         {
             return false;
         }
-        state.task_manager.cancel(&task_id);
+        state.task_manager().cancel(&task_id);
         true
     });
     Response::new(transport::bitlocker::dictionary::cancel_response(result))

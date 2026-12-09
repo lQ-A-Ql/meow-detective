@@ -40,7 +40,7 @@ pub(super) fn analyze(
     if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
         return Err(RuntimeError::missing(EvidenceRequirement::NamespacePage));
     }
-    let connection = source_kernel::source_db::open_registered_source_db_read_only(
+    let connection = persistence_source::control::open_registered_source_db_read_only(
         context.connection,
         context.case_root,
         &source_id,

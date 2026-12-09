@@ -23,8 +23,8 @@ fn artifact(id: &str, family: &str, attrs: Value) -> Artifact {
 fn source(root: &std::path::Path) -> Connection {
     let path = root.join("source.db");
     let conn = persistence_sqlite::open_or_create_source(&path).unwrap();
-    persistence_source::detail::configure_source_identity(&conn, "source").unwrap();
-    persistence_source::detail::configure_source_fjall(&conn, &path).unwrap();
+    persistence_source::control::identity::configure_source_identity(&conn, "source").unwrap();
+    persistence_source::control::generation::configure_source_fjall(&conn, &path).unwrap();
     conn
 }
 
@@ -203,7 +203,7 @@ fn unconditional_counts_read_only_persisted_counts() {
     ArtifactRepo::new(&conn)
         .insert_batch(&records, "case", "source")
         .unwrap();
-    let store = persistence_source::detail::require_source_store(&conn).unwrap();
+    let store = persistence_source::runtime::require_source_store(&conn).unwrap();
     let key = encode_key(
         "artifact.record",
         &[

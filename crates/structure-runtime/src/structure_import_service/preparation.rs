@@ -9,9 +9,7 @@ use domain::{
     },
     DataSourceKind,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig, import_scheduler,
-};
+use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
@@ -171,7 +169,7 @@ fn resource_policy() -> StructureResourcePolicy {
         bytes: 1536 * source_kernel::resource_budget::MIB,
         readers: u32::MAX,
         handles: u32::MAX,
-        cpu: import_scheduler::default_cpu_budget() as u32,
+        cpu: source_kernel::resource_budget::default_cpu_budget() as u32,
         io_domains: u32::MAX,
         priority: ReadPriority::Normal,
         deadline_unix_ms: None,

@@ -30,7 +30,7 @@ pub(super) struct CephFsSourceBuildRequest<'a> {
 pub(super) fn build_source_database(
     request: CephFsSourceBuildRequest<'_>,
 ) -> CephFsSourceResult<(MaterializedCephFsSource, Option<String>)> {
-    let connection = source_kernel::source_db::open_fresh_source_build_db(
+    let connection = persistence_source::publication::open_fresh_source_build_db(
         request.case_root,
         &request.source.id,
         request.attempt_id,
@@ -53,7 +53,7 @@ pub(super) fn build_source_database(
         } else {
             None
         };
-        source_kernel::source_db::finalize_source_build_db(&connection)?;
+        persistence_source::publication::finalize_source_build_db(&connection)?;
         Ok((
             summary(
                 request.source,
@@ -125,7 +125,7 @@ fn remove_incomplete_source_build(
     .map_err(|error| CephFsSourceError::InconsistentState(error.to_string()))?;
     if layout.build_path().is_dir() {
         let _close_guard =
-            source_kernel::storage_runtime::close_source_store_at_path(&layout.build_path())
+            persistence_source::runtime::close_source_store_at_path(&layout.build_path())
                 .map_err(|error| CephFsSourceError::InconsistentState(error.to_string()))?
                 .ok_or_else(|| {
                     CephFsSourceError::InconsistentState(

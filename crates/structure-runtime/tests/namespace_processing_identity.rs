@@ -53,12 +53,12 @@ fn changed_catalog_cannot_authorize_namespace_processing_with_its_previous_manif
         "namespace",
         &[("evidence/a.txt", b"actual evidence")],
     );
-    let control = source_kernel::source_db::open_source_db(
+    let control = persistence_source::control::open_source_db(
         fixture.root.path(),
         &domain::DataSourceId("namespace".into()),
     )
     .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&control)
+    let store = persistence_source::runtime::open_store_for_write(&control)
         .unwrap()
         .unwrap();
     let key = persistence_source::fjall::encode_key(
@@ -96,12 +96,12 @@ fn publishing_results_preserves_the_namespace_target_and_previous_scope() {
     let cancel = AtomicBool::new(false);
     let first =
         validate_namespace_for_processing(fixture.root.path(), &source.source, &cancel).unwrap();
-    let control = source_kernel::source_db::open_source_db(
+    let control = persistence_source::control::open_source_db(
         fixture.root.path(),
         &domain::DataSourceId("namespace".into()),
     )
     .unwrap();
-    let original = persistence_source::detail::require_source_store(&control).unwrap();
+    let original = persistence_source::runtime::require_source_store(&control).unwrap();
     let name = format!("source.fjall.build.analysis-{}", uuid::Uuid::new_v4());
     let path = original.database().path().parent().unwrap().join(&name);
     let (results, seal) = persistence_source::fjall::clone_verified_generation_with_control(
@@ -124,7 +124,7 @@ fn publishing_results_preserves_the_namespace_target_and_previous_scope() {
         .unwrap();
     seal.seal(&results, &name, &cancel).unwrap();
     drop(results);
-    persistence_source::detail::bind_generation(&control, &name).unwrap();
+    persistence_source::control::generation::bind_generation(&control, &name).unwrap();
     first.validate().unwrap();
     let second =
         validate_namespace_for_processing(fixture.root.path(), &source.source, &cancel).unwrap();

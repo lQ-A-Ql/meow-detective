@@ -296,7 +296,7 @@ pub(super) fn verify_current_source_manifest_deep(
 
 pub(super) fn persist_current_source_manifest(
     connection: &Connection,
-    source: &source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
+    source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     lineage_fingerprint: &str,
     summary: &MaterializedRbdSource,
 ) -> DerivedSourceResult<()> {
@@ -316,7 +316,7 @@ fn summarize_partitions(
 }
 
 fn source_partition_records(
-    source: &source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
+    source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     source_id: &str,
 ) -> DerivedSourceResult<Vec<evidence_access::partition_query_service::PartitionRecord>> {
     let snapshot = source.snapshot();

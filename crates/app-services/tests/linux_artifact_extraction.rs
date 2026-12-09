@@ -249,7 +249,7 @@ fn linux_sudo_log_extraction_produces_events() {
 fn candidate_discovery_recognizes_linux_paths() {
     let root = tempfile::tempdir().expect("source root");
     let source_id = DataSourceId("ds-test".into());
-    let conn = source_kernel::source_db::open_source_db(root.path(), &source_id)
+    let conn = persistence_source::control::open_source_db(root.path(), &source_id)
         .expect("open native source");
 
     let paths = [

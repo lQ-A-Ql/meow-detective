@@ -187,7 +187,7 @@ fn prepare_catalog_content(
     ) {
         return Ok(None);
     }
-    let store = persistence_source::detail::require_source_store(ctx.source_connection()?)
+    let store = persistence_source::runtime::require_source_store(ctx.source_connection()?)
         .map_err(|error| database_error("read_catalog_store", error))?;
     let manifest =
         persistence_source::fjall::read_source_generation_manifest(&store, &source.id.0)?;
@@ -222,7 +222,7 @@ fn prepare_observations(
         revision: identity.revision,
     };
     let source_connection = ctx.source_connection()?;
-    let generation = persistence_source::detail::generation_name(source_connection)
+    let generation = persistence_source::control::generation::generation_name(source_connection)
         .map_err(|error| database_error("read_observation_generation", error))?;
     prepare_source_observations(
         source_connection,

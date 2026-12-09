@@ -13,7 +13,7 @@ pub(super) fn get_content_index_coverage(
         context.connection,
     )
     .current(&context.case_meta.id.0, data_source_id)
-    .map_err(|_| McpHostServiceError::ContentIndex)?
+    .map_err(|error| McpHostServiceError::ContentIndex(error.into()))?
     .0;
     let result = crate::content_index_service::coverage::get(
         context.connection,
@@ -21,9 +21,9 @@ pub(super) fn get_content_index_coverage(
         &CaseId(context.case_meta.id.0.clone()),
         &revision,
     )
-    .map_err(|_| McpHostServiceError::ContentIndex)?;
+    .map_err(McpHostServiceError::ContentIndex)?;
     let response = transport::evidence_tasks::coverage_to_proto(result)
-        .map_err(|_| McpHostServiceError::ContentIndex)?;
+        .map_err(|_| McpHostServiceError::InvalidInput)?;
     transport::proto_json::to_value("meow.content.index.v1.ContentIndexCoverage", &response)
         .map_err(McpHostServiceError::from)
 }

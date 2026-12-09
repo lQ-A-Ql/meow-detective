@@ -1,7 +1,7 @@
 use domain::analysis_query::AnalysisExtractionProgressDto;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
-use import_core::import_pipeline::ImportEventSink;
+use import_core::native_catalog_service::ImportEventSink;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

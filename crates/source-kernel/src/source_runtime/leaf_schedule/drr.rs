@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use domain::structure::ReadPriority;
 
-use super::{model::Work, ClassSnapshot, GoalId, GoalSnapshot, TicketId, LEAF_QUANTUM_BYTES};
+use super::{model::Work, GoalId, TicketId, LEAF_QUANTUM_BYTES};
 
 const PRIORITIES: [ReadPriority; 3] = [
     ReadPriority::Interactive,
@@ -168,29 +168,11 @@ impl DomainQueue {
             }
         }
     }
-
-    pub fn snapshot(&self) -> [ClassSnapshot; 3] {
-        std::array::from_fn(|index| {
-            let class = &self.classes[index];
-            ClassSnapshot {
-                priority: PRIORITIES[index],
-                deficit_bytes: class.deficit,
-                goals: class
-                    .order
-                    .iter()
-                    .map(|goal| {
-                        let flow = &class.goals[goal];
-                        GoalSnapshot {
-                            goal: goal.clone(),
-                            deficit_bytes: flow.deficit,
-                            queued: flow.items.len(),
-                        }
-                    })
-                    .collect(),
-            }
-        })
-    }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/leaf_schedule_domain_helpers.rs"]
+mod tests;
 
 fn rank(priority: ReadPriority) -> usize {
     match priority {

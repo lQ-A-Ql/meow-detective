@@ -5,7 +5,7 @@ use std::time::Instant;
 use crate::import_pipeline::context::ImportJobContext;
 use crate::import_pipeline::profile::elapsed_ms;
 use evidence_access::file_service;
-use source_kernel::source_db;
+use persistence_source::control as source_db;
 
 pub(crate) fn emit_data_source_ready(
     ctx: &ImportJobContext<'_>,

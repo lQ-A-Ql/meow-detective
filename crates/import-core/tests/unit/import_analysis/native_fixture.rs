@@ -158,7 +158,7 @@ impl Fixture {
             )
             .unwrap();
         let control =
-            source_kernel::source_db::open_source_db(&self.case_root, &self.source.id).unwrap();
+            persistence_source::control::open_source_db(&self.case_root, &self.source.id).unwrap();
         DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&self.case_id, &self.source)
             .unwrap();
@@ -212,7 +212,7 @@ impl Fixture {
     }
 
     pub fn source_connection(&self) -> rusqlite::Connection {
-        source_kernel::source_db::open_registered_source_db_read_only(
+        persistence_source::control::open_registered_source_db_read_only(
             &self.connection,
             &self.case_root,
             &self.source.id,

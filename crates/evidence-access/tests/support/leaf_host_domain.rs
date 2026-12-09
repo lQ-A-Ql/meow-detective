@@ -2,7 +2,7 @@ use std::{fs::File, io::Read, sync::atomic::AtomicBool};
 
 use evidence_core::EvidenceReader;
 use source_kernel::source_runtime::{
-    host_io_domain::identify, leaf_admission::global_leaf_admission,
+    identify_host_io_domain as identify, leaf_admission::global_leaf_admission,
 };
 
 use super::support::{bytes, demand, Fixture};

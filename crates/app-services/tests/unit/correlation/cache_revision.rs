@@ -20,7 +20,7 @@ fn cache_refreshes_when_catalog_or_timeline_changes() {
     get_correlation_snapshot(&conn).unwrap();
     let second = cached_key(&conn);
     assert_ne!(first, second);
-    let source = persistence_source::detail::require_source_store(&conn).unwrap();
+    let source = persistence_source::runtime::require_source_store(&conn).unwrap();
     persistence_source::fjall::TimelineRecordStore::from_source_store((*source).clone())
         .upsert_batch(
             &[persistence_source::fjall::TimelineRecord {
@@ -51,7 +51,7 @@ fn cache_refresh_removes_deleted_artifact_nodes() {
     insert_artifact(&conn, "artifact-1", "LNK", Some("file-1"), BTreeMap::new());
     insert_artifact(&conn, "artifact-2", "LNK", Some("file-1"), BTreeMap::new());
     get_correlation_snapshot(&conn).unwrap();
-    let source = persistence_source::detail::require_source_store(&conn).unwrap();
+    let source = persistence_source::runtime::require_source_store(&conn).unwrap();
     persistence_source::fjall::ArtifactRecordStore::from_source_store((*source).clone())
         .delete(
             "ds-1",

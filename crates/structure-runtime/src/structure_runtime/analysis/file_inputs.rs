@@ -13,7 +13,7 @@ pub(in crate::structure_runtime) fn page(
     context: &CoverageContext,
     cursor: Option<&[u8]>,
 ) -> Result<super::super::analysis_pages::CandidatePage, RuntimeError> {
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         queries.connection,
         queries.case_root,
         &domain::DataSourceId(capture.source.source_id.clone()),

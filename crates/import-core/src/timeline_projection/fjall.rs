@@ -22,9 +22,9 @@ pub(super) fn identity(
     progress: Option<&TimelineProgressCallback<'_>>,
 ) -> Result<String, TimelineProjectionError> {
     use sha2::Digest;
-    let store = persistence_source::detail::open_store(conn)?
+    let store = persistence_source::runtime::open_store(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source generation is missing".into()))?;
-    let source = persistence_source::detail::source_id(conn)?
+    let source = persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source identity is missing".into()))?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
@@ -74,9 +74,9 @@ pub(super) fn materialize(
     policy: timeline::TimelineProjectionPolicy,
     progress: Option<&TimelineProgressCallback<'_>>,
 ) -> Result<TimelineProjectionStats, TimelineProjectionError> {
-    let store = persistence_source::detail::open_store(conn)?
+    let store = persistence_source::runtime::open_store(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source generation is missing".into()))?;
-    let source = persistence_source::detail::source_id(conn)?
+    let source = persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source identity is missing".into()))?;
     let meta = TimelineProjectionRepo::new(conn);
     meta.ensure_meta_table()?;
@@ -106,7 +106,7 @@ pub(super) fn materialize(
     generation
         .bind(&transaction)
         .map_err(|error| TimelineProjectionError::Other(error.to_string()))?;
-    let store = persistence_source::detail::require_source_store(&transaction)?;
+    let store = persistence_source::runtime::require_source_store(&transaction)?;
     let timeline = TimelineRecordStore::from_source_store((*store).clone());
     let meta = TimelineProjectionRepo::new(&transaction);
     let mut timings = TimelineWriteTimings::default();
@@ -299,7 +299,7 @@ pub(super) fn file_events_for_record(
     source: &str,
     platform: DataSourcePlatform,
 ) -> Vec<TimelineRecord> {
-    let file = persistence_source::detail::file_entry(record);
+    let file = persistence_source::repositories::file_repo::file_entry(record);
     timeline::project_file_activity(&file)
         .into_iter()
         .map(|mut event| {

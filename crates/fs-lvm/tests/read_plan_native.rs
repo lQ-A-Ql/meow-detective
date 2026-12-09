@@ -7,13 +7,12 @@ use std::{
 
 use evidence_core::{EvidenceReader, RawImageReader};
 use fs_lvm::{
-    metadata::{LvRole, SegmentDependencies},
     read_plan::{
         plan_mapped_volume_read_with_limits, NativeLvRange, NativeLvReadPlan,
         NativeLvReadPlanError, NativeLvReadPlanLimits, NativeLvReadTarget,
     },
-    segment::validate_direct_metadata,
-    LvMeta, LvmError, LvmPool, PvMeta, SegmentArea, SegmentMeta, SegmentType, VolumeGroup,
+    validate_direct_metadata, LvMeta, LvRole, LvmError, LvmPool, PvMeta, SegmentArea,
+    SegmentDependencies, SegmentMeta, SegmentType, VolumeGroup,
 };
 use sha2::{Digest, Sha256};
 
@@ -199,7 +198,7 @@ fn native_embedded_pvs_preserve_absolute_coordinates_in_a_shared_source() {
             panic!("native embedded PV must retain its physical source");
         };
         let mut original = File::open(&paths[source_index]).unwrap();
-        let label = fs_lvm::label::parse_pv_label(&mut original, 0).unwrap();
+        let label = fs_lvm::parse_pv_label(&mut original, 0).unwrap();
         assert_eq!(pv_uuid.replace('-', ""), label.pv_uuid.replace('-', ""));
         assert_eq!(
             pv_uuid,
@@ -1436,9 +1435,7 @@ fn pv_order(pool: &LvmPool, paths: &[PathBuf]) -> Vec<PathBuf> {
         .map(|path| {
             let mut reader = RawImageReader::open(path).unwrap();
             (
-                fs_lvm::label::parse_pv_label(&mut reader, 0)
-                    .unwrap()
-                    .pv_uuid,
+                fs_lvm::parse_pv_label(&mut reader, 0).unwrap().pv_uuid,
                 path,
             )
         })

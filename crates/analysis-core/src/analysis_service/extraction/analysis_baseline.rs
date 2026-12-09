@@ -194,7 +194,7 @@ impl AnalysisBaseline {
         if self.reference.is_none() {
             return Ok(false);
         }
-        let current = persistence_source::detail::require_source_store(connection)?;
+        let current = persistence_source::runtime::require_source_store(connection)?;
         if Arc::ptr_eq(&current, &self.store)
             || current.database().path() == self.store.database().path()
         {

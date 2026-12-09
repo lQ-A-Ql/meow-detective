@@ -79,7 +79,7 @@ pub fn materialize_cephfs_source(
     if import_state(request.case_conn, &data_source_id)? == "ready" {
         return load_ready_summary(request.case_conn, request.case_root, &source);
     }
-    if source_kernel::source_db::source_db_path(request.case_root, &data_source_id).exists()
+    if persistence_source::control::source_db_path(request.case_root, &data_source_id).exists()
         || CatalogPublicationRepo::new(request.case_conn)
             .find(&data_source_id)?
             .is_some()
@@ -292,7 +292,7 @@ fn preserve_incomplete(
     attempt: &super::catalog::CatalogAttempt,
     summary: &MaterializedCephFsSource,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
-    source_kernel::source_db::preserve_unpublished_source_build_db(
+    persistence_source::publication::preserve_unpublished_source_build_db(
         request.case_root,
         &summary.data_source.id,
         &attempt.attempt_id,
@@ -369,9 +369,9 @@ pub(super) fn load_published_summary(
     lineage: &CephFsDerivedLineageAggregate,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
     let db_path =
-        source_kernel::source_db::registered_source_db_path(case_conn, case_root, &source.id)?;
-    source_kernel::source_db::verify_finalized_source_db(&db_path, &source.id)?;
-    let connection = source_kernel::source_db::open_registered_source_db_read_only(
+        persistence_source::control::registered_source_db_path(case_conn, case_root, &source.id)?;
+    persistence_source::publication::verify_finalized_source_db(&db_path, &source.id)?;
+    let connection = persistence_source::control::open_registered_source_db_read_only(
         case_conn, case_root, &source.id,
     )?;
     let published =

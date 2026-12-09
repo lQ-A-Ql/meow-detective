@@ -115,7 +115,7 @@ impl TargetConsumers {
         })
     }
 
-    pub fn observe(&mut self, dag: &ActivityDag) -> TargetControlResult<()> {
+    pub(crate) fn observe(&mut self, dag: &ActivityDag) -> TargetControlResult<()> {
         for (key, definition) in dag.definitions() {
             if definition.scope_id != self.scope_id {
                 return Err(TargetControlError::ScopeMismatch);
@@ -138,7 +138,7 @@ impl TargetConsumers {
     }
 
     /// Attach only the discovery work actually required by the named request targets.
-    pub fn require_discovery(
+    pub(crate) fn require_discovery(
         &mut self,
         dag: &ActivityDag,
         target_id: &str,
@@ -182,7 +182,7 @@ impl TargetConsumers {
 
     /// Index committed checkpoint relations even when its old proof is currently unavailable.
     /// This records dependency demand only and never renews read or publication authorization.
-    pub fn record_capabilities(
+    pub(crate) fn record_capabilities(
         &mut self,
         dag: &ActivityDag,
         work_key: &str,

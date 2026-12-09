@@ -50,7 +50,7 @@ impl Fixture {
             .insert_with_storage(&case_id, &data_source, &storage)
             .unwrap();
         let source =
-            source_kernel::source_db::open_source_db(root.path(), &data_source.id).unwrap();
+            persistence_source::control::open_source_db(root.path(), &data_source.id).unwrap();
         DataSourceRepo::new(&source)
             .upsert_source_local_metadata(&case_id, &data_source)
             .unwrap();
@@ -93,7 +93,7 @@ impl Fixture {
     fn hydrate(&self, summary: &mut AndroidPackageSummaryDto) -> Result<(), AnalysisServiceError> {
         let case_id = CaseId("case".into());
         let source_id = DataSourceId("source".into());
-        let store = persistence_source::detail::require_source_store(&self.source).unwrap();
+        let store = persistence_source::runtime::require_source_store(&self.source).unwrap();
         persistence_source::fjall::replace_source_generation(
             &store,
             "source",

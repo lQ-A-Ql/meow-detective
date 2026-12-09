@@ -20,10 +20,8 @@ pub fn mount_physical_image(
             if input.data_source_id.trim().is_empty() {
                 return Err(CommandError::invalid_input("mount source is required"));
             }
-            let connection = state
-                .get_connection()
-                .map_err(CommandError::from_service_error)?;
-            let registry = &state.physical_mount_registry;
+            let connection = state.get_connection()?;
+            let registry = state.physical_mount_registry();
             let status = registry
                 .mount(
                     &connection,

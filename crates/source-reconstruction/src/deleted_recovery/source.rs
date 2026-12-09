@@ -93,12 +93,12 @@ pub(super) fn open_target_reader(
         .map_err(|error| DeletedRecoveryError::Unsupported(error.to_string()))?;
         return Ok((reader, target.partition.offset));
     }
-    let (reader, offset) = import_core::import_pipeline::partition::open_candidate_reader(
+    let (reader, offset) = evidence_access::file_service::open_image_candidate(
         &source.path,
         &source.kind,
         &target.candidate,
     )
-    .map_err(DeletedRecoveryError::Parser)?;
+    .map_err(DeletedRecoveryError::Io)?;
     if !evidence_access::partition_capabilities::is_bitlocker_partition(&target.partition) {
         return Ok((reader, offset));
     }

@@ -65,7 +65,7 @@ pub fn replace_before_revision_query(fixture: &mut RegisteredCase) -> Arc<Atomic
                     .bind(&case.0, &replacement.id.0, &revision, true)
                     .unwrap();
                 let control =
-                    source_kernel::source_db::open_source_db(&root, &replacement.id).unwrap();
+                    persistence_source::control::open_source_db(&root, &replacement.id).unwrap();
                 DataSourceRepo::new(&control)
                     .upsert_source_local_metadata(&case, &replacement)
                     .unwrap();

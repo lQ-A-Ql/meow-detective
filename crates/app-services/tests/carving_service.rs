@@ -5,6 +5,7 @@ mod fixture;
 mod ntfs_fixture;
 
 use app_services::{carving_service::*, evidence_tasks};
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{
     carving::{CarvedExportRequest, CarvedRangeRequest, CarvedSearchRequest},
     evidence_task::{CarvingRequest, CarvingSummary, EvidenceTaskRequest, EvidenceTaskResult},
@@ -16,7 +17,6 @@ use persistence_source::repositories::{
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 use std::{io::Write, sync::atomic::AtomicBool};
-use transport::CommandError;
 
 fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -66,7 +66,7 @@ fn execute(
     request: CarvingRequest,
     zip: bool,
     cancelled: &AtomicBool,
-) -> Result<CarvingSummary, CommandError> {
+) -> Result<CarvingSummary, evidence_tasks::EvidenceTaskError> {
     let task_request = if zip {
         EvidenceTaskRequest::CarveZip(request.clone())
     } else {
@@ -89,20 +89,28 @@ fn execute(
         zip,
         cancelled,
         &|_, _| {},
-    );
+    )
+    .map(|summary| {
+        if zip {
+            EvidenceTaskResult::CarveZip(summary)
+        } else {
+            EvidenceTaskResult::CarvePng(summary)
+        }
+    });
     evidence_tasks::finish(
         connection,
         &case.active.meta.id,
         &plan.task.task_id,
-        result.clone().map(|summary| {
-            if zip {
-                EvidenceTaskResult::CarveZip(summary)
-            } else {
-                EvidenceTaskResult::CarvePng(summary)
-            }
-        }),
+        &plan.input,
+        &result,
     )?;
-    result
+    match result {
+        Ok(EvidenceTaskResult::CarvePng(summary) | EvidenceTaskResult::CarveZip(summary)) => {
+            Ok(summary)
+        }
+        Err(error) => Err(error),
+        _ => unreachable!(),
+    }
 }
 
 #[test]
@@ -178,7 +186,7 @@ fn writer_failure_rolls_back_artifacts_and_marks_the_task_failed() {
                 &AtomicBool::new(false),
             )
             .is_err());
-            let source = source_kernel::source_db::open_registered_source_db_read_only(
+            let source = persistence_source::control::open_registered_source_db_read_only(
                 connection,
                 &case.active.case_root,
                 &DataSourceId("source".into()),
@@ -319,7 +327,7 @@ fn png_task_keeps_source_identity_and_exports_exact_bytes_without_catalog_change
             let replay = execute(connection, &case, input, false, &AtomicBool::new(false)).unwrap();
             assert_eq!(replay.artifacts[0].artifact_id, artifact.artifact_id);
             let source_id = DataSourceId("source".into());
-            let source = source_kernel::source_db::open_registered_source_db_read_only(
+            let source = persistence_source::control::open_registered_source_db_read_only(
                 connection,
                 &case.active.case_root,
                 &source_id,
@@ -459,7 +467,7 @@ fn cancellation_and_invalid_addresses_never_publish_completed_tasks() {
                 &AtomicBool::new(true),
             )
             .unwrap_err();
-            assert_eq!(cancelled.category, "cancelled");
+            assert_eq!(cancelled.category(), ErrorCategory::Cancelled);
             let mut invalid = request(connection, &case, "source");
             invalid.offset = Some(9_007_199_254_740_993);
             assert!(execute(connection, &case, invalid, false, &AtomicBool::new(false)).is_err());
@@ -522,9 +530,9 @@ fn prepared_carving_rejects_another_source_before_writing_artifacts() {
                 &|_, _| {},
             )
             .unwrap_err();
-            assert_eq!(error.code, "EVIDENCE_BINDING_CHANGED");
+            assert_eq!(error.code(), Some("EVIDENCE_BINDING_CHANGED"));
             for source in ["source-a", "source-b"] {
-                let connection = source_kernel::source_db::open_registered_source_db_read_only(
+                let connection = persistence_source::control::open_registered_source_db_read_only(
                     connection,
                     &case.active.case_root,
                     &DataSourceId(source.into()),

@@ -92,7 +92,7 @@ fn actual_fixture_plugin_is_confirmed_with_partial_coverage_and_request_replay()
     );
     assert!(!result.artifacts_complete());
     assert!(result.manifest.baseline.is_none());
-    let control = source_kernel::source_db::open_registered_source_db(
+    let control = persistence_source::control::open_registered_source_db(
         &connection,
         &fixture.active.case_root,
         &fixture.source_id(),
@@ -219,7 +219,7 @@ fn plugin_increment_inherits_confirmed_result_and_excludes_visible_unconfirmed_r
     fixture.wait(&first);
     let (baseline, _) = fixture.confirmed();
     let connection = fixture.active.connection().unwrap();
-    let control = source_kernel::source_db::open_registered_source_db(
+    let control = persistence_source::control::open_registered_source_db(
         &connection,
         &fixture.active.case_root,
         &fixture.source_id(),
@@ -304,7 +304,7 @@ fn plugin_increment_inherits_confirmed_result_and_excludes_visible_unconfirmed_r
         .fixed_inputs
         .iter()
         .all(|input| { input.kind() == domain::evidence_lineage::EvidenceKind::Assertion }));
-    let control = source_kernel::source_db::open_registered_source_db(
+    let control = persistence_source::control::open_registered_source_db(
         &connection,
         &fixture.active.case_root,
         &fixture.source_id(),
@@ -433,14 +433,14 @@ fn cancellation_after_generation_binding_preserves_the_confirmed_receipt() {
     let (stored, _) = fixture.confirmed();
     assert_eq!(stored.reference, baseline.reference);
     let connection = fixture.active.connection().unwrap();
-    let control = source_kernel::source_db::open_registered_source_db(
+    let control = persistence_source::control::open_registered_source_db(
         &connection,
         &fixture.active.case_root,
         &fixture.source_id(),
     )
     .unwrap();
     assert_ne!(
-        persistence_source::detail::generation_name(&control).unwrap(),
+        persistence_source::control::generation::generation_name(&control).unwrap(),
         prior.manifest.generation
     );
     let activities = StructureRunRepo::new(&connection)

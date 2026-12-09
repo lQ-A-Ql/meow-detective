@@ -24,8 +24,8 @@ pub fn open_file_handle_request(
         let result = match decoded {
             Ok((file_ref, expected)) => {
                 let evidence = EvidenceService::new(
-                    app_state.preview_runtime.clone(),
-                    app_state.bitlocker_runtime.clone(),
+                    app_state.preview_runtime().clone(),
+                    app_state.bitlocker_runtime().clone(),
                 );
                 run_read_case_command(app_state, move |connection, active| {
                     evidence
@@ -57,10 +57,10 @@ fn close_for_state(state: &AppState, handle_id: &str) -> Result<bool, CommandErr
     if handle_id.trim().is_empty() {
         return Err(transport::viewer::invalid_request("handleId is required"));
     }
-    let active = crate::commands::command_support::require_active_case(state)?;
+    let active = crate::state::case_access::require_active_case(state)?;
     EvidenceService::new(
-        state.preview_runtime.clone(),
-        state.bitlocker_runtime.clone(),
+        state.preview_runtime().clone(),
+        state.bitlocker_runtime().clone(),
     )
     .close(&active.meta.id, handle_id)
     .map_err(CommandError::from_typed_service_error)
@@ -92,10 +92,10 @@ pub(super) fn read_file_range_for_state(
     state: &AppState,
     request: &FileRangeRequest,
 ) -> Result<BoundFileRange, CommandError> {
-    let active = crate::commands::command_support::require_active_case(state)?;
+    let active = crate::state::case_access::require_active_case(state)?;
     EvidenceService::new(
-        state.preview_runtime.clone(),
-        state.bitlocker_runtime.clone(),
+        state.preview_runtime().clone(),
+        state.bitlocker_runtime().clone(),
     )
     .read(&active.meta.id, request)
     .map_err(CommandError::from_typed_service_error)

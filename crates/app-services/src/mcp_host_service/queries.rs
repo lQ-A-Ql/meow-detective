@@ -58,12 +58,9 @@ pub fn execute_tool(
                 &context.case_meta.id,
                 &request.task_id,
             )
-            .map_err(|error| {
-                if error.code == "NOT_FOUND" {
-                    McpHostServiceError::NotFound
-                } else {
-                    McpHostServiceError::Invalid(error.message)
-                }
+            .map_err(|error| match error {
+                crate::evidence_tasks::EvidenceTaskError::NotFound => McpHostServiceError::NotFound,
+                error => McpHostServiceError::EvidenceTask(error),
             })?;
             let message = transport::evidence_tasks::task_to_proto(task)
                 .map_err(|error| McpHostServiceError::Invalid(error.message))?;

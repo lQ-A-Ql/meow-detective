@@ -26,15 +26,14 @@ where
     E: FnOnce(Result<T, CommandError>) -> Vec<u8> + Send + 'static,
 {
     let request = crate::commands::protobuf::decode::<Q>(&request);
-    let lifecycle = state.case_lifecycle.clone();
     async move {
-        let _lifecycle = lifecycle.read_owned().await;
+        let _lifecycle = state.wait_case_access().await;
         let worker = state.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
             let _lifecycle = _lifecycle;
             let request = request?;
             let (case_id, request) = decode(request)?;
-            let active = crate::commands::command_support::require_active_case(&worker)?;
+            let active = crate::state::case_access::require_active_case(&worker)?;
             if active.case_id != case_id {
                 return Err(CommandError::invalid_input(
                     "registry request belongs to a different case",
@@ -45,10 +44,10 @@ where
                 case_conn: &conn,
                 case_root: &active.case_root,
                 case_id: &active.meta.id,
-                bitlocker: &worker.bitlocker_runtime,
-                preview: &worker.preview_runtime,
+                bitlocker: worker.bitlocker_runtime(),
+                preview: worker.preview_runtime(),
             };
-            operation(&worker.registry_browser, &context, request)
+            operation(worker.registry_browser(), &context, request)
                 .map_err(CommandError::from_typed_service_error)
         })
         .await

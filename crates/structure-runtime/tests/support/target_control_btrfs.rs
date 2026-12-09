@@ -83,7 +83,8 @@ pub fn source_profile(fixture: &Fixture, profile: &str, count: usize) -> SourceC
                 )
                 .unwrap();
             let control =
-                source_kernel::source_db::open_source_db(fixture.root.path(), &source.id).unwrap();
+                persistence_source::control::open_source_db(fixture.root.path(), &source.id)
+                    .unwrap();
             DataSourceRepo::new(&control)
                 .upsert_source_local_metadata(&fixture.case_id, &source)
                 .unwrap();

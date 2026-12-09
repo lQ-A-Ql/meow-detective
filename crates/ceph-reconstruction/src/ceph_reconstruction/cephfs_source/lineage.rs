@@ -233,9 +233,12 @@ pub(super) fn load_runtime(
             CephFsSourceError::InconsistentState("CephFS lineage is missing".to_string())
         })?;
     let descriptor = descriptor_from_lineage(&aggregate)?;
-    let db_path =
-        source_kernel::source_db::registered_source_db_path(case_conn, case_root, data_source_id)?;
-    source_kernel::source_db::verify_finalized_source_db(&db_path, data_source_id)?;
+    let db_path = persistence_source::control::registered_source_db_path(
+        case_conn,
+        case_root,
+        data_source_id,
+    )?;
+    persistence_source::publication::verify_finalized_source_db(&db_path, data_source_id)?;
     let source_connection =
         persistence_source::control::opening::open_source_database_read_only(&db_path)?;
     let manifest = CephFsNamespaceRepo::new(&source_connection)
@@ -364,7 +367,7 @@ fn load_parent_object_sources(
                     source_id.0
                 )));
             }
-            let path = source_kernel::source_db::registered_source_db_path(
+            let path = persistence_source::control::registered_source_db_path(
                 case_conn, case_root, &source_id,
             )?;
             CephFsObjectSource::new(source_id, binding.inventory_id.clone(), path)

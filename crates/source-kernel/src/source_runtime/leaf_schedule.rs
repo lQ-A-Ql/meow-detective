@@ -14,7 +14,7 @@ pub use model::{
     ClassSnapshot, ConsumerChange, GoalSnapshot, LeafConsumer, LeafTicketStatus, LeafWorkRequest,
     ReadyPoll, ReadyTicket, SchedulerLimits, TicketId,
 };
-pub use scheduler::LeafScheduler;
+pub(crate) use scheduler::LeafScheduler;
 pub use sweep::{sweep_leaf_ranges, LeafInterval, LeafRangeDemand, SweepBudget, SweepResult};
 
 /// Shared with the existing process resource-budget unit.
@@ -47,3 +47,7 @@ pub enum LeafScheduleError {
     #[error(transparent)]
     Backing(#[from] domain::structure::ViewModelError),
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/leaf_schedule.rs"]
+mod tests;

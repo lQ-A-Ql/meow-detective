@@ -103,7 +103,7 @@ fn bound_contexts_reject_another_source_database_and_another_case_database() {
     let reference = fixture.source("session-source", &fixture::bytes(), &[]);
     fixture.source("another-source", &fixture::bytes(), &[]);
     let scope = scope(&fixture, &reference);
-    let foreign = source_kernel::source_db::open_registered_source_db_read_only(
+    let foreign = persistence_source::control::open_registered_source_db_read_only(
         &fixture.conn,
         fixture.root.path(),
         &domain::DataSourceId("another-source".into()),
@@ -116,7 +116,7 @@ fn bound_contexts_reject_another_source_database_and_another_case_database() {
         scope.clone(),
     )
     .is_err());
-    let source = source_kernel::source_db::open_registered_source_db_read_only(
+    let source = persistence_source::control::open_registered_source_db_read_only(
         &fixture.conn,
         fixture.root.path(),
         &domain::DataSourceId(reference.source_id.clone()),

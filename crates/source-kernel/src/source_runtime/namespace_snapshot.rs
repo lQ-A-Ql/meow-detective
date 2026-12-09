@@ -249,7 +249,7 @@ impl FileNamespaceSnapshot {
             .records
             .into_iter()
             .next()
-            .map(persistence_source::detail::file_entry);
+            .map(persistence_source::repositories::file_repo::file_entry);
         self.validate()?;
         Ok(entry)
     }

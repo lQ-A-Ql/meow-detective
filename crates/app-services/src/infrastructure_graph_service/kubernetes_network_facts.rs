@@ -5,7 +5,7 @@ use persistence_source::repositories::infrastructure_network_fact_repo::{
 };
 use persistence_sqlite::DbResult;
 
-use crate::cluster_service::{
+use source_reconstruction::cluster_service::{
     parse_kubernetes_network_resources, parse_static_pod_manifests, KubernetesNetworkResource,
 };
 
@@ -96,7 +96,7 @@ fn append_manifest_versions(
     source: &DataSourceId,
     host_id: &str,
     entry: &NetworkFile<'_>,
-    manifests: Vec<crate::cluster_service::StaticPodManifestSummary>,
+    manifests: Vec<source_reconstruction::cluster_service::StaticPodManifestSummary>,
 ) {
     for manifest in manifests {
         for container in manifest.containers {
@@ -166,7 +166,7 @@ fn append_node(
     source: &DataSourceId,
     host_id: &str,
     entry: &NetworkFile<'_>,
-    node: crate::cluster_service::KubernetesNodeNetworkSummary,
+    node: source_reconstruction::cluster_service::KubernetesNodeNetworkSummary,
 ) {
     let subject = node.name.as_deref().unwrap_or("unknown");
     for (address_kind, address) in node.addresses {
@@ -201,7 +201,7 @@ fn append_service(
     source: &DataSourceId,
     host_id: &str,
     entry: &NetworkFile<'_>,
-    service: crate::cluster_service::KubernetesServiceNetworkSummary,
+    service: source_reconstruction::cluster_service::KubernetesServiceNetworkSummary,
 ) {
     let subject = namespaced_subject(service.namespace.as_deref(), service.name.as_deref());
     append_optional_fact(
@@ -256,7 +256,7 @@ fn append_endpoint_slice(
     source: &DataSourceId,
     host_id: &str,
     entry: &NetworkFile<'_>,
-    slice: crate::cluster_service::KubernetesEndpointSliceSummary,
+    slice: source_reconstruction::cluster_service::KubernetesEndpointSliceSummary,
 ) {
     let subject = namespaced_subject(slice.namespace.as_deref(), slice.name.as_deref());
     append_optional_fact(
@@ -311,7 +311,7 @@ fn append_ingress(
     source: &DataSourceId,
     host_id: &str,
     entry: &NetworkFile<'_>,
-    ingress: crate::cluster_service::KubernetesIngressSummary,
+    ingress: source_reconstruction::cluster_service::KubernetesIngressSummary,
 ) {
     let subject = namespaced_subject(ingress.namespace.as_deref(), ingress.name.as_deref());
     append_values(
@@ -344,7 +344,7 @@ fn append_network_policy(
     source: &DataSourceId,
     host_id: &str,
     entry: &NetworkFile<'_>,
-    policy: crate::cluster_service::KubernetesNetworkPolicySummary,
+    policy: source_reconstruction::cluster_service::KubernetesNetworkPolicySummary,
 ) {
     let subject = namespaced_subject(policy.namespace.as_deref(), policy.name.as_deref());
     append_values(

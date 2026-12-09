@@ -4,8 +4,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::file_service::FileServiceError;
+use domain::error::ServiceErrorCategory;
 use domain::file_catalog::FileExtractionResult;
-use transport::CommandError;
 
 use super::audit::record_file_extraction_audit;
 use super::{
@@ -26,18 +27,18 @@ pub fn extract_file_for_case_with_audit(
     bitlocker_runtime: &Arc<BitLockerUnlockRegistry>,
     request: CaseFileExtractionRequest<'_>,
     report_progress: FileExtractionProgressCallback<'_>,
-) -> Result<FileExtractionResult, CommandError> {
+) -> Result<FileExtractionResult, FileServiceError> {
     let case_conn = request.case_conn;
     let case_id = request.case_id;
     let source = request
         .file_ref
         .source()
-        .ok_or_else(|| CommandError::invalid_input("file source is missing"))?;
+        .ok_or_else(|| FileServiceError::invalid_input("file source is missing"))?;
     let local_id = request
         .file_ref
         .local_id()
-        .ok_or_else(|| CommandError::invalid_input("file entry is missing"))?;
-    let file_id = crate::source_db::GlobalFileId::new(
+        .ok_or_else(|| FileServiceError::invalid_input("file entry is missing"))?;
+    let file_id = persistence_source::control::GlobalFileId::new(
         domain::DataSourceId(source.source_id.clone()),
         domain::FileEntryId(local_id.to_owned()),
     )
@@ -49,8 +50,7 @@ pub fn extract_file_for_case_with_audit(
         bitlocker_runtime,
         request,
         report_progress,
-    )
-    .map_err(CommandError::from_typed_service_error);
+    );
     let audit_result = audit_extraction_outcome(
         case_conn,
         Some(&case_id.0),
@@ -69,8 +69,8 @@ fn audit_extraction_outcome(
     file_id: &str,
     destination: &Path,
     overwrite: bool,
-    outcome: &Result<FileExtractionResult, CommandError>,
-) -> Result<(), CommandError> {
+    outcome: &Result<FileExtractionResult, FileServiceError>,
+) -> Result<(), FileServiceError> {
     let destination_file_name = destination
         .file_name()
         .and_then(|name| name.to_str())
@@ -89,19 +89,18 @@ fn audit_extraction_outcome(
             "status": "failed",
             "overwrite": overwrite,
             "destinationFileName": destination_file_name,
-            "errorCode": error.code,
-            "errorCategory": error.category,
+            "errorCode": error.code(),
+            "errorCategory": error.category(),
         }),
     };
     record_file_extraction_audit(connection, case_id, file_id, &details)
-        .map_err(CommandError::from_typed_service_error)
 }
 
 /// Merge the extraction outcome with its audit result.
 fn resolve_extraction_with_audit(
-    outcome: Result<FileExtractionResult, CommandError>,
-    audit_result: Result<(), CommandError>,
-) -> Result<FileExtractionResult, CommandError> {
+    outcome: Result<FileExtractionResult, FileServiceError>,
+    audit_result: Result<(), FileServiceError>,
+) -> Result<FileExtractionResult, FileServiceError> {
     match (outcome, audit_result) {
         (Ok(mut result), Ok(())) => {
             result.audit_persisted = true;
@@ -110,7 +109,7 @@ fn resolve_extraction_with_audit(
         }
         (Ok(mut result), Err(error)) => {
             tracing::error!(
-                error_code = %error.code,
+                error = %error,
                 "File was extracted but its audit record could not be persisted"
             );
             result.audit_persisted = false;
@@ -120,7 +119,7 @@ fn resolve_extraction_with_audit(
         (Err(error), Ok(())) => Err(error),
         (Err(operation_error), Err(audit_error)) => {
             tracing::error!(
-                error_code = %audit_error.code,
+                error = %audit_error,
                 "Failed extraction could not be recorded in the audit log"
             );
             Err(operation_error)

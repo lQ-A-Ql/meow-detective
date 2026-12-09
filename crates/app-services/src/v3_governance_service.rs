@@ -34,9 +34,7 @@ pub fn get_v3_governance_snapshot_for_case(
     case_root: &Path,
     case_id: &str,
 ) -> Result<V3GovernanceSnapshotDto, V3GovernanceError> {
-    let mut v2 = crate::v2_governance_service::get_v2_governance_snapshot_for_case(
-        conn, case_root, case_id,
-    )?;
+    let mut v2 = crate::governance::get_v2_governance_snapshot_for_case(conn, case_root, case_id)?;
 
     let graph_statistics = build_graph_stats_for_case(conn, case_root, case_id)?;
     let platform_assessment =
@@ -59,9 +57,8 @@ pub fn get_v3_governance_snapshot_for_case_read_only(
     case_root: &Path,
     case_id: &str,
 ) -> Result<V3GovernanceSnapshotDto, V3GovernanceError> {
-    let mut v2 = crate::v2_governance_service::get_v2_governance_snapshot_for_case_read_only(
-        conn, case_root, case_id,
-    )?;
+    let mut v2 =
+        crate::governance::get_v2_governance_snapshot_for_case_read_only(conn, case_root, case_id)?;
 
     let graph_statistics = build_graph_stats_for_case_read_only(conn, case_root, case_id)?;
     let platform_assessment =

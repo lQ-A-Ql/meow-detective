@@ -185,7 +185,7 @@ impl SourceReadScope {
     }
     pub fn host_io_domain(&self) -> io::Result<super::leaf_schedule::HostIoDomainId> {
         self.validate_cached()?;
-        let domain = super::host_io_domain::identify(
+        let domain = super::identify_host_io_domain(
             self.0.physical.iter().flat_map(|physical| physical.files()),
         )?;
         self.validate_cached()?;
@@ -241,10 +241,11 @@ fn open_generation(
         &source_id,
     )
     .map_err(io::Error::other)?;
-    let control = crate::source_db::open_registered_source_db_read_only(conn, root, &source_id)
+    let control =
+        persistence_source::control::open_registered_source_db_read_only(conn, root, &source_id)
+            .map_err(io::Error::other)?;
+    let binding = persistence_source::control::generation::generation_name(&control)
         .map_err(io::Error::other)?;
-    let binding =
-        persistence_source::detail::generation_name(&control).map_err(io::Error::other)?;
     let native = persistence_source::runtime::open_source_read_only(root, &source.source_id)
         .map_err(io::Error::other)?;
     let identity = snapshot::manifest_identity(&native, &source.source_id)?;

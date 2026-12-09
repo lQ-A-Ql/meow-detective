@@ -2,8 +2,8 @@ use super::{read_file_range_for_state, support, AppState};
 
 fn preview(state: &AppState) -> app_services::evidence::EvidenceService {
     app_services::evidence::EvidenceService::new(
-        state.preview_runtime.clone(),
-        state.bitlocker_runtime.clone(),
+        state.preview_runtime().clone(),
+        state.bitlocker_runtime().clone(),
     )
 }
 

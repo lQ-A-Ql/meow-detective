@@ -16,16 +16,14 @@ use import_core::native_processing_service::{NativeProcessingKind, NativeProcess
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };
+use persistence_source::control as source_db;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,
     job_repo::JobRepo,
     structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
     structure_run_repo::{RunPageRequest, RunRecord, StructureRunRepo},
 };
-use source_kernel::{
-    source_db,
-    task_runtime::{TaskManager, TaskPriority, TaskScope},
-};
+use source_kernel::task_runtime::{TaskManager, TaskPriority, TaskScope};
 use std::collections::BTreeSet;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -1184,9 +1182,9 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
                 import_core::import_analysis::replace_index_generation(&next, &path).unwrap();
             }
             "missing-marker" => {
-                let handle = source_db::open_registered_fjall_source_read_write(
+                let handle = persistence_source::runtime::open_source_read_write(
                     &fixture.case.case_root,
-                    &fixture.source,
+                    &fixture.source.0,
                 )
                 .unwrap();
                 handle

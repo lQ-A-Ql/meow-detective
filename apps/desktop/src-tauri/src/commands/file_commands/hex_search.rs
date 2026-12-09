@@ -8,7 +8,7 @@ use source_kernel::task_runtime::TaskPriority;
 use tauri::State;
 use transport::CommandError;
 
-use crate::commands::command_support::require_active_case;
+use crate::state::case_access::require_active_case;
 use crate::state::hex_search::HexSearchAdmission;
 use crate::state::{AppState, TaskScope};
 
@@ -55,7 +55,7 @@ async fn start(
         .clone();
     let case_id = active.case_id;
     let file_id = hex_file_id(&request.file_ref)?;
-    let status = match app_state.hex_search_jobs.admit(
+    let status = match app_state.hex_search_jobs().admit(
         &case_id,
         &file_id,
         request.mode,
@@ -74,7 +74,7 @@ async fn start(
             cancelled_task_id,
             status,
         } => {
-            app_state.task_manager.cancel(&cancelled_task_id);
+            app_state.task_manager().cancel(&cancelled_task_id);
             status
         }
     };
@@ -92,7 +92,7 @@ async fn start(
         max_matches,
         cancel_token: Arc::clone(&cancel_token),
     };
-    let registration = app_state.task_manager.spawn_scoped_parallel(
+    let registration = app_state.task_manager().spawn_scoped_parallel(
         task_id.clone(),
         scope,
         TaskPriority::Interactive,
@@ -105,10 +105,10 @@ async fn start(
         return Err(CommandError::internal("Hex search task failed to start"));
     }
     if app_state
-        .hex_search_jobs
+        .hex_search_jobs()
         .registered(&case_id, &file_id, &task_id)
     {
-        app_state.task_manager.cancel(&task_id);
+        app_state.task_manager().cancel(&task_id);
     }
     Ok(status)
 }
@@ -125,9 +125,9 @@ pub fn get_hex_search_status(
     .and_then(|request| {
         let app_state = state.inner();
         let active = require_active_case(app_state)?;
-        let task_manager = Arc::clone(&app_state.task_manager);
+        let task_manager = Arc::clone(app_state.task_manager());
         Ok(app_state
-            .hex_search_jobs
+            .hex_search_jobs()
             .reconcile_reference(&active.case_id, &request, |task_id| {
                 task_manager.is_running(task_id)
             }))
@@ -148,18 +148,18 @@ pub fn cancel_hex_search(
         let app_state = state.inner();
         let active = require_active_case(app_state)?;
         let Some(current) = app_state
-            .hex_search_jobs
+            .hex_search_jobs()
             .get_reference(&active.case_id, &request)
         else {
             return Ok(false);
         };
-        let requested = app_state.hex_search_jobs.request_cancel(
+        let requested = app_state.hex_search_jobs().request_cancel(
             &active.case_id,
             &current.file_id,
             &current.task_id,
         );
         if requested {
-            app_state.task_manager.cancel(&current.task_id);
+            app_state.task_manager().cancel(&current.task_id);
         }
         Ok(requested)
     });
@@ -179,7 +179,7 @@ fn hex_file_id(reference: &domain::evidence_lineage::EvidenceRef) -> Result<Stri
     let local = reference
         .local_id()
         .ok_or_else(|| CommandError::invalid_input("fileRef must identify a file"))?;
-    Ok(source_kernel::source_db::GlobalFileId::new(
+    Ok(persistence_source::control::GlobalFileId::new(
         domain::DataSourceId(source.source_id.clone()),
         domain::FileEntryId(local.into()),
     )
@@ -189,7 +189,7 @@ fn hex_file_id(reference: &domain::evidence_lineage::EvidenceRef) -> Result<Stri
 
 fn mark_failed(app_state: &AppState, case_id: &str, file_id: &str, task_id: &str) {
     app_state
-        .hex_search_jobs
+        .hex_search_jobs()
         .update_if_current(case_id, file_id, task_id, |status| {
             status.phase = HexSearchPhase::Failed;
             status.error = Some("hex_search_failed".to_string());

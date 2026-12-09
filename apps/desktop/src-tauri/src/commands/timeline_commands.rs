@@ -11,10 +11,8 @@ use transport::{
     CommandError,
 };
 
-use super::{
-    command_support::{require_case, run_bound_case_read_command},
-    protobuf::decode_body,
-};
+use super::{command_support::run_bound_case_read_command, protobuf::decode_body};
+use crate::state::case_access::require_case;
 use crate::{events::event_bridge, state::AppState};
 
 #[tauri::command(async)]

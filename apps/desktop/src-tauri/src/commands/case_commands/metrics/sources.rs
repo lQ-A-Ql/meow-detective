@@ -1,5 +1,6 @@
+use crate::state::case_access::require_case;
 use crate::{
-    commands::command_support::{get_case_connection, require_case, run_bound_case_read_command},
+    commands::command_support::{get_case_connection, run_bound_case_read_command},
     state::AppState,
 };
 use tauri::{

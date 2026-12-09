@@ -94,7 +94,7 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
             .unwrap();
 
     let source_conn =
-        source_kernel::source_db::open_source_db(&case_root, &source_id).expect("open source");
+        persistence_source::control::open_source_db(&case_root, &source_id).expect("open source");
     let documents = vec![
         document("one", "report.txt", "/Downloads/report.txt", "file"),
         document("two", "report-data", "/Downloads/report-data", "directory"),
@@ -132,7 +132,7 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
                 .collect::<Vec<_>>(),
         )
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&source_conn)
+    let store = persistence_source::runtime::open_store_for_write(&source_conn)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(

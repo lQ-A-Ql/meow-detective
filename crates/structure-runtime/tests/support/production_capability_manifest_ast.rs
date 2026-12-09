@@ -6,7 +6,8 @@ use std::{
 use syn::{visit::Visit, Expr, Item, Lit, Pat};
 
 pub(super) fn read(root: &Path, relative: &str) -> syn::File {
-    let source = std::fs::read_to_string(root.join(relative)).expect("read owning Rust source");
+    let source = std::fs::read_to_string(root.join(relative))
+        .unwrap_or_else(|error| panic!("read owning Rust source {relative}: {error}"));
     syn::parse_file(&source).unwrap_or_else(|error| panic!("{relative}: {error}"))
 }
 

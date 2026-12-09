@@ -1,4 +1,5 @@
-use super::{get_case_connection, require_active_case, ActiveCaseSnapshot};
+use super::get_case_connection;
+use crate::state::case_access::{require_active_case, ActiveCaseSnapshot};
 use crate::state::AppState;
 use transport::CommandError;
 

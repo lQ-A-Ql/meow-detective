@@ -90,10 +90,9 @@ fn cephfs_descriptor(
         .ok()
         .flatten()
     {
-        if let Ok(source) = crate::source_db::open_registered_fjall_source_read_only(
-            &case_root,
-            &entry.data_source_id,
-        ) {
+        if let Ok(source) =
+            persistence_source::runtime::open_source_read_only(&case_root, &entry.data_source_id.0)
+        {
             let snapshot = source.snapshot();
             if source
                 .source_projection_complete(&snapshot, &entry.data_source_id.0)

@@ -1,8 +1,8 @@
+use super::EvidenceTaskError;
 use domain::evidence_task::{EvidenceTask, EvidenceTaskKind, EvidenceTaskState};
 use persistence_sqlite::repositories::evidence_task_repo::EvidenceTaskRecord;
-use transport::CommandError;
 
-pub(super) fn task(record: EvidenceTaskRecord) -> Result<EvidenceTask, CommandError> {
+pub(super) fn task(record: EvidenceTaskRecord) -> Result<EvidenceTask, EvidenceTaskError> {
     let kind = match record.kind.as_str() {
         "carvePng" => EvidenceTaskKind::CarvePng,
         "carveZip" => EvidenceTaskKind::CarveZip,
@@ -11,7 +11,7 @@ pub(super) fn task(record: EvidenceTaskRecord) -> Result<EvidenceTask, CommandEr
         "contentIndex" => EvidenceTaskKind::ContentIndex,
         "registrySearch" => EvidenceTaskKind::RegistrySearch,
         _ => {
-            return Err(CommandError::internal(
+            return Err(EvidenceTaskError::InvalidState(
                 "Stored evidence task kind is invalid",
             ))
         }
@@ -24,15 +24,15 @@ pub(super) fn task(record: EvidenceTaskRecord) -> Result<EvidenceTask, CommandEr
         "failed" => EvidenceTaskState::Failed,
         "cancelled" => EvidenceTaskState::Cancelled,
         _ => {
-            return Err(CommandError::internal(
+            return Err(EvidenceTaskError::InvalidState(
                 "Stored evidence task state is invalid",
             ))
         }
     };
     let input: domain::evidence_task::TaskInputIdentity = serde_json::from_str(&record.input_json)
-        .map_err(|_| CommandError::internal("Stored evidence task input is invalid"))?;
+        .map_err(|_| EvidenceTaskError::InvalidState("Stored evidence task input is invalid"))?;
     if input.binding().capture().source.case_id != record.case_id {
-        return Err(CommandError::internal(
+        return Err(EvidenceTaskError::InvalidState(
             "Stored evidence task case differs from its input",
         ));
     }
@@ -41,9 +41,9 @@ pub(super) fn task(record: EvidenceTaskRecord) -> Result<EvidenceTask, CommandEr
         .as_deref()
         .map(serde_json::from_str)
         .transpose()
-        .map_err(|_| CommandError::internal("Stored task result is invalid"))?;
+        .map_err(|_| EvidenceTaskError::InvalidState("Stored task result is invalid"))?;
     if result.as_ref().is_some_and(|result| result.kind() != kind) {
-        return Err(CommandError::internal(
+        return Err(EvidenceTaskError::InvalidState(
             "Stored task result differs from its kind",
         ));
     }

@@ -147,7 +147,7 @@ fn validate_preview_lvm_pv_source(
     if expected_source.pv_uuid.is_empty() {
         return Ok(());
     }
-    let label = fs_lvm::label::parse_pv_label(reader, expected_offset).map_err(|error| {
+    let label = fs_lvm::parse_pv_label(reader, expected_offset).map_err(|error| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!(

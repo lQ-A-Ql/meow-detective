@@ -6,8 +6,8 @@ use rusqlite::Connection;
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,
     file_service::{FileServiceError, PreviewRuntimeRegistry, SourceReadContext},
-    source_db::GlobalFileId,
 };
+use persistence_source::control::GlobalFileId;
 
 pub(crate) fn with_session_file<T>(
     registry: &PreviewRuntimeRegistry,

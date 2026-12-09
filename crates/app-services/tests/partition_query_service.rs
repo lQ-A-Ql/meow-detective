@@ -2,6 +2,7 @@ use app_services::case_service;
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::partition_query_service::PartitionQueryRepo;
+use persistence_source::control as source_db;
 use persistence_source::fjall::{
     encode_key, KeyPart, PartitionRecord, PersistMode, VersionedEnvelope,
 };
@@ -9,7 +10,6 @@ use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     storage_control_repo::{StorageControlRepo, StorageOperationRecord, StorageOperationState},
 };
-use source_kernel::source_db;
 
 #[test]
 fn published_partition_reads_use_fjall_and_unpublished_sources_fail() {
@@ -22,7 +22,8 @@ fn published_partition_reads_use_fjall_and_unpublished_sources_fail() {
         .find_by_data_source(&source_id.0)
         .is_err());
 
-    let source = source_db::open_fjall_source_for_build(&source_connection, &source_id).unwrap();
+    let source =
+        persistence_source::runtime::open_source_for_build(&source_connection, &source_id).unwrap();
     source
         .partition_replace_by_source(
             &source_id.0,
@@ -118,7 +119,7 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
                 &storage,
             )?;
             StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
-                operation_id: import_core::import_pipeline::source_import_operation_id(
+                operation_id: import_core::native_catalog_service::source_import_operation_id(
                     &source_id,
                     &domain::JobId(attempt_id.into()),
                 ),
@@ -140,7 +141,8 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
     DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&active.meta.id, &data_source)
         .unwrap();
-    let published = source_db::open_fjall_source_for_build(&source_connection, &source_id).unwrap();
+    let published =
+        persistence_source::runtime::open_source_for_build(&source_connection, &source_id).unwrap();
     published
         .partition_replace_by_source(
             &source_id.0,
@@ -171,7 +173,7 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
     )
     .unwrap();
     let runtime =
-        source_kernel::storage_runtime::ReadWriteStorageRuntime::open(layout.build_path()).unwrap();
+        persistence_source::runtime::ReadWriteStorageRuntime::open(layout.build_path()).unwrap();
     runtime
         .source()
         .partition_replace_by_source(

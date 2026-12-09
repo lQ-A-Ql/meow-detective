@@ -15,8 +15,8 @@ use fs_lvm::{
 use sha2::{Digest, Sha256};
 
 fn plan_mapped_volume_read(
-    volume_group: &fs_lvm::metadata::VolumeGroup,
-    volume: &fs_lvm::metadata::LvMeta,
+    volume_group: &fs_lvm::VolumeGroup,
+    volume: &fs_lvm::LvMeta,
     pv_data_offsets: &[(String, u64)],
     requested: NativeLvRange,
 ) -> Result<NativeLvReadPlan, NativeLvReadPlanError> {

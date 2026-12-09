@@ -271,6 +271,6 @@ pub fn extract_file(
         },
         &mut progress,
     )
-    .map_err(|error| McpHostServiceError::Extraction(error.message))?;
+    .map_err(|error| McpHostServiceError::Extraction(error.to_string()))?;
     Ok(result)
 }

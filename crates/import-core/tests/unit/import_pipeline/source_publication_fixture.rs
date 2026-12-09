@@ -4,9 +4,8 @@ use evidence_access::datasource_service::{ImageCollectionPlan, LvmDiscoverySourc
 use evidence_access::source_runtime::SourceIdentity;
 use std::{fs::File, path::PathBuf, sync::Arc};
 
-use crate::import_analysis::ImportAnalysisMode;
 use crate::import_pipeline::{
-    context::ImportContentKind, setup, source_revision, ImportJobOptions, JobOutcomeCounts,
+    context::ImportContentKind, options::JobOutcomeCounts, setup, source_revision, ImportJobOptions,
 };
 use crate::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
 use crate::native_catalog_service::{CatalogContent, CatalogCounts, CatalogHandoff};
@@ -50,13 +49,10 @@ impl CatalogInput {
             source_path: &self.config.source_path_display,
             job_id: &self.job_id,
             options: ImportJobOptions {
-                projection_policy: Default::default(),
                 event_sink: None,
                 cancel_token: cancel,
                 deadline_unix_ms: None,
                 max_import_workers: Some(1),
-                max_analysis_workers: Some(1),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
             },
             import_config: self.config.clone(),
             ds: Some(&self.source),
@@ -77,7 +73,7 @@ pub(super) fn publish_catalog(
     cancel: &Arc<AtomicBool>,
     reference: &SourceRevisionRef,
 ) -> Result<(), CatalogBuildError> {
-    let source_connection = source_kernel::source_db::open_registered_source_db(
+    let source_connection = persistence_source::control::open_registered_source_db(
         connection,
         &publication.root,
         &publication.source_id,

@@ -1,3 +1,4 @@
+use super::CarvingError;
 use domain::CaseId;
 use domain::{
     carving::{CarvedExport, CarvedExportRequest, CarvedRange, CarvedRangeRequest},
@@ -10,20 +11,18 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, Prefix},
 };
-use transport::CommandError;
 
 fn reader(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
     artifact: &CarvedArtifact,
-) -> Result<Box<dyn EvidenceReader>, CommandError> {
+) -> Result<Box<dyn EvidenceReader>, CarvingError> {
     let scope = evidence_access::structure_access::acquire_registered_scope(
         conn,
         root,
         &artifact.source_revision,
-    )
-    .map_err(CommandError::from_typed_service_error)?;
+    )?;
     let factory = super::access::factory(conn, case, &artifact.source_revision.source_id)?;
     let start = artifact.offset;
     let length = artifact.length;
@@ -32,29 +31,27 @@ fn reader(
             .checked_add(length)
             .is_none_or(|end| end > factory.logical_size())
     {
-        return Err(CommandError::security(
+        return Err(CarvingError::InvalidProvenance(
             "Carving range no longer belongs to its source",
         ));
     }
-    let reader = factory
-        .open_reader()
-        .map_err(|_| CommandError::internal("Cannot open carved bytes"))?;
-    scope.wrap(reader).map_err(CommandError::from_service_error)
+    let reader = factory.open_reader()?;
+    scope.wrap(reader).map_err(CarvingError::from)
 }
 pub fn read_carved_artifact_range(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
     request: &CarvedRangeRequest,
-) -> Result<CarvedRange, CommandError> {
+) -> Result<CarvedRange, CarvingError> {
     if !(1..=1024 * 1024).contains(&request.length) {
-        return Err(CommandError::invalid_input("Invalid carved range length"));
+        return Err(CarvingError::InvalidInput("Invalid carved range length"));
     }
     let artifact = super::access::load(conn, root, case, &request.artifact_id)?;
     let offset = request.offset;
     let length = artifact.length;
     if offset > length {
-        return Err(CommandError::invalid_input(
+        return Err(CarvingError::InvalidInput(
             "Carved range offset outside artifact",
         ));
     }
@@ -62,7 +59,7 @@ pub fn read_carved_artifact_range(
     let absolute = artifact
         .offset
         .checked_add(offset)
-        .ok_or_else(|| CommandError::invalid_input("Carved range overflow"))?;
+        .ok_or(CarvingError::InvalidInput("Carved range overflow"))?;
     let mut source = reader(conn, root, case, &artifact)?;
     source.seek(SeekFrom::Start(absolute)).map_err(io_error)?;
     let mut bytes = vec![0; amount];
@@ -76,7 +73,7 @@ pub fn read_carved_artifact_range(
             &artifact.validator_version,
         )?
     {
-        return Err(CommandError::security("Carving evidence changed"));
+        return Err(CarvingError::InputChanged);
     }
     Ok(CarvedRange {
         artifact_id: artifact.artifact_id,
@@ -90,7 +87,7 @@ pub fn export_carved_artifact(
     root: &Path,
     case: &CaseId,
     request: &CarvedExportRequest,
-) -> Result<CarvedExport, CommandError> {
+) -> Result<CarvedExport, CarvingError> {
     let destination = Path::new(&request.destination_path);
     validate_destination(destination)?;
     let artifact = super::access::load(conn, root, case, &request.artifact_id)?;
@@ -101,7 +98,7 @@ pub fn export_carved_artifact(
     let length = artifact.length;
     let parent = destination
         .parent()
-        .ok_or_else(|| CommandError::invalid_input("Export parent missing"))?;
+        .ok_or(CarvingError::InvalidInput("Export parent missing"))?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(io_error)?;
     let mut hash = Sha256::new();
     let mut remaining = length;
@@ -124,28 +121,26 @@ pub fn export_carved_artifact(
                 &artifact.validator_version,
             )?
     {
-        return Err(CommandError::security(
+        return Err(CarvingError::InvalidProvenance(
             "Exported carving bytes failed integrity verification",
         ));
     }
     temporary.as_file().sync_all().map_err(io_error)?;
     temporary.persist_noclobber(destination).map_err(|e| {
         if e.error.kind() == std::io::ErrorKind::AlreadyExists {
-            CommandError::conflict("Export target exists")
+            CarvingError::TargetExists
         } else {
             io_error(e.error)
         }
     })?;
-    let store = artifact_storage::ArtifactStore::new(root)
-        .map_err(|error| CommandError::internal(error.to_string()))?;
+    let store = artifact_storage::ArtifactStore::new(root)?;
     let object = source_kernel::artifact_storage_service::write_file(
         conn,
         &store,
         &case.0,
         destination,
         "application/octet-stream",
-    )
-    .map_err(|error| CommandError::internal(error.to_string()))?;
+    )?;
     source_kernel::artifact_storage_service::create_reference(
         conn,
         &store,
@@ -155,22 +150,21 @@ pub fn export_carved_artifact(
         "carving",
         &artifact.artifact_id,
         "export",
-    )
-    .map_err(|error| CommandError::internal(error.to_string()))?;
+    )?;
     Ok(CarvedExport {
         artifact_id: artifact.artifact_id,
         bytes_written: length,
         sha256: digest,
     })
 }
-fn io_error(_: std::io::Error) -> CommandError {
-    CommandError::internal("Carving byte I/O failed")
+fn io_error(error: std::io::Error) -> CarvingError {
+    CarvingError::Io(error)
 }
-fn validate_destination(path: &Path) -> Result<(), CommandError> {
+fn validate_destination(path: &Path) -> Result<(), CarvingError> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| CommandError::invalid_input("Invalid export filename"))?;
+        .ok_or(CarvingError::InvalidInput("Invalid export filename"))?;
     let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
     let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
         || (1..=9).any(|i| stem == format!("COM{i}") || stem == format!("LPT{i}"));
@@ -183,20 +177,20 @@ fn validate_destination(path: &Path) -> Result<(), CommandError> {
         || path.parent().is_none_or(|p| !p.is_dir())
         || path.components().any(|c| matches!(c, Component::ParentDir))
     {
-        return Err(CommandError::invalid_input("Invalid carving export target"));
+        return Err(CarvingError::InvalidInput("Invalid carving export target"));
     }
     if let Some(Component::Prefix(prefix)) = path.components().next() {
         if !matches!(
             prefix.kind(),
             Prefix::Disk(_) | Prefix::VerbatimDisk(_) | Prefix::UNC(_, _)
         ) {
-            return Err(CommandError::invalid_input(
+            return Err(CarvingError::InvalidInput(
                 "Device export paths are unsupported",
             ));
         }
     }
     if path.try_exists().map_err(io_error)? {
-        return Err(CommandError::conflict("Export target exists"));
+        return Err(CarvingError::TargetExists);
     }
     Ok(())
 }

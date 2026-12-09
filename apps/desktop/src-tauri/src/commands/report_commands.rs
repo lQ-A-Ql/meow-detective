@@ -1,4 +1,5 @@
-use super::command_support::{get_case_read_connection, require_active_case};
+use super::command_support::get_case_read_connection;
+use crate::state::case_access::require_active_case;
 use crate::{
     analysis_task_jobs::{self, AnalysisTaskOutcome, AnalysisTaskRequest},
     state::AppState,

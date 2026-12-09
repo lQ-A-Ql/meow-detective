@@ -1,10 +1,4 @@
-use app_services::{
-    case_service,
-    cluster_service::{
-        self, get_linux_evidence_set_summary, write_mdraid_descriptor, ClusterServiceError,
-        LinuxImportPhaseInput, MdRaidArrayPlan, MdRaidMemberPlan,
-    },
-};
+use app_services::case_service;
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, DataSourceProvenanceStatus,
 };
@@ -17,6 +11,10 @@ use persistence_sqlite::repositories::{
 };
 use rusqlite::Connection;
 use serde_json::Value;
+use source_reconstruction::cluster_service::{
+    self, get_linux_evidence_set_summary, write_mdraid_descriptor, ClusterServiceError,
+    LinuxImportPhaseInput, MdRaidArrayPlan, MdRaidMemberPlan,
+};
 
 #[test]
 fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
@@ -279,7 +277,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
                 dev_roles: vec![0],
                 checksum_valid: true,
             },
-            origin: app_services::cluster_service::MdRaidMemberOrigin::Lvm {
+            origin: source_reconstruction::cluster_service::MdRaidMemberOrigin::Lvm {
                 vg_name: "vg".into(),
                 vg_uuid: "vg-1".into(),
                 lv_name: "lv".into(),
@@ -335,7 +333,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
         summary.mdraid_arrays[0].array_uuid,
         "07070707070707070707070707070707"
     );
-    assert!(!source_kernel::source_db::source_db_path(temporary.path(), &source_id).exists());
+    assert!(!persistence_source::control::source_db_path(temporary.path(), &source_id).exists());
 
     let sibling = format!("{import_set_id}-other");
     LinuxImportSetRepo::new(&conn)

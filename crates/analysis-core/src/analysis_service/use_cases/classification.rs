@@ -60,7 +60,7 @@ pub fn get_file_classification_board(
     for group in &mut board.groups {
         for subcategory in &mut group.subcategories {
             for file in &mut subcategory.files {
-                file.file_id = source_kernel::source_db::GlobalFileId::new(
+                file.file_id = persistence_source::control::GlobalFileId::new(
                     data_source_id.clone(),
                     domain::FileEntryId(file.file_id.clone()),
                 )

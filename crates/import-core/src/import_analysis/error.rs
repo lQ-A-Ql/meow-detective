@@ -17,7 +17,7 @@ pub enum ImportAnalysisError {
 
     /// Shared source storage error while opening a native generation.
     #[error("source storage error: {0}")]
-    Storage(#[from] source_kernel::storage_runtime::StorageRuntimeError),
+    Storage(#[from] persistence_source::runtime::StorageRuntimeError),
 
     /// Filesystem or thread-spawn I/O error.
     #[error("io error: {0}")]

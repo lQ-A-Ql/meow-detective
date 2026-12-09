@@ -16,15 +16,12 @@ mod partition_work;
 mod progress;
 
 pub(crate) use coordinator::enumerate_partitions_profiled;
-pub use coordinator::{
-    default_worker_count, effective_worker_count, enumerate_partitions_parallel,
-    resolve_worker_count,
-};
+pub use coordinator::{effective_worker_count, resolve_worker_count};
 pub use error::ParallelEnumError;
 pub use ntfs_plan::{NtfsPartitionPlan, PartitionEnumStrategy};
 pub use partition_work::{PartitionResult, PartitionWork};
 
-pub use ntfs_entry::{enumerate_ntfs_reader_to_staging, NtfsEnumerationStats};
+pub use ntfs_entry::enumerate_ntfs_reader_to_staging;
 
 #[cfg(test)]
 #[path = "../../tests/unit/parallel_enum/mod.rs"]

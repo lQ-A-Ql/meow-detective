@@ -164,7 +164,7 @@ fn assert_source_db_is_local(
     case_root: &Path,
     data_source_id: &DataSourceId,
 ) -> persistence_sqlite::DbResult<()> {
-    let source_conn = source_kernel::source_db::open_source_db(case_root, data_source_id)?;
+    let source_conn = persistence_source::control::open_source_db(case_root, data_source_id)?;
     let records = FileRepo::new(&source_conn).find_by_data_source(data_source_id)?;
     assert!(
         !records.is_empty(),

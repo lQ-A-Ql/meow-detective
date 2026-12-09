@@ -1,12 +1,16 @@
 mod digest;
+mod error;
 mod execute;
 mod input;
 mod lifecycle;
 mod planning;
 mod record;
+mod result;
 pub use digest::execute as execute_digest;
+pub use error::EvidenceTaskError;
 pub use execute::execute_carving;
 
+pub(crate) use input::source_fingerprint;
 pub use input::{fingerprint, PreparedRegistryInput, PreparedTaskInput};
 pub use lifecycle::{finish, get, progress};
 pub use planning::{plan, plan_relaunch};

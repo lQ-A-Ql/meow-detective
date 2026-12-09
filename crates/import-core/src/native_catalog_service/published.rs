@@ -26,7 +26,7 @@ pub fn published_catalog_result(
     cancel: &AtomicBool,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
     check_active(cancel)?;
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         connection,
         case_root,
         &DataSourceId(capture.source.source_id.clone()),
@@ -69,8 +69,9 @@ pub fn validate_published_catalog_result(
     let native = persistence_source::runtime::open_source_read_only(case_root, &id.0)?
         .catalog_handle(&id.0)?;
     let manifest = native.verified_catalog_manifest(&id.0, cancel)?;
-    let control =
-        source_kernel::source_db::open_registered_source_db_read_only(connection, case_root, &id)?;
+    let control = persistence_source::control::open_registered_source_db_read_only(
+        connection, case_root, &id,
+    )?;
     let stored = SourceMetaRepo::new(&control)
         .read(RESULT_KEY)?
         .ok_or(NativeCatalogError::CatalogResultUnavailable)?;

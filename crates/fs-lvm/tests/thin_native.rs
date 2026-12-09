@@ -5,7 +5,7 @@ use std::{
 };
 
 use evidence_core::RawImageReader;
-use fs_lvm::{thin::ThinMetadata, LvmError, LvmPool, ThinLvReader};
+use fs_lvm::{LvmError, LvmPool, ThinLvReader, ThinMetadata};
 use sha2::{Digest, Sha256};
 
 fn fixture(name: &str, root: &Path) -> PathBuf {

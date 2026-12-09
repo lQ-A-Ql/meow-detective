@@ -21,14 +21,14 @@ use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, Par
 use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
 use evidence_access::file_service;
-use import_core::import_pipeline::ImportEventSink;
-use import_core::import_pipeline::ImportProfiler;
+use import_core::native_catalog_service::ImportEventSink;
+use import_core::native_catalog_service::ImportProfiler;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use rusqlite::{types::Value, Connection};
 use sha2::{Digest, Sha256};
-use source_kernel::source_db;
 use std::io::Read;
 use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc};
@@ -278,10 +278,10 @@ fn canonical_replacements(
 }
 
 fn native_catalog_records(conn: &Connection) -> Vec<persistence_source::fjall::FileEntryRecord> {
-    let source_id = persistence_source::detail::source_id(conn)
+    let source_id = persistence_source::control::identity::source_id(conn)
         .unwrap()
         .expect("source identity");
-    let store = persistence_source::detail::require_source_store(conn).unwrap();
+    let store = persistence_source::runtime::require_source_store(conn).unwrap();
     let repository =
         persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = repository.read_snapshot();
@@ -374,10 +374,10 @@ fn native_timeline_snapshot(
     conn: &Connection,
     replacements: &[(String, String)],
 ) -> Vec<Vec<Value>> {
-    let source_id = persistence_source::detail::source_id(conn)
+    let source_id = persistence_source::control::identity::source_id(conn)
         .unwrap()
         .expect("source identity");
-    let store = persistence_source::detail::require_source_store(conn).unwrap();
+    let store = persistence_source::runtime::require_source_store(conn).unwrap();
     let repository =
         persistence_source::fjall::TimelineRecordStore::from_source_store((*store).clone());
     let snapshot = repository.read_snapshot();
@@ -736,7 +736,7 @@ fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
         let fixture_root = workspace();
         let source_id = DataSourceId("source".into());
         let conn =
-            source_kernel::source_db::open_source_db(fixture_root.path(), &source_id).unwrap();
+            persistence_source::control::open_source_db(fixture_root.path(), &source_id).unwrap();
         conn.execute(
             "INSERT INTO data_sources
              (id, case_id, name, kind, source_path, imported_at)
@@ -841,7 +841,7 @@ fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
     assert!(native_catalog_snapshot(&first.conn, &a)
         .iter()
         .any(|row| row.contains(&Value::Text("mft:1:25".into()))));
-    let store = persistence_source::detail::require_source_store(&second.conn).unwrap();
+    let store = persistence_source::runtime::require_source_store(&second.conn).unwrap();
     let repository =
         persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
     let snapshot_value = repository.read_snapshot();
@@ -915,7 +915,7 @@ fn parallel_raw_and_e01_keep_the_serial_catalog_graph_and_timeline() {
             .filter(|sample| sample.phase == Phase::MftReaderOpen)
             .map(|sample| sample.full_image_opens)
             .sum();
-        if import_core::parallel_enum::default_worker_count() > 1 {
+        if source_kernel::resource_budget::default_cpu_budget() > 1 {
             assert!(opens > 1);
         }
     }

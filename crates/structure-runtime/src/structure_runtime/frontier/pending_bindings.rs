@@ -6,7 +6,7 @@ use super::{
 };
 
 #[derive(Debug)]
-pub struct PendingBindings {
+pub(crate) struct PendingBindings {
     candidate_limit: usize,
     prerequisite_limit: usize,
     prerequisite_count: usize,
@@ -15,11 +15,6 @@ pub struct PendingBindings {
 }
 
 impl PendingBindings {
-    /// Applies the same bound to candidates and prerequisite associations.
-    pub fn new(limit: usize) -> Result<Self, FrontierError> {
-        Self::with_limits(limit, limit)
-    }
-
     pub fn with_limits(
         candidate_limit: usize,
         prerequisite_limit: usize,
@@ -59,28 +54,6 @@ impl PendingBindings {
         Ok(true)
     }
 
-    pub fn replace(
-        &mut self,
-        candidate_id: &str,
-        prerequisites: BTreeSet<BindingPrerequisite>,
-    ) -> Result<bool, FrontierError> {
-        validate_candidate(candidate_id, &prerequisites)?;
-        let existing = self
-            .candidates
-            .get(candidate_id)
-            .ok_or(FrontierError::MissingCandidate)?;
-        if existing == &prerequisites {
-            return Ok(false);
-        }
-        self.validate_prerequisite_capacity(
-            self.prerequisite_count - existing.len(),
-            prerequisites.len(),
-        )?;
-        self.remove(candidate_id)?;
-        self.insert_candidate(candidate_id.to_owned(), prerequisites);
-        Ok(true)
-    }
-
     /// Returns affected candidates without claiming that all prerequisites
     /// are satisfied. The native binder decides when to replace or remove them.
     pub fn on_publish(&self, entry: &CapabilityEntry) -> Result<BTreeSet<String>, FrontierError> {
@@ -92,14 +65,6 @@ impl PendingBindings {
             }
         }
         Ok(affected)
-    }
-
-    pub fn get(
-        &self,
-        candidate_id: &str,
-    ) -> Result<Option<&BTreeSet<BindingPrerequisite>>, FrontierError> {
-        require_text(candidate_id, "candidate_id")?;
-        Ok(self.candidates.get(candidate_id))
     }
 
     pub fn remove(
@@ -129,10 +94,6 @@ impl PendingBindings {
 
     pub fn len(&self) -> usize {
         self.candidates.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.candidates.is_empty()
     }
 
     fn validate_prerequisite_capacity(
@@ -171,6 +132,10 @@ impl PendingBindings {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/structure_pending_binding_helpers.rs"]
+mod tests;
 
 fn validate_candidate(
     candidate_id: &str,

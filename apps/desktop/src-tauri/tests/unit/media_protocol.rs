@@ -43,7 +43,7 @@ fn with_raw_exfat_case_file(
         )
         .unwrap();
 
-    let source_conn = source_kernel::source_db::open_source_db(tmp.path(), &ds_id).unwrap();
+    let source_conn = persistence_source::control::open_source_db(tmp.path(), &ds_id).unwrap();
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(
             &case_id,
@@ -89,7 +89,7 @@ fn with_raw_exfat_case_file(
     crate::tests::source_fixture::seal_source(&source_conn, &ds_id).unwrap();
 
     let state = AppState::default();
-    let global_file_id = source_kernel::source_db::GlobalFileId::new(ds_id, file_id)
+    let global_file_id = persistence_source::control::GlobalFileId::new(ds_id, file_id)
         .encode()
         .0;
     test(&state, &conn, tmp.path(), case_id, global_file_id).unwrap();
@@ -99,7 +99,7 @@ fn publish_exfat_partition_metadata(
     connection: &rusqlite::Connection,
     data_source_id: &domain::DataSourceId,
 ) {
-    let storage = source_kernel::source_db::open_fjall_source_for_build(connection, data_source_id)
+    let storage = persistence_source::runtime::open_source_for_build(connection, data_source_id)
         .expect("open Fjall source builder");
     let record = persistence_source::fjall::PartitionRecord {
         id: "partition:0".to_string(),
@@ -233,7 +233,7 @@ fn protocol_url_encodes_opaque_handle() {
 fn protocol_mid_raw_image_range_reads_expected_bytes() {
     with_raw_exfat_case_file(|state, conn, case_root, case_id, file_id| {
         let handle = evidence_access::file_service::open_preview_session_for_case(
-            &state.preview_runtime,
+            state.preview_runtime(),
             conn,
             case_root,
             &case_id,

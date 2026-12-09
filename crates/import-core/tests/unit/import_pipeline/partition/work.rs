@@ -24,7 +24,7 @@ fn missing_lvm_source_identity_is_rejected() {
         source: ImageFilesystemSource::LvmLogicalVolume,
         lvm_identity: Some(identity("root", "")),
     };
-    assert!(super::open_candidate_reader(
+    assert!(evidence_access::file_service::open_image_candidate(
         std::path::Path::new("missing.raw"),
         &domain::DataSourceKind::Raw,
         &candidate

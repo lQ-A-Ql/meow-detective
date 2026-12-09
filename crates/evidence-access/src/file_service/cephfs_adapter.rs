@@ -55,7 +55,9 @@ pub(crate) fn open_evidence_file_with_control(
 ) -> Result<Box<dyn evidence_core::EvidenceReader>, FileServiceError> {
     let case_id = domain::CaseId(source.case_id.clone());
     let source_id = domain::DataSourceId(source.source_id.clone());
-    if persistence_source::detail::source_id(control)?.as_deref() != Some(source_id.0.as_str()) {
+    if persistence_source::control::identity::source_id(control)?.as_deref()
+        != Some(source_id.0.as_str())
+    {
         return Err(FileServiceError::security(
             "CephFS source control belongs to another source",
         ));

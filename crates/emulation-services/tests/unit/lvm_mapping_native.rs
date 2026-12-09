@@ -93,7 +93,7 @@ fn native_mapping_rechecks_current_cow_metadata_before_translation() {
         .iter()
         .find_map(|(_, start)| {
             let mut reader = CowDiskReader::new(fixture.disk.clone());
-            let label = fs_lvm::label::parse_pv_label(&mut reader, *start).unwrap();
+            let label = fs_lvm::parse_pv_label(&mut reader, *start).unwrap();
             label.metadata_areas.first().map(|area| start + area.offset)
         })
         .unwrap();

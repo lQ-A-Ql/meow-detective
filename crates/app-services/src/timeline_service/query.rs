@@ -73,7 +73,7 @@ pub fn count_timeline_events_for_case(
     for (source_id, _) in
         source_db::open_ready_source_connections_read_only(case_conn, case_root, case_id)?
     {
-        let source = source_db::open_registered_fjall_source_read_only(case_root, &source_id)
+        let source = persistence_source::runtime::open_source_read_only(case_root, &source_id.0)
             .map_err(TimelineServiceError::from)?;
         let snapshot = source.snapshot();
         source.require_projection_complete(&snapshot, &source_id.0)?;
@@ -105,13 +105,13 @@ pub fn get_timeline_event_by_id_for_case(
         case_id,
         &data_source_id,
     )?;
-    let fjall = source_db::open_registered_fjall_source_read_only(case_root, &data_source_id)
+    let fjall = persistence_source::runtime::open_source_read_only(case_root, &data_source_id.0)
         .map_err(TimelineServiceError::from)?;
     let snapshot = fjall.snapshot();
     fjall.require_projection_complete(&snapshot, &data_source_id.0)?;
     fjall.require_timeline_projection_complete(&snapshot, &data_source_id.0)?;
     let revision = fjall.timeline_cursor_revision(&snapshot)?;
-    let identity = crate::artifact_service::result_identity::ResultReadIdentity::capture_expected(
+    let identity = crate::result_query::ResultReadIdentity::capture_expected(
         case_conn,
         expected,
         fjall.clone(),
@@ -123,7 +123,7 @@ pub fn get_timeline_event_by_id_for_case(
         .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
     identity.require_current(
         case_conn,
-        &persistence_source::detail::generation_name(&ready.connection)?,
+        &persistence_source::control::generation::generation_name(&ready.connection)?,
         fjall.timeline_cursor_revision(&fjall.snapshot())?,
     )?;
     event

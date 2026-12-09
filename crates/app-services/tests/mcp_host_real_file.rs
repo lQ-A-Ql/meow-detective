@@ -9,9 +9,9 @@ use app_services::mcp_host_service::{
 use domain::{CaseMeta, FileEntryId};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
+use persistence_source::control::GlobalFileId;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use sha2::{Digest, Sha256};
-use source_kernel::source_db::GlobalFileId;
 
 #[test]
 #[ignore = "requires an explicitly selected private case, file and expected prefix"]

@@ -1,20 +1,20 @@
 //! Query entry points must preserve source files even when no WAL exists yet.
 use analysis_core::analysis_service as analysis;
 use app_services::{
-    case_projection_service, case_service, correlation, graph_service,
-    infrastructure_graph_service, timeline_service, v2_governance_service, v3_governance_service,
+    case_projection_service, case_service, correlation, governance, graph_service,
+    infrastructure_graph_service, timeline_service, v3_governance_service,
 };
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
+use persistence_source::control as source_db;
 use persistence_source::repositories::{file_repo::FileRepo, timeline_repo::TimelineRepo};
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     graph_repo::GraphRepo,
 };
 use rusqlite::Connection;
-use source_kernel::source_db;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
@@ -103,7 +103,7 @@ fn source(
 }
 
 fn publish_source_generation(conn: &Connection, source_id: &DataSourceId) {
-    let store = persistence_source::detail::open_store_for_write(conn)
+    let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();
     timeline_projection::mark_complete(
@@ -383,7 +383,7 @@ fn dashboard_graph_correlation_and_infrastructure_queries_do_not_build_or_replac
             "ds:dashboard:edge-missing",
         )
         .unwrap_err();
-        v2_governance_service::get_v2_governance_snapshot_for_case_read_only(
+        governance::get_v2_governance_snapshot_for_case_read_only(
             &case,
             &active.case_root,
             &active.meta.id.0,

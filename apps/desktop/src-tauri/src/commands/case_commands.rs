@@ -4,14 +4,9 @@ mod close;
 mod create;
 mod current;
 mod deletion;
-mod lifecycle_support;
 mod metrics;
 mod open;
-mod open_restore;
 mod recent;
-mod recent_store;
-mod recovery;
-mod transition;
 
 pub use close::close_case;
 pub use create::create_case;

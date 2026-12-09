@@ -112,10 +112,9 @@ pub fn rebuild_timeline_projection_with_progress(
             progress,
         );
         if let Err(error) = projected {
-            let handle = source_kernel::source_db::open_registered_fjall_source_read_write(
-                case_root, &source.id,
-            )
-            .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
+            let handle =
+                persistence_source::runtime::open_source_read_write(case_root, &source.id.0)
+                    .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
             let payload = persistence_source::fjall::TimelineProjectionStatePayload::new(
                 persistence_source::fjall::TimelineProjectionState::Deferred,
                 source.id.0.clone(),
@@ -147,7 +146,7 @@ pub fn rebuild_timeline_projection_with_progress(
 }
 
 fn needs_rebuild(case_root: &Path, source_id: &DataSourceId) -> Result<bool, TimelineServiceError> {
-    let handle = source_db::open_registered_fjall_source_read_only(case_root, source_id)?;
+    let handle = persistence_source::runtime::open_source_read_only(case_root, &source_id.0)?;
     let snapshot = handle.snapshot();
     let Some(payload) = handle.timeline_projection_state(&snapshot, &source_id.0)? else {
         return Ok(false);

@@ -25,7 +25,7 @@ pub(super) fn test_state_with_case(case_id: &str, case_root: impl Into<PathBuf>)
         case_root.into(),
         connection,
     );
-    *state.active_case.lock().expect("active case lock") = Some(active);
+    state.set_test_case(Some(active));
     state
 }
 
@@ -73,7 +73,7 @@ pub(super) fn with_logical_case_file(
             )?;
 
             let source_connection =
-                source_kernel::source_db::open_source_db(&case_root, &data_source_id)?;
+                persistence_source::control::open_source_db(&case_root, &data_source_id)?;
             DataSourceRepo::new(&source_connection)
                 .upsert_source_local_metadata(&case_id, &data_source)?;
 
@@ -88,7 +88,7 @@ pub(super) fn with_logical_case_file(
                 .find(|entry| entry.name == file_name)
                 .map(|entry| entry.id.0)
                 .expect("file should be enumerated");
-            let file_id = source_kernel::source_db::GlobalFileId::new(
+            let file_id = persistence_source::control::GlobalFileId::new(
                 data_source_id,
                 domain::FileEntryId(local_file_id),
             )
@@ -146,7 +146,7 @@ pub(super) fn with_raw_exfat_case_file(
                 &storage,
             )?;
             let source_connection =
-                source_kernel::source_db::open_source_db(&case_root, &data_source_id)?;
+                persistence_source::control::open_source_db(&case_root, &data_source_id)?;
             DataSourceRepo::new(&source_connection)
                 .upsert_source_local_metadata(&case_id, &data_source)?;
             publish_exfat_partition_metadata(&source_connection, &data_source_id)?;
@@ -177,7 +177,7 @@ pub(super) fn with_raw_exfat_case_file(
             FileRepo::new(&source_connection).set_partition_index_by_id(&file_id, 0)?;
             crate::tests::source_fixture::seal_source(&source_connection, &data_source_id)?;
             let global_file_id =
-                source_kernel::source_db::GlobalFileId::new(data_source_id, file_id)
+                persistence_source::control::GlobalFileId::new(data_source_id, file_id)
                     .encode()
                     .0;
 
@@ -195,7 +195,7 @@ fn publish_exfat_partition_metadata(
     connection: &rusqlite::Connection,
     data_source_id: &domain::DataSourceId,
 ) -> Result<(), persistence_sqlite::DbError> {
-    let storage = source_kernel::source_db::open_fjall_source_for_build(connection, data_source_id)
+    let storage = persistence_source::runtime::open_source_for_build(connection, data_source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let record = persistence_source::fjall::PartitionRecord {
         id: "partition:0".to_string(),

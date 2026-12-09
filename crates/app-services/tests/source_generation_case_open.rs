@@ -2,9 +2,9 @@ use app_services::case_service;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::DataSourcePlatform;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use persistence_source::control as source_db;
 use persistence_source::fjall::{clone_verified_generation_with_control, DatabaseConfig};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
-use source_kernel::source_db;
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
@@ -60,7 +60,7 @@ fn reopening_a_real_case_discovers_retired_generations_without_a_prior_gc_reques
                 &active.case_root,
                 &source.id,
             )?;
-            let store = persistence_source::detail::require_source_store(&sql)?;
+            let store = persistence_source::runtime::require_source_store(&sql)?;
             let current = store.database().path().to_owned();
             let attempt = format!("analysis-{}", uuid::Uuid::new_v4());
             let old = current

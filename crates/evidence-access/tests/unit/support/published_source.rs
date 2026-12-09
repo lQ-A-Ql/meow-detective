@@ -13,7 +13,7 @@ pub(crate) fn publish_source(
         .unwrap()
         .unwrap();
     let source_id = domain::DataSourceId(
-        persistence_source::detail::source_id(source_connection)
+        persistence_source::control::identity::source_id(source_connection)
             .unwrap()
             .unwrap(),
     );
@@ -43,7 +43,7 @@ pub(crate) fn publish_source(
     DataSourceRepo::new(&connection)
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
-    let store = persistence_source::detail::require_source_store(source_connection).unwrap();
+    let store = persistence_source::runtime::require_source_store(source_connection).unwrap();
     let manifest =
         persistence_source::fjall::read_source_generation_manifest(&store, &source_id.0).unwrap();
     let content = matches!(

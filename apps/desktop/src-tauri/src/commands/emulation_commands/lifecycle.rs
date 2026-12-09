@@ -23,12 +23,10 @@ pub fn prepare_emulation(
         "prepare",
         move || {
             let (active, input, options) = decoded?;
-            let connection = state
-                .get_connection()
-                .map_err(CommandError::from_service_error)?;
+            let connection = state.get_connection()?;
             let recovery = input.recovery_iso_path.map(std::path::PathBuf::from);
             let status = state
-                .emulation_registry
+                .emulation_registry()
                 .prepare_session(
                     &connection,
                     &active.case_root,
@@ -63,7 +61,7 @@ pub fn launch_emulation(
         move || {
             let (_active, input) = decoded?;
             let status = state
-                .emulation_registry
+                .emulation_registry()
                 .launch(&input.session_id)
                 .map_err(CommandError::from_typed_service_error)?;
             audit(&state, EmulationAuditEvent::Launch, &status);
@@ -91,7 +89,7 @@ pub fn get_emulation_status(
         move || {
             let (_active, input) = decoded?;
             state
-                .emulation_registry
+                .emulation_registry()
                 .status(&input.session_id)
                 .map(support::status)
                 .map_err(CommandError::from_typed_service_error)
@@ -113,7 +111,7 @@ pub fn list_emulation_sessions(
         move || {
             let active = decoded?;
             state
-                .emulation_registry
+                .emulation_registry()
                 .list_for_case(&active.case_id)
                 .map(|items| wire::Sessions {
                     items: items.into_iter().map(support::status).collect(),
@@ -142,7 +140,7 @@ pub fn release_emulation(
         move || {
             let (_active, input) = decoded?;
             let status = state
-                .emulation_registry
+                .emulation_registry()
                 .release(&input.session_id)
                 .map_err(CommandError::from_typed_service_error)?;
             audit(&state, EmulationAuditEvent::Release, &status);

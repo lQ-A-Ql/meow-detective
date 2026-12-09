@@ -1,8 +1,8 @@
-use app_services::cluster_service;
 use evidence_access::{
     datasource_service::{ImageCollectionPlan, LvmDiscoverySource},
     mdraid,
 };
+use source_reconstruction::cluster_service;
 use std::{
     io::{Read, Seek, SeekFrom},
     path::PathBuf,
@@ -35,12 +35,12 @@ fn private_collection_native_identity_inventory() {
             for candidate in probe.candidates.iter().filter(|candidate| {
                 candidate.kind == evidence_access::datasource_service::ImageFilesystemKind::LvmPool
             }) {
-                let label = fs_lvm::label::parse_pv_label(&mut *reader, candidate.offset).unwrap();
+                let label = fs_lvm::parse_pv_label(&mut *reader, candidate.offset).unwrap();
                 if label.metadata_areas.is_empty() {
                     eprintln!("native PV: uuid={} metadata_copy=absent", label.pv_uuid);
                     continue;
                 }
-                let vg = fs_lvm::metadata::parse_metadata_from_regions(
+                let vg = fs_lvm::parse_metadata_from_regions(
                     &mut *reader,
                     &label.metadata_areas,
                     candidate.offset,

@@ -5,7 +5,7 @@ use tauri::{
 use transport::{analysis::requests, proto::meow::analysis::v1 as wire, CommandError};
 
 use super::support::run_bound_read;
-use crate::{commands::command_support::require_case, state::AppState};
+use crate::state::{case_access::require_case, AppState};
 
 #[tauri::command(async)]
 pub fn get_linux_evidence_events(
@@ -24,7 +24,7 @@ pub fn get_linux_evidence_events(
         let result = match request {
             Ok((active, import_set_id, offset, limit)) => {
                 run_bound_read(state, active, move |connection, active| {
-                    app_services::cluster_service::get_linux_evidence_events(
+                    source_reconstruction::cluster_service::get_linux_evidence_events(
                         connection,
                         &active.case_root,
                         &active.meta.id,

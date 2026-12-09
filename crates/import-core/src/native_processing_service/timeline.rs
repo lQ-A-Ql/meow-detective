@@ -20,7 +20,7 @@ pub(crate) fn project(
         ));
     }
     let (file_count, analysis_count) = event_counts(source)?;
-    source_kernel::source_db::checkpoint_source_db(source)?;
+    persistence_source::control::checkpoint_source_db(source)?;
     let warning_details = stats.warnings.iter().take(100).cloned().collect::<Vec<_>>();
     let mut output = WorkOutput::new(json!({
         "fileActivityInsertedCount": stats.inserted_count, "fileActivityCount": file_count,
@@ -37,10 +37,10 @@ pub(crate) fn project(
 pub(crate) fn event_counts(
     connection: &rusqlite::Connection,
 ) -> Result<(u64, u64), NativeProcessingError> {
-    let source = persistence_source::detail::source_id(connection)?.ok_or(
+    let source = persistence_source::control::identity::source_id(connection)?.ok_or(
         NativeProcessingError::OutputUnavailable("timeline source identity"),
     )?;
-    let store = persistence_source::detail::require_source_store(connection)?;
+    let store = persistence_source::runtime::require_source_store(connection)?;
     let repository = TimelineRecordStore::from_source_store((*store).clone());
     let snapshot = repository.read_snapshot();
     let count = |kinds: &[&str]| -> Result<u64, NativeProcessingError> {

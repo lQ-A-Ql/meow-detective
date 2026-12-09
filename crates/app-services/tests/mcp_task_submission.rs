@@ -179,7 +179,8 @@ fn content_binding_and_task_commit_together_and_reuse_the_original_dispatch() {
         &connection,
         &case.active.meta.id,
         &id.0,
-        Ok(domain::evidence_task::EvidenceTaskResult::ContentIndex(
+        &replay.input,
+        &Ok(domain::evidence_task::EvidenceTaskResult::ContentIndex(
             summary,
         )),
     )

@@ -6,11 +6,6 @@ pub(crate) mod capability;
 mod ceph;
 mod ceph_metadata_audit;
 mod ceph_persistence;
-pub use ::ceph_reconstruction::import_pipeline::ceph_bluestore_omap::{
-    BlueStoreOmapError, BlueStoreOmapFragment, BlueStoreOmapLimits, BlueStoreOmapOwner,
-    BlueStoreOmapOwnerKind, BlueStoreOmapPoolScope, BlueStoreOmapScope, BlueStoreOmapScopeRecord,
-    BlueStoreOmapSnapshot, BlueStoreRbdDirectoryMapping, BlueStoreRbdHeader,
-};
 pub(crate) use ::ceph_reconstruction::import_pipeline::{
     ceph_bluefs_file_reader, ceph_bluefs_records, ceph_bluefs_replay, ceph_bluestore_omap_records,
     ceph_device_binding, ceph_rocksdb_inventory,
@@ -37,10 +32,9 @@ pub use artifact_categories::artifact_extraction_categories;
 pub use cancellation::job_cancellation_dto;
 pub use context::source_import_operation_id;
 pub use emit::{ImportEventSink, NoopImportEventSink};
-pub use options::{ImportJobOptions, JobOutcomeCounts};
+pub use options::ImportJobOptions;
 pub use partition::{
-    build_partition_work, enumerate_partition_with_fs, format_partition_progress_detail,
-    format_partition_record_root_name, format_partition_root_name, PartitionEnumerationRequest,
+    format_partition_progress_detail, format_partition_record_root_name, format_partition_root_name,
 };
 pub use profile::progress::import_phase_progress_from_profile;
 pub use profile::results::{cache_statuses_from_profile, partial_results_from_profile};

@@ -1,4 +1,3 @@
-use app_services::deleted_recovery::{list_deleted_recoveries, search_deleted_recoveries_by_hash};
 use domain::deleted_recovery::{
     RecoveryAllocationState, RecoveryCompleteness, RecoveryHashAlgorithm,
 };
@@ -9,6 +8,9 @@ use persistence_sqlite::repositories::{
         DeletedRecoveryAggregate, DeletedRecoveryRecord, DeletedRecoveryRepo, RecoveryRangeRecord,
         RecoveryScanRecord,
     },
+};
+use source_reconstruction::deleted_recovery::{
+    list_deleted_recoveries, search_deleted_recoveries_by_hash,
 };
 
 #[test]
@@ -104,8 +106,9 @@ fn source_fixture(
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
 
-    let source_conn = source_kernel::source_db::open_source_db(case_root.path(), &data_source_id)
-        .expect("create source database");
+    let source_conn =
+        persistence_source::control::open_source_db(case_root.path(), &data_source_id)
+            .expect("create source database");
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();

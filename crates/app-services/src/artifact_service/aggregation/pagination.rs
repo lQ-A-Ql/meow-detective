@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::super::{source_routing::artifact_to_source_row, ArtifactServiceError};
-use crate::artifact_service::result_identity::{
+use crate::result_query::{
     generation_digest, native_from_connection, storage_generation, ResultReadIdentity,
 };
 use domain::evidence_lineage::EvidenceRef;

@@ -109,8 +109,9 @@ fn store_partition_metadata_persists_lvm_identity() {
     let root = tempfile::TempDir::new().unwrap();
     let data_source_id = DataSourceId("ds-lvm".to_string());
     let case_root = root.path().join("case");
-    let conn = crate::source_db::open_source_db(&case_root, &data_source_id).unwrap();
-    let source = crate::source_db::open_fjall_source_for_build(&conn, &data_source_id).unwrap();
+    let conn = persistence_source::control::open_source_db(&case_root, &data_source_id).unwrap();
+    let source =
+        persistence_source::runtime::open_source_for_build(&conn, &data_source_id).unwrap();
     crate::partition_storage_service::replace_from_probe(
         &source,
         &data_source_id,

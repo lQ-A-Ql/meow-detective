@@ -60,7 +60,7 @@ pub fn schedule_unlocked_catalog(
     let hint = prepared
         .identity
         .request_hint()
-        .map_err(CommandError::from_service_error)?;
+        .map_err(|error| CommandError::invalid_input(error.to_string()))?;
     let submission = StructureSubmission::from_registered(&StructureRequest {
         case_id: case_id.0.clone(),
         source_scope: vec![prepared.identity.capture.clone()],
@@ -75,7 +75,7 @@ pub fn schedule_unlocked_catalog(
             hint,
         ]),
     })
-    .map_err(CommandError::from_service_error)?;
+    .map_err(|error| CommandError::invalid_input(error.to_string()))?;
     let job = JobRepo::new(request.connection)
         .create(&case_id.0, "Import unlocked volume")
         .map_err(CommandError::from_typed_service_error)?;

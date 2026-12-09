@@ -15,22 +15,6 @@ const RAW_LOCATION_COUNT: usize = 4;
 const RAW_LOCATION_BASE: usize = 40;
 const RAW_LOCATION_SIZE: usize = 24;
 
-/// Parse metadata from one metadata area region.
-pub fn parse_metadata<R: Read + Seek + ?Sized>(
-    reader: &mut R,
-    mda_region: &DataRegion,
-    pv_offset: u64,
-) -> Result<VolumeGroup> {
-    match parse_metadata_region(reader, mda_region, pv_offset) {
-        Ok(Some(vg)) => Ok(vg),
-        Ok(None) => Err(LvmError::MetadataParseError {
-            line: 0,
-            message: "no valid committed metadata copy found".to_string(),
-        }),
-        Err(error) => Err(error.into_lvm_error()),
-    }
-}
-
 pub fn parse_metadata_from_regions<R: Read + Seek + ?Sized>(
     reader: &mut R,
     mda_regions: &[DataRegion],
@@ -178,14 +162,6 @@ fn read_u64(bytes: &[u8], offset: usize) -> u64 {
 enum MetadataRegionError {
     Recoverable(LvmError),
     Fatal(LvmError),
-}
-
-impl MetadataRegionError {
-    fn into_lvm_error(self) -> LvmError {
-        match self {
-            MetadataRegionError::Recoverable(error) | MetadataRegionError::Fatal(error) => error,
-        }
-    }
 }
 
 fn recoverable_metadata_error(message: String) -> MetadataRegionError {

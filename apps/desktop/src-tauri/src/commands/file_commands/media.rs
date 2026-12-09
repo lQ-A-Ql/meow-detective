@@ -13,13 +13,13 @@ pub fn get_media_url(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded = super::preview::execution::request(&request);
     let state = state.inner().clone();
+    let active = crate::state::case_access::require_active_case(&state);
     async move {
-        let result = match decoded {
-            Ok(handle) => tauri::async_runtime::spawn_blocking(move || {
-                let active = crate::commands::command_support::require_active_case(&state)?;
+        let result = match decoded.and_then(|handle| Ok((handle, active?))) {
+            Ok((handle, active)) => tauri::async_runtime::spawn_blocking(move || {
                 EvidenceService::new(
-                    state.preview_runtime.clone(),
-                    state.bitlocker_runtime.clone(),
+                    state.preview_runtime().clone(),
+                    state.bitlocker_runtime().clone(),
                 )
                 .media_preview(&active.meta.id, &handle)
                 .map_err(CommandError::from_typed_service_error)

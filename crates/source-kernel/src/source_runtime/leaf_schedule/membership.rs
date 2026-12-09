@@ -1,8 +1,7 @@
 use domain::structure::ReadPriority;
 
 use super::{
-    scheduler::work_index, ConsumerChange, ConsumerTarget, GoalId, LeafConsumer, LeafScheduleError,
-    LeafScheduler, TicketId,
+    scheduler::work_index, ConsumerChange, ConsumerTarget, GoalId, LeafScheduler, TicketId,
 };
 
 impl LeafScheduler {
@@ -36,24 +35,6 @@ impl LeafScheduler {
             .into_iter()
             .map(|(id, target)| self.remove_consumer(id, &target))
             .collect()
-    }
-
-    pub fn update_consumer(
-        &mut self,
-        id: TicketId,
-        consumer: LeafConsumer,
-    ) -> Result<(), LeafScheduleError> {
-        let work = self
-            .items
-            .get_mut(&id)
-            .ok_or(LeafScheduleError::UnknownTicket)?;
-        if !work.consumers.contains_key(&consumer.target) {
-            return Err(LeafScheduleError::ConsumerConflict);
-        }
-        let before = work.owner();
-        work.consumers.insert(consumer.target.clone(), consumer);
-        self.reclassify(id, before);
-        Ok(())
     }
 
     fn remove_consumer(&mut self, id: TicketId, target: &ConsumerTarget) -> ConsumerChange {
@@ -102,3 +83,7 @@ impl LeafScheduler {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/leaf_schedule_membership_helpers.rs"]
+mod tests;

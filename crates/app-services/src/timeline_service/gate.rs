@@ -5,7 +5,7 @@
 //! `ProjectionNotReady` error through `From<StorageRuntimeError>`.
 
 use super::TimelineServiceError;
-use source_kernel::storage_runtime::StorageRuntimeError;
+use persistence_source::runtime::StorageRuntimeError;
 
 /// Convert a timeline-projection gate failure into a skip decision.
 ///

@@ -57,7 +57,7 @@ pub(crate) fn run(context: Context<'_>) -> persistence_sqlite::DbResult<()> {
     let mut failures = Vec::new();
 
     for (ordinal, candidate) in candidates.into_iter().enumerate() {
-        let global_id = source_kernel::source_db::GlobalFileId::new(
+        let global_id = persistence_source::control::GlobalFileId::new(
             context.data_source_id.clone(),
             domain::FileEntryId(candidate.local_id.clone()),
         )

@@ -38,7 +38,7 @@ fn database(records: &[FileEntryRecord]) -> (tempfile::TempDir, Connection) {
     let connection =
         persistence_source::control::open_source_db(root.path(), &DataSourceId("source".into()))
             .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&connection)
+    let store = persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .unwrap();
     CatalogRecordStore::from_source_store((*store).clone())
@@ -75,7 +75,7 @@ fn indexed_facts_queries_do_not_read_unrelated_catalog_records() {
     let mut expected = [1200, 1201, 1202, 1203, 1204, 1205, 1206, 1208]
         .into_iter()
         .map(|index| records[index].clone())
-        .map(persistence_source::detail::file_entry)
+        .map(persistence_source::repositories::file_repo::file_entry)
         .collect::<Vec<_>>();
     expected.sort_by(|left, right| {
         left.path
@@ -83,7 +83,7 @@ fn indexed_facts_queries_do_not_read_unrelated_catalog_records() {
             .then_with(|| left.id.0.cmp(&right.id.0))
     });
     expected.dedup_by(|left, right| left.id == right.id);
-    let _open = persistence_source::detail::require_source_store(&connection).unwrap();
+    let _open = persistence_source::runtime::require_source_store(&connection).unwrap();
     instrumentation::enable();
     instrumentation::reset();
     let actual = collect_entries(&connection, &source).unwrap();
@@ -179,7 +179,7 @@ fn corrupt_catalog_records_produce_visible_facts_diagnostics() {
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&case_connection)
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&source_connection)
+    let store = persistence_source::runtime::open_store_for_write(&source_connection)
         .unwrap()
         .unwrap();
     let prefix = encode_key("catalog.record", &[KeyPart::Text(source_id.0.clone())]).unwrap();

@@ -19,19 +19,16 @@ async fn wait_pending(admission: &Admission, expected: u32) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
     let temporary = tempfile::tempdir().unwrap();
-    let state = AppState {
-        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
-        ..Default::default()
-    };
+    let state = AppState::new(temporary.path().to_owned());
     let active =
         app_services::case_service::create_case(temporary.path(), "Request audit", None).unwrap();
     let case = CaseContext {
         case_id: active.meta.id.0.clone(),
         session_id: active.session_id.clone(),
     };
-    *state.active_case.lock().unwrap() = Some(active);
+    state.set_test_case(Some(active));
     let occupied = state
-        .mcp_host
+        .mcp_host()
         .requests
         .clone()
         .acquire_many_owned(2)
@@ -50,7 +47,7 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
                 .unwrap_err()
         }));
     }
-    wait_pending(&state.mcp_host.admission, 16).await;
+    wait_pending(&state.mcp_host().admission, 16).await;
     let full = call_tool_as(
         state.clone(),
         request.clone(),
@@ -103,7 +100,7 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
         assert!(details["errorCode"].is_string());
     }
     let audit_waiters = state
-        .mcp_host
+        .mcp_host()
         .audit_waiters
         .clone()
         .acquire_many_owned(16)
@@ -166,9 +163,9 @@ async fn queued_calls_cannot_follow_a_case_switch() {
         case_id: active.meta.id.0.clone(),
         session_id: active.session_id.clone(),
     };
-    *state.active_case.lock().unwrap() = Some(active);
+    state.set_test_case(Some(active));
     let occupied = state
-        .mcp_host
+        .mcp_host()
         .requests
         .clone()
         .acquire_many_owned(2)
@@ -188,24 +185,24 @@ async fn queued_calls_cannot_follow_a_case_switch() {
         .await
         .unwrap_err()
     });
-    wait_pending(&state.mcp_host.admission, 1).await;
-    *state.active_case.lock().unwrap() = Some(
+    wait_pending(&state.mcp_host().admission, 1).await;
+    state.set_test_case(Some(
         app_services::case_service::create_case(temporary.path(), "Other case", None).unwrap(),
-    );
+    ));
     drop(occupied);
     let result = task.await.unwrap();
     assert_eq!(result.code, "MCP_CASE_CHANGED");
-    assert_eq!(state.mcp_host.admission.pending_total(), 0);
+    assert_eq!(state.mcp_host().admission.pending_total(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cancellation_interrupts_sql() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::default();
-    *state.active_case.lock().unwrap() = Some(
+    state.set_test_case(Some(
         app_services::case_service::create_case(temporary.path(), "SQL cancellation", None)
             .unwrap(),
-    );
+    ));
     let cancel = CancellationToken::new();
     let invocation = Invocation::new(&state, None, cancel.clone(), false).unwrap();
     let (ready, started) = tokio::sync::oneshot::channel();

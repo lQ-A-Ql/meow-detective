@@ -75,9 +75,12 @@ fn stage_unconfirmed_generation(
     connection: &rusqlite::Connection,
     source: &DataSourceId,
 ) {
-    let source_connection =
-        source_kernel::source_db::open_registered_source_db(connection, &active.case_root, source)
-            .unwrap();
+    let source_connection = persistence_source::control::open_registered_source_db(
+        connection,
+        &active.case_root,
+        source,
+    )
+    .unwrap();
     let mut staged = analysis_core::analysis_service::stage_source_generation(
         &source_connection,
         &source.0,
@@ -351,8 +354,8 @@ fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payl
         .unwrap()
         .source()
         .unwrap();
-    let native = crate::artifact_service::result_identity::native_from_connection(
-        &source_kernel::source_db::open_registered_source_db_read_only(
+    let native = crate::result_query::native_from_connection(
+        &persistence_source::control::open_registered_source_db_read_only(
             &connection,
             &active.case_root,
             &DataSourceId(source.source_id.clone()),
@@ -361,7 +364,7 @@ fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payl
     )
     .unwrap();
     let revision = native.artifact_cursor_revision(&native.snapshot()).unwrap();
-    let identity = crate::artifact_service::result_identity::ResultReadIdentity::from_source(
+    let identity = crate::result_query::ResultReadIdentity::from_source(
         &connection,
         source.clone(),
         native,
@@ -472,13 +475,13 @@ fn unconfirmed_current_artifacts_do_not_replace_the_report_input() {
         read_report_document_for_case(&context(&active, &connection, &selected, &cancel)).unwrap();
     let source = DataSourceId(before.sources[0].data_source_id.clone());
     stage_unconfirmed_generation(&active, &connection, &source);
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &connection,
         &active.case_root,
         &source,
     )
     .unwrap();
-    let current = persistence_source::detail::generation_name(&control).unwrap();
+    let current = persistence_source::control::generation::generation_name(&control).unwrap();
     assert_ne!(current, before.sources[0].generation);
     drop(control);
     let after =

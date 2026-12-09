@@ -50,13 +50,10 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
         source_path: &source_path,
         job_id: request.job_id,
         options: ImportJobOptions {
-            projection_policy: timeline::TimelineProjectionPolicy::default(),
             event_sink: request.event_sink,
             cancel_token: request.cancel,
             deadline_unix_ms: request.deadline_unix_ms,
             max_import_workers: request.max_workers,
-            max_analysis_workers: None,
-            analysis_mode: crate::import_analysis::ImportAnalysisMode::MetadataOnly,
         },
         import_config: request.import_config,
         ds: Some(request.source),

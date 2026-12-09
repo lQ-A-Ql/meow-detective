@@ -1,3 +1,4 @@
+use super::structure_runtime;
 use std::collections::BTreeSet;
 
 use domain::{

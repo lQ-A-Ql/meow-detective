@@ -1,9 +1,9 @@
+use super::structure_runtime;
 use domain::structure::TargetSelector;
 use structure_runtime::structure_runtime::{
-    frontier::CapabilityEntry,
     native_catalog::{catalog_namespace_target, native_catalog_activity, NativeCatalogInput},
     native_discovery::native_source_seed,
-    source_scope_id, NativeActivityResult,
+    source_scope_id, CapabilityEntry, NativeActivityResult,
 };
 
 use super::catalog_fixture::Fixture;

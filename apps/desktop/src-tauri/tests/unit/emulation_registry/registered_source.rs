@@ -43,7 +43,7 @@ impl RegisteredSource {
             .insert_with_storage(&active.meta.id, &source, &storage)
             .unwrap();
         let control =
-            source_kernel::source_db::open_source_db(&active.case_root, &source.id).unwrap();
+            persistence_source::control::open_source_db(&active.case_root, &source.id).unwrap();
         DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&active.meta.id, &source)
             .unwrap();
@@ -71,11 +71,11 @@ impl RegisteredSource {
             &control, &reference, &content,
         )
         .unwrap();
-        let store = persistence_source::detail::open_store_for_write(&control)
+        let store = persistence_source::runtime::open_store_for_write(&control)
             .unwrap()
             .unwrap();
         let runtime =
-            source_kernel::source_db::open_fjall_source_for_build(&control, &source.id).unwrap();
+            persistence_source::runtime::open_source_for_build(&control, &source.id).unwrap();
         runtime
             .partition_replace_by_source(
                 &source.id.0,

@@ -13,8 +13,10 @@ fn member_inventory_reads_source_catalog_without_writing_it() {
     let source_id = DataSourceId("k8s-source".to_string());
     let database_path = tmp.path().join("source.db");
     let connection = persistence_sqlite::open_or_create_source(&database_path).unwrap();
-    persistence_source::detail::configure_source_identity(&connection, &source_id.0).unwrap();
-    persistence_source::detail::configure_source_fjall(&connection, &database_path).unwrap();
+    persistence_source::control::identity::configure_source_identity(&connection, &source_id.0)
+        .unwrap();
+    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
+        .unwrap();
     FileRepo::new(&connection)
         .insert_batch(&[FileEntry {
             id: FileEntryId("file-manifest".to_string()),
@@ -91,8 +93,10 @@ fn member_inventory_retains_the_ordered_limit_while_visiting_every_catalog_page(
     let root = tempfile::tempdir().unwrap();
     let database_path = root.path().join("source.db");
     let connection = persistence_sqlite::open_or_create_source(&database_path).unwrap();
-    persistence_source::detail::configure_source_identity(&connection, &source_id.0).unwrap();
-    persistence_source::detail::configure_source_fjall(&connection, &database_path).unwrap();
+    persistence_source::control::identity::configure_source_identity(&connection, &source_id.0)
+        .unwrap();
+    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
+        .unwrap();
     let limit = crate::cluster_service::kubernetes_paths::MAX_KUBERNETES_ARTIFACTS;
     let count = limit + 17;
     let mut entries = (0..count)

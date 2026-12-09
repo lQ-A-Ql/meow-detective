@@ -21,8 +21,8 @@ use domain::{
 };
 use import_core::{
     import_analysis::ImportAnalysisMode,
-    import_pipeline::{source_import_operation_id, ImportEventSink},
     import_precheck::prepare_import_source_config_with_kind,
+    native_catalog_service::{source_import_operation_id, ImportEventSink},
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo,

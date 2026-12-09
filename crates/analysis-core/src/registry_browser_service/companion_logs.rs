@@ -44,7 +44,7 @@ pub(super) fn sources(entries: Vec<FileEntry>, name: &str) -> Vec<LogSource> {
             slot,
             status,
             file_id: entry.as_ref().map(|e| {
-                source_kernel::source_db::encode_source_scoped_id(&e.data_source_id, &e.id.0)
+                persistence_source::control::encode_source_scoped_id(&e.data_source_id, &e.id.0)
             }),
             evidence_path: entry.as_ref().map(|e| e.path.clone()),
             byte_length: entry.as_ref().and_then(|e| e.size),

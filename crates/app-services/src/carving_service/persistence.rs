@@ -1,3 +1,4 @@
+use super::CarvingError;
 use domain::{evidence_task::CarvedArtifact, structure::SourceRevisionRef};
 use domain::{Artifact, ArtifactId, CaseId, DataSourceId, GraphNode, NodeType};
 use evidence_core::carving::CarveCandidate;
@@ -10,7 +11,6 @@ use persistence_sqlite::repositories::{
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
-use transport::CommandError;
 
 pub(super) fn persist(
     conn: &Connection,
@@ -20,17 +20,14 @@ pub(super) fn persist(
     source_revision: &SourceRevisionRef,
     candidates: &[CarveCandidate],
     cancel: &AtomicBool,
-) -> Result<Vec<CarvedArtifact>, CommandError> {
+) -> Result<Vec<CarvedArtifact>, CarvingError> {
     let repo = ArtifactRepo::new(conn);
     let mut output = Vec::with_capacity(candidates.len());
     let mut nodes = Vec::new();
     let mut artifacts = Vec::new();
     for candidate in candidates {
         let artifact = artifact(candidate, source_revision)?;
-        if let Some(previous) = repo
-            .find_by_id(&artifact.id.0)
-            .map_err(CommandError::from_service_error)?
-        {
+        if let Some(previous) = repo.find_by_id(&artifact.id.0)? {
             output.push(super::access::from_artifact(
                 &previous,
                 source,
@@ -66,29 +63,22 @@ pub(super) fn persist(
         &source.0,
         &artifacts,
         &[],
-    )
-    .map_err(|error| CommandError::internal(error.to_string()))?;
+    )?;
     let transaction = conn
         .unchecked_transaction()
-        .map_err(CommandError::from_service_error)?;
-    staged
-        .bind(&transaction)
-        .map_err(CommandError::from_typed_service_error)?;
+        .map_err(persistence_sqlite::DbError::from)?;
+    staged.bind(&transaction)?;
     persist_artifact_fingerprints(&transaction, case, source, &artifacts)?;
-    GraphRepo::new(&transaction)
-        .insert_nodes_in_transaction(&nodes)
-        .map_err(CommandError::from_service_error)?;
+    GraphRepo::new(&transaction).insert_nodes_in_transaction(&nodes)?;
     if !nodes.is_empty() {
-        SourceMetaRepo::new(&transaction)
-            .bump_revision(ARTIFACT_CURSOR_REVISION_KEY)
-            .map_err(CommandError::from_service_error)?;
+        SourceMetaRepo::new(&transaction).bump_revision(ARTIFACT_CURSOR_REVISION_KEY)?;
     }
     if cancel.load(Ordering::Acquire) {
-        return Err(CommandError::cancelled("Carving cancelled"));
+        return Err(CarvingError::Cancelled);
     }
     transaction
         .commit()
-        .map_err(CommandError::from_service_error)?;
+        .map_err(persistence_sqlite::DbError::from)?;
     staged.commit();
     Ok(output)
 }
@@ -98,34 +88,29 @@ fn persist_artifact_fingerprints(
     case: &CaseId,
     source: &DataSourceId,
     artifacts: &[Artifact],
-) -> Result<(), CommandError> {
+) -> Result<(), CarvingError> {
     let repository = ForensicFingerprintRepo::new(conn);
-    if !repository
-        .is_available()
-        .map_err(CommandError::from_service_error)?
-    {
+    if !repository.is_available()? {
         return Ok(());
     }
     for artifact in artifacts {
-        repository
-            .upsert_in_transaction(&domain::ForensicFingerprint::for_artifact(
-                artifact, &case.0, &source.0,
-            ))
-            .map_err(CommandError::from_service_error)?;
+        repository.upsert_in_transaction(&domain::ForensicFingerprint::for_artifact(
+            artifact, &case.0, &source.0,
+        ))?;
     }
     Ok(())
 }
 fn artifact(
     candidate: &CarveCandidate,
     source_revision: &SourceRevisionRef,
-) -> Result<Artifact, CommandError> {
+) -> Result<Artifact, CarvingError> {
     let length = candidate
         .length
-        .ok_or_else(|| CommandError::internal("Unverified carving length"))?;
+        .ok_or(CarvingError::InvalidProvenance("Unverified carving length"))?;
     let digest = candidate
         .sha256
         .as_ref()
-        .ok_or_else(|| CommandError::internal("Unverified carving digest"))?;
+        .ok_or(CarvingError::InvalidProvenance("Unverified carving digest"))?;
     let identity = serde_json::json!([
         candidate.source_id,
         candidate.revision,
@@ -164,7 +149,7 @@ fn artifact(
         created_at: chrono::Utc::now(),
         attrs: attrs
             .as_object()
-            .ok_or_else(|| CommandError::internal("Carving metadata failed"))?
+            .expect("carving attributes are an object")
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),

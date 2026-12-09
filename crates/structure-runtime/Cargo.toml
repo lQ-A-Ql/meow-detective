@@ -34,9 +34,9 @@ persistence-source.workspace = true
 persistence-sqlite.workspace = true
 source-kernel.workspace = true
 source-reconstruction.workspace = true
-transport.workspace = true
 
 [dev-dependencies]
+transport.workspace = true
 ceph-wire.workspace = true
 flate2.workspace = true
 image-e01.workspace = true

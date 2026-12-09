@@ -12,18 +12,15 @@ async fn server() -> (AppState, String, tempfile::TempDir) {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.codex-tmp/mcp-host");
     std::fs::create_dir_all(&workspace).unwrap();
     let temporary = tempfile::tempdir_in(workspace).unwrap();
-    let state = AppState {
-        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
-        ..Default::default()
-    };
+    let state = AppState::new(temporary.path().to_owned());
     state
-        .mcp_host
+        .mcp_host()
         .start_on(state.clone(), "127.0.0.1:0".parse().unwrap())
         .await
         .unwrap();
     let endpoint = format!(
         "http://{}/mcp",
-        state.mcp_host.status().unwrap().listener.unwrap()
+        state.mcp_host().status().unwrap().listener.unwrap()
     );
     (state, endpoint, temporary)
 }
@@ -48,8 +45,9 @@ async fn call(endpoint: &str, name: &str, arguments: Value) -> Value {
 #[tokio::test]
 async fn http_handshake_discovery_resources_prompts_and_settings() {
     let (state, endpoint, temporary) = server().await;
-    *state.active_case.lock().unwrap() =
-        Some(app_services::case_service::create_case(temporary.path(), "MCP Case", None).unwrap());
+    state.set_test_case(Some(
+        app_services::case_service::create_case(temporary.path(), "MCP Case", None).unwrap(),
+    ));
     let response = request(&endpoint, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"regression","version":"1"}}})).await;
     assert_eq!(response.status(), 200);
     assert!(response.headers().get("MCP-Session-Id").is_none());
@@ -152,7 +150,7 @@ async fn http_handshake_discovery_resources_prompts_and_settings() {
             >= 1
     );
     state
-        .mcp_host
+        .mcp_host()
         .configure(
             state.clone(),
             HostPolicy {
@@ -185,16 +183,16 @@ async fn http_handshake_discovery_resources_prompts_and_settings() {
         assert_eq!(result["isError"], true);
         assert!(result["structuredContent"]["error"]["code"].is_string());
     }
-    *state.active_case.lock().unwrap() = Some(
+    state.set_test_case(Some(
         app_services::case_service::create_case(temporary.path(), "Second Case", None).unwrap(),
-    );
+    ));
     assert_eq!(
         call(&endpoint, "forensics.list_data_sources", json!({})).await["isError"],
         false
     );
-    state.mcp_host.shutdown();
+    state.mcp_host().shutdown();
     tokio::task::yield_now().await;
-    assert!(state.mcp_host.status().unwrap().listener.is_none());
+    assert!(state.mcp_host().status().unwrap().listener.is_none());
     assert!(reqwest::Client::new()
         .post(endpoint)
         .json(&json!({}))
@@ -208,9 +206,9 @@ async fn http_trusts_connected_clients_and_requires_an_active_case() {
     let (state, endpoint, temporary) = server().await;
     let ping = json!({"jsonrpc":"2.0","id":1,"method":"ping"});
     assert_eq!(request(&endpoint, ping.clone()).await.status(), 403);
-    *state.active_case.lock().unwrap() = Some(
+    state.set_test_case(Some(
         app_services::case_service::create_case(temporary.path(), "Trusted clients", None).unwrap(),
-    );
+    ));
     for headers in [
         vec![],
         vec![
@@ -241,19 +239,18 @@ async fn http_trusts_connected_clients_and_requires_an_active_case() {
         .await
         .unwrap();
     assert_eq!(response.status(), 413);
-    state.mcp_host.shutdown();
+    state.mcp_host().shutdown();
 }
 
 #[tokio::test]
 async fn http_can_cancel_an_existing_case_job() {
     let (state, endpoint, temporary) = server().await;
-    *state.active_case.lock().unwrap() = Some(
+    state.set_test_case(Some(
         app_services::case_service::create_case(temporary.path(), "Cancel case", None).unwrap(),
-    );
+    ));
     let job = {
-        let active = state.active_case.lock().unwrap();
-        let active = active.as_ref().unwrap();
-        let connection = active.connection().unwrap();
+        let active = crate::state::case_access::require_active_case(&state).unwrap();
+        let connection = state.get_connection().unwrap();
         persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
             .create(&active.meta.id.0, "Content index")
             .unwrap()
@@ -262,41 +259,35 @@ async fn http_can_cancel_an_existing_case_job() {
     assert_eq!(result["isError"], false);
     assert_eq!(result["structuredContent"]["cancelRequested"], true);
     assert_eq!(result["structuredContent"]["status"], "cancelling");
-    state.mcp_host.shutdown();
+    state.mcp_host().shutdown();
 }
 
 #[tokio::test]
 async fn persisted_stop_and_invalid_settings_keep_the_service_stopped() {
     let temporary = tempfile::tempdir().unwrap();
-    let state = AppState {
-        mcp_host_settings_path: temporary.path().join("mcp-host.json"),
-        ..Default::default()
-    };
+    let state = AppState::new(temporary.path().to_owned());
     let settings = HostPolicy {
         enabled: false,
         disabled_tools: ["forensics.get_current_case".into()].into_iter().collect(),
     };
     state
-        .mcp_host
+        .mcp_host()
         .configure(state.clone(), settings.clone())
         .await
         .unwrap();
-    let reloaded = AppState {
-        mcp_host_settings_path: state.mcp_host_settings_path.clone(),
-        ..Default::default()
-    };
-    reloaded.mcp_host.initialize(reloaded.clone()).await;
-    assert_eq!(reloaded.mcp_host.status().unwrap().policy, settings);
-    assert!(reloaded.mcp_host.status().unwrap().listener.is_none());
+    let reloaded = AppState::new(temporary.path().to_owned());
+    reloaded.mcp_host().initialize(reloaded.clone()).await;
+    assert_eq!(reloaded.mcp_host().status().unwrap().policy, settings);
+    assert!(reloaded.mcp_host().status().unwrap().listener.is_none());
     for bytes in [
         b"invalid-json".to_vec(),
         br#"{"enabled":"invalid","disabledTools":[]}"#.to_vec(),
         br#"{"enabled":true,"unknown":true}"#.to_vec(),
         vec![b' '; 33 * 1024],
     ] {
-        std::fs::write(&state.mcp_host_settings_path, bytes).unwrap();
-        reloaded.mcp_host.initialize(reloaded.clone()).await;
-        let status = reloaded.mcp_host.status().unwrap();
+        std::fs::write(state.mcp_host_settings_path(), bytes).unwrap();
+        reloaded.mcp_host().initialize(reloaded.clone()).await;
+        let status = reloaded.mcp_host().status().unwrap();
         assert!(!status.policy.enabled);
         assert!(status.listener.is_none());
         assert!(status.last_error.is_some());
@@ -309,35 +300,35 @@ async fn settings_defaults_and_listener_failures_preserve_current_configuration(
     let bound = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let other = AppState::default();
     assert!(other
-        .mcp_host
+        .mcp_host()
         .start_on(other.clone(), bound.local_addr().unwrap())
         .await
         .is_err());
-    assert!(other.mcp_host.status().unwrap().listener.is_none());
+    assert!(other.mcp_host().status().unwrap().listener.is_none());
     let blocker = temporary.path().join("not-a-directory");
     std::fs::write(&blocker, b"blocker").unwrap();
-    state.mcp_host_settings_path = blocker.join("mcp-host.json");
-    let before = state.mcp_host.status().unwrap().policy;
+    state.set_test_mcp_settings_path(blocker.join("mcp-host.json"));
+    let before = state.mcp_host().status().unwrap().policy;
     let changed = HostPolicy {
         enabled: true,
         disabled_tools: ["forensics.get_current_case".into()].into_iter().collect(),
     };
     assert!(state
-        .mcp_host
+        .mcp_host()
         .configure(state.clone(), changed)
         .await
         .is_err());
-    assert_eq!(state.mcp_host.status().unwrap().policy, before);
-    assert!(state.mcp_host.status().unwrap().listener.is_some());
-    state.mcp_host.shutdown();
-    state.mcp_host_settings_path = temporary.path().join("mcp-host.json");
+    assert_eq!(state.mcp_host().status().unwrap().policy, before);
+    assert!(state.mcp_host().status().unwrap().listener.is_some());
+    state.mcp_host().shutdown();
+    state.set_test_mcp_settings_path(temporary.path().join("mcp-host.json"));
     std::fs::write(
-        &state.mcp_host_settings_path,
+        state.mcp_host_settings_path(),
         br#"{"enabled":false,"disabledTools":[]}"#,
     )
     .unwrap();
-    state.mcp_host.initialize(state.clone()).await;
-    let settings = state.mcp_host.status().unwrap().policy;
+    state.mcp_host().initialize(state.clone()).await;
+    let settings = state.mcp_host().status().unwrap().policy;
     assert!(!settings.enabled);
     assert!(settings.disabled_tools.is_empty());
 }
@@ -360,9 +351,9 @@ async fn tools_require_active_case() {
 async fn concurrent_tool_calls_share_the_execution_queue() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::default();
-    *state.active_case.lock().unwrap() = Some(
+    state.set_test_case(Some(
         app_services::case_service::create_case(temporary.path(), "Concurrent MCP", None).unwrap(),
-    );
+    ));
     let mut tasks = Vec::new();
     for _ in 0..10 {
         let state = state.clone();

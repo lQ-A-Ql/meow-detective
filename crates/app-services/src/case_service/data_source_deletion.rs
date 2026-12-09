@@ -44,9 +44,9 @@ pub fn delete_data_source_in(
     crate::search_service::clear_source_file_search_cache(case_root, data_source_id)
         .map_err(|error| CaseServiceError::Io(std::io::Error::other(error)))?;
     let _source_store_guard =
-        source_kernel::storage_runtime::close_source_store(case_root, data_source_id)
+        persistence_source::runtime::close_source_store(case_root, data_source_id)
             .map_err(|error| match error {
-                source_kernel::storage_runtime::StorageRuntimeError::Control(error) => {
+                persistence_source::runtime::StorageRuntimeError::Control(error) => {
                     CaseServiceError::Db(error)
                 }
                 error => CaseServiceError::InvalidCaseDir(error.to_string()),
@@ -253,12 +253,14 @@ fn managed_source_dir(
         .as_deref()
         .and_then(|path| Path::new(path).parent())
         .map(|path| {
-            source_kernel::source_db::safe_case_relative_path(case_root, &path.to_string_lossy())
+            persistence_source::control::safe_case_relative_path(case_root, &path.to_string_lossy())
         })
         .transpose()
         .map_err(CaseServiceError::Db)
         .map(|path| {
-            path.unwrap_or_else(|| source_kernel::source_db::source_dir(case_root, data_source_id))
+            path.unwrap_or_else(|| {
+                persistence_source::control::source_dir(case_root, data_source_id)
+            })
         })
 }
 
@@ -266,7 +268,7 @@ fn managed_staging_dir(case_root: &Path, storage: &DataSourceStorage) -> Result<
     let relative = storage.staging_rel_path.as_deref().ok_or_else(|| {
         CaseServiceError::InvalidCaseDir("Data source staging path is missing".to_string())
     })?;
-    source_kernel::source_db::safe_case_relative_path(case_root, relative)
+    persistence_source::control::safe_case_relative_path(case_root, relative)
         .map_err(CaseServiceError::Db)
 }
 

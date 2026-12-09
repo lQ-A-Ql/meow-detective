@@ -1,9 +1,10 @@
 use app_services::{
-    evidence_tasks::{self, EvidenceTaskPlan},
+    evidence_tasks::{self, EvidenceTaskError, EvidenceTaskPlan},
     nested_evidence_service::{
         register_fixed_vhd_range, NestedEvidenceError, NestedEvidenceMaterialized,
     },
 };
+use domain::error::ServiceErrorCategory;
 use domain::{
     evidence_task::{
         EvidenceTaskRequest, EvidenceTaskResult, EvidenceTaskState, NestedImportRequest,
@@ -20,7 +21,6 @@ use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
 };
 use structure_runtime::structure_run_control_service::execute_and_publish;
-use transport::CommandError;
 
 use super::*;
 
@@ -71,7 +71,7 @@ fn parent(fixture: &Fixture) -> EvidenceTaskPlan {
         validate_publication: None,
     })
     .unwrap();
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.connection,
         fixture.root.path(),
         &source.id,
@@ -90,7 +90,7 @@ fn parent(fixture: &Fixture) -> EvidenceTaskPlan {
                 &fixture.connection,
                 fixture.root.path(),
                 &fixture.case_id,
-                &source_kernel::source_db::encode_source_scoped_id(&source.id, &entry.id.0),
+                &persistence_source::control::encode_source_scoped_id(&source.id, &entry.id.0),
             )
             .unwrap()
             .evidence_ref,
@@ -250,7 +250,8 @@ fn registered_nested_range_without_a_revision_imports_through_its_first_authoriz
         &fixture.connection,
         &fixture.case_id,
         &job.0,
-        Ok(EvidenceTaskResult::NestedImport(nested)),
+        &plan.input,
+        &Ok(EvidenceTaskResult::NestedImport(nested)),
     )
     .unwrap();
     let completed = evidence_tasks::get(&fixture.connection, &fixture.case_id, &job.0).unwrap();
@@ -293,17 +294,24 @@ fn nested_registration_failure_before_a_run_finishes_the_original_evidence_task_
         }
         let error = register(&fixture, &plan, cancelled).err().unwrap();
         assert_eq!(matches!(&error, NestedEvidenceError::Cancelled), cancelled);
-        let error = CommandError::from_typed_service_error(error);
-        let code = error.code.clone();
+        let error = EvidenceTaskError::from(error);
+        let code = error.code().unwrap_or("EVIDENCE_TASK_FAILED");
         assert!(StructureRunRepo::new(&fixture.connection)
             .find_by_job(&job.0)
             .unwrap()
             .is_none());
-        evidence_tasks::finish(&fixture.connection, &fixture.case_id, &job.0, Err(error)).unwrap();
+        evidence_tasks::finish(
+            &fixture.connection,
+            &fixture.case_id,
+            &job.0,
+            &plan.input,
+            &Err(error),
+        )
+        .unwrap();
         let task = evidence_tasks::get(&fixture.connection, &fixture.case_id, &job.0).unwrap();
         let state = if cancelled { "cancelled" } else { "failed" };
         assert_eq!(task.state.as_str(), state);
-        assert_eq!(task.error_code.as_deref(), Some(code.as_str()));
+        assert_eq!(task.error_code.as_deref(), Some(code));
         assert!(task.result.is_none());
         let saved = jobs.find_by_id(&job).unwrap().unwrap();
         assert_eq!(saved.status, state);
@@ -327,14 +335,14 @@ fn published_nested_failure_and_cancellation_survive_outer_evidence_task_finish(
         let outcome = execute_published(&fixture, &run, cancelled);
         let error = if cancelled {
             assert_eq!(outcome.unwrap(), RunState::Cancelled);
-            CommandError::cancelled("Nested import cancelled")
+            EvidenceTaskError::Cancelled
         } else {
             let error = outcome.unwrap_err();
             assert!(matches!(
                 &error,
                 structure_runtime::structure_run_control_service::StructureRunControlError::Execution(_)
             ));
-            CommandError::from_typed_service_error(error)
+            EvidenceTaskError::from(error)
         };
         let saved_run = StructureRunRepo::new(&fixture.connection)
             .find_by_job(&job.0)
@@ -351,11 +359,18 @@ fn published_nested_failure_and_cancellation_survive_outer_evidence_task_finish(
         let published = jobs.find_by_id(&job).unwrap().unwrap();
         let state = if cancelled { "cancelled" } else { "failed" };
         assert_eq!(published.status, state);
-        let code = error.code.clone();
-        evidence_tasks::finish(&fixture.connection, &fixture.case_id, &job.0, Err(error)).unwrap();
+        let code = error.code().unwrap_or("EVIDENCE_TASK_FAILED");
+        evidence_tasks::finish(
+            &fixture.connection,
+            &fixture.case_id,
+            &job.0,
+            &plan.input,
+            &Err(error),
+        )
+        .unwrap();
         let task = evidence_tasks::get(&fixture.connection, &fixture.case_id, &job.0).unwrap();
         assert_eq!(task.state.as_str(), state);
-        assert_eq!(task.error_code.as_deref(), Some(code.as_str()));
+        assert_eq!(task.error_code.as_deref(), Some(code));
         assert!(task.result.is_none());
         assert_job_unchanged(&fixture, &published);
     }

@@ -99,13 +99,13 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
         .expect("attach source");
-    let source_conn =
-        source_kernel::source_db::open_source_db(&active.case_root, &source.id).expect("source db");
+    let source_conn = persistence_source::control::open_source_db(&active.case_root, &source.id)
+        .expect("source db");
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .expect("source metadata");
     let partition_storage =
-        source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &source.id.0)
+        persistence_source::runtime::open_source_read_write(&active.case_root, &source.id.0)
             .expect("partition storage");
     partition_storage
         .partition_replace_by_source(

@@ -1,3 +1,4 @@
+use super::structure_runtime;
 use domain::{structure::AcquisitionId, DataSourceKind, DataSourcePlatform};
 use import_core::{
     import_precheck::prepare_import_source_config_with_kind,

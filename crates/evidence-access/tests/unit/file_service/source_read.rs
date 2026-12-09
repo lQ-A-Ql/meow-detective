@@ -109,8 +109,8 @@ fn write_partition_records(
     records: &[persistence_source::fjall::PartitionRecord],
 ) {
     let id = DataSourceId(source_id.to_owned());
-    let connection = crate::source_db::open_source_db(case_root, &id).unwrap();
-    let storage = crate::source_db::open_fjall_source_for_build(&connection, &id)
+    let connection = persistence_source::control::open_source_db(case_root, &id).unwrap();
+    let storage = persistence_source::runtime::open_source_for_build(&connection, &id)
         .expect("open Fjall source build");
     storage
         .partition_replace_by_source(
@@ -128,7 +128,7 @@ fn write_partition_records(
 #[test]
 fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_lookup() {
     let case_root = TempDir::new().expect("create case root");
-    let source_conn = crate::source_db::open_source_db(
+    let source_conn = persistence_source::control::open_source_db(
         case_root.path(),
         &DataSourceId("derived-linux".to_owned()),
     )
@@ -216,9 +216,11 @@ fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_
 #[test]
 fn native_metadata_hint_keeps_mft_identity_without_catalog_lookup() {
     let case_root = TempDir::new().expect("create case root");
-    let source_conn =
-        crate::source_db::open_source_db(case_root.path(), &DataSourceId("windows-e01".to_owned()))
-            .expect("open source database");
+    let source_conn = persistence_source::control::open_source_db(
+        case_root.path(),
+        &DataSourceId("windows-e01".to_owned()),
+    )
+    .expect("open source database");
     let image_path = case_root.path().join("windows.raw");
     std::fs::write(&image_path, [0; 4096]).unwrap();
     insert_source(
@@ -483,9 +485,11 @@ fn bitlocker_plaintext_probe_resolves_ntfs_and_exfat() {
 #[test]
 fn bitlocker_candidate_detection_is_scoped_to_the_bound_source() {
     let case_root = TempDir::new().expect("create case root");
-    let source_conn =
-        crate::source_db::open_source_db(case_root.path(), &DataSourceId("source-a".to_owned()))
-            .expect("open source database");
+    let source_conn = persistence_source::control::open_source_db(
+        case_root.path(),
+        &DataSourceId("source-a".to_owned()),
+    )
+    .expect("open source database");
     write_partition_records(
         case_root.path(),
         "source-a",
@@ -512,9 +516,11 @@ fn bitlocker_candidate_detection_is_scoped_to_the_bound_source() {
             filesystem_uuid: None,
         }],
     );
-    let source_b_storage =
-        crate::source_db::open_source_db(case_root.path(), &DataSourceId("source-b".to_owned()))
-            .expect("open second source database");
+    let source_b_storage = persistence_source::control::open_source_db(
+        case_root.path(),
+        &DataSourceId("source-b".to_owned()),
+    )
+    .expect("open second source database");
     drop(source_b_storage);
     write_partition_records(
         case_root.path(),
@@ -565,9 +571,11 @@ fn bitlocker_candidate_detection_is_scoped_to_the_bound_source() {
     let context_a =
         SourceReadContext::new_bound(&source_conn, &case_conn, case_root.path(), scope.clone())
             .unwrap();
-    let source_b_conn =
-        crate::source_db::open_source_db(case_root.path(), &DataSourceId("source-b".into()))
-            .unwrap();
+    let source_b_conn = persistence_source::control::open_source_db(
+        case_root.path(),
+        &DataSourceId("source-b".into()),
+    )
+    .unwrap();
     let context_b =
         SourceReadContext::new_bound(&source_b_conn, &case_conn, case_root.path(), scope);
 
@@ -578,9 +586,11 @@ fn bitlocker_candidate_detection_is_scoped_to_the_bound_source() {
 #[test]
 fn locked_bitlocker_candidate_fails_before_plaintext_filesystem_open() {
     let case_root = TempDir::new().expect("create case root");
-    let source_conn =
-        crate::source_db::open_source_db(case_root.path(), &DataSourceId("source-a".to_owned()))
-            .expect("open source database");
+    let source_conn = persistence_source::control::open_source_db(
+        case_root.path(),
+        &DataSourceId("source-a".to_owned()),
+    )
+    .expect("open source database");
     write_partition_records(
         case_root.path(),
         "source-a",

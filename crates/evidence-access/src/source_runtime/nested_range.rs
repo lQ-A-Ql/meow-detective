@@ -63,7 +63,7 @@ impl NestedRangeFactory {
         let mut parent_revision = None;
         let mut paths = Vec::new();
         for _ in 0..4 {
-            let file_id = crate::source_db::encode_source_scoped_id(&parent, &file.0);
+            let file_id = persistence_source::control::encode_source_scoped_id(&parent, &file.0);
             let current = identity::snapshot(
                 &transaction,
                 &self.case_root,

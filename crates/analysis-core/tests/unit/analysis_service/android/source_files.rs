@@ -38,7 +38,7 @@ fn input_selection_reuses_catalog_and_preserves_suffix_priority_and_shortest_pat
         entry("e-build", "SYSTEM/BUILD.PROP"),
     ]);
     fixture.seal();
-    let _store = persistence_source::detail::require_source_store(&fixture.connection).unwrap();
+    let _store = persistence_source::runtime::require_source_store(&fixture.connection).unwrap();
     persistence_source::fjall::instrumentation::enable();
     persistence_source::fjall::instrumentation::reset();
     let files = SourceFiles::load(&fixture.connection).unwrap();

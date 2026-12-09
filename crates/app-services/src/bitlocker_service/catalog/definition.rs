@@ -6,13 +6,12 @@ use domain::structure::{
 };
 use import_core::bitlocker_catalog_service::BitLockerCatalogSelection;
 use structure_runtime::structure_runtime::{
-    frontier::CapabilityEntry,
     native_discovery::NativeInputBinding,
     native_unlocked_catalog::{
         UnlockedCatalogParameters, UNLOCKED_CATALOG_ADAPTER, UNLOCKED_CATALOG_OPERATION,
         UNLOCKED_CATALOG_VERSION,
     },
-    ActivityDefinition, RuntimeError,
+    ActivityDefinition, CapabilityEntry, RuntimeError,
 };
 
 pub(super) fn definition(

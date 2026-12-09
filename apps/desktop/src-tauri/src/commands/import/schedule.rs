@@ -12,7 +12,7 @@ pub async fn import_data_source(
     state: AppState,
     app: AppHandle,
     request: wire::ImportDataSourceRequest,
-    active: crate::commands::command_support::ActiveCaseSnapshot,
+    active: crate::state::case_access::ActiveCaseSnapshot,
 ) -> Result<domain::structure::RunReference, CommandError> {
     request::import_data_source(state, app, request, active).await
 }

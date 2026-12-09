@@ -16,7 +16,7 @@ pub(crate) fn start_existing(
     request: ExportReportRequest,
     task_id: String,
 ) -> Result<(), CommandError> {
-    if state.task_manager.is_running(&task_id) {
+    if state.task_manager().is_running(&task_id) {
         return Ok(());
     }
     let case_id = case.id.0.clone();
@@ -28,7 +28,7 @@ pub(crate) fn start_existing(
     let token = Arc::new(AtomicBool::new(false));
     let worker_token = token.clone();
     let worker_id = job.clone();
-    let registration = state.task_manager.spawn_scoped(
+    let registration = state.task_manager().spawn_scoped(
         job.0.clone(),
         TaskScope::case(case_id, job.0.clone()),
         token,
@@ -74,8 +74,10 @@ pub(crate) fn start_existing(
         Err(error) => {
             JobRepo::new(&connection)
                 .fail(&job, "Report task registration failed")
-                .map_err(CommandError::from_service_error)?;
-            Err(CommandError::from_service_error(error))
+                .map_err(CommandError::from_typed_service_error)?;
+            Err(CommandError::internal(format!(
+                "Report task registration failed: {error}"
+            )))
         }
     }
 }

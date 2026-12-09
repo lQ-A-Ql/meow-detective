@@ -300,8 +300,8 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
 
     let accounts = active
         .with_conn(|case_conn| {
-            app_services::emulation_bypass::list_bypass_accounts(
-                &app_services::emulation_bypass::BypassCaseContext {
+            emulation_services::emulation_bypass::list_bypass_accounts(
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,
@@ -347,9 +347,9 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
 
     let result = active
         .with_conn(|case_conn| {
-            app_services::emulation_bypass::apply_bypass(
+            emulation_services::emulation_bypass::apply_bypass(
                 &disk,
-                &app_services::emulation_bypass::BypassCaseContext {
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,
@@ -374,9 +374,9 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
     if let Some(second) = &second {
         let second_result = active
             .with_conn(|case_conn| {
-                app_services::emulation_bypass::apply_bypass(
+                emulation_services::emulation_bypass::apply_bypass(
                     &disk,
-                    &app_services::emulation_bypass::BypassCaseContext {
+                    &emulation_services::emulation_bypass::BypassCaseContext {
                         case_conn,
                         case_root: &case_root,
                         case_id: &case_id,
@@ -528,9 +528,9 @@ fn osdata_cleanup_removes_the_entry_through_the_overlay() {
 
     let result = active
         .with_conn(|case_conn| {
-            app_services::emulation_osdata::cleanup_osdata(
+            emulation_services::emulation_osdata::cleanup_osdata(
                 &disk,
-                &app_services::emulation_bypass::BypassCaseContext {
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,
@@ -556,9 +556,9 @@ fn osdata_cleanup_removes_the_entry_through_the_overlay() {
     // the same edits: the operation is idempotent over the COW layer.
     let second = active
         .with_conn(|case_conn| {
-            app_services::emulation_osdata::cleanup_osdata(
+            emulation_services::emulation_osdata::cleanup_osdata(
                 &disk,
-                &app_services::emulation_bypass::BypassCaseContext {
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,

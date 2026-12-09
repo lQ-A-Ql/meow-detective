@@ -88,7 +88,7 @@ fn file_backed_plain_and_gzip_logs_publish_every_line_after_ten_thousand() {
                 .unwrap(),
             12002
         );
-        let store = persistence_source::detail::require_source_store(&source.connection).unwrap();
+        let store = persistence_source::runtime::require_source_store(&source.connection).unwrap();
         let records =
             persistence_source::fjall::ArtifactRecordStore::from_source_store((*store).clone());
         let snapshot = records.read_snapshot();

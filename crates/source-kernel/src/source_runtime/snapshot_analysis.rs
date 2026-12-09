@@ -186,11 +186,12 @@ fn require_published_generation(case_root: &Path, source: &SourceRevisionRef) ->
             "snapshot analysis requires a published source generation",
         ));
     }
-    let control =
-        crate::source_db::open_registered_source_db_read_only(&case, case_root, &source_id)
-            .map_err(io::Error::other)?;
-    let generation =
-        persistence_source::detail::generation_name(&control).map_err(io::Error::other)?;
+    let control = persistence_source::control::open_registered_source_db_read_only(
+        &case, case_root, &source_id,
+    )
+    .map_err(io::Error::other)?;
+    let generation = persistence_source::control::generation::generation_name(&control)
+        .map_err(io::Error::other)?;
     if generation.trim().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

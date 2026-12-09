@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use app_services::ceph_reconstruction::{
+use ceph_reconstruction::ceph_reconstruction::{
     discover_cephfs_journal_ranks, replay_cephfs_journal, CephFsDescriptor, CephFsDescriptorState,
     CephFsJournalDiscoveryError, CephFsJournalFramingStatus, CephFsJournalNamespaceStopReason,
     CephFsJournalReplayError, CephFsJournalReplayLimits, CephFsJournalStopReason,

@@ -81,7 +81,9 @@ pub enum McpHostServiceError {
     #[error("读取全局索引失败")]
     Search(#[source] crate::search_service::SearchError),
     #[error("读取内容索引状态失败")]
-    ContentIndex,
+    ContentIndex(#[source] crate::content_index_service::ContentIndexError),
+    #[error("读取证据任务失败")]
+    EvidenceTask(#[source] crate::evidence_tasks::EvidenceTaskError),
     #[error("读取案件概览失败")]
     Overview,
     #[error("读取关联分析失败")]
@@ -116,6 +118,8 @@ impl domain::error::ServiceErrorCategory for McpHostServiceError {
             Self::Timeline(error) => error.category(),
             Self::TimelineRead { source, .. } => source.category(),
             Self::Search(error) => error.category(),
+            Self::ContentIndex(error) => error.category(),
+            Self::EvidenceTask(error) => error.category(),
             Self::IncompleteRead => domain::error::ErrorCategory::Parser,
             Self::UnsupportedFile => domain::error::ErrorCategory::Unsupported,
             _ => domain::error::ErrorCategory::Internal,
@@ -128,6 +132,8 @@ impl domain::error::ServiceErrorCategory for McpHostServiceError {
             Self::FileRead { source, .. } => source.code(),
             Self::SourceRead { source, .. } => source.code(),
             Self::Registry(error) => error.code(),
+            Self::ContentIndex(error) => error.code(),
+            Self::EvidenceTask(error) => error.code(),
             _ => None,
         }
     }

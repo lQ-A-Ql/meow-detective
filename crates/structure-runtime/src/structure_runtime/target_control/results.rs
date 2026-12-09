@@ -13,7 +13,7 @@ impl DemandPlan {
         results.retain(|result| self.active_targets.contains(&result.target_id));
     }
 
-    pub fn cancelled_results(
+    pub(crate) fn cancelled_results(
         &self,
         request: &StructureRequest,
         dag: &ActivityDag,

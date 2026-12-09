@@ -58,9 +58,9 @@ fn run_search_index_phase_with_page_size(
         .metadata_writer_for_new_generation()
         .map_err(|error| ImportAnalysisError::Other(format!("Open search writer: {error}")))?;
     let mut stats = SearchIndexPhaseStats::default();
-    let source = source_kernel::source_db::open_registered_fjall_source_read_only(
+    let source = persistence_source::runtime::open_source_read_only(
         &options.case_root,
-        &options.data_source_id,
+        &options.data_source_id.0,
     )?;
     let _ = index_fjall_metadata_rows(
         &source,
@@ -115,7 +115,7 @@ fn write_search_marker(
 }
 
 fn index_fjall_metadata_rows(
-    source: &source_kernel::storage_runtime::ReadOnlySourceStorageHandle,
+    source: &persistence_source::runtime::ReadOnlySourceStorageHandle,
     options: &SearchIndexPhaseOptions,
     projection: &MetadataProjection,
     page_size: u64,

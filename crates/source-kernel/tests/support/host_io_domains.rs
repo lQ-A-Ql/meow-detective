@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use source_kernel::{
     resource_budget::{ResourcePool, Resources},
     source_runtime::{
-        host_io_domain::identify,
+        identify_host_io_domain as identify,
         leaf_admission::{LeafAdmission, LeafAdmissionLimits},
         leaf_schedule::{
             ConsumerTarget, GoalId, HostIoDomainId, LeafConsumer, LeafReadIdentity, LeafReadKey,

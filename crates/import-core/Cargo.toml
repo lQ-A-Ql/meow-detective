@@ -19,7 +19,6 @@ uuid.workspace = true
 rusqlite.workspace = true
 
 domain.workspace = true
-transport.workspace = true
 infrastructure.workspace = true
 persistence-sqlite.workspace = true
 persistence-source.workspace = true
@@ -45,6 +44,7 @@ image-e01.workspace = true
 image-android.workspace = true
 
 [dev-dependencies]
+transport.workspace = true
 structure-runtime.workspace = true
 volume-bitlocker.workspace = true
 rusqlite = { workspace = true, features = ["functions"] }

@@ -53,7 +53,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
             )
             .map_err(|e| persistence_sqlite::DbError::System(format!("attach: {e}")))?;
             let source_conn =
-                source_kernel::source_db::open_source_db(&active.case_root, &ds.id)
+                persistence_source::control::open_source_db(&active.case_root, &ds.id)
                     .map_err(|e| persistence_sqlite::DbError::System(format!("source db: {e}")))?;
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
                 .update_import_state(&ds.id, "ready", None)
@@ -71,7 +71,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
                 .map_err(|e| persistence_sqlite::DbError::System(format!("probe: {e}")))?;
 
             let partition_storage =
-                source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &ds.id.0)
+                persistence_source::runtime::open_source_read_write(&active.case_root, &ds.id.0)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             evidence_access::partition_storage_service::replace_from_probe(
                 &partition_storage,
@@ -138,7 +138,7 @@ fn assert_file_magic(
 ) {
     active
         .with_conn(|_conn| {
-            let source_conn = source_kernel::source_db::open_source_db(
+            let source_conn = persistence_source::control::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.to_string()),
             )
@@ -278,7 +278,7 @@ fn liuyang_full_scan_read_first_8_bytes() {
 
     active
         .with_conn(|_conn| {
-            let source_conn = source_kernel::source_db::open_source_db(
+            let source_conn = persistence_source::control::open_source_db(
                 &active.case_root,
                 &domain::DataSourceId(ds_id.clone()),
             )

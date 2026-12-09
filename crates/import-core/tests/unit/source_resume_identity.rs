@@ -9,8 +9,8 @@ fn setup() -> (tempfile::TempDir, rusqlite::Connection, std::path::PathBuf) {
     std::fs::write(&path, [0; 512]).unwrap();
     let database_path = temp.path().join("source.db");
     let conn = persistence_sqlite::open_or_create_source(&database_path).unwrap();
-    persistence_source::detail::configure_source_identity(&conn, "source").unwrap();
-    persistence_source::detail::configure_source_fjall(&conn, &database_path).unwrap();
+    persistence_source::control::identity::configure_source_identity(&conn, "source").unwrap();
+    persistence_source::control::generation::configure_source_fjall(&conn, &database_path).unwrap();
     (temp, conn, path)
 }
 

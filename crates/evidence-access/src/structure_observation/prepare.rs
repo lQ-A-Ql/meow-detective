@@ -30,7 +30,8 @@ pub fn prepare_source_observations(
         let detail = ObservationDetail {
             details: observation.details.clone(),
         };
-        let digest = persistence_source::detail::observation_detail_digest(&detail)?;
+        let digest =
+            persistence_source::repositories::observation_repo::observation_detail_digest(&detail)?;
         let index = ObservationIndex::new(
             publication.source.clone(),
             observation,
@@ -46,7 +47,11 @@ pub fn prepare_source_observations(
             &index,
             observation,
         )?);
-        persistence_source::detail::write_observation_detail(source_conn, &index, &detail)?;
+        persistence_source::repositories::observation_repo::write_observation_detail(
+            source_conn,
+            &index,
+            &detail,
+        )?;
         indexes.push(index);
     }
     Ok(PreparedSourceObservations {

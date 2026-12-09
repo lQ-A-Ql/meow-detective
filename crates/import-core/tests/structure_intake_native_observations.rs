@@ -262,7 +262,7 @@ fn assert_native_observation(
             .state,
         StructureIntakeState::Observed,
     );
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.connection,
         fixture.root.path(),
         &observed_id(result),

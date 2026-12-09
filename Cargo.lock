@@ -188,7 +188,6 @@ dependencies = [
  "source-kernel",
  "thiserror 2.0.21",
  "tracing",
- "transport",
 ]
 
 [[package]]
@@ -2046,7 +2045,6 @@ dependencies = [
  "testing",
  "thiserror 2.0.21",
  "tracing",
- "transport",
 ]
 
 [[package]]
@@ -2453,6 +2451,7 @@ dependencies = [
  "app-services",
  "axum",
  "base64 0.22.1",
+ "ceph-reconstruction",
  "chrono",
  "containers-bolt",
  "dirs",
@@ -2460,6 +2459,7 @@ dependencies = [
  "dokan-sys",
  "domain",
  "embed-resource",
+ "emulation-services",
  "evidence-access",
  "evidence-block",
  "evidence-core",
@@ -6916,7 +6916,6 @@ dependencies = [
  "testing",
  "thiserror 2.0.21",
  "tracing",
- "transport",
  "uuid",
  "xz2",
  "zstd",

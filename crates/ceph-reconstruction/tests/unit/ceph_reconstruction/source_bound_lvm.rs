@@ -426,7 +426,7 @@ fn write_lvm_label(disk: &mut [u8], pv_uuid: &str) {
     sector[80..88].copy_from_slice(&(PV_SIZE - LV_DATA_OFFSET as u64).to_le_bytes());
     sector[104..112].copy_from_slice(&1024u64.to_le_bytes());
     sector[112..120].copy_from_slice(&(4 * 512u64).to_le_bytes());
-    let checksum = fs_lvm::crc::lvm_crc32(&sector[20..512]);
+    let checksum = fs_lvm::lvm_crc32(&sector[20..512]);
     sector[16..20].copy_from_slice(&checksum.to_le_bytes());
 }
 
@@ -455,7 +455,7 @@ segment1 {{ start_extent=0 extent_count=1 type="striped" stripe_count=1 stripes=
     mda[32..40].copy_from_slice(&1536u64.to_le_bytes());
     mda[40..48].copy_from_slice(&512u64.to_le_bytes());
     mda[48..56].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
-    mda[56..60].copy_from_slice(&fs_lvm::crc::lvm_crc32(bytes).to_le_bytes());
-    let checksum = fs_lvm::crc::lvm_crc32(&mda[4..512]);
+    mda[56..60].copy_from_slice(&fs_lvm::lvm_crc32(bytes).to_le_bytes());
+    let checksum = fs_lvm::lvm_crc32(&mda[4..512]);
     mda[0..4].copy_from_slice(&checksum.to_le_bytes());
 }

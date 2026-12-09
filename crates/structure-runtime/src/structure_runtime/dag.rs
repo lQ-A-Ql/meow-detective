@@ -9,7 +9,7 @@ use petgraph::{
 use super::{ActivityDefinition, RuntimeError};
 
 #[derive(Clone)]
-pub struct ActivityDag {
+pub(crate) struct ActivityDag {
     limit: usize,
     edge_limit: usize,
     definitions: BTreeMap<String, ActivityDefinition>,
@@ -31,13 +31,6 @@ impl ActivityDag {
             indices: BTreeMap::new(),
             completed_dependencies: BTreeSet::new(),
         })
-    }
-
-    pub fn insert_batch(
-        &mut self,
-        activities: Vec<ActivityDefinition>,
-    ) -> Result<BTreeSet<String>, RuntimeError> {
-        self.insert_with_completed(activities, &BTreeSet::new())
     }
 
     pub(in crate::structure_runtime) fn insert_with_completed(
@@ -142,3 +135,7 @@ impl ActivityDag {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/structure_dag_helpers.rs"]
+mod tests;

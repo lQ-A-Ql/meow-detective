@@ -17,9 +17,10 @@ fn retained_kubernetes_catalog_contains_resolved_kubelet_units() {
         if source.kind != DataSourceKind::LvmLogicalVolume {
             continue;
         }
-        let control =
-            source_kernel::source_db::open_registered_source_db_read_only(&case, &root, &source.id)
-                .unwrap();
+        let control = persistence_source::control::open_registered_source_db_read_only(
+            &case, &root, &source.id,
+        )
+        .unwrap();
         persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
             .visit_by_family(Some("LinuxSystemConfig"), |artifact| {
                 let text = |key: &str| artifact.attrs.get(key).and_then(serde_json::Value::as_str).unwrap_or_default();

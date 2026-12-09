@@ -23,9 +23,9 @@ pub(super) fn run() {
         .collect::<Vec<_>>();
     let report = active
         .with_conn(|connection| {
-            let handle = source_kernel::source_db::open_registered_fjall_source_read_only(
+            let handle = persistence_source::runtime::open_source_read_only(
                 &active.case_root,
-                &source.id,
+                &source.id.0,
             )
             .unwrap();
             let snapshot = handle.snapshot();
@@ -115,7 +115,7 @@ pub(super) fn run() {
                 }
                 cursor = page.next_cursor;
             }
-            let sql = source_kernel::source_db::open_registered_source_db_read_only(
+            let sql = persistence_source::control::open_registered_source_db_read_only(
                 connection,
                 &active.case_root,
                 &source.id,
@@ -162,7 +162,7 @@ pub(super) fn run() {
                     entry.id.starts_with("mft:") && entry.entry_type == CatalogEntryType::File
                 })
                 .map(|entry| {
-                    let global = source_kernel::source_db::GlobalFileId::new(
+                    let global = persistence_source::control::GlobalFileId::new(
                         source.id.clone(),
                         domain::FileEntryId(entry.id.clone()),
                     )

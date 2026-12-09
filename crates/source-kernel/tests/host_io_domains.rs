@@ -5,7 +5,7 @@ mod support;
 
 use std::{fs::File, path::PathBuf};
 
-use source_kernel::source_runtime::host_io_domain::identify;
+use source_kernel::source_runtime::identify_host_io_domain as identify;
 use support::{fixture, verify_shared_domain, Source};
 
 #[test]

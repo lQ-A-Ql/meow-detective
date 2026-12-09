@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use app_services::deleted_recovery::DeletedRecoveryContext;
 use domain::{deleted_recovery::DeletedRecoveryExport, DataSourceId};
+use source_reconstruction::deleted_recovery::DeletedRecoveryContext;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -10,9 +10,10 @@ use transport::{
     deleted_recovery as codec, proto::meow::recovery::deleted::v1 as wire, CommandError,
 };
 
+use crate::state::case_access::require_case;
 use crate::{
     commands::{
-        command_support::{require_case, run_bound_case_write_command},
+        command_support::run_bound_case_write_command,
         file_commands::support::persist_file_extract_audit,
     },
     state::AppState,
@@ -27,7 +28,7 @@ pub fn export_deleted_recovery(
         .and_then(codec::export_request)
         .and_then(|input| Ok((require_case(&state, &input.case_id)?, input)));
     let state = state.inner().clone();
-    let bitlocker = state.bitlocker_runtime.clone();
+    let bitlocker = state.bitlocker_runtime().clone();
     async move {
         let result = match decoded {
             Ok((active, input)) => {

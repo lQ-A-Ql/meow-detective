@@ -170,7 +170,7 @@ pub(super) fn finish_indexes(ctx: &ImportJobContext<'_>) -> Result<(), CatalogBu
         ctx.profiler.as_ref(),
         domain::import::benchmark::ImportBenchmarkPhase::SourceIndexBuild,
         || {
-            let source = persistence_source::detail::open_store(ctx.source_connection()?)?
+            let source = persistence_source::runtime::open_store(ctx.source_connection()?)?
                 .ok_or(CatalogBuildError::GenerationMissing)?;
             source
                 .database()

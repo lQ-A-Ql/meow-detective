@@ -14,7 +14,7 @@ impl EvidenceService {
         destination: &std::path::Path,
         overwrite: bool,
         progress: &mut dyn FnMut(file_service::FileExtractionProgressUpdate),
-    ) -> Result<FileExtractionResult, transport::CommandError> {
+    ) -> Result<FileExtractionResult, file_service::FileServiceError> {
         file_service::extract_file_for_case_with_audit(
             &self.bitlocker,
             file_service::CaseFileExtractionRequest {

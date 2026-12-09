@@ -1,5 +1,5 @@
-use app_services::deleted_recovery;
 use domain::DataSourceId;
+use source_reconstruction::deleted_recovery;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -8,10 +8,9 @@ use transport::{
     deleted_recovery as codec, proto::meow::recovery::deleted::v1 as wire, CommandError,
 };
 
+use crate::state::case_access::require_case;
 use crate::{
-    commands::command_support::{
-        require_case, run_bound_case_read_command, run_bound_case_write_command,
-    },
+    commands::command_support::{run_bound_case_read_command, run_bound_case_write_command},
     state::AppState,
 };
 
@@ -93,7 +92,7 @@ pub fn run_deleted_recovery(
         .and_then(codec::run_request)
         .and_then(|input| Ok((require_case(&state, &input.case_id)?, input)));
     let state = state.inner().clone();
-    let bitlocker = state.bitlocker_runtime.clone();
+    let bitlocker = state.bitlocker_runtime().clone();
     async move {
         let result = match decoded {
             Ok((active, input)) => {
@@ -126,7 +125,7 @@ pub fn read_deleted_recovery_range(
             .and_then(codec::range_request)
             .and_then(|input| Ok((require_case(&state, &input.case_id)?, input)));
     let state = state.inner().clone();
-    let bitlocker = state.bitlocker_runtime.clone();
+    let bitlocker = state.bitlocker_runtime().clone();
     async move {
         let result = match decoded {
             Ok((active, input)) => {

@@ -11,7 +11,7 @@ pub(super) fn run() {
     let (active, source, _, output) = super::analysis_diagnostic::open_diagnostic();
     let reports = active
         .with_conn(|connection| {
-            let sql = source_kernel::source_db::open_registered_source_db_read_only(
+            let sql = persistence_source::control::open_registered_source_db_read_only(
                 connection,
                 &active.case_root,
                 &source.id,
@@ -64,7 +64,7 @@ pub(super) fn run() {
 }
 
 fn local_state_entries(sql: &rusqlite::Connection, source_id: &str) -> Vec<FileEntryRecord> {
-    let store = persistence_source::detail::require_source_store(sql).unwrap();
+    let store = persistence_source::runtime::require_source_store(sql).unwrap();
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
     let mut cursor = None;

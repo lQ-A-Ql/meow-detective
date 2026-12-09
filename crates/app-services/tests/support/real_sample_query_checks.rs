@@ -73,7 +73,8 @@ fn active_jobs(connection: &Connection) -> Vec<String> {
 fn source_states(connection: &Connection, root: &Path, case: &CaseId) -> Vec<State> {
     let mut states = Vec::new();
     for (source, _) in source_db::ready_data_sources(connection, case).unwrap() {
-        let handle = source_db::open_registered_fjall_source_read_only(root, &source.id).unwrap();
+        let handle =
+            persistence_source::runtime::open_source_read_only(root, &source.id.0).unwrap();
         let snapshot = handle.snapshot();
         handle
             .require_projection_complete(&snapshot, &source.id.0)
@@ -259,9 +260,7 @@ fn timeline(
     });
     let mut expected_narrow = 0;
     for state in states {
-        let handle =
-            source_db::open_registered_fjall_source_read_only(root, &DataSourceId(state.0.clone()))
-                .unwrap();
+        let handle = persistence_source::runtime::open_source_read_only(root, &state.0).unwrap();
         expected_narrow += handle
             .timeline_count_by_time(&handle.snapshot(), &state.0, Some(begin), Some(end))
             .unwrap();
@@ -397,7 +396,7 @@ fn header(
     source: &DataSourceId,
     measurements: &mut Vec<Value>,
 ) -> Value {
-    let handle = source_db::open_registered_fjall_source_read_only(root, source).unwrap();
+    let handle = persistence_source::runtime::open_source_read_only(root, &source.0).unwrap();
     let snapshot = handle.snapshot();
     if handle.catalog_file_count(&snapshot, &source.0).unwrap() == 0 {
         return json!({"status": "empty", "reason": "source has no ordinary files"});
@@ -426,9 +425,12 @@ fn header(
             {
                 continue;
             }
-            let global = source_db::GlobalFileId::new(source.clone(), FileEntryId(record.id))
-                .encode()
-                .0;
+            let global = persistence_source::control::GlobalFileId::new(
+                source.clone(),
+                FileEntryId(record.id),
+            )
+            .encode()
+            .0;
             tried += 1;
             let request = FileRangeRequest {
                 handle_id: format!("file:{global}"),

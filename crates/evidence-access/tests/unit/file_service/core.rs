@@ -27,9 +27,9 @@ fn standalone_file_entries_connection(source_id: &str) -> (tempfile::TempDir, Co
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("source.db");
     let conn = persistence_sqlite::open_or_create_source(&path).unwrap();
-    persistence_source::detail::configure_source_identity(&conn, source_id).unwrap();
-    persistence_source::detail::configure_source_fjall(&conn, &path).unwrap();
-    persistence_source::detail::open_store_for_write(&conn)
+    persistence_source::control::identity::configure_source_identity(&conn, source_id).unwrap();
+    persistence_source::control::generation::configure_source_fjall(&conn, &path).unwrap();
+    persistence_source::runtime::open_store_for_write(&conn)
         .unwrap()
         .unwrap();
     (root, conn)
@@ -682,7 +682,7 @@ fn seed_ds_with_partition_name(conn: &Connection, ds_id: &str, index: u32, name:
         .and_then(std::path::Path::parent)
         .and_then(std::path::Path::parent)
         .expect("case database parent");
-    let storage = crate::source_db::open_fjall_source_read_write(case_root, ds_id).unwrap();
+    let storage = persistence_source::runtime::open_source_read_write(case_root, ds_id).unwrap();
     let snapshot = storage.snapshot();
     let mut records = storage
         .partition_list_by_source(

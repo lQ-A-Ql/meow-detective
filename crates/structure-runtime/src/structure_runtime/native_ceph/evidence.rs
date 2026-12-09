@@ -36,7 +36,7 @@ pub(super) fn query(
         ));
     }
     let control =
-        source_kernel::source_db::open_registered_source_db_read_only(connection, root, &id)?;
+        persistence_source::control::open_registered_source_db_read_only(connection, root, &id)?;
     let inventories = load_inventories(&control, &id, cancel)?;
     super::inventory_dependencies::require(connection, &control, capture, &inventories)?;
     let presence = read_cephfs_presence_evidence(&id, &control).map_err(super::errors::native)?;

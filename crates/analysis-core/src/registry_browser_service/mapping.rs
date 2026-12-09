@@ -20,7 +20,7 @@ pub(super) fn descriptor(
     Ok(RegistryHiveDescriptor {
         file_ref: domain::evidence_lineage::EvidenceRef::file(generation.clone(), entry.id.clone())
             .map_err(|_| super::RegistryBrowserError::InvalidRequest)?,
-        file_id: source_kernel::source_db::encode_source_scoped_id(
+        file_id: persistence_source::control::encode_source_scoped_id(
             &entry.data_source_id,
             &entry.id.0,
         ),

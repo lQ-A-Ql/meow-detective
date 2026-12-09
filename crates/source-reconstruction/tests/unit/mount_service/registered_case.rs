@@ -66,7 +66,7 @@ impl RegisteredCase {
         DataSourceRepo::new(&connection)
             .insert_with_storage(&case, &source, &storage)
             .unwrap();
-        let control = source_kernel::source_db::open_source_db(root.path(), &source.id).unwrap();
+        let control = persistence_source::control::open_source_db(root.path(), &source.id).unwrap();
         DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
@@ -121,14 +121,12 @@ impl Drop for RegisteredCase {
 }
 
 fn seal(control: &rusqlite::Connection, source: &str, digest: &str) {
-    let store = persistence_source::detail::open_store_for_write(control)
+    let store = persistence_source::runtime::open_store_for_write(control)
         .unwrap()
         .unwrap();
-    let runtime = source_kernel::source_db::open_fjall_source_for_build(
-        control,
-        &DataSourceId(source.into()),
-    )
-    .unwrap();
+    let runtime =
+        persistence_source::runtime::open_source_for_build(control, &DataSourceId(source.into()))
+            .unwrap();
     runtime
         .partition_replace_by_source(source, &[], fjall::PersistMode::SyncAll)
         .unwrap();

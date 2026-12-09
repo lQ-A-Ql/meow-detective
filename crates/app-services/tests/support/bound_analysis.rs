@@ -45,7 +45,8 @@ impl<'case> PreparedAnalysis<'case> {
             &capture.source,
         )?;
         let publication = SourcePublicationLease::acquire_verified_scope(scope.clone())?;
-        let source = source_kernel::source_db::open_registered_source_db(connection, root, source)?;
+        let source =
+            persistence_source::control::open_registered_source_db(connection, root, source)?;
         Ok(Self {
             case: connection,
             root,

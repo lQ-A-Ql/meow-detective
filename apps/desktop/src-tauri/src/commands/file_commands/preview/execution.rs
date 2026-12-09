@@ -30,10 +30,10 @@ pub(in crate::commands::file_commands) async fn execute<T: Send + 'static>(
 ) -> Result<BoundFilePreview<T>, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let connection = crate::commands::command_support::get_case_read_connection(&state)?;
-        let active = crate::commands::command_support::require_active_case(&state)?;
+        let active = crate::state::case_access::require_active_case(&state)?;
         let service = EvidenceService::new(
-            state.preview_runtime.clone(),
-            state.bitlocker_runtime.clone(),
+            state.preview_runtime().clone(),
+            state.bitlocker_runtime().clone(),
         );
         operation(
             &service,

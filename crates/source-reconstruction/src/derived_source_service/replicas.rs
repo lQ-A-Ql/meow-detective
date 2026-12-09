@@ -25,7 +25,9 @@ pub(super) fn load_cluster_replicas(
                 .map_err(|error| {
                 DerivedSourceError::Database(persistence_sqlite::DbError::System(error.to_string()))
             })?;
-        let source_db_path = source_db::registered_source_db_path(case_conn, case_root, source_id)?;
+        let source_db_path = persistence_source::control::registered_source_db_path(
+            case_conn, case_root, source_id,
+        )?;
         let inventories = CephOsdRepo::new(&source.connection).find_by_data_source(&source_id.0)?;
         let candidates = inventories
             .into_iter()

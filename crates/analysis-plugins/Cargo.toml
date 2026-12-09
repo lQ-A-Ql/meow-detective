@@ -10,7 +10,6 @@ artifacts-core.workspace = true
 domain.workspace = true
 persistence-sqlite.workspace = true
 source-kernel.workspace = true
-transport.workspace = true
 chrono.workspace = true
 dirs.workspace = true
 libloading.workspace = true

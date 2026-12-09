@@ -141,7 +141,7 @@ impl RbdPublicationValidator<'_> {
         if actual != expected {
             return Err(StructurePublicationError::InvalidPublication);
         }
-        let source_path = source_kernel::source_db::source_db_path(self.case_root, &source.id);
+        let source_path = persistence_source::control::source_db_path(self.case_root, &source.id);
         if source_path.is_file() {
             let source_conn =
                 persistence_source::control::opening::open_source_database_read_only(&source_path)?;

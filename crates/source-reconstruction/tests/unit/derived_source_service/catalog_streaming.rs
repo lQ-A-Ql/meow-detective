@@ -66,7 +66,7 @@ fn catalog_stream_digest_is_stable_and_tracks_parent_metadata() {
         catalog_manifest::summarize_source_connection(&reordered.connection, source.clone())
             .unwrap();
     assert_eq!(first.catalog_digest, repeated.catalog_digest);
-    persistence_source::detail::update_catalog_parent(
+    persistence_source::repositories::catalog_file_repo::update_catalog_parent(
         &fixture.connection,
         "a-file",
         Some("other".into()),
@@ -81,7 +81,7 @@ fn catalog_stream_digest_is_stable_and_tracks_parent_metadata() {
     let renamed =
         catalog_manifest::summarize_source_connection(&fixture.connection, source.clone()).unwrap();
     assert_ne!(moved.catalog_digest, renamed.catalog_digest);
-    persistence_source::detail::update_catalog_parent(
+    persistence_source::repositories::catalog_file_repo::update_catalog_parent(
         &fixture.connection,
         "a-file",
         Some("missing".into()),

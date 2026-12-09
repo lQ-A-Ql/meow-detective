@@ -78,3 +78,13 @@ fn terminal_successors_release_subscriptions_to_a_running_parent_across_windows(
     assert!(readiness.pop_ready().is_none());
     assert!(readiness.pop_blocked().is_none());
 }
+impl super::Readiness {
+    pub(crate) fn register(
+        &mut self,
+        keys: &std::collections::BTreeSet<String>,
+        dag: &crate::structure_runtime::ActivityDag,
+        states: &std::collections::BTreeMap<String, domain::structure::ActivityState>,
+    ) -> Result<(), crate::structure_runtime::RuntimeError> {
+        self.register_with_completed(keys, dag, states, &std::collections::BTreeMap::new())
+    }
+}

@@ -201,12 +201,26 @@ fn every_production_source_input_and_bootstrap_variant_has_an_exact_manifest_map
         );
         references(&input.entrypoint_ids, &entries, true);
     }
+    let input_variants = ast::enum_variants(
+        &ast::read(&root(), "crates/app-services/src/import/request.rs"),
+        "ImportSourceKind",
+    );
+    assert_eq!(inputs, input_variants);
+    let mut wire_variants = ast::enum_variants(
+        &ast::read(&root(), "crates/transport/src/proto/meow/imports/v1.rs"),
+        "SourceKind",
+    );
+    assert!(wire_variants.remove("Unspecified"));
+    assert_eq!(input_variants, wire_variants);
     assert_eq!(
-        inputs,
-        ast::enum_variants(
-            &ast::read(&root(), "crates/transport/src/commands/import.rs"),
-            "ImportSourceKindDto",
-        )
+        input_variants,
+        ast::match_keys(
+            &ast::read(
+                &root(),
+                "apps/desktop/src-tauri/src/commands/import/schedule/preparation.rs",
+            ),
+            "import_request",
+        ),
     );
     let mut submission_inputs = BTreeSet::new();
     for input in &registry.submission_input_kinds {
@@ -274,10 +288,10 @@ fn actual_native_parser_registration_sets_match_the_manifest_in_both_directions(
             "registry.linux-routes" | "registry.filesystem-kinds" => {
                 ast::enum_variants(&file, &registration.symbol)
             }
-            "registry.image-readers" | "registry.filesystem-readers" => {
-                ast::reader_constructors(&file)
+            "registry.filesystem-readers" => ast::reader_constructors(&file),
+            "registry.image-readers" | "registry.kubernetes-dispatch" => {
+                ast::match_keys(&file, &registration.symbol)
             }
-            "registry.kubernetes-dispatch" => ast::match_keys(&file, &registration.symbol),
             other => panic!("unreviewed registry {other}"),
         };
         let mut recorded = BTreeSet::new();

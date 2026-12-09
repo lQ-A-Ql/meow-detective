@@ -298,7 +298,7 @@ fn replaced_current_revision_preserves_observed_history_and_reports_input_confli
         )
         .unwrap();
     assert!(reference.revision > receipt.capture.source.revision);
-    let control = source_kernel::source_db::open_source_db(
+    let control = persistence_source::control::open_source_db(
         run.fixture.root.path(),
         &domain::DataSourceId(reference.source_id.clone()),
     )

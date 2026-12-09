@@ -1,8 +1,9 @@
 use super::super::{EmulationRegistry, EmulationState};
-use app_services::{case_service, cluster_service};
+use app_services::case_service;
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
 };
+use source_reconstruction::cluster_service;
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
@@ -164,7 +165,7 @@ fn complete_source_search(
     source: &domain::DataSourceId,
 ) {
     assert_eq!(DataSourceRepo::new(conn).case_id(source).unwrap(), *case);
-    let native = source_kernel::source_db::open_fjall_source_read_only(root, &source.0).unwrap();
+    let native = persistence_source::runtime::open_source_read_only(root, &source.0).unwrap();
     if native
         .search_projection_marker(&native.snapshot(), &source.0)
         .unwrap()
@@ -187,11 +188,11 @@ fn complete_source_search(
             .unwrap(),
             publication_lease: None,
             case_root: root.to_path_buf(),
-            db_path: source_kernel::source_db::registered_source_db_path(conn, root, source)
+            db_path: persistence_source::control::registered_source_db_path(conn, root, source)
                 .unwrap(),
             data_source_id: source.clone(),
             platform: domain::DataSourcePlatform::Linux,
-            index_dir: source_kernel::source_db::registered_source_index_dir(conn, root, source)
+            index_dir: persistence_source::control::registered_source_index_dir(conn, root, source)
                 .unwrap(),
             cancel_token: Arc::new(AtomicBool::new(false)),
         },

@@ -27,7 +27,7 @@ fn verify_btrfs(profile: &str, members: usize) {
     let capture = btrfs_fixture::source_profile(&case, profile, members);
     let cancel = AtomicBool::new(false);
     let policy = case.request(vec![capture.clone()]).resource_policy;
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &case.connection,
         case.root.path(),
         &DataSourceId(capture.source.source_id.clone()),
@@ -212,7 +212,7 @@ fn btrfs_file_runtime_retains_authenticated_native_reads_in_its_file_receipt() {
     .unwrap();
     let snapshot_id = snapshot.snapshot_id().to_owned();
     drop(snapshot);
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &case.connection,
         case.root.path(),
         &DataSourceId(capture.source.source_id.clone()),

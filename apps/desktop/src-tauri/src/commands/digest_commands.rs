@@ -4,7 +4,8 @@ use tauri::{
 };
 use transport::CommandError;
 
-use super::command_support::{require_case, run_bound_case_read_command};
+use super::command_support::run_bound_case_read_command;
+use crate::state::case_access::require_case;
 use crate::state::AppState;
 
 #[tauri::command(async)]
@@ -62,7 +63,7 @@ pub fn calculate_evidence_digest(
             ));
         }
         Ok((
-            crate::commands::command_support::require_case(state.inner(), &case)?,
+            crate::state::case_access::require_case(state.inner(), &case)?,
             request,
         ))
     });

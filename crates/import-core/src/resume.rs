@@ -68,7 +68,7 @@ pub(crate) fn bind_source_view(
     // Existence matters even if an interrupted/corrupt manifest cannot deserialize.
     let staging_exists = crate::staging::staging_dir(case_root, &source.0).try_exists()?;
     if initialize_view && !staging_exists {
-        persistence_source::detail::open_store_for_write(conn)?;
+        persistence_source::runtime::open_store_for_write(conn)?;
     }
     let has_work = staging_exists || FileRepo::new(conn).count_by_data_source(source)? > 1;
     match (factory.metadata_identity(), prior) {

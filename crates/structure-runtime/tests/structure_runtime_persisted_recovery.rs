@@ -470,3 +470,4 @@ fn assert_range_restore_owner_scope_and_io(
     );
     assert_eq!(another_batch.stats().unwrap().verified_bytes, 0);
 }
+use structure_runtime;

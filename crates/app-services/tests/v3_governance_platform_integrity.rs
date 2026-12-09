@@ -5,10 +5,10 @@ use domain::analysis_query::{ReleaseGateEntryDto, ReleaseGateStatusDto, V3Govern
 use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
+use persistence_source::control as source_db;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use source_kernel::active_case::ActiveCase;
-use source_kernel::source_db;
 
 #[test]
 fn normal_windows_and_linux_sources_pass_platform_integrity() {
@@ -206,7 +206,7 @@ fn register_source(
 }
 
 fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
-    let store = persistence_source::detail::open_store_for_write(conn)
+    let store = persistence_source::runtime::open_store_for_write(conn)
         .expect("open source store")
         .expect("configured source store");
     persistence_source::fjall::replace_source_generation(

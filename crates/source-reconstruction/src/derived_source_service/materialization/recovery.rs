@@ -45,7 +45,7 @@ pub(super) fn reuse_existing_catalog(
             return Ok(Some(summary));
         }
     }
-    if !source_kernel::source_db::source_db_path(case_root, data_source_id).is_file() {
+    if !persistence_source::control::source_db_path(case_root, data_source_id).is_file() {
         if CatalogPublicationRepo::new(case_conn)
             .find(data_source_id)?
             .is_some()
@@ -133,8 +133,8 @@ fn recover_catalog(
         &data_source_id,
     )
     .map_err(|error| DerivedSourceError::Database(error.into_db_error()))?;
-    source_kernel::source_db::verify_source_db_integrity(&source_connection)?;
-    source_kernel::source_db::checkpoint_source_db(&source_connection)?;
+    persistence_source::control::verify_source_db_integrity(&source_connection)?;
+    persistence_source::control::checkpoint_source_db(&source_connection)?;
     let Some(summary) = load_current_source_summary(
         &source_connection,
         &lineage_fingerprint,

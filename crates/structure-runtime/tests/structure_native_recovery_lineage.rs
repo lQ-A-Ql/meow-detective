@@ -147,7 +147,7 @@ fn real_raid5_and_raid6_recoveries_publish_the_exact_joint_helpers_and_fixed_ver
             native.parents.len() + 1
         );
         assert_eq!(result.receipt.ranges.target_size(), native.size);
-        let control = source_kernel::source_db::open_registered_source_db_read_only(
+        let control = persistence_source::control::open_registered_source_db_read_only(
             &native.case.connection,
             native.case.root.path(),
             &native.source.id,

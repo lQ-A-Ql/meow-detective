@@ -56,7 +56,7 @@ impl Fixture {
         DataSourceRepo::new(&conn)
             .insert_with_storage(&case, &record, &storage)
             .unwrap();
-        let control = source_kernel::source_db::open_source_db(root.path(), &source).unwrap();
+        let control = persistence_source::control::open_source_db(root.path(), &source).unwrap();
         DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &record)
             .unwrap();
@@ -119,7 +119,7 @@ impl Fixture {
                 true,
             )
             .unwrap();
-        let store = persistence_source::detail::require_source_store(&control).unwrap();
+        let store = persistence_source::runtime::require_source_store(&control).unwrap();
         persistence_source::fjall::replace_source_generation(
             &store,
             &source.0,
@@ -228,13 +228,13 @@ impl Drop for Fixture {
 fn bound_analysis_input_rejects_another_sources_connection_before_creating_output() {
     let expected = Fixture::new();
     let other = Fixture::new();
-    let source = source_kernel::source_db::open_registered_source_db(
+    let source = persistence_source::control::open_registered_source_db(
         &other.conn,
         other.root.path(),
         &other.source,
     )
     .unwrap();
-    let generation = persistence_source::detail::generation_name(&source).unwrap();
+    let generation = persistence_source::control::generation::generation_name(&source).unwrap();
     let scope = super::super::source::catalog_scope(
         &expected.conn,
         expected.root.path(),
@@ -257,7 +257,7 @@ fn bound_analysis_input_rejects_another_sources_connection_before_creating_outpu
     );
     assert!(matches!(result, Err(AnalysisServiceError::InvalidInput(_))));
     assert_eq!(
-        persistence_source::detail::generation_name(&source).unwrap(),
+        persistence_source::control::generation::generation_name(&source).unwrap(),
         generation
     );
     assert_eq!(
@@ -272,7 +272,7 @@ fn bound_analysis_input_rejects_another_sources_connection_before_creating_outpu
 fn bound_analysis_input_rejects_another_sources_publication_lease() {
     let expected = Fixture::new();
     let other = Fixture::new();
-    let source = source_kernel::source_db::open_registered_source_db(
+    let source = persistence_source::control::open_registered_source_db(
         &expected.conn,
         expected.root.path(),
         &expected.source,
@@ -409,7 +409,7 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
     let pool = budget.pool();
     let _routing = pool.enter();
     let cancel = Arc::new(AtomicBool::new(false));
-    let source_connection = source_kernel::source_db::open_registered_source_db(
+    let source_connection = persistence_source::control::open_registered_source_db(
         &fixture.conn,
         fixture.root.path(),
         &fixture.source,
@@ -482,7 +482,7 @@ fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
     let (budget, runtime, publication) = fixture.bounded_runtime();
     let pool = budget.pool();
     let _routing = pool.enter();
-    let source_connection = source_kernel::source_db::open_registered_source_db(
+    let source_connection = persistence_source::control::open_registered_source_db(
         &fixture.conn,
         fixture.root.path(),
         &fixture.source,
@@ -544,7 +544,7 @@ fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
     assert_eq!(peak.handles, 2);
     assert!(peak.bytes <= 512 * MIB);
     assert!(peak.cpu <= 1);
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.conn,
         fixture.root.path(),
         &fixture.source,
@@ -578,7 +578,7 @@ fn cached_read_session_rejects_source_revocation_before_the_next_candidate() {
 fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirmed_checkpoints() {
     let fixture = Fixture::new();
     let run = || {
-        let control = source_kernel::source_db::open_registered_source_db(
+        let control = persistence_source::control::open_registered_source_db(
             &fixture.conn,
             fixture.root.path(),
             &fixture.source,
@@ -635,7 +635,7 @@ fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirm
     assert_eq!(second.retryable_failure_count, 0);
     assert_eq!(second.dto.checkpoint_hit_count, 0);
     assert_eq!(second.dto.scanned_count, 4);
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.conn,
         fixture.root.path(),
         &fixture.source,

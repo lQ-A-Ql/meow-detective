@@ -5,14 +5,14 @@ use domain::structure::ByteRange;
 use crate::resource_budget::Resources;
 
 use super::{
-    drr::DomainQueue, model::Work, ClassSnapshot, HostIoDomainId, LeafScheduleError,
-    LeafTicketStatus, LeafWorkRequest, SchedulerLimits, TicketId,
+    drr::DomainQueue, model::Work, HostIoDomainId, LeafScheduleError, LeafTicketStatus,
+    LeafWorkRequest, SchedulerLimits, TicketId,
 };
 
 type WorkIndex = (HostIoDomainId, String, ByteRange);
 
 /// Single-owner state machine. No internal locks, I/O, clocks, or worker threads.
-pub struct LeafScheduler {
+pub(crate) struct LeafScheduler {
     pub(super) limits: SchedulerLimits,
     pub(super) domains: BTreeMap<HostIoDomainId, DomainQueue>,
     pub(super) items: BTreeMap<TicketId, Work>,
@@ -128,18 +128,6 @@ impl LeafScheduler {
         })
     }
 
-    pub fn domain_snapshot(&self, domain: &HostIoDomainId) -> Option<[ClassSnapshot; 3]> {
-        self.domains.get(domain).map(DomainQueue::snapshot)
-    }
-
-    pub fn work_count(&self) -> usize {
-        self.items.len()
-    }
-
-    pub fn consumer_count(&self) -> usize {
-        self.consumers
-    }
-
     pub(super) fn prune_domain(&mut self, domain: &HostIoDomainId) {
         if !self
             .items
@@ -150,6 +138,10 @@ impl LeafScheduler {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/leaf_schedule_helpers.rs"]
+mod tests;
 
 pub(super) fn work_index(request: &LeafWorkRequest) -> WorkIndex {
     (

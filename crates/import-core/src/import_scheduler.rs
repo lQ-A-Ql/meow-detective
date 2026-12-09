@@ -1,10 +1,5 @@
 //! Import work distribution. Allocation admission belongs to the shared memory pool.
-pub use crate::import_group_gate::{
-    global_import_group_gate, ImportGroupGateError, ImportGroupLease,
-};
-pub use source_kernel::resource_budget::{
-    default_cpu_budget, resolve_analysis_worker_count, resolve_analysis_worker_count_for_memory,
-};
+use source_kernel::resource_budget::default_cpu_budget;
 
 mod activity;
 pub use activity::{global_import_activity, ImportActivity, ImportActivitySnapshot};

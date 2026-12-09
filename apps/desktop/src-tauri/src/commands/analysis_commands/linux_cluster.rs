@@ -18,7 +18,7 @@ pub fn get_linux_evidence_set_summary(
         let result = match request {
             Ok((active, import_set_id)) => {
                 run_bound_read(state, active, move |connection, active| {
-                    app_services::cluster_service::get_linux_evidence_set_summary(
+                    source_reconstruction::cluster_service::get_linux_evidence_set_summary(
                         connection,
                         &active.case_root,
                         &active.meta.id,
@@ -45,7 +45,7 @@ pub fn list_linux_evidence_sets(
         let result = match request {
             Ok(active) => {
                 run_bound_read(state, active, |connection, active| {
-                    app_services::cluster_service::list_linux_evidence_sets(
+                    source_reconstruction::cluster_service::list_linux_evidence_sets(
                         connection,
                         &active.meta.id,
                     )

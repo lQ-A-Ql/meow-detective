@@ -1,5 +1,5 @@
 use super::*;
-use crate::artifact_service::result_identity::{native_from_connection, ResultReadIdentity};
+use crate::result_query::{native_from_connection, ResultReadIdentity};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
 #[test]

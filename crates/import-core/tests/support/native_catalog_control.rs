@@ -19,7 +19,7 @@ fn expired_deadline_leaves_cancel_clear_and_does_not_open_source_storage() {
     ));
     assert!(!fixture.cancel.load(Ordering::Acquire));
     assert!(
-        !source_kernel::source_db::source_db_path(fixture.root.path(), &fixture.source.id,)
+        !persistence_source::control::source_db_path(fixture.root.path(), &fixture.source.id,)
             .exists()
     );
     assert!(fixture.connection.is_autocommit());
@@ -56,8 +56,10 @@ fn enumeration_admission_busy_leaves_the_source_retryable_until_capacity_is_rele
         error,
         NativeCatalogError::Resource(source_kernel::resource_budget::ResourceError::Busy)
     ));
-    let operation_id =
-        import_core::import_pipeline::source_import_operation_id(&fixture.source.id, &fixture.job);
+    let operation_id = import_core::native_catalog_service::source_import_operation_id(
+        &fixture.source.id,
+        &fixture.job,
+    );
     let operation = StorageControlRepo::new(&fixture.connection)
         .find_operation(&operation_id)
         .unwrap()

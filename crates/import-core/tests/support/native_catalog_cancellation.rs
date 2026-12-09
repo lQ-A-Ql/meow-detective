@@ -1,6 +1,6 @@
 use std::sync::atomic::AtomicU64;
 
-use import_core::import_pipeline::ImportEventSink;
+use import_core::native_catalog_service::ImportEventSink;
 use persistence_source::fjall::{
     SourceBuildLayout, SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
 };
@@ -79,10 +79,12 @@ fn cancel_catalog(fixture: &Fixture, stage: CancelAt) -> u64 {
     assert!(fixture.cancel.load(Ordering::Acquire));
     assert!(fixture.connection.is_autocommit());
     let operation = StorageControlRepo::new(&fixture.connection)
-        .find_operation(&import_core::import_pipeline::source_import_operation_id(
-            &fixture.source.id,
-            &fixture.job,
-        ))
+        .find_operation(
+            &import_core::native_catalog_service::source_import_operation_id(
+                &fixture.source.id,
+                &fixture.job,
+            ),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(operation.state, StorageOperationState::Cancelled);
@@ -120,7 +122,8 @@ fn large_directory() -> tempfile::TempDir {
 
 fn catalog_rows(fixture: &Fixture) -> u64 {
     let source =
-        source_kernel::source_db::open_source_db(fixture.root.path(), &fixture.source.id).unwrap();
+        persistence_source::control::open_source_db(fixture.root.path(), &fixture.source.id)
+            .unwrap();
     persistence_source::repositories::file_repo::FileRepo::new(&source)
         .count_by_data_source(&fixture.source.id)
         .unwrap()
@@ -184,9 +187,10 @@ fn cancellation_after_verification_prevents_moving_the_generation_to_its_final_p
         .is_file());
     assert!(!layout.published_path().exists());
     let source =
-        source_kernel::source_db::open_source_db(fixture.root.path(), &fixture.source.id).unwrap();
+        persistence_source::control::open_source_db(fixture.root.path(), &fixture.source.id)
+            .unwrap();
     assert_eq!(
-        persistence_source::detail::generation_name(&source).unwrap(),
+        persistence_source::control::generation::generation_name(&source).unwrap(),
         format!("source.fjall.build.{}", fixture.job.0)
     );
 }
@@ -217,10 +221,12 @@ fn published_catalog_rebuild_is_rejected_without_mutating_generation() {
         "ready"
     );
     assert!(StorageControlRepo::new(&fixture.connection)
-        .find_operation(&import_core::import_pipeline::source_import_operation_id(
-            &fixture.source.id,
-            &fixture.job,
-        ))
+        .find_operation(
+            &import_core::native_catalog_service::source_import_operation_id(
+                &fixture.source.id,
+                &fixture.job,
+            )
+        )
         .unwrap()
         .is_none());
     assert_eq!(

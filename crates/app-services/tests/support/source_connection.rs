@@ -11,7 +11,7 @@ pub fn open(
             .find(|source| source.id == *source_id)
             .unwrap();
     let connection =
-        source_kernel::source_db::open_source_db(&active.case_root, source_id).unwrap();
+        persistence_source::control::open_source_db(&active.case_root, source_id).unwrap();
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .unwrap();

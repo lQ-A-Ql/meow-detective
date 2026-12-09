@@ -8,9 +8,9 @@ use tauri::{
 };
 use transport::{proto::meow::mount::v1 as wire, CommandError};
 
-use crate::{
-    commands::command_support::{require_active_case, ActiveCaseSnapshot},
-    state::AppState,
+use crate::state::{
+    case_access::{require_active_case, ActiveCaseSnapshot},
+    AppState,
 };
 
 mod physical;
@@ -56,10 +56,8 @@ pub fn mount_image(
                     "mount source or point is invalid",
                 ));
             }
-            let connection = state
-                .get_connection()
-                .map_err(CommandError::from_service_error)?;
-            let registry = &state.mount_registry;
+            let connection = state.get_connection()?;
+            let registry = state.mount_registry();
             let status = registry
                 .mount(
                     &connection,
@@ -88,15 +86,15 @@ fn status(state: &AppState, case_id: &str, mount_id: &str) -> Result<MountStatus
     }
     if mount_id.starts_with("physical-") {
         state
-            .physical_mount_registry
+            .physical_mount_registry()
             .require_case(case_id, mount_id)
-            .and_then(|_| state.physical_mount_registry.status(mount_id))
+            .and_then(|_| state.physical_mount_registry().status(mount_id))
             .map_err(CommandError::from_typed_service_error)
     } else {
         state
-            .mount_registry
+            .mount_registry()
             .require_case(case_id, mount_id)
-            .and_then(|_| state.mount_registry.status(mount_id))
+            .and_then(|_| state.mount_registry().status(mount_id))
             .map_err(CommandError::from_typed_service_error)
     }
 }
@@ -131,25 +129,23 @@ pub fn unmount_image(
             let (active, id) = decoded?;
             let mounted = if id.starts_with("physical-") {
                 state
-                    .physical_mount_registry
+                    .physical_mount_registry()
                     .status_for_release(&active.case_id, &id)
                     .map_err(CommandError::from_typed_service_error)?
             } else {
                 status(&state, &active.case_id, &id)?
             };
-            let connection = state
-                .get_connection()
-                .map_err(CommandError::from_service_error)?;
+            let connection = state.get_connection()?;
             record_image_unmount_audit(&connection, &active.meta.id, &mounted)
                 .map_err(CommandError::from_typed_service_error)?;
             if id.starts_with("physical-") {
                 state
-                    .physical_mount_registry
+                    .physical_mount_registry()
                     .unmount(&id)
                     .map_err(CommandError::from_typed_service_error)
             } else {
                 state
-                    .mount_registry
+                    .mount_registry()
                     .unmount(&id)
                     .map_err(CommandError::from_typed_service_error)
             }
@@ -170,12 +166,12 @@ pub fn list_mounts(
         move || {
             let active = decoded?;
             let mut mounts = state
-                .mount_registry
+                .mount_registry()
                 .list_for_case(&active.case_id)
                 .map_err(CommandError::from_typed_service_error)?;
             mounts.extend(
                 state
-                    .physical_mount_registry
+                    .physical_mount_registry()
                     .list_for_case(&active.case_id)
                     .map_err(CommandError::from_typed_service_error)?,
             );

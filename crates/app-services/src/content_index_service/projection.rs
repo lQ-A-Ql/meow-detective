@@ -1,16 +1,16 @@
+use super::ContentIndexError;
 use domain::evidence_task::ContentIndexSummary;
 use domain::FileEntry;
 use std::{
     io::Read,
     sync::atomic::{AtomicBool, Ordering},
 };
-use transport::CommandError;
 const MAX_TEXT: usize = 1024 * 1024;
 pub(super) fn read(
     context: &mut evidence_access::file_service::SourceReadContext<'_>,
     entry: &FileEntry,
     cancel: &AtomicBool,
-) -> Result<(&'static str, String), CommandError> {
+) -> Result<(&'static str, String), ContentIndexError> {
     if !entry.is_file() {
         return Ok(("notApplicable", String::new()));
     }
@@ -28,7 +28,7 @@ pub(super) fn read(
     let mut buffer = [0u8; 65536];
     loop {
         if cancel.load(Ordering::Acquire) {
-            return Err(CommandError::cancelled("Content indexing cancelled"));
+            return Err(ContentIndexError::Cancelled);
         }
         let amount = match reader.read(&mut buffer) {
             Ok(amount) => amount,

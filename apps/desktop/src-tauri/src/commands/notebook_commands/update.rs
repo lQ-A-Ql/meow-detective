@@ -13,7 +13,7 @@ pub fn update_notebook_entry(
     let decoded =
         crate::commands::protobuf::decode::<wire::UpdateEntryRequest>(&request).and_then(|input| {
             let status = input.status.map(super::codec::status).transpose()?;
-            let expected = crate::commands::command_support::require_case(&state, &input.case_id)?;
+            let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
             Ok((input, status, expected))
         });
     let state = state.inner().clone();

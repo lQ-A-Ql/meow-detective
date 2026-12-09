@@ -97,14 +97,14 @@ pub(super) fn capture(
     source: &str,
     normalizer: &Normalizer,
 ) -> Json {
-    let index_path = source_kernel::source_db::registered_source_index_dir(
+    let index_path = persistence_source::control::registered_source_index_dir(
         case_conn,
         root,
         &domain::DataSourceId(source.into()),
     )
     .unwrap();
     let index = search::SearchIndex::open(&index_path).unwrap();
-    let content_path = source_kernel::source_db::source_content_index_dir(&index_path);
+    let content_path = persistence_source::control::source_content_index_dir(&index_path);
     let content = content_path
         .join("meta.json")
         .is_file()

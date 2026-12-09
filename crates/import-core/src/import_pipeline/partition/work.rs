@@ -1,25 +1,6 @@
 use crate::parallel_enum;
 use evidence_access::datasource_service::{self, ImageFilesystemKind, ImageFilesystemSource};
-use evidence_core::{EvidenceReader, FileSystemReader};
-
-pub fn build_partition_work(
-    source_path: &std::path::Path,
-    source_kind: &domain::DataSourceKind,
-    partition_index: usize,
-    partition_name: &str,
-    fs_kind: &str,
-    candidates: &[datasource_service::ImageFilesystemCandidate],
-) -> Result<parallel_enum::PartitionWork, super::PartitionBuildError> {
-    build_partition_work_typed_with_factory(
-        source_path,
-        source_kind,
-        partition_index,
-        partition_name,
-        fs_kind,
-        candidates,
-        None,
-    )
-}
+use evidence_core::FileSystemReader;
 
 pub(crate) fn build_partition_work_typed_with_factory(
     source_path: &std::path::Path,
@@ -114,15 +95,6 @@ pub(super) fn open_candidate_filesystem(
         candidate.length,
     )
     .map_err(std::io::Error::other)
-}
-
-pub fn open_candidate_reader(
-    path: &std::path::Path,
-    kind: &domain::DataSourceKind,
-    candidate: &datasource_service::ImageFilesystemCandidate,
-) -> Result<(Box<dyn EvidenceReader>, u64), String> {
-    evidence_access::file_service::open_image_candidate(path, kind, candidate)
-        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

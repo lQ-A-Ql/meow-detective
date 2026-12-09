@@ -105,8 +105,9 @@ impl SourceReadScope {
     ) -> io::Result<GenerationCheck> {
         let version = snapshot::data_version(&control.connection)?;
         let replacement = if full || Some(version) != control.data_version {
-            let binding = persistence_source::detail::generation_name(&control.connection)
-                .map_err(io::Error::other)?;
+            let binding =
+                persistence_source::control::generation::generation_name(&control.connection)
+                    .map_err(io::Error::other)?;
             if binding == control.verified_binding {
                 None
             } else {

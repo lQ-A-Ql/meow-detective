@@ -1,4 +1,4 @@
-use app_services::ceph_reconstruction::{
+use ceph_reconstruction::ceph_reconstruction::{
     merge_cephfs_metadata_inventories, CephFsDescriptor, CephFsDescriptorState,
     CephFsInventoryError, CephFsObjectLocator, CephFsPoolBinding, CephFsPoolProvenance,
     CephFsPoolRole,
@@ -174,7 +174,7 @@ fn inventory_digest_is_independent_of_projection_order() {
 #[test]
 fn source_inventory_uses_real_semantic_rows_and_does_not_create_a_cephfs_source() {
     let conn = support::source_with_metadata_objects();
-    let inventory = app_services::ceph_reconstruction::inventory_cephfs_metadata_pool(
+    let inventory = ceph_reconstruction::ceph_reconstruction::inventory_cephfs_metadata_pool(
         &conn,
         &descriptor(),
         support::SOURCE,
@@ -192,7 +192,7 @@ fn source_inventory_uses_real_semantic_rows_and_does_not_create_a_cephfs_source(
         .iter()
         .any(|object| object.classifier_rule == "unknown_object"));
 
-    let repeated = app_services::ceph_reconstruction::inventory_cephfs_metadata_pool(
+    let repeated = ceph_reconstruction::ceph_reconstruction::inventory_cephfs_metadata_pool(
         &conn,
         &descriptor(),
         support::SOURCE,

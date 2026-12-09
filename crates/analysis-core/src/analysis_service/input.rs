@@ -47,7 +47,7 @@ impl<'case> AnalysisInput<'case> {
         }
         let case_id = CaseId(scope.source().case_id.clone());
         let source_id = DataSourceId(scope.source().source_id.clone());
-        let source_owner = persistence_source::detail::source_id(source_connection)?;
+        let source_owner = persistence_source::control::identity::source_id(source_connection)?;
         if source_owner.as_deref() != Some(source_id.0.as_str()) {
             return Err(AnalysisServiceError::InvalidInput(
                 "analysis source connection differs from its bound scope".into(),
@@ -57,7 +57,7 @@ impl<'case> AnalysisInput<'case> {
             .path()
             .ok_or_else(|| AnalysisServiceError::InvalidInput("source connection path".into()))?;
         if Path::new(source_database).canonicalize()?
-            != source_kernel::source_db::source_db_path(case_root, &source_id).canonicalize()?
+            != persistence_source::control::source_db_path(case_root, &source_id).canonicalize()?
         {
             return Err(AnalysisServiceError::InvalidInput(
                 "analysis source connection differs from its workspace".into(),

@@ -1,15 +1,15 @@
 use super::{export::timeline_event_to_source_row, gate, TimelineQuery, TimelineServiceError};
-use crate::artifact_service::result_identity::{generation_digest, ResultReadIdentity};
+use crate::result_query::{generation_digest, ResultReadIdentity};
 use chrono::{DateTime, Utc};
 use domain::evidence_lineage::EvidenceRef;
 use domain::timeline::query::TimelineRow;
 use domain::{CaseId, DataSourceId, QueryPage, TimelineEventId};
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_source::fjall::{ScanDirection, SourceReadSnapshot, TimelineRecord};
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use source_kernel::source_db;
-use source_kernel::storage_runtime::ReadOnlySourceStorageHandle;
 mod context;
 mod identity;
 pub(crate) use context::timeline_record_to_domain;
@@ -79,7 +79,7 @@ pub(super) fn query(
     }
     let mut sources = Vec::with_capacity(ready.len());
     for (source, _) in ready {
-        let handle = source_db::open_registered_fjall_source_read_only(case_root, &source.id)?;
+        let handle = persistence_source::runtime::open_source_read_only(case_root, &source.id.0)?;
         let snapshot = handle.snapshot();
         handle.require_projection_complete(&snapshot, &source.id.0)?;
         if let Err(error) = handle.require_timeline_projection_complete(&snapshot, &source.id.0) {

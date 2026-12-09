@@ -1,10 +1,10 @@
-use domain::structure::{RunOwner, StructureRequest};
+use domain::structure::RunOwner;
 use persistence_sqlite::repositories::structure_run_control_repo::{
     RunControlScope, StructureRunControlRepo,
 };
 use rusqlite::Connection;
 
-use super::{DemandPlan, TargetConsumers, TargetControlResult};
+use super::TargetControlResult;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersistedTargetControl {
@@ -24,23 +24,11 @@ impl PersistedTargetControl {
         })
     }
 
-    pub fn demand(
-        &self,
-        request: &StructureRequest,
-        dag: &super::super::ActivityDag,
-        consumers: &TargetConsumers,
-    ) -> TargetControlResult<DemandPlan> {
-        let selected = consumers.resolve(self.selection.as_ref())?;
-        let cancelled = match &self.cancellation {
-            Some(scope) => consumers.resolve(Some(scope))?,
-            None => Default::default(),
-        };
-        let cancelled = selected.intersection(&cancelled).cloned().collect();
-        let active = selected.difference(&cancelled).cloned().collect();
-        DemandPlan::build(request, dag, consumers, active, cancelled)
-    }
-
     pub fn is_run_cancelled(&self) -> bool {
         matches!(self.cancellation, Some(RunControlScope::Run))
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/structure_target_control_helpers.rs"]
+mod tests;

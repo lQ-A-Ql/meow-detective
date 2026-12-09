@@ -33,9 +33,9 @@ pub fn unlock_bitlocker_with_memory_image(
     async move {
         let result = match decoded {
             Ok((input, path)) => {
-                let preview = state.preview_runtime.clone();
-                let runtime = state.bitlocker_runtime.clone();
-                let keys = state.bitlocker_key_store.clone();
+                let preview = state.preview_runtime().clone();
+                let runtime = state.bitlocker_runtime().clone();
+                let keys = state.bitlocker_key_store().clone();
                 run_active_case_command(state, move |connection, active| {
                     let context = app_services::bitlocker_service::BitLockerRuntimeContext::new(
                         &preview,

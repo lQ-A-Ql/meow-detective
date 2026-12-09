@@ -135,13 +135,11 @@ impl From<source_kernel::source_db::ReadySourceError> for TimelineServiceError {
     }
 }
 
-impl From<source_kernel::storage_runtime::StorageRuntimeError> for TimelineServiceError {
-    fn from(error: source_kernel::storage_runtime::StorageRuntimeError) -> Self {
+impl From<persistence_source::runtime::StorageRuntimeError> for TimelineServiceError {
+    fn from(error: persistence_source::runtime::StorageRuntimeError) -> Self {
         match error {
-            source_kernel::storage_runtime::StorageRuntimeError::Source(error) => {
-                Self::Storage(error)
-            }
-            source_kernel::storage_runtime::StorageRuntimeError::TimelineProjectionNotReady {
+            persistence_source::runtime::StorageRuntimeError::Source(error) => Self::Storage(error),
+            persistence_source::runtime::StorageRuntimeError::TimelineProjectionNotReady {
                 source_id,
                 status,
                 reason,

@@ -1,0 +1,524 @@
+use crate as structure_runtime;
+#[path = "../support/native_catalog_runtime_execution.rs"]
+mod catalog_execution;
+#[path = "../support/native_catalog_runtime_observed.rs"]
+mod catalog_observed;
+#[path = "../support/native_catalog_runtime_fixture.rs"]
+mod fixture;
+#[path = "../support/native_processing_runtime.rs"]
+mod support;
+
+use domain::structure::{ResourceKind, TargetFailure, VersionSelection};
+use import_core::import_analysis::ImportAnalysisMode;
+use structure_runtime::structure_runtime::{BindingDecision, RuntimeError};
+
+use fixture as catalog_fixture;
+use fixture::Fixture;
+
+#[test]
+fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
+    let fixture = Fixture::new();
+    let input = fixture.observed_directory("search-input");
+    let request = support::request(&fixture, &input.capture);
+    let entry = support::seed(&fixture, &request, &input.capture);
+    let metadata = support::registry(ImportAnalysisMode::MetadataOnly, Some(8));
+    let content = support::registry(ImportAnalysisMode::FullContent, Some(8));
+    let first = support::bound(&metadata, "search", &request, &entry, &input.capture);
+    let second = support::bound(&content, "search", &request, &entry, &input.capture);
+    assert_ne!(first.key().unwrap(), second.key().unwrap());
+    assert_eq!(first.parameters["settings"]["maxWorkers"], 1);
+    assert_eq!(second.parameters["settings"]["analysisMode"], "fullContent");
+    assert_eq!(
+        first.work.policy_version,
+        import_core::native_processing_service::NativeProcessingKind::Search.producer_policy()
+    );
+    assert!(!metadata
+        .descriptors()
+        .iter()
+        .any(|descriptor| descriptor.operation_id == "process-email"));
+}
+
+#[test]
+fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
+    use import_core::native_processing_service::TimelineProjectionPolicy;
+    use structure_runtime::structure_runtime::{
+        native_processing::{register_selected_native_processing, NativeProcessingSelection},
+        ExecutableRegistry,
+    };
+
+    let fixture = Fixture::new();
+    let input = fixture.observed_directory("timeline-policy");
+    let mut request = support::request(&fixture, &input.capture);
+    request.analysis_profiles = std::collections::BTreeSet::from(["native-timeline".into()]);
+    let entry = support::seed(&fixture, &request, &input.capture);
+    let policy = TimelineProjectionPolicy::default();
+    let other = TimelineProjectionPolicy {
+        workspace_kib: policy.workspace_kib - 128 * 1024,
+    };
+    let register = |projection_policy| {
+        let mut registry = ExecutableRegistry::new(4).unwrap();
+        register_selected_native_processing(
+            &mut registry,
+            vec![],
+            structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+                max_workers: Some(1),
+                projection_policy,
+            },
+            NativeProcessingSelection::Timeline,
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        registry
+    };
+    let registry = register(policy);
+    let other_registry = register(other);
+    let activity = support::bound(&registry, "timeline", &request, &entry, &input.capture);
+    let other_activity = support::bound(
+        &other_registry,
+        "timeline",
+        &request,
+        &entry,
+        &input.capture,
+    );
+    assert_ne!(activity.key().unwrap(), other_activity.key().unwrap());
+    assert_eq!(
+        activity.work.policy_version,
+        import_core::native_processing_service::NativeProcessingKind::Timeline.producer_policy()
+    );
+    assert_eq!(
+        activity.parameters["settings"]["projectionPolicy"]["workspaceKiB"],
+        policy.workspace_kib
+    );
+    let persisted = serde_json::from_slice::<
+        structure_runtime::structure_runtime::ActivityDefinition,
+    >(&serde_json::to_vec(&activity).unwrap())
+    .unwrap();
+    assert_eq!(persisted, activity);
+    let owner = fixture.running(&request, "timeline-policy");
+    fixture.admit(&owner, &activity);
+    assert!(matches!(
+        fixture.execute(&other_registry, &request, &owner, &persisted),
+        Err(RuntimeError::InvalidDefinition)
+    ));
+    let output = fixture
+        .execute(&registry, &request, &owner, &persisted)
+        .unwrap();
+    output.validate(&activity).unwrap();
+    let result = output.analysis.unwrap();
+    assert_eq!(
+        result.details["details"]["projectionPolicy"]["workspaceKiB"],
+        policy.workspace_kib
+    );
+    assert!(
+        result.details["counts"]["timelineRecords"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    let mut invalid = ExecutableRegistry::new(4).unwrap();
+    assert!(matches!(
+        register_selected_native_processing(
+            &mut invalid,
+            vec![],
+            structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+                max_workers: Some(1),
+                projection_policy: TimelineProjectionPolicy { workspace_kib: 0 },
+            },
+            NativeProcessingSelection::Timeline,
+            Default::default(),
+            None,
+        ),
+        Err(RuntimeError::InvalidRegistration)
+    ));
+}
+
+#[test]
+fn exact_view_selection_does_not_bind_another_source_catalog() {
+    let fixture = Fixture::new();
+    let first = fixture.observed_directory("selected");
+    let second = fixture.observed_directory("other");
+    let mut request = support::request(&fixture, &first.capture);
+    request.source_scope.push(second.capture.clone());
+    let selected = support::seed(&fixture, &request, &first.capture);
+    let other = support::seed(&fixture, &request, &second.capture);
+    request.version_selection = VersionSelection::Exact {
+        view_id: selected.capability.view_id,
+    };
+    request.validate().unwrap();
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, None);
+    assert!(matches!(
+        support::bind(&registry, "platform", &request, &other, &second.capture),
+        BindingDecision::NotMatched
+    ));
+}
+
+#[test]
+fn expired_processing_deadline_preserves_the_existing_graph() {
+    let fixture = Fixture::new();
+    let input = fixture.observed_directory("deadline");
+    let mut request = support::request(&fixture, &input.capture);
+    request.resource_policy.deadline_unix_ms = Some(1);
+    let entry = support::seed(&fixture, &request, &input.capture);
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, None);
+    let activity = support::bound(&registry, "graph", &request, &entry, &input.capture);
+    let owner = fixture.running(&request, "deadline-processing");
+    fixture.admit(&owner, &activity);
+    let before = support::graph_count(&fixture, &input.capture);
+    assert!(matches!(
+        fixture.execute(&registry, &request, &owner, &activity),
+        Err(RuntimeError::Target(TargetFailure::DeadlineExceeded))
+    ));
+    assert_eq!(support::graph_count(&fixture, &input.capture), before);
+}
+
+#[test]
+fn processing_result_obeys_the_runtime_payload_budget() {
+    let fixture = Fixture::new();
+    let input = fixture.observed_directory("payload-limit");
+    let mut request = support::request(&fixture, &input.capture);
+    request.resource_policy.page_bytes = 1;
+    let entry = support::seed(&fixture, &request, &input.capture);
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, None);
+    let activity = support::bound(&registry, "platform", &request, &entry, &input.capture);
+    let owner = fixture.running(&request, "payload-processing");
+    fixture.admit(&owner, &activity);
+    assert!(matches!(
+        fixture.execute(&registry, &request, &owner, &activity),
+        Err(RuntimeError::Target(TargetFailure::ResourceLimit {
+            resource: ResourceKind::Bytes,
+            required,
+            limit: 1,
+        })) if required > 1
+    ));
+}
+
+#[test]
+fn changed_processing_settings_fail_before_the_native_graph_is_modified() {
+    let fixture = Fixture::new();
+    let input = fixture.observed_directory("changed-settings");
+    let request = support::request(&fixture, &input.capture);
+    let entry = support::seed(&fixture, &request, &input.capture);
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, None);
+    let activity = support::bound(&registry, "graph", &request, &entry, &input.capture);
+    let mut changed_settings = activity.clone();
+    changed_settings.parameters["settings"]["analysisMode"] = "fullContent".into();
+    let mut changed_policy = activity;
+    changed_policy.work.policy_version = "retired-graph-policy".into();
+    let owner = fixture.running(&request, "changed-settings-processing");
+    let before = support::graph_count(&fixture, &input.capture);
+    for activity in [changed_settings, changed_policy] {
+        fixture.admit(&owner, &activity);
+        assert!(matches!(
+            fixture.execute(&registry, &request, &owner, &activity),
+            Err(RuntimeError::InvalidDefinition)
+        ));
+        assert_eq!(support::graph_count(&fixture, &input.capture), before);
+    }
+}
+
+#[test]
+fn derived_processing_rejects_a_catalog_without_an_explicit_platform_role() {
+    let fixture = Fixture::new();
+    let input = fixture.observed_directory("missing-platform");
+    let request = support::request(&fixture, &input.capture);
+    let mut entry = support::seed(&fixture, &request, &input.capture);
+    assert!(entry.native_roles.remove("native-platform-linux"));
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, None);
+    for kind in ["artifacts", "platform"] {
+        assert!(matches!(
+            support::try_bind(&registry, kind, &request, &entry, &input.capture),
+            Err(RuntimeError::InvalidDefinition)
+        ));
+    }
+}
+
+#[test]
+fn derived_processing_rejects_multiple_explicit_platform_roles() {
+    let fixture = Fixture::new();
+    let input = fixture.observed_directory("conflicting-platforms");
+    let request = support::request(&fixture, &input.capture);
+    let mut entry = support::seed(&fixture, &request, &input.capture);
+    assert!(entry.native_roles.remove("native-platform-linux"));
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, None);
+    for (first, second) in [
+        ("linux", "windows"),
+        ("linux", "android"),
+        ("linux", "unknown"),
+        ("windows", "android"),
+        ("windows", "unknown"),
+        ("android", "unknown"),
+    ] {
+        let mut conflicting = entry.clone();
+        for platform in [first, second] {
+            conflicting
+                .native_roles
+                .insert(format!("native-platform-{platform}"));
+        }
+        assert!(matches!(
+            support::try_bind(
+                &registry,
+                "artifacts",
+                &request,
+                &conflicting,
+                &input.capture
+            ),
+            Err(RuntimeError::InvalidDefinition)
+        ));
+    }
+}
+
+#[test]
+fn persisted_processing_parameters_require_an_explicit_platform_role() {
+    let fixture = Fixture::new();
+    let input = fixture.observed_directory("missing-parameter-platform");
+    let request = support::request(&fixture, &input.capture);
+    let entry = support::seed(&fixture, &request, &input.capture);
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, None);
+    let mut activity = support::bound(&registry, "graph", &request, &entry, &input.capture);
+    let roles = activity.parameters["nativeRoles"].as_array_mut().unwrap();
+    roles.retain(|role| role.as_str() != Some("native-platform-linux"));
+    let owner = fixture.running(&request, "missing-platform-processing");
+    fixture.admit(&owner, &activity);
+    let before = support::graph_count(&fixture, &input.capture);
+    assert!(matches!(
+        fixture.execute(&registry, &request, &owner, &activity),
+        Err(RuntimeError::InvalidDefinition)
+    ));
+    assert_eq!(support::graph_count(&fixture, &input.capture), before);
+}
+
+#[test]
+fn actual_wtmp_failure_and_search_skip_have_independent_processing_completeness() {
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "processing-completeness",
+        domain::DataSourcePlatform::Linux,
+        &[
+            ("var/log/wtmp", &[0xff; 384]),
+            ("home/analyst/.bash_history", b"whoami\n"),
+            ("data.bin", &[0; 512]),
+        ],
+    );
+    let request = support::request(&fixture, &capture);
+    let entry = support::seed(&fixture, &request, &capture);
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, Some(1));
+    let artifacts = support::bound(&registry, "artifacts", &request, &entry, &capture);
+    let owner = fixture.running(&request, "actual-processing-completeness");
+    fixture.admit(&owner, &artifacts);
+    let output = fixture
+        .execute(&registry, &request, &owner, &artifacts)
+        .unwrap();
+    output.validate(&artifacts).unwrap();
+    let analysis = output.analysis.as_ref().unwrap();
+    assert_eq!(analysis.processing_complete().unwrap(), Some(false));
+    assert!(analysis.details["counts"]["failedInputs"].as_u64().unwrap() > 0);
+    let stored = persistence_source::analysis_results::read_analysis_result(
+        fixture.root.path(),
+        &capture.source,
+        &analysis.receipt.id,
+    )
+    .unwrap();
+    assert_eq!(stored.output, analysis.details);
+    let search_registry = support::registry(ImportAnalysisMode::FullContent, Some(1));
+    let search = support::bound(&search_registry, "search", &request, &entry, &capture);
+    fixture.admit(&owner, &search);
+    let output = fixture
+        .execute(&search_registry, &request, &owner, &search)
+        .unwrap();
+    output.validate(&search).unwrap();
+    let analysis = output.analysis.as_ref().unwrap();
+    assert_eq!(analysis.processing_complete().unwrap(), Some(true));
+    assert!(
+        analysis.details["details"]["content"]["skippedCount"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+}
+
+#[test]
+fn no_windows_artifact_candidates_produce_a_complete_actual_processing_result() {
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "no-artifact-candidates",
+        domain::DataSourcePlatform::Windows,
+        &[("data.bin", &[0; 512])],
+    );
+    let request = support::request(&fixture, &capture);
+    let entry = support::seed(&fixture, &request, &capture);
+    let registry = support::registry(ImportAnalysisMode::MetadataOnly, Some(1));
+    let activity = support::bound(&registry, "artifacts", &request, &entry, &capture);
+    let owner = fixture.running(&request, "no-candidates-processing");
+    fixture.admit(&owner, &activity);
+    let output = fixture
+        .execute(&registry, &request, &owner, &activity)
+        .unwrap();
+    output.validate(&activity).unwrap();
+    let analysis = output.analysis.as_ref().unwrap();
+    assert_eq!(analysis.processing_complete().unwrap(), Some(true));
+    assert_eq!(analysis.details["counts"]["scannedInputs"], 0);
+}
+
+#[test]
+fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_processing_is_incomplete()
+{
+    use import_core::native_processing_service::{
+        execute_native_processing, NativeProcessingKind, NativeProcessingRequest,
+    };
+    use std::collections::BTreeSet;
+    use structure_runtime::structure_runtime::{
+        native_catalog::{published_source_seed, register_published_catalog},
+        native_processing::{register_selected_native_processing, NativeProcessingSelection},
+        run, source_scope_id, ExecutableRegistry, RuntimeStart,
+    };
+
+    let fixture = Fixture::new();
+    let capture = support::catalog_with_inputs(
+        &fixture,
+        "explicit-targets-linux",
+        domain::DataSourcePlatform::Linux,
+        &[
+            ("var/log/wtmp", &[0xff; 384]),
+            ("one/a.txt", b"first namespace"),
+            ("two/b.txt", b"second namespace"),
+            ("home/analyst/.bash_history", b"whoami\n"),
+        ],
+    );
+    let parser = execute_native_processing(NativeProcessingRequest {
+        case_conn: &fixture.connection,
+        case_root: fixture.root.path(),
+        capture: capture.clone(),
+        scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+            fixture.root.path(),
+            &capture.source,
+        )
+        .unwrap(),
+        cancel: fixture.cancel.clone(),
+        run_budget: source_kernel::resource_budget::current_pool(),
+        kind: NativeProcessingKind::Artifacts,
+        analysis_mode: ImportAnalysisMode::MetadataOnly,
+        projection_policy: Default::default(),
+        max_workers: Some(1),
+        read_runtime: Default::default(),
+        run_id: "independent-parser",
+        progress: None,
+    })
+    .unwrap();
+    assert!(!parser.is_complete());
+    assert!(parser.counts.failed_inputs > 0);
+    let locator = import_core::native_catalog_service::published_namespace_locator(
+        fixture.root.path(),
+        &capture.source,
+        512,
+        1024 * 1024,
+    )
+    .unwrap();
+    let mut snapshot = locator.open(fixture.root.path()).unwrap();
+    let entries = snapshot.page(None).unwrap().entries;
+    let mut request = support::request(&fixture, &capture);
+    request.targets = ["one", "two"]
+        .into_iter()
+        .map(|name| {
+            let entry = entries.iter().find(|entry| entry.name == name).unwrap();
+            domain::structure::TargetSelector::Namespace {
+                view_id: domain::structure::canonical_identity(
+                    "registered-source-view-v1",
+                    &capture,
+                )
+                .unwrap(),
+                namespace_snapshot: locator.snapshot_id.clone(),
+                root_id: entry.id.0.clone(),
+                query: locator.query(),
+            }
+        })
+        .collect();
+    let expected = request
+        .targets
+        .iter()
+        .map(|target| target.identity().unwrap())
+        .collect::<BTreeSet<_>>();
+    let mut registry = ExecutableRegistry::new(16).unwrap();
+    register_published_catalog(&mut registry).unwrap();
+    register_selected_native_processing(
+        &mut registry,
+        vec![],
+        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+            analysis_mode: ImportAnalysisMode::MetadataOnly,
+            max_workers: Some(1),
+            projection_policy: Default::default(),
+        },
+        NativeProcessingSelection::All,
+        Default::default(),
+        None,
+    )
+    .unwrap();
+    let seed = published_source_seed(
+        &fixture.connection,
+        &capture,
+        &source_scope_id(&request).unwrap(),
+    )
+    .unwrap();
+    let owner = fixture.running(&request, "explicit-namespace-processing");
+    let report = run(
+        RuntimeStart {
+            connection: &fixture.connection,
+            case_root: fixture.root.path(),
+            request: &request,
+            registry: &registry,
+            owner: &owner,
+            submission: &domain::structure::StructureSubmission::from_registered(&request).unwrap(),
+            cancel: &fixture.cancel,
+        },
+        vec![seed],
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(
+        report
+            .target_results
+            .iter()
+            .map(|result| result.target_id.clone())
+            .collect::<BTreeSet<_>>(),
+        expected
+    );
+    assert!(report
+        .target_results
+        .iter()
+        .all(|result| result.status == domain::structure::TargetStatus::Verified));
+    assert!(report
+        .activities
+        .iter()
+        .all(|activity| activity.state == domain::structure::ActivityState::Succeeded));
+    assert!(report.analysis_results.is_empty());
+    assert!(!report.goals_complete());
+    let analysis_goals = report
+        .goal_results
+        .iter()
+        .filter(|result| result.goal == domain::structure::StructureGoal::Analyze)
+        .collect::<Vec<_>>();
+    assert_eq!(analysis_goals.len(), 2);
+    assert!(
+        analysis_goals.iter().all(|result| {
+            result.status == domain::structure::TargetStatus::NeedsEvidence
+                && result.work_keys.is_empty()
+                && result.evidence_ids.is_empty()
+                && result.error
+                    == Some(domain::structure::StructureGoalFailure::Target {
+                        failure: TargetFailure::MissingCapabilities {
+                            capabilities: [domain::structure::CapabilityKind::Namespace]
+                                .into_iter()
+                                .collect(),
+                        },
+                    })
+        }),
+        "{analysis_goals:#?}"
+    );
+}
+#[path = "../support/runtime_report_test_ext.rs"]
+pub mod runtime_report_test_ext;
+use runtime_report_test_ext::RuntimeReportTestExt;

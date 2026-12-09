@@ -141,7 +141,7 @@ impl Fixture {
             )
             .unwrap();
         let source =
-            source_kernel::source_db::open_source_db(self.root.path(), &self.source.id).unwrap();
+            persistence_source::control::open_source_db(self.root.path(), &self.source.id).unwrap();
         DataSourceRepo::new(&source)
             .upsert_source_local_metadata(&self.case_id, &self.source)
             .unwrap();
@@ -331,7 +331,8 @@ fn assert_catalog_only(fixture: &Fixture, result: &CatalogBuildResult) {
         "ready"
     );
     let source =
-        source_kernel::source_db::open_source_db(fixture.root.path(), &fixture.source.id).unwrap();
+        persistence_source::control::open_source_db(fixture.root.path(), &fixture.source.id)
+            .unwrap();
     for table in ["graph_nodes", "graph_edges"] {
         let count: i64 = source
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
@@ -519,7 +520,8 @@ fn cancellation_before_catalog_does_not_start_a_source_generation() {
     assert!(matches!(error, NativeCatalogError::Io(error)
         if error.kind() == std::io::ErrorKind::Interrupted));
     assert!(
-        !source_kernel::source_db::source_db_path(fixture.root.path(), &fixture.source.id).exists()
+        !persistence_source::control::source_db_path(fixture.root.path(), &fixture.source.id)
+            .exists()
     );
 }
 
@@ -533,7 +535,8 @@ fn caller_write_transaction_is_rejected_before_catalog_io() {
     let error = build_native_catalog(fixture.request(fixture.observe())).unwrap_err();
     assert!(matches!(error, NativeCatalogError::ActiveCaseTransaction));
     assert!(
-        !source_kernel::source_db::source_db_path(fixture.root.path(), &fixture.source.id).exists()
+        !persistence_source::control::source_db_path(fixture.root.path(), &fixture.source.id)
+            .exists()
     );
     transaction.commit().unwrap();
 }
@@ -599,7 +602,8 @@ fn logical_directory_frozen_policy_requires_native_observation() {
         build_native_catalog(fixture.request(CatalogInputPolicy::Frozen(capture))).unwrap_err();
     assert!(matches!(error, NativeCatalogError::ObservationRequired));
     assert!(
-        !source_kernel::source_db::source_db_path(fixture.root.path(), &fixture.source.id).exists()
+        !persistence_source::control::source_db_path(fixture.root.path(), &fixture.source.id)
+            .exists()
     );
 }
 
@@ -726,7 +730,7 @@ fn prepared_catalog_handoff_recovers_through_the_typed_writer() {
         DataSourceKind::LogicalDirectory,
     );
     let original = build_native_catalog(fixture.request(fixture.observe())).unwrap();
-    let control = source_kernel::source_db::open_registered_source_db(
+    let control = persistence_source::control::open_registered_source_db(
         &fixture.connection,
         fixture.root.path(),
         &fixture.source.id,
@@ -820,10 +824,12 @@ fn frozen_catalog_rejects_a_different_native_file_with_identical_content() {
         persistence_sqlite::repositories::storage_control_repo::StorageControlRepo::new(
             &fixture.connection,
         )
-        .find_operation(&import_core::import_pipeline::source_import_operation_id(
-            &fixture.source.id,
-            &fixture.job,
-        ))
+        .find_operation(
+            &import_core::native_catalog_service::source_import_operation_id(
+                &fixture.source.id,
+                &fixture.job,
+            )
+        )
         .unwrap()
         .is_none()
     );
@@ -894,14 +900,14 @@ fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
         assert_eq!(namespace_paths(&fixture, &result), expected_paths);
         assert_eq!(std::fs::read(&manifest_path).unwrap(), manifest_bytes);
     }
-    let source = source_kernel::source_db::open_registered_source_db_read_only(
+    let source = persistence_source::control::open_registered_source_db_read_only(
         &fixture.connection,
         fixture.root.path(),
         &fixture.source.id,
     )
     .unwrap();
     assert_ne!(
-        persistence_source::detail::generation_name(&source).unwrap(),
+        persistence_source::control::generation::generation_name(&source).unwrap(),
         original.publication.generation
     );
     assert_eq!(

@@ -120,7 +120,7 @@ fn selected_logical_view(
         .map(|item| (item.source_path.clone(), item.disk.clone()))
         .collect::<BTreeMap<_, _>>();
     Ok(
-        app_services::emulation_lvm_view::open_registered_lvm_cow_view(
+        emulation_services::emulation_lvm_view::open_registered_lvm_cow_view(
             &selected.source_path,
             &parents,
         )?,

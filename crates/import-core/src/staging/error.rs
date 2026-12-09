@@ -20,7 +20,7 @@ pub enum StagingError {
     #[error("{0}")]
     Projection(#[from] evidence_access::catalog_projection::CatalogProjectionError),
     #[error(transparent)]
-    Storage(#[from] source_kernel::storage_runtime::StorageRuntimeError),
+    Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error("{0}")]
     Other(String),
 }
@@ -70,7 +70,7 @@ impl domain::error::ServiceErrorCategory for StagingError {
                     return resource.category();
                 }
                 match error {
-                    source_kernel::storage_runtime::StorageRuntimeError::Source(
+                    persistence_source::runtime::StorageRuntimeError::Source(
                         persistence_source::fjall::FjallStorageError::Cancelled,
                     ) => domain::error::ErrorCategory::Cancelled,
                     _ => domain::error::ErrorCategory::Internal,

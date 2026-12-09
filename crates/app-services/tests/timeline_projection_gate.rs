@@ -18,9 +18,9 @@ use persistence_source::fjall::{
     timeline_projection_marker_envelope, KeyspaceName, PersistMode, TimelineProjectionState,
     TimelineRecord,
 };
+use persistence_source::{control::open_source_db, runtime::open_source_for_build};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rusqlite::Connection;
-use source_kernel::source_db::{open_fjall_source_for_build, open_source_db};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
@@ -90,7 +90,7 @@ fn publish_source(
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
-    let fjall = open_fjall_source_for_build(&source_conn, &source.id).unwrap();
+    let fjall = open_source_for_build(&source_conn, &source.id).unwrap();
     for record in records {
         fjall.timeline_upsert(record, PersistMode::Buffer).unwrap();
     }

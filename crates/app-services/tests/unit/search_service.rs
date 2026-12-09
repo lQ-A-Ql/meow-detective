@@ -60,14 +60,14 @@ fn setup_case(tmp: &TempDir, source_ids: &[&str]) -> rusqlite::Connection {
             false,
         )
         .unwrap();
-        source_kernel::source_db::open_source_db(tmp.path(), &id).unwrap();
+        persistence_source::control::open_source_db(tmp.path(), &id).unwrap();
     }
     connection
 }
 
 fn insert_entries(tmp: &TempDir, source_id: &str, documents: &[SearchFileDocument]) {
     let id = DataSourceId(source_id.to_string());
-    let connection = source_kernel::source_db::open_source_db(tmp.path(), &id).unwrap();
+    let connection = persistence_source::control::open_source_db(tmp.path(), &id).unwrap();
     let entries = documents
         .iter()
         .map(|document| FileEntry {
@@ -102,7 +102,7 @@ fn insert_entries(tmp: &TempDir, source_id: &str, documents: &[SearchFileDocumen
     persistence_source::repositories::file_repo::FileRepo::new(&connection)
         .insert_batch(&entries)
         .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&connection)
+    let store = persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(

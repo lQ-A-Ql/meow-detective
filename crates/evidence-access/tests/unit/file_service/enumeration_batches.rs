@@ -200,7 +200,7 @@ fn explicit_catalog_cancellation_preserves_committed_catalog() {
             cancel.store(true, Ordering::Release);
         }
     };
-    let catalog = crate::storage_runtime::open_source_read_write_at_path(
+    let catalog = persistence_source::runtime::open_source_read_write_at_path(
         fixture.source_dir.join("source.fjall"),
     )
     .unwrap();

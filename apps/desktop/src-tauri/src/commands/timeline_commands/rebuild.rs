@@ -1,4 +1,4 @@
-use super::super::command_support::ActiveCaseSnapshot;
+use crate::state::case_access::ActiveCaseSnapshot;
 use crate::{post_import_scheduler, state::AppState};
 use domain::timeline::query::TimelineProjectionStatus;
 use tauri::AppHandle;

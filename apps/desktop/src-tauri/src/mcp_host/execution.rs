@@ -5,7 +5,7 @@ use super::{
     result::{coded, tool_response},
 };
 use crate::{
-    commands::command_support::{snapshot_active_case, ActiveCaseSnapshot},
+    state::case_access::{snapshot_active_case, ActiveCaseSnapshot},
     state::AppState,
 };
 use app_services::mcp_host_service::{
@@ -69,9 +69,9 @@ pub(super) async fn call_tool_as(
         return reject(state, Some(invocation), actor, safe_name, error).await;
     }
     let permit = match state
-        .mcp_host
+        .mcp_host()
         .admission
-        .acquire(state.mcp_host.requests.clone(), &invocation.cancel)
+        .acquire(state.mcp_host().requests.clone(), &invocation.cancel)
         .await
     {
         Ok(permit) => permit,
@@ -84,7 +84,7 @@ pub(super) async fn call_tool_as(
             return reject(state, Some(invocation), actor, safe_name, error).await;
         }
     };
-    let metrics = CallMetricsGuard::new(state.mcp_host.clone());
+    let metrics = CallMetricsGuard::new(state.mcp_host().clone());
     let (worker_state, worker_invocation) = (state.clone(), invocation.clone());
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -120,7 +120,7 @@ async fn reject(
     tool: String,
     error: CommandError,
 ) -> Result<Value, CommandError> {
-    let waiting = match state.mcp_host.audit_waiters.clone().try_acquire_owned() {
+    let waiting = match state.mcp_host().audit_waiters.clone().try_acquire_owned() {
         Ok(waiting) => waiting,
         Err(_) => {
             let response = Err(coded(
@@ -133,7 +133,7 @@ async fn reject(
     };
     let permit = match tokio::time::timeout(
         std::time::Duration::from_secs(1),
-        state.mcp_host.audit_requests.clone().acquire_owned(),
+        state.mcp_host().audit_requests.clone().acquire_owned(),
     )
     .await
     {
@@ -204,7 +204,7 @@ fn query_active_case(
 ) -> Result<Value, CommandError> {
     invocation.check()?;
     if !state
-        .mcp_host
+        .mcp_host()
         .tool_enabled(&request.name)
         .map_err(CommandError::from_typed_service_error)?
     {
@@ -217,9 +217,9 @@ fn query_active_case(
         return cancel_job(state, active, request);
     }
     if request.name == "forensics.get_mcp_metrics" {
-        let metrics = transport::mcp_management::metrics(state.mcp_host.metrics());
+        let metrics = transport::mcp_management::metrics(state.mcp_host().metrics());
         return transport::proto_json::to_value("meow.mcp.v1.HostMetrics", &metrics)
-            .map_err(CommandError::from_service_error);
+            .map_err(|error| CommandError::internal(error.to_string()));
     }
     if request.name == "forensics.start_content_index" {
         return start_content_index(state, active, request, invocation);
@@ -286,9 +286,9 @@ fn dispatch_extract_file(
                 case_root: &active.case_root,
                 case_meta: &active.meta,
             },
-            preview_runtime: &state.preview_runtime,
-            bitlocker_runtime: &state.bitlocker_runtime,
-            registry_browser: &state.registry_browser,
+            preview_runtime: state.preview_runtime(),
+            bitlocker_runtime: state.bitlocker_runtime(),
+            registry_browser: state.registry_browser(),
             managed_destination: destination.as_deref(),
         },
         &file_request,
@@ -361,9 +361,9 @@ fn dispatch_tool(
         return files_codec::execute(
             McpHostFileQueryContext {
                 query: context,
-                preview_runtime: &state.preview_runtime,
-                bitlocker_runtime: &state.bitlocker_runtime,
-                registry_browser: &state.registry_browser,
+                preview_runtime: state.preview_runtime(),
+                bitlocker_runtime: state.bitlocker_runtime(),
+                registry_browser: state.registry_browser(),
                 managed_destination,
             },
             &request.name,
@@ -384,9 +384,9 @@ fn dispatch_tool(
         return execute_file_tool(
             McpHostFileQueryContext {
                 query: context,
-                preview_runtime: &state.preview_runtime,
-                bitlocker_runtime: &state.bitlocker_runtime,
-                registry_browser: &state.registry_browser,
+                preview_runtime: state.preview_runtime(),
+                bitlocker_runtime: state.bitlocker_runtime(),
+                registry_browser: state.registry_browser(),
                 managed_destination,
             },
             &request.name,
@@ -396,7 +396,7 @@ fn dispatch_tool(
     if is_analysis_tool(&request.name) {
         let runtime =
             analysis_core::analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-                state.bitlocker_runtime.clone(),
+                state.bitlocker_runtime().clone(),
             );
         return execute_analysis_tool(
             McpHostAnalysisQueryContext {

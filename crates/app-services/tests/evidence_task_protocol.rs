@@ -1,5 +1,7 @@
 #[path = "evidence_task_protocol/cancellation.rs"]
 mod cancellation;
+#[path = "evidence_task_protocol/digest_identity.rs"]
+mod digest_identity;
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
@@ -118,7 +120,8 @@ fn real_digest_completion_is_reused_and_forced_calculation_has_an_independent_at
                 connection,
                 &case.active.meta.id,
                 &first.task.task_id,
-                Ok(model::EvidenceTaskResult::Digest(result)),
+                &first.input,
+                &Ok(model::EvidenceTaskResult::Digest(result)),
             )
             .unwrap();
             let stored =
@@ -218,4 +221,115 @@ fn interrupted_task_records_are_typed_and_retryable() {
             Ok(())
         })
         .unwrap();
+}
+
+#[test]
+fn prepared_task_rejects_a_changed_digest_algorithm_before_execution() {
+    let case = case();
+    let connection = case.active.connection().unwrap();
+    let source = reference(&connection, &case);
+    let plan = evidence_tasks::plan(
+        &connection,
+        &case.active.case_root,
+        &case.active.meta.id,
+        request(&source, false),
+        None,
+    )
+    .unwrap();
+    let model::EvidenceTaskRequest::Digest(mut changed) = plan.request.clone() else {
+        unreachable!()
+    };
+    changed.algorithm = model::DigestAlgorithm::Sha1;
+    let before: u64 = connection
+        .query_row("SELECT COUNT(*) FROM evidence_digests", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(matches!(
+        evidence_tasks::execute_digest(
+            &connection,
+            &case.active.case_root,
+            &case.active.meta.id,
+            &changed,
+            &plan.input,
+            &AtomicBool::new(false),
+            &|_, _| {},
+        ),
+        Err(evidence_tasks::EvidenceTaskError::InputChanged)
+    ));
+    let after: u64 = connection
+        .query_row("SELECT COUNT(*) FROM evidence_digests", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn task_completion_requires_the_same_prepared_request_and_preserves_both_jobs() {
+    let case = case();
+    let connection = case.active.connection().unwrap();
+    let source = reference(&connection, &case);
+    let first = evidence_tasks::plan(
+        &connection,
+        &case.active.case_root,
+        &case.active.meta.id,
+        request(&source, false),
+        None,
+    )
+    .unwrap();
+    let model::EvidenceTaskRequest::Digest(mut changed) = first.request.clone() else {
+        unreachable!()
+    };
+    changed.algorithm = model::DigestAlgorithm::Sha1;
+    let second = evidence_tasks::plan(
+        &connection,
+        &case.active.case_root,
+        &case.active.meta.id,
+        model::EvidenceTaskRequest::Digest(changed.clone()),
+        None,
+    )
+    .unwrap();
+    let result = evidence_tasks::execute_digest(
+        &connection,
+        &case.active.case_root,
+        &case.active.meta.id,
+        &changed,
+        &second.input,
+        &AtomicBool::new(false),
+        &|_, _| {},
+    )
+    .map(model::EvidenceTaskResult::Digest);
+    assert!(result.is_ok());
+    assert!(matches!(
+        evidence_tasks::finish(
+            &connection,
+            &case.active.meta.id,
+            &first.task.task_id,
+            &second.input,
+            &result,
+        ),
+        Err(evidence_tasks::EvidenceTaskError::InputChanged)
+    ));
+    assert!(matches!(
+        evidence_tasks::finish(
+            &connection,
+            &case.active.meta.id,
+            &first.task.task_id,
+            &first.input,
+            &result,
+        ),
+        Err(evidence_tasks::EvidenceTaskError::InvalidState(_))
+    ));
+    for id in [&first.task.task_id, &second.task.task_id] {
+        let task = evidence_tasks::get(&connection, &case.active.meta.id, id).unwrap();
+        assert_eq!(task.state, EvidenceTaskState::Queued);
+        assert!(task.result.is_none());
+        let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
+            .find_by_id(&domain::JobId(id.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(job.status, "pending");
+        assert!(job.finished_at.is_none());
+    }
 }

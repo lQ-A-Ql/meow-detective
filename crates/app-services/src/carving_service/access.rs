@@ -1,3 +1,4 @@
+use super::CarvingError;
 use domain::{evidence_task::CarvedArtifact, structure::SourceRevisionRef};
 use domain::{CaseId, DataSourceId, DataSourceKind};
 use evidence_core::SharedReaderFactory;
@@ -5,14 +6,13 @@ use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
 use std::path::Path;
-use transport::CommandError;
 
 pub(crate) fn source_revision(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
     source: &str,
-) -> Result<String, CommandError> {
+) -> Result<String, CarvingError> {
     source_revision_for(
         conn,
         root,
@@ -27,15 +27,14 @@ pub(crate) fn source_revision_for(
     case: &CaseId,
     source: &str,
     validator: &str,
-) -> Result<String, CommandError> {
+) -> Result<String, CarvingError> {
     let source_meta = DataSourceRepo::new(conn)
-        .find_by_case(case)
-        .map_err(CommandError::from_service_error)?
+        .find_by_case(case)?
         .into_iter()
         .find(|entry| entry.id.0 == source)
-        .ok_or_else(|| CommandError::not_found("Carving source"))?;
+        .ok_or(CarvingError::NotFound)?;
     if !matches!(source_meta.kind, DataSourceKind::Raw | DataSourceKind::E01) {
-        return Err(CommandError::invalid_input(
+        return Err(CarvingError::InvalidInput(
             "Carving requires a RAW/E01 logical disk view",
         ));
     }
@@ -44,34 +43,32 @@ pub(crate) fn source_revision_for(
         file_id: None,
         partition_index: None,
     };
-    let identity = evidence_access::digest_service::identity::snapshot(conn, root, case, &target)
-        .map_err(CommandError::from_typed_service_error)?;
+    let identity = evidence_access::digest_service::identity::snapshot(conn, root, case, &target)?;
     Ok(format!("{}:{}", validator, identity.revision))
 }
 pub(super) fn factory(
     conn: &Connection,
     case: &CaseId,
     source: &str,
-) -> Result<SharedReaderFactory, CommandError> {
+) -> Result<SharedReaderFactory, CarvingError> {
     let source = DataSourceRepo::new(conn)
-        .find_by_case(case)
-        .map_err(CommandError::from_service_error)?
+        .find_by_case(case)?
         .into_iter()
         .find(|s| s.id.0 == source)
-        .ok_or_else(|| CommandError::not_found("Carving source"))?;
-    let storage = DataSourceRepo::new(conn)
-        .find_storage(&source.id)
-        .map_err(CommandError::from_service_error)?;
+        .ok_or(CarvingError::NotFound)?;
+    let storage = DataSourceRepo::new(conn).find_storage(&source.id)?;
     if storage.is_none_or(|s| s.import_state != "ready") {
-        return Err(CommandError::conflict("Carving source is not ready"));
+        return Err(CarvingError::SourceNotReady);
     }
     if !matches!(source.kind, DataSourceKind::Raw | DataSourceKind::E01) {
-        return Err(CommandError::invalid_input(
+        return Err(CarvingError::InvalidInput(
             "Carving requires a RAW/E01 logical disk view",
         ));
     }
-    evidence_access::source_runtime::open_factory(&source.source_path, &source.kind)
-        .map_err(|_| CommandError::internal("Cannot open carving evidence view"))
+    Ok(evidence_access::source_runtime::open_factory(
+        &source.source_path,
+        &source.kind,
+    )?)
 }
 pub(crate) struct CarvingRange<'a> {
     pub source_id: &'a str,
@@ -81,30 +78,28 @@ pub(crate) struct CarvingRange<'a> {
 
 pub(super) fn prepare(
     conn: &Connection,
-    root: &Path,
     case: &CaseId,
     request: CarvingRange<'_>,
-    validator: &str,
-) -> Result<(SharedReaderFactory, evidence_core::carving::CarveScope), CommandError> {
+    input_fingerprint: &str,
+) -> Result<(SharedReaderFactory, evidence_core::carving::CarveScope), CarvingError> {
     if request
         .length
         .is_some_and(|length| !(1..=1024 * 1024 * 1024).contains(&length))
     {
-        return Err(CommandError::invalid_input(
+        return Err(CarvingError::InvalidInput(
             "Carving range exceeds task budget",
         ));
     }
-    let revision = source_revision_for(conn, root, case, request.source_id, validator)?;
     let factory = factory(conn, case, request.source_id)?;
     let offset = request.offset.unwrap_or(0);
     let remaining = factory
         .logical_size()
         .checked_sub(offset)
-        .ok_or_else(|| CommandError::invalid_input("Carving offset outside source"))?;
+        .ok_or(CarvingError::InvalidInput("Carving offset outside source"))?;
     let length = request.length.unwrap_or(remaining.min(64 * 1024 * 1024));
     let scope = evidence_core::carving::CarveScope {
         source_id: request.source_id.to_owned(),
-        revision,
+        revision: input_fingerprint.into(),
         view: "logicalDisk".into(),
         source_length: factory.logical_size(),
         offset,
@@ -117,20 +112,24 @@ pub(super) fn from_artifact(
     artifact: &domain::Artifact,
     source: &DataSourceId,
     reference: &SourceRevisionRef,
-) -> Result<CarvedArtifact, CommandError> {
+) -> Result<CarvedArtifact, CarvingError> {
     let value = |key: &str| {
         artifact
             .attrs
             .get(key)
             .and_then(|v| v.as_str())
             .map(str::to_owned)
-            .ok_or_else(|| CommandError::security("Carving provenance is incomplete"))
+            .ok_or(CarvingError::InvalidProvenance(
+                "Carving provenance is incomplete",
+            ))
     };
     if !matches!(artifact.family.as_str(), "carving.png" | "carving.zip")
         || artifact.extractor_id.as_deref() != Some(artifact.family.as_str())
         || value("dataSourceId")? != source.0
     {
-        return Err(CommandError::security("Carving artifact source mismatch"));
+        return Err(CarvingError::InvalidProvenance(
+            "Carving artifact source mismatch",
+        ));
     }
     let expected_validator = if artifact.family == "carving.zip" {
         evidence_core::carving::ZIP_VALIDATOR_VERSION
@@ -138,21 +137,20 @@ pub(super) fn from_artifact(
         evidence_core::carving::PNG_VALIDATOR_VERSION
     };
     if value("validatorVersion")? != expected_validator {
-        return Err(CommandError::security("Carving validator version mismatch"));
+        return Err(CarvingError::InvalidProvenance(
+            "Carving validator version mismatch",
+        ));
     }
-    let stored_revision: SourceRevisionRef = serde_json::from_value(
-        artifact
-            .attrs
-            .get("sourceRevision")
-            .cloned()
-            .ok_or_else(|| CommandError::security("Carving source revision is missing"))?,
-    )
-    .map_err(|_| CommandError::security("Carving source revision is invalid"))?;
+    let stored_revision: SourceRevisionRef =
+        serde_json::from_value(artifact.attrs.get("sourceRevision").cloned().ok_or(
+            CarvingError::InvalidProvenance("Carving source revision is missing"),
+        )?)
+        .map_err(|_| CarvingError::InvalidProvenance("Carving source revision is invalid"))?;
     if stored_revision != *reference {
-        return Err(CommandError::security("Carving source revision changed"));
+        return Err(CarvingError::InputChanged);
     }
     Ok(CarvedArtifact {
-        artifact_id: source_kernel::source_db::encode_source_scoped_id(source, &artifact.id.0),
+        artifact_id: persistence_source::control::encode_source_scoped_id(source, &artifact.id.0),
         source_revision: stored_revision,
         input_fingerprint: value("inputFingerprint")?,
         view: value("view")?,
@@ -160,12 +158,16 @@ pub(super) fn from_artifact(
             .attrs
             .get("offset")
             .and_then(serde_json::Value::as_u64)
-            .ok_or_else(|| CommandError::security("Carving byte address is invalid"))?,
+            .ok_or(CarvingError::InvalidProvenance(
+                "Carving byte address is invalid",
+            ))?,
         length: artifact
             .attrs
             .get("length")
             .and_then(serde_json::Value::as_u64)
-            .ok_or_else(|| CommandError::security("Carving byte length is invalid"))?,
+            .ok_or(CarvingError::InvalidProvenance(
+                "Carving byte length is invalid",
+            ))?,
         sha256: value("sha256")?,
         validator_version: value("validatorVersion")?,
     })
@@ -175,27 +177,24 @@ pub(super) fn load(
     root: &Path,
     case: &CaseId,
     id: &str,
-) -> Result<CarvedArtifact, CommandError> {
-    let (source, local) = source_kernel::source_db::parse_source_scoped_id("Carved artifact", id)
-        .map_err(CommandError::from_service_error)?;
+) -> Result<CarvedArtifact, CarvingError> {
+    let (source, local) =
+        persistence_source::control::parse_source_scoped_id("Carved artifact", id)?;
     let source_db =
-        source_kernel::source_db::open_ready_source_read_only_by_id(conn, root, case, &source)
-            .map_err(CommandError::from_service_error)?;
+        source_kernel::source_db::open_ready_source_read_only_by_id(conn, root, case, &source)?;
     let artifact = ArtifactRepo::new(&source_db.connection)
-        .find_by_id(&local)
-        .map_err(CommandError::from_service_error)?
-        .ok_or_else(|| CommandError::not_found("Carved artifact"))?;
+        .find_by_id(&local)?
+        .ok_or(CarvingError::NotFound)?;
     let reference =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .current(&case.0, &source.0)
-            .map_err(CommandError::from_service_error)?
+            .current(&case.0, &source.0)?
             .0;
     let result = from_artifact(&artifact, &source, &reference)?;
     if result.view != "logicalDisk"
         || result.input_fingerprint
             != source_revision_for(conn, root, case, &source.0, &result.validator_version)?
     {
-        return Err(CommandError::security("Carving source revision changed"));
+        return Err(CarvingError::InputChanged);
     }
     Ok(result)
 }

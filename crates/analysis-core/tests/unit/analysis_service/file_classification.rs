@@ -92,7 +92,7 @@ fn native_source_with_unknown_encryption(entry: FileEntry) -> test_support::Nati
         partition_index: None,
         unix_mode: entry.unix_mode,
     };
-    let store = persistence_source::detail::open_store_for_write(&fixture.connection)
+    let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
         .unwrap()
         .unwrap();
     persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone())
@@ -314,7 +314,7 @@ fn unknown_encryption_status_is_not_reported_as_efs() {
     unknown.data_source_id = domain::DataSourceId("ds-unknown".into());
     let fixture = native_source_with_unknown_encryption(unknown);
     let mut read_calls = 0usize;
-    let _store = persistence_source::detail::require_source_store(&fixture.connection).unwrap();
+    let _store = persistence_source::runtime::require_source_store(&fixture.connection).unwrap();
     persistence_source::fjall::instrumentation::enable();
     persistence_source::fjall::instrumentation::reset();
 

@@ -12,7 +12,6 @@ tracing.workspace = true
 rusqlite.workspace = true
 
 domain.workspace = true
-transport.workspace = true
 evidence-core.workspace = true
 evidence-emulation.workspace = true
 evidence-access.workspace = true

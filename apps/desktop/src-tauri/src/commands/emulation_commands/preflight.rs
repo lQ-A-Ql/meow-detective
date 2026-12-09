@@ -24,7 +24,7 @@ pub fn get_emulation_preflight(
             let (active, input) = decoded?;
             let connection =
                 source_kernel::connection::open_existing_case_read_only(&active.db_path())
-                    .map_err(CommandError::from_service_error)?;
+                    .map_err(CommandError::from_typed_service_error)?;
             let mut facts = source_reconstruction::mount_service::EmulationService::new(
                 &connection,
                 &active.case_root,

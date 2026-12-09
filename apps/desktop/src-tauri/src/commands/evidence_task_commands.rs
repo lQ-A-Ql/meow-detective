@@ -1,7 +1,5 @@
-use crate::{
-    commands::command_support::{require_case, run_bound_case_read_command},
-    state::AppState,
-};
+use crate::state::case_access::require_case;
+use crate::{commands::command_support::run_bound_case_read_command, state::AppState};
 use tauri::{
     ipc::{Request, Response},
     AppHandle, State,
@@ -33,6 +31,7 @@ pub fn get_content_index_coverage(
                         &active.meta.id,
                         &source,
                     )
+                    .map_err(CommandError::from_typed_service_error)
                 })
                 .await
             }
@@ -80,6 +79,7 @@ pub fn get_evidence_task(
             Ok((expected, task)) => {
                 run_bound_case_read_command(state, expected, move |connection, active| {
                     app_services::evidence_tasks::get(connection, &active.meta.id, &task)
+                        .map_err(CommandError::from_typed_service_error)
                 })
                 .await
             }

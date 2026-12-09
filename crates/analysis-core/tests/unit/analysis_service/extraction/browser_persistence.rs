@@ -44,9 +44,9 @@ fn native_source() -> NativeSource {
     let database_path = source_dir.join("source.db");
     let connection =
         persistence_sqlite::open_or_create_source(&database_path).expect("open source database");
-    persistence_source::detail::configure_source_identity(&connection, DATA_SOURCE_ID)
+    persistence_source::control::identity::configure_source_identity(&connection, DATA_SOURCE_ID)
         .expect("configure source identity");
-    persistence_source::detail::configure_source_fjall(&connection, &database_path)
+    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
         .expect("configure source storage");
     connection
         .execute(
@@ -64,13 +64,19 @@ fn native_source() -> NativeSource {
     .expect("open source store");
     persistence_source::fjall::ArtifactRecordStore::from_source_store((*store).clone())
         .upsert(
-            &persistence_source::detail::artifact_record(&previous_artifact(), DATA_SOURCE_ID),
+            &persistence_source::repositories::artifact_repo::artifact_record(
+                &previous_artifact(),
+                DATA_SOURCE_ID,
+            ),
             persistence_source::fjall::PersistMode::SyncAll,
         )
         .expect("seed previous artifact");
     persistence_source::fjall::TimelineRecordStore::from_source_store((*store).clone())
         .upsert(
-            &persistence_source::detail::timeline_record(&previous_event(), DATA_SOURCE_ID),
+            &persistence_source::repositories::timeline_repo::timeline_record(
+                &previous_event(),
+                DATA_SOURCE_ID,
+            ),
             persistence_source::fjall::PersistMode::SyncAll,
         )
         .expect("seed previous timeline event");

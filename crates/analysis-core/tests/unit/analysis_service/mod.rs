@@ -95,8 +95,9 @@ fn setup_case_db() -> (Connection, TempDir, DataSourceId) {
         .insert(&case.id, &source)
         .unwrap();
 
-    let source_connection = source_kernel::source_db::open_source_db(tmp.path(), &ds_id).unwrap();
-    persistence_source::detail::open_store_for_write(&source_connection)
+    let source_connection =
+        persistence_source::control::open_source_db(tmp.path(), &ds_id).unwrap();
+    persistence_source::runtime::open_store_for_write(&source_connection)
         .unwrap()
         .expect("initialize native source generation");
     DataSourceRepo::new(&source_connection)
@@ -114,10 +115,10 @@ fn insert_files(connection: &Connection, files: &[FileEntry]) {
 }
 
 fn reseal_source_generation(connection: &Connection) {
-    let store = persistence_source::detail::open_store_for_write(connection)
+    let store = persistence_source::runtime::open_store_for_write(connection)
         .expect("open native source store")
         .expect("native source store is configured");
-    let source_id = persistence_source::detail::source_id(connection)
+    let source_id = persistence_source::control::identity::source_id(connection)
         .expect("read source identity")
         .expect("source identity is configured");
     persistence_source::fjall::replace_source_generation(

@@ -2,7 +2,7 @@ use domain::DataSourceId;
 use rusqlite::Connection;
 
 use super::{FjallSourcePage, TimelineServiceError};
-use crate::artifact_service::result_identity::generation_name;
+use crate::result_query::generation_name;
 
 pub(super) fn validate_pages(
     case: &Connection,

@@ -4,7 +4,7 @@ mod fixture;
 use app_services::case_service;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
-use import_core::import_pipeline::ImportEventSink;
+use import_core::native_catalog_service::ImportEventSink;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use source_kernel::source_runtime;
@@ -144,7 +144,7 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
             assert_eq!(state, "failed");
             let operation_state: String = conn.query_row(
                 "SELECT state FROM storage_operations WHERE operation_id = ?1",
-                [import_core::import_pipeline::source_import_operation_id(
+                [import_core::native_catalog_service::source_import_operation_id(
                     &domain::DataSourceId(id.clone()), &job,
                 )],
                 |r| r.get(0),

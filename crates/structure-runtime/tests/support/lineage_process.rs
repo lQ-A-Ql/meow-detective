@@ -1,3 +1,4 @@
+use crate as structure_runtime;
 use domain::structure::{canonical_identity, ActivityState, RunOwner, StructureRequest};
 use persistence_sqlite::repositories::{
     evidence_lineage_repo::{EvidenceLineageRepo, ProjectionState},
@@ -35,7 +36,7 @@ fn launch(path: &Path, phase: &str) -> std::process::ExitStatus {
     Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "lineage_process_worker",
+            "tests::structure_lineage_process_recovery::lineage_process_worker",
             "--ignored",
             "--nocapture",
         ])
@@ -46,8 +47,8 @@ fn launch(path: &Path, phase: &str) -> std::process::ExitStatus {
 }
 
 pub fn accept(phase: &str) {
-    let case = crate::catalog_fixture::Fixture::new();
-    let captures = crate::discovery::images(&case, "lvm-native/shared-ext4", "pv", 1);
+    let case = super::catalog_fixture::Fixture::new();
+    let captures = super::discovery::images(&case, "lvm-native/shared-ext4", "pv", 1);
     let mut request = case.request(captures.clone());
     request.resource_policy.page_rows = 1;
     let owner = case.running(&request, "lineage-crash");

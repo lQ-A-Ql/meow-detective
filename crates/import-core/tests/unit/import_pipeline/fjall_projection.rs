@@ -28,7 +28,7 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
         .join(&published.publication.generation)
         .join(persistence_source::fjall::SOURCE_GENERATION_MANIFEST_FILE);
     let manifest_bytes = std::fs::read(&manifest_path).unwrap();
-    let control = source_kernel::source_db::open_registered_source_db(
+    let control = persistence_source::control::open_registered_source_db(
         &fixture.connection,
         &fixture.case_root,
         &fixture.source.id,
@@ -95,7 +95,7 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
         before
     );
     assert_eq!(
-        persistence_source::detail::generation_name(&control).unwrap(),
+        persistence_source::control::generation::generation_name(&control).unwrap(),
         bound_generation
     );
     let current = persistence_source::runtime::open_source_read_only(

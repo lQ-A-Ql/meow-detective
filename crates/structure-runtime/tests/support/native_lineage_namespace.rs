@@ -1,3 +1,4 @@
+use super::structure_runtime;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::evidence_lineage::{EvidenceRef, ReceiptRef};
@@ -26,7 +27,7 @@ pub fn assert_file_sources(
             .filter(|entry| entry.is_file())
         {
             let subject = EvidenceRef::file(generation.clone(), entry.id).unwrap();
-            let versions = crate::lineage_query::assert_automatic_sources(
+            let versions = super::lineage_query::assert_automatic_sources(
                 connection,
                 &subject,
                 parents,

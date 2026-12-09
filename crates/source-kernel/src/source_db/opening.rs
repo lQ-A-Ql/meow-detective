@@ -1,11 +1,4 @@
-//! Source database opening facade.
-//!
-//! Opening, schema verification, and WAL durability live in
-//! `persistence-source`; this module keeps the existing
-//! `crate::source_db::opening::*` paths plus the ready-state enumeration that
-//! depends on the application-level ready-source policy.
-
-pub use persistence_source::control::opening::*;
+//! Enumerates sources admitted by the ready-source policy.
 
 use domain::DataSource;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};

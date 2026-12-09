@@ -12,13 +12,11 @@ use app_services::{
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service;
+use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use serde_json::Value;
-use source_kernel::{
-    active_case::ActiveCase,
-    source_db::{self, GlobalFileId},
-};
+use source_kernel::active_case::ActiveCase;
 
 fn write_red_pixel_png(path: &std::path::Path) {
     let file = std::fs::File::create(path).unwrap();
@@ -90,7 +88,7 @@ impl Fixture {
             true,
         )
         .unwrap();
-        let store = persistence_source::detail::require_source_store(&conn).unwrap();
+        let store = persistence_source::runtime::require_source_store(&conn).unwrap();
         let key = persistence_source::fjall::encode_key(
             "projection",
             &[persistence_source::fjall::KeyPart::Text(

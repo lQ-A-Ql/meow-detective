@@ -15,7 +15,7 @@ pub(super) fn portable_root() -> Option<std::path::PathBuf> {
 pub(crate) fn info(app: &AppHandle) -> Result<UpdateInfo, CommandError> {
     let state = app.state::<AppState>();
     let pending = state
-        .app_update
+        .app_update()
         .pending
         .lock()
         .map_err(|_| failure("UPDATE_STATE"))?;
@@ -45,7 +45,7 @@ pub(crate) fn info(app: &AppHandle) -> Result<UpdateInfo, CommandError> {
 pub(crate) async fn check(app: AppHandle) -> Result<UpdateInfo, CommandError> {
     let state = app.state::<AppState>();
     let _operation = state
-        .app_update
+        .app_update()
         .operation
         .try_lock()
         .map_err(|_| failure("UPDATE_BUSY"))?;
@@ -83,7 +83,7 @@ pub(crate) async fn check(app: AppHandle) -> Result<UpdateInfo, CommandError> {
         }
     }
     *state
-        .app_update
+        .app_update()
         .pending
         .lock()
         .map_err(|_| failure("UPDATE_STATE"))? = candidate;

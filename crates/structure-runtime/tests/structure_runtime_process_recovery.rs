@@ -523,3 +523,4 @@ fn run_persisted_runtime_in_a_separate_process() {
     )
     .unwrap();
 }
+use structure_runtime;

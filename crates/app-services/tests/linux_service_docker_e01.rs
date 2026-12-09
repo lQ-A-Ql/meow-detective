@@ -4,7 +4,7 @@ use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{CaseId, DataSourceId};
 use evidence_access::file_service;
 use import_core::import_analysis::ImportAnalysisMode;
-use import_core::import_pipeline::ImportProfiler;
+use import_core::native_catalog_service::ImportProfiler;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -110,7 +110,7 @@ fn linux_e01_service_docker_acceptance_and_performance() {
         source_id.0
     );
     active.with_conn(|connection| {
-        let source = source_kernel::source_db::open_registered_source_db(connection, &active.case_root, &source_id)
+        let source = persistence_source::control::open_registered_source_db(connection, &active.case_root, &source_id)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
         acceptance::write_json(&output.join("catalog.json"), &acceptance::catalog(&source));
         if std::env::var_os("FORENSICS_LINUX_SERVICE_DUMP_CONTAINERD").is_some() {

@@ -168,3 +168,4 @@ fn a_revoked_published_input_cannot_authorize_a_new_analysis() {
         super::validate(context, &root.source).unwrap();
     });
 }
+use crate as structure_runtime;

@@ -42,11 +42,9 @@ fn write_marker(case: &file_search_case::SearchCase, marker: &SearchProjectionMa
 }
 
 fn write_envelope(case: &file_search_case::SearchCase, envelope: VersionedEnvelope) {
-    let source = source_kernel::source_db::open_registered_fjall_source_read_write(
-        &case.active.case_root,
-        &DataSourceId("source".into()),
-    )
-    .unwrap();
+    let source =
+        persistence_source::runtime::open_source_read_write(&case.active.case_root, "source")
+            .unwrap();
     source
         .write_envelope(
             KeyspaceName::Meta,
@@ -121,7 +119,7 @@ fn retained_publication_detects_search_input_changes_without_catalog_count_chang
             )
             .unwrap()
             .unwrap();
-            let control = source_kernel::source_db::open_source_db(
+            let control = persistence_source::control::open_source_db(
                 &case.active.case_root,
                 &DataSourceId("source".into()),
             )

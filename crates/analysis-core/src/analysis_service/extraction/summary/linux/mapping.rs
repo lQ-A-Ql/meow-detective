@@ -16,10 +16,10 @@ use domain::analysis_query::{
     LinuxWebFindingDto, LinuxWebSiteDto,
 };
 use domain::{Artifact, DataSourceId};
+use persistence_source::control::encode_source_scoped_id;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use source_kernel::source_db::encode_source_scoped_id;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

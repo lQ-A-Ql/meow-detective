@@ -11,12 +11,12 @@ use domain::{
     },
     DataSourceId, FileEntryId,
 };
+use persistence_source::control::encode_source_scoped_id;
 use rusqlite::Connection;
 use search::{
     FileEntryTypeFilter, FileSearchHit, FileSearchOptions, FileSearchSortDirection,
     FileSearchSortField,
 };
-use source_kernel::source_db::encode_source_scoped_id;
 
 mod buffer;
 mod cursor;

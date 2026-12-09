@@ -268,7 +268,7 @@ fn compile_units(
                         "systemd owner is outside source catalog".into(),
                     ));
                 };
-                let references=serde_json::Value::Array(unit.source_paths.iter().filter_map(|path|rows.get(path)).map(|row|serde_json::json!({"fileId":source_kernel::source_db::encode_source_scoped_id(&DataSourceId(row.source_id.clone()),&row.file_id),"path":row.path})).collect());
+                let references=serde_json::Value::Array(unit.source_paths.iter().filter_map(|path|rows.get(path)).map(|row|serde_json::json!({"fileId":persistence_source::control::encode_source_scoped_id(&DataSourceId(row.source_id.clone()),&row.file_id),"path":row.path})).collect());
                 output_bytes = output_bytes.saturating_add(
                     unit.exec_start
                         .iter()

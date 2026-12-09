@@ -18,8 +18,20 @@ use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
 
 use domain::structure::{AcquisitionId, SourceCaptureRef};
 
-use crate::{import_pipeline::ImportEventSink, import_precheck::ImportSourceConfig};
+use crate::import_precheck::ImportSourceConfig;
 
+pub use crate::import_pipeline::{
+    cache_statuses_from_profile, format_partition_progress_detail,
+    format_partition_record_root_name, format_partition_root_name,
+    import_phase_progress_from_profile, job_cancellation_dto, partial_results_from_profile,
+    source_import_operation_id, ImportEventSink, ImportProfileOutputError, ImportProfiler,
+    NoopImportEventSink,
+};
+pub use crate::import_scheduler::{
+    global_import_activity, resolve_import_worker_count, ImportActivity, ImportActivitySnapshot,
+};
+pub use crate::parallel_enum::ParallelEnumError;
+pub use crate::staging::StagingError;
 pub(crate) use build::build_catalog;
 pub use diagnostics::CatalogDiagnosticLocator;
 pub use execution::build_native_catalog;
@@ -57,7 +69,7 @@ pub struct NativeCatalogRequest<'a> {
     pub deadline_unix_ms: Option<u64>,
     pub max_workers: Option<usize>,
     pub event_sink: Option<&'a dyn ImportEventSink>,
-    pub profiler: Option<&'a crate::import_pipeline::ImportProfiler>,
+    pub profiler: Option<&'a ImportProfiler>,
     pub validate_publication: Option<&'a CatalogPublicationGuard<'a>>,
 }
 

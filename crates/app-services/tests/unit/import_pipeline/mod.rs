@@ -1,4 +1,4 @@
-use import_core::import_pipeline::{
+use import_core::native_catalog_service::{
     cache_statuses_from_profile, format_partition_record_root_name, format_partition_root_name,
     import_phase_progress_from_profile, job_cancellation_dto, partial_results_from_profile,
     ImportEventSink,
@@ -50,7 +50,7 @@ fn single_imported_data_source_id(
 }
 
 fn read_native_catalog(
-    source: &source_kernel::source_db::FjallReadOnlySourceStorageHandle,
+    source: &persistence_source::runtime::ReadOnlySourceStorageHandle,
     source_id: &str,
 ) -> persistence_sqlite::DbResult<Vec<FileEntryRecord>> {
     let snapshot = source.snapshot();
@@ -932,7 +932,7 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
             assert_eq!(data_sources, 1);
             let data_source_id = single_imported_data_source_id(conn, &active.meta.id)?;
             let source_conn =
-                source_kernel::source_db::open_source_db(&active.case_root, &data_source_id)
+                persistence_source::control::open_source_db(&active.case_root, &data_source_id)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
             let file_entries: i64 = conn.query_row(
@@ -957,9 +957,9 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
             )
             .expect("build Fjall source generation layout");
             assert!(!fjall_layout.build_path().exists());
-            let fjall = source_kernel::source_db::open_registered_fjall_source_read_only(
+            let fjall = persistence_source::runtime::open_source_read_only(
                 &active.case_root,
-                &data_source_id,
+                &data_source_id.0,
             )
             .expect("open published Fjall source generation");
             let generation = fjall
@@ -969,7 +969,7 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
                 .expect("published Fjall source generation is valid");
             assert_eq!(generation.projection_batch_digest.len(), 64);
             let published_root =
-                source_kernel::source_db::source_db_path(&active.case_root, &data_source_id)
+                persistence_source::control::source_db_path(&active.case_root, &data_source_id)
                     .parent()
                     .expect("source database path has a parent")
                     .join("source.fjall");
@@ -996,7 +996,7 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
                 source_conn.query_row("SELECT COUNT(*) FROM graph_nodes", [], |row| row.get(0))?;
             assert!(source_graph_nodes > 0, "source.db should own source-local graph");
 
-            let index_dir = source_kernel::source_db::source_index_dir(&active.case_root, &data_source_id);
+            let index_dir = persistence_source::control::source_index_dir(&active.case_root, &data_source_id);
             let index = search::SearchIndex::open(&index_dir)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert_eq!(
@@ -1004,7 +1004,7 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
                 persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
                     .find_by_data_source(&data_source_id)?.len() as u64
             );
-            let content_index = search::SearchIndex::open(&source_kernel::source_db::source_content_index_dir(&index_dir))
+            let content_index = search::SearchIndex::open(&persistence_source::control::source_content_index_dir(&index_dir))
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             let session = content_index.file_query_session(&search::FileSearchOptions { query: marker.into(), ..Default::default() })
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
@@ -1149,7 +1149,7 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
                 );
             }
             let source_connection =
-                source_kernel::source_db::open_source_db(&active.case_root, &source)?;
+                persistence_source::control::open_source_db(&active.case_root, &source)?;
             let actual_catalog =
                 persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
                     .count_by_data_source(&source)?;
@@ -1243,9 +1243,9 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
                     false,
                 )?;
             let source_db_path =
-                source_kernel::source_db::source_db_path(&active.case_root, &data_source_id);
+                persistence_source::control::source_db_path(&active.case_root, &data_source_id);
             let source_conn =
-                source_kernel::source_db::open_source_db(&active.case_root, &data_source_id)
+                persistence_source::control::open_source_db(&active.case_root, &data_source_id)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&active.meta.id, &data_source)?;
@@ -1358,7 +1358,7 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
 
 fn seal_metadata_catalog(connection: &rusqlite::Connection, source_id: &str, cancel: &AtomicBool) {
     use persistence_source::fjall::{KeyPart, KeyspaceName, PersistMode, VersionedEnvelope};
-    let source = persistence_source::detail::require_source_store(connection).unwrap();
+    let source = persistence_source::runtime::require_source_store(connection).unwrap();
     let key =
         persistence_source::fjall::encode_key("projection", &[KeyPart::Text(source_id.into())])
             .unwrap();
@@ -1461,11 +1461,11 @@ fn e01_full_import() {
 
             let data_source_id = single_imported_data_source_id(conn, &active.meta.id)?;
             let source_conn =
-                source_kernel::source_db::open_source_db(&active.case_root, &data_source_id)
+                persistence_source::control::open_source_db(&active.case_root, &data_source_id)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            let native_source = source_kernel::source_db::open_registered_fjall_source_read_only(
+            let native_source = persistence_source::runtime::open_source_read_only(
                 &active.case_root,
-                &data_source_id,
+                &data_source_id.0,
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             let catalog = read_native_catalog(&native_source, &data_source_id.0)?;

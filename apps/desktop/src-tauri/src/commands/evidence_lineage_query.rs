@@ -1,6 +1,6 @@
 use crate::{
-    commands::{command_support::require_case, protobuf},
-    state::AppState,
+    commands::protobuf,
+    state::{case_access::require_case, AppState},
 };
 use tauri::{
     ipc::{Request, Response},
@@ -23,20 +23,12 @@ pub fn get_evidence_lineage(
     async move {
         let result = match decoded {
             Ok((input, expected)) => tauri::async_runtime::spawn_blocking(move || {
-                let _access = expected._access;
-                let active = state
-                    .active_case
-                    .lock()
-                    .map_err(|error| CommandError::from_lock_error("Case", error))?;
-                let active = active.as_ref().ok_or_else(CommandError::no_active_case)?;
-                if active.meta.id.0 != expected.case_id || active.session_id != expected.session_id
-                {
-                    return Err(CommandError::conflict("Case context changed"));
-                }
-                state
-                    .evidence_lineage
-                    .get(active, &input, transport::lineage::sizing())
-                    .map_err(CommandError::from_typed_service_error)
+                state.with_active_case(&expected, |active| {
+                    state
+                        .evidence_lineage()
+                        .get(active, &input, transport::lineage::sizing())
+                        .map_err(CommandError::from_typed_service_error)
+                })
             })
             .await
             .map_err(CommandError::from_join_error)

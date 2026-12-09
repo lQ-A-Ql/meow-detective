@@ -6,8 +6,9 @@ use rusqlite::Connection;
 
 use crate::{
     file_service::{FileServiceError, SourceReadContext},
-    source_db::{GlobalFileId, SourceConnectionManager},
+    source_db::SourceConnectionManager,
 };
+use persistence_source::control::GlobalFileId;
 
 pub(super) fn source_manager(case_root: &Path) -> SourceConnectionManager {
     SourceConnectionManager::new(case_root.to_path_buf())

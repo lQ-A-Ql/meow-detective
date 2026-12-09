@@ -14,9 +14,9 @@ pub(super) const TIMELINE_TYPE: &str = "BENCH_TIMELINE";
 pub(super) const ARTIFACT_TYPE: &str = "BENCH_ARTIFACT";
 
 pub(super) fn seed_timeline(fixture: &NativeFixture, count: usize) {
-    let handle = source_kernel::source_db::open_registered_fjall_source_read_write(
+    let handle = persistence_source::runtime::open_source_read_write(
         &fixture.active.case_root,
-        &fixture.sources[0],
+        &fixture.sources[0].0,
     )
     .unwrap();
     let store = TimelineRecordStore::from_source_store(handle.source_store().clone());

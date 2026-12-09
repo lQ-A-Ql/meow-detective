@@ -3,13 +3,14 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use app_services::{case_service, cluster_service};
+use app_services::case_service;
 use domain::DataSourceKind;
 use evidence_access::file_service;
 use evidence_access::mdraid::MdRaidDiscoveryMember;
+use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
 use sha2::{Digest, Sha256};
-use source_kernel::source_db;
+use source_reconstruction::cluster_service;
 
 #[path = "support/native_source_processing.rs"]
 mod native_source_processing;
@@ -352,7 +353,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     ));
     let source_connection = source_db::open_source_db(&case.case_root, &source.id).unwrap();
     let native =
-        source_db::open_registered_fjall_source_read_only(&case.case_root, &source.id).unwrap();
+        persistence_source::runtime::open_source_read_only(&case.case_root, &source.id.0).unwrap();
     let partitions = native
         .partition_list_by_source(
             &native.snapshot(),

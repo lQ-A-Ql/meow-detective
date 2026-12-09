@@ -395,7 +395,7 @@ fn same_content_generation_replacement_keeps_old_readers_and_other_sources() {
     let other = SourceReadScope::acquire(fixture.root.path(), &second).unwrap();
     let fingerprint = old.fingerprint().to_owned();
     let generation = old.generation_identity().to_owned();
-    let control = source_kernel::source_db::open_source_db(
+    let control = persistence_source::control::open_source_db(
         fixture.root.path(),
         &domain::DataSourceId("first".into()),
     )
@@ -420,12 +420,12 @@ fn changed_catalog_generation_rejects_old_readers_without_affecting_other_source
     let second = fixture.source("second", &bytes, &[]);
     let old = SourceReadScope::acquire(fixture.root.path(), &first).unwrap();
     let other = SourceReadScope::acquire(fixture.root.path(), &second).unwrap();
-    let control = source_kernel::source_db::open_source_db(
+    let control = persistence_source::control::open_source_db(
         fixture.root.path(),
         &domain::DataSourceId("first".into()),
     )
     .unwrap();
-    let store = persistence_source::detail::open_store_for_write(&control)
+    let store = persistence_source::runtime::open_store_for_write(&control)
         .unwrap()
         .unwrap();
     let receipt = store
@@ -461,12 +461,12 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
         let source = fixture.source("source", &bytes, &[]);
         let old = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
         let stale_reader = old.wrap(support::raw(&fixture.path("source"))).unwrap();
-        let control = source_kernel::source_db::open_source_db(
+        let control = persistence_source::control::open_source_db(
             fixture.root.path(),
             &domain::DataSourceId("source".into()),
         )
         .unwrap();
-        let store = persistence_source::detail::open_store_for_write(&control)
+        let store = persistence_source::runtime::open_store_for_write(&control)
             .unwrap()
             .unwrap();
         let written = store
@@ -808,7 +808,7 @@ fn concurrent_same_content_generation_replacement_keeps_borrowed_reader_active()
         reader.read_exact(&mut [0; 16]).unwrap();
     });
     ready.wait();
-    let control = source_kernel::source_db::open_source_db(
+    let control = persistence_source::control::open_source_db(
         fixture.root.path(),
         &domain::DataSourceId(source.source_id),
     )

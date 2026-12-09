@@ -6,8 +6,8 @@ use evidence_access::file_service;
 use persistence_source::fjall::{
     CatalogEntryType, FileEntryRecord, PersistMode, WriteBatchReceipt,
 };
+use persistence_source::{control as source_db, runtime::ReadWriteSourceStorageHandle};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use source_kernel::{source_db, storage_runtime::ReadWriteSourceStorageHandle};
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -174,7 +174,8 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
 
-    let fjall = source_db::open_fjall_source_for_build(&source_conn, &source.id).unwrap();
+    let fjall =
+        persistence_source::runtime::open_source_for_build(&source_conn, &source.id).unwrap();
     let receipt = write_catalog(&fjall);
     persistence_source::fjall::seal_source_generation_with_control(
         fjall.source_store(),
@@ -199,7 +200,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
         .contains("source details are not ready"));
 
     let fjall =
-        source_db::open_registered_fjall_source_read_write(&case.case_root, &source.id).unwrap();
+        persistence_source::runtime::open_source_read_write(&case.case_root, &source.id.0).unwrap();
     projection_support::mark_source_projection_complete(&fjall, &source.id.0);
     drop(fjall);
 

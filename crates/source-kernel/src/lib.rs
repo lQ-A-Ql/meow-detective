@@ -1,8 +1,8 @@
 //! Storage, connection, and resource kernel shared by application services.
 //!
 //! This crate owns the business-neutral foundation of the application-service
-//! layer: case/source database connections, source build and ready-state
-//! routing, source storage handles, process resource budgets and admission,
+//! layer: case connections, source ready-state routing,
+//! process resource budgets and admission,
 //! E01 reader plans and caching, source publication leases, scoped background
 //! task execution, and the partition probe model. It must never depend on `app-services`.
 
@@ -19,7 +19,6 @@ pub mod runtime_resources;
 pub mod source_db;
 pub mod source_runtime;
 pub mod storage_manifest;
-pub mod storage_runtime;
 pub mod structure_run_status;
 pub mod task_runtime;
 

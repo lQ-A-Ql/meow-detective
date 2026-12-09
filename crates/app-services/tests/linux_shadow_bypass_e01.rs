@@ -96,8 +96,8 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
     let mut selected = None;
     for partition_index in ext4_partitions {
         let accounts = active.with_conn(|case_conn| {
-            app_services::emulation_linux_bypass::list_linux_accounts(
-                &app_services::emulation_bypass::BypassCaseContext {
+            emulation_services::emulation_linux_bypass::list_linux_accounts(
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,
@@ -147,9 +147,9 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
 
     let result = active
         .with_conn(|case_conn| {
-            app_services::emulation_linux_bypass::apply_linux_bypass(
+            emulation_services::emulation_linux_bypass::apply_linux_bypass(
                 &disk,
-                &app_services::emulation_bypass::BypassCaseContext {
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,

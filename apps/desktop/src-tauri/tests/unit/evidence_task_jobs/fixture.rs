@@ -12,12 +12,12 @@ use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 
 use crate::{
-    commands::command_support::{require_active_case, ActiveCaseSnapshot},
     events::streams::EventStreams,
+    state::case_access::{require_active_case, ActiveCaseSnapshot},
     state::AppState,
 };
 
-pub(super) struct Fixture {
+pub(crate) struct Fixture {
     pub app: tauri::App,
     pub state: AppState,
     pub case: CaseId,
@@ -60,7 +60,7 @@ impl Fixture {
         DataSourceRepo::new(&connection)
             .insert_with_storage(&case, &source, &storage)
             .unwrap();
-        let control = source_kernel::source_db::open_source_db(&root, &source.id).unwrap();
+        let control = persistence_source::control::open_source_db(&root, &source.id).unwrap();
         DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
@@ -75,7 +75,7 @@ impl Fixture {
             .into_iter()
             .find(|entry| entry.name == "SOFTWARE")
             .unwrap();
-        let global = source_kernel::source_db::GlobalFileId::new(source.id, entry.id).encode();
+        let global = persistence_source::control::GlobalFileId::new(source.id, entry.id).encode();
         let file_ref = evidence_access::file_service::get_file_metadata_for_case(
             &connection,
             &root,
@@ -86,7 +86,7 @@ impl Fixture {
         .evidence_ref;
         drop(connection);
         let state = AppState::default();
-        *state.active_case.lock().unwrap() = Some(active);
+        state.set_test_case(Some(active));
         let mut context = tauri::generate_context!();
         context.config_mut().app.windows.clear();
         let app = tauri::Builder::default()
@@ -113,13 +113,13 @@ impl Fixture {
     pub fn open_session(&self) -> String {
         let connection = self.connection();
         registry_browser_service::open_hive(
-            &self.state.registry_browser,
+            self.state.registry_browser(),
             &registry_browser_service::RegistryBrowserContext {
                 case_conn: &connection,
                 case_root: &self.root,
                 case_id: &self.case,
-                bitlocker: &self.state.bitlocker_runtime,
-                preview: &self.state.preview_runtime,
+                bitlocker: self.state.bitlocker_runtime(),
+                preview: self.state.preview_runtime(),
             },
             RegistryHiveOpenRequest {
                 file_ref: self.file_ref.clone(),

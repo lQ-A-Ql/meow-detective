@@ -1,10 +1,11 @@
 use analysis_core::analysis_service;
 use app_services::case_service;
 use domain::{DataSourceId, DataSourcePlatform};
+use persistence_source::control as source_db;
 use persistence_source::fjall::{CatalogRecordStore, ScanDirection};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use serde_json::json;
-use source_kernel::{active_case::ActiveCase, source_db};
+use source_kernel::active_case::ActiveCase;
 use std::{
     collections::BTreeMap,
     fs::OpenOptions,
@@ -204,7 +205,7 @@ fn write_registry_metadata(
                 &active.case_root,
                 source_id,
             )?;
-            let store = persistence_source::detail::require_source_store(&sql)?;
+            let store = persistence_source::runtime::require_source_store(&sql)?;
             let catalog = CatalogRecordStore::from_source_store((*store).clone());
             let snapshot = catalog.read_snapshot();
             let mut cursor = None;
@@ -296,7 +297,7 @@ fn selected_source(
                 source_id,
             )?;
             assert_eq!(
-                persistence_source::detail::source_id(&sql)?.as_deref(),
+                persistence_source::control::identity::source_id(&sql)?.as_deref(),
                 Some(source_id.0.as_str())
             );
             Ok((source, platform))

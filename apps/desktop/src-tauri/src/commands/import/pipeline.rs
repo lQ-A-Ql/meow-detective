@@ -18,8 +18,7 @@ pub fn import_data_source(
     let input = crate::commands::protobuf::decode::<wire::ImportDataSourceRequest>(&request)
         .and_then(|input| {
             transport::imports::validate_request(&input)?;
-            let active =
-                crate::commands::command_support::require_case(state.inner(), &input.case_id)?;
+            let active = crate::state::case_access::require_case(state.inner(), &input.case_id)?;
             Ok((input, active))
         });
     let state = state.inner().clone();

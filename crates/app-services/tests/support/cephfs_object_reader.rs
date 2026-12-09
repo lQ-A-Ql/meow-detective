@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use app_services::ceph_reconstruction::{
+use ceph_reconstruction::ceph_reconstruction::{
     inventory_cephfs_metadata_pool, CephFsDescriptor, CephFsDescriptorState, CephFsObjectLocator,
     CephFsObjectSource, CephFsPoolBinding, CephFsPoolProvenance, CephFsPoolRole,
 };

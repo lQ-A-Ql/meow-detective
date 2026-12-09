@@ -1,22 +1,22 @@
+use super::EvidenceTaskError;
 use domain::{
+    error::{ErrorCategory, ServiceErrorCategory},
     evidence_task::{EvidenceTask, EvidenceTaskResult},
     CaseId,
 };
 use persistence_sqlite::repositories::{evidence_task_repo::EvidenceTaskRepo, job_repo::JobRepo};
-use transport::CommandError;
 
 pub fn get(
     connection: &rusqlite::Connection,
     case: &CaseId,
     task_id: &str,
-) -> Result<EvidenceTask, CommandError> {
+) -> Result<EvidenceTask, EvidenceTaskError> {
     if task_id.trim().is_empty() || task_id.len() > 128 {
-        return Err(CommandError::invalid_input("Invalid task ID"));
+        return Err(EvidenceTaskError::InvalidInput("Invalid task ID".into()));
     }
     let record = EvidenceTaskRepo::new(connection)
-        .find(&case.0, task_id)
-        .map_err(CommandError::from_service_error)?
-        .ok_or_else(|| CommandError::not_found("Evidence task"))?;
+        .find(&case.0, task_id)?
+        .ok_or(EvidenceTaskError::NotFound)?;
     super::record::task(record)
 }
 
@@ -26,22 +26,18 @@ pub fn progress(
     task_id: &str,
     bytes: u64,
     total: u64,
-) -> Result<u32, CommandError> {
-    EvidenceTaskRepo::new(connection)
-        .progress(&case.0, task_id, bytes, total)
-        .map_err(CommandError::from_service_error)?;
+) -> Result<u32, EvidenceTaskError> {
+    EvidenceTaskRepo::new(connection).progress(&case.0, task_id, bytes, total)?;
     let percent = if total == 0 {
         0
     } else {
         ((u128::from(bytes) * 100 / u128::from(total)).min(99)) as u32
     };
-    JobRepo::new(connection)
-        .update_progress(
-            &domain::JobId(task_id.into()),
-            percent,
-            "Processing evidence",
-        )
-        .map_err(CommandError::from_service_error)?;
+    JobRepo::new(connection).update_progress(
+        &domain::JobId(task_id.into()),
+        percent,
+        "Processing evidence",
+    )?;
     Ok(percent)
 }
 
@@ -49,62 +45,68 @@ pub fn finish(
     connection: &rusqlite::Connection,
     case: &CaseId,
     task_id: &str,
-    result: Result<EvidenceTaskResult, CommandError>,
-) -> Result<(), CommandError> {
+    input: &super::PreparedTaskInput,
+    result: &Result<EvidenceTaskResult, EvidenceTaskError>,
+) -> Result<(), EvidenceTaskError> {
+    let _fence = result
+        .is_ok()
+        .then(|| input.scope().fence_connection(connection));
     let transaction =
         rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
-            .map_err(CommandError::from_service_error)?;
+            .map_err(persistence_sqlite::DbError::from)?;
     let repository = EvidenceTaskRepo::new(&transaction);
     let job = JobRepo::new(&transaction);
     let id = domain::JobId(task_id.into());
-    let task = get(&transaction, case, task_id)?;
+    let stored = repository
+        .find(&case.0, task_id)?
+        .ok_or(EvidenceTaskError::NotFound)?;
+    let request: domain::evidence_task::EvidenceTaskRequest =
+        serde_json::from_str(&stored.request_json)?;
+    let task = super::record::task(stored)?;
+    if &task.input != input.identity() || input.request() != &request {
+        return Err(EvidenceTaskError::InputChanged);
+    }
     let run_owns_job =
         persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&transaction)
-            .find_by_job(task_id)
-            .map_err(CommandError::from_service_error)?
+            .find_by_job(task_id)?
             .is_some();
     match result {
         Ok(result) => {
             if result.kind() != task.kind {
-                return Err(CommandError::internal(
+                return Err(EvidenceTaskError::InvalidState(
                     "Evidence task result differs from its kind",
                 ));
             }
+            super::result::require_result(&transaction, input, result)?;
+            input.scope().validate_full()?;
             let total = result.processed();
-            repository
-                .progress(&case.0, task_id, total, total)
-                .map_err(CommandError::from_service_error)?;
-            let json = serde_json::to_string(&result).map_err(CommandError::from_service_error)?;
-            repository
-                .finish(&case.0, task_id, "completed", Some(&json), None)
-                .map_err(CommandError::from_service_error)?;
+            repository.progress(&case.0, task_id, total, total)?;
+            let json = serde_json::to_string(&result)?;
+            repository.finish(&case.0, task_id, "completed", Some(&json), None)?;
             if !run_owns_job {
-                job.complete_committed(&id, "Evidence task completed")
-                    .map_err(CommandError::from_service_error)?;
+                job.complete_committed(&id, "Evidence task completed")?;
             }
         }
         Err(error) => {
-            let cancelled = error.category == "cancelled";
-            repository
-                .finish(
-                    &case.0,
-                    task_id,
-                    if cancelled { "cancelled" } else { "failed" },
-                    None,
-                    Some(&error.code),
-                )
-                .map_err(CommandError::from_service_error)?;
+            let cancelled = error.category() == ErrorCategory::Cancelled;
+            repository.finish(
+                &case.0,
+                task_id,
+                if cancelled { "cancelled" } else { "failed" },
+                None,
+                Some(error.code().unwrap_or("EVIDENCE_TASK_FAILED")),
+            )?;
             if !run_owns_job {
                 if cancelled {
                     job.cancel(&id, "Evidence task cancelled").map(|_| ())
                 } else {
                     job.fail_interrupted(&id, "Evidence task failed")
-                }
-                .map_err(CommandError::from_service_error)?;
+                }?;
             }
         }
     }
     transaction
         .commit()
-        .map_err(CommandError::from_service_error)
+        .map_err(persistence_sqlite::DbError::from)?;
+    Ok(())
 }

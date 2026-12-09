@@ -73,7 +73,7 @@ pub enum PostImportError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Storage(#[from] source_kernel::storage_runtime::StorageRuntimeError),
+    Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error(transparent)]
     Event(#[from] std::io::Error),
     #[error(transparent)]

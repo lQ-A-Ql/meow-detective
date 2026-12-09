@@ -111,7 +111,7 @@ impl RocksdbRecoverySpool {
         case_root: &Path,
         data_source_id: &domain::DataSourceId,
     ) -> Result<Self, CephMetadataError> {
-        let root = source_kernel::source_db::source_staging_dir(case_root, data_source_id)
+        let root = persistence_source::control::source_staging_dir(case_root, data_source_id)
             .map_err(CephMetadataError::from)?;
         std::fs::create_dir_all(&root)?;
         let directory = tempfile::Builder::new()

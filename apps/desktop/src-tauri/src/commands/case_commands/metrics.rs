@@ -18,7 +18,7 @@ pub fn get_nested_evidence_lineage(
         .and_then(transport::evidence_tasks::lineage_source)
         .and_then(|source| {
             Ok((
-                crate::commands::command_support::require_case(state.inner(), &source.case_id)?,
+                crate::state::case_access::require_case(state.inner(), &source.case_id)?,
                 source,
             ))
         });
@@ -57,7 +57,7 @@ pub fn materialize_nested_evidence(
         .and_then(transport::evidence_tasks::materialize_request)
         .and_then(|(case, request)| {
             Ok((
-                crate::commands::command_support::require_case(state.inner(), &case)?,
+                crate::state::case_access::require_case(state.inner(), &case)?,
                 request,
             ))
         });

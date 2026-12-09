@@ -32,11 +32,11 @@ pub fn enumerate_partition_parallel_with_readers(
     let workspace = std::path::Path::new(database)
         .parent()
         .ok_or_else(|| DbError::System("Catalog workspace is missing".into()))?;
-    let store = persistence_source::detail::open_store_for_write(conn)?
+    let store = persistence_source::runtime::open_store_for_write(conn)?
         .ok_or_else(|| DbError::System("Source detail storage is missing".into()))?;
     let repository =
         persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
-    let root_record = persistence_source::detail::file_record(&root);
+    let root_record = persistence_source::repositories::file_repo::file_record(&root);
     let callback = |entries, _| {
         if let Some(progress) = progress {
             progress(catalog_walk::progress_percent(entries))
@@ -65,7 +65,7 @@ pub fn enumerate_partition_parallel_with_readers(
                         walker.next_batch().map(|batch| {
                             batch.map(|rows| {
                                 rows.iter()
-                                    .map(persistence_source::detail::file_record)
+                                    .map(persistence_source::repositories::file_repo::file_record)
                                     .collect()
                             })
                         })

@@ -12,7 +12,7 @@ pub fn list_investigation_steps(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded =
         crate::commands::protobuf::decode::<wire::ListStepsRequest>(&request).and_then(|input| {
-            let expected = crate::commands::command_support::require_case(&state, &input.case_id)?;
+            let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
             let filters = persistence_sqlite::repositories::notebook_repo::StepFilters {
                 step_kind: input.step_kind,
                 success: input.success,

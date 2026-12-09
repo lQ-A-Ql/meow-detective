@@ -64,7 +64,7 @@ pub(super) fn collect_metadata_groups(
         let key = lvm_volume_group_key(volume_group);
         if let Some(group) = metadata_groups.get_mut(&key) {
             if let Some(selected) =
-                fs_lvm::metadata::select_committed_metadata([&group.volume_group, volume_group])?
+                fs_lvm::select_committed_metadata([&group.volume_group, volume_group])?
             {
                 group.volume_group = selected.clone();
             }
@@ -206,7 +206,7 @@ pub(super) fn inspect_lvm_pv_reader(
     source_kind: &DataSourceKind,
     reader: &mut dyn evidence_core::EvidenceReader,
 ) -> std::result::Result<LvmPvDiscoveryInfo, String> {
-    let label = fs_lvm::label::parse_pv_label(reader, candidate.offset).map_err(|e| {
+    let label = fs_lvm::parse_pv_label(reader, candidate.offset).map_err(|e| {
         format!(
             "LVM expand: cannot parse PV label for source='{}' offset={}: {}",
             lvm_source_fingerprint(&source_path.to_string_lossy()),
@@ -218,7 +218,7 @@ pub(super) fn inspect_lvm_pv_reader(
         None
     } else {
         Some(
-            fs_lvm::metadata::parse_metadata_from_regions(
+            fs_lvm::parse_metadata_from_regions(
                 reader,
                 &label.metadata_areas,
                 candidate.offset,

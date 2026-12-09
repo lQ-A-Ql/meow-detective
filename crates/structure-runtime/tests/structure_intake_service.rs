@@ -436,7 +436,7 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
         .unwrap();
     assert_eq!(reference, result.capture.source);
     assert_eq!(revision, result.content);
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.connection,
         fixture.root.path(),
         &DataSourceId(input.source_id.clone()),
@@ -479,8 +479,11 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
         .collect::<Vec<_>>();
     snapshot_paths.sort();
     let (binding, manifest) =
-        persistence_source::detail::read_physical_content(&control, &result.capture.source)
-            .unwrap();
+        persistence_source::repositories::physical_content_repo::read_physical_content(
+            &control,
+            &result.capture.source,
+        )
+        .unwrap();
     let mut backing_paths = binding.backing_paths.clone();
     backing_paths.sort();
     assert_eq!(backing_paths, snapshot_paths);
@@ -788,7 +791,7 @@ fn input_changed_after_scan_cannot_publish_observation_receipt() {
     assert!(SourceRevisionRepo::new(&fixture.connection)
         .current(&input.case_id, &input.source_id)
         .is_err());
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.connection,
         fixture.root.path(),
         &DataSourceId(input.source_id.clone()),

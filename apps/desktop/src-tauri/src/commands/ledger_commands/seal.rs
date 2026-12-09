@@ -10,10 +10,8 @@ pub fn seal_ledger_batch(
     state: State<'_, AppState>,
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
-    let decoded =
-        crate::commands::protobuf::decode::<wire::SealRequest>(&request).and_then(|input| {
-            crate::commands::command_support::require_case(state.inner(), &input.case_id)
-        });
+    let decoded = crate::commands::protobuf::decode::<wire::SealRequest>(&request)
+        .and_then(|input| crate::state::case_access::require_case(state.inner(), &input.case_id));
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
             let expected = decoded?;

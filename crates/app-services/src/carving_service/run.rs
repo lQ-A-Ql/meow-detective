@@ -1,3 +1,4 @@
+use super::CarvingError;
 use domain::evidence_task::{CarvingRejection, CarvingSummary};
 use domain::{CaseId, DataSourceId};
 use evidence_core::carving::{
@@ -9,7 +10,6 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
-use transport::CommandError;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Format {
@@ -33,41 +33,33 @@ pub(crate) fn execute(
     range: super::access::CarvingRange<'_>,
     format: Format,
     read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    input_fingerprint: &str,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<CarvingSummary, CommandError> {
-    read_scope
-        .validate_full()
-        .map_err(CommandError::from_service_error)?;
-    let (factory, scope) = super::access::prepare(conn, root, case, range, format.validator())?;
-    let _permit = source_kernel::resource_budget::global_pool()
-        .acquire(
-            source_kernel::resource_budget::Resources {
-                bytes: 16 * source_kernel::resource_budget::MIB,
-                workers: 1,
-                ..Default::default()
-            },
-            Some(cancel),
-        )
-        .map_err(CommandError::from_typed_service_error)?;
+) -> Result<CarvingSummary, CarvingError> {
+    read_scope.validate_full()?;
+    let (factory, scope) = super::access::prepare(conn, case, range, input_fingerprint)?;
+    let _permit = source_kernel::resource_budget::global_pool().acquire(
+        source_kernel::resource_budget::Resources {
+            bytes: 16 * source_kernel::resource_budget::MIB,
+            workers: 1,
+            ..Default::default()
+        },
+        Some(cancel),
+    )?;
     let source = source_kernel::source_db::open_ready_source_by_id(
         conn,
         root,
         case,
         &DataSourceId(scope.source_id.clone()),
-    )
-    .map_err(CommandError::from_service_error)?;
+    )?;
     source
         .connection
         .busy_timeout(Duration::from_millis(200))
-        .map_err(CommandError::from_service_error)?;
+        .map_err(persistence_sqlite::DbError::from)?;
     let _fence = read_scope.fence_connection(&source.connection);
-    let reader = factory
-        .open_reader_with_cancel(cancel)
-        .map_err(|_| CommandError::internal("Cannot acquire carving reader"))?;
-    let reader = read_scope
-        .wrap(reader)
-        .map_err(CommandError::from_service_error)?;
+    let reader = factory.open_reader_with_cancel(cancel)?;
+    let reader = read_scope.wrap(reader)?;
     let stop = AtomicBool::new(false);
     let (sender, receiver) = crossbeam_channel::bounded(128);
     let mut summary = CarvingSummary {
@@ -96,21 +88,19 @@ pub(crate) fn execute(
         stop.store(true, Ordering::Release);
         let produced = producer
             .join()
-            .map_err(|_| CommandError::internal("Carving producer failed"));
+            .map_err(|_| CarvingError::ProducerTerminated);
         consumed?;
         produced?.map_err(core_error)
     })?;
     factory
         .validate_snapshot()
-        .map_err(|_| CommandError::security("Carving evidence changed"))?;
+        .map_err(|_| CarvingError::InputChanged)?;
     if super::access::source_revision_for(conn, root, case, &scope.source_id, format.validator())?
         != scope.revision
     {
-        return Err(CommandError::security("Carving evidence changed"));
+        return Err(CarvingError::InputChanged);
     }
-    read_scope
-        .validate_full()
-        .map_err(CommandError::from_service_error)?;
+    read_scope.validate_full()?;
     summary.scanned_bytes = result.scanned_bytes;
     summary.candidates = result.candidates;
     summary.complete = result.complete;
@@ -165,12 +155,12 @@ fn consume(
     context: ConsumerContext<'_>,
     receiver: crossbeam_channel::Receiver<CarveCandidate>,
     summary: &mut CarvingSummary,
-) -> Result<(), CommandError> {
+) -> Result<(), CarvingError> {
     let mut batch = Vec::with_capacity(128);
     loop {
         if context.cancel.load(Ordering::Acquire) {
             context.stop.store(true, Ordering::Release);
-            return Err(CommandError::cancelled("Carving cancelled"));
+            return Err(CarvingError::Cancelled);
         }
         match receiver.recv_timeout(Duration::from_millis(50)) {
             Ok(candidate) if candidate.status == CarveStatus::Complete => batch.push(candidate),
@@ -219,7 +209,7 @@ fn flush(
     batch: &mut Vec<CarveCandidate>,
     summary: &mut CarvingSummary,
     cancel: &AtomicBool,
-) -> Result<(), CommandError> {
+) -> Result<(), CarvingError> {
     let artifacts =
         super::persistence::persist(conn, root, case, source, source_revision, batch, cancel)?;
     for artifact in artifacts {
@@ -232,12 +222,6 @@ fn flush(
     batch.clear();
     Ok(())
 }
-pub(super) fn core_error(error: CarveError) -> CommandError {
-    match error {
-        CarveError::Cancelled => CommandError::cancelled("Carving cancelled"),
-        CarveError::InvalidRange | CarveError::Limit => {
-            CommandError::invalid_input(error.to_string())
-        }
-        _ => CommandError::internal("Carving read or producer failed"),
-    }
+pub(super) fn core_error(error: CarveError) -> CarvingError {
+    CarvingError::Core(error)
 }

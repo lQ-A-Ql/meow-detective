@@ -5,7 +5,7 @@ use domain::structure::ActivityState;
 use super::{ActivityDag, RuntimeError};
 
 #[derive(Default)]
-pub struct Readiness {
+pub(crate) struct Readiness {
     outstanding: BTreeMap<String, usize>,
     dependents: BTreeMap<String, BTreeSet<String>>,
     ready: BTreeSet<String>,
@@ -13,15 +13,6 @@ pub struct Readiness {
 }
 
 impl Readiness {
-    pub fn register(
-        &mut self,
-        keys: &BTreeSet<String>,
-        dag: &ActivityDag,
-        states: &BTreeMap<String, ActivityState>,
-    ) -> Result<(), RuntimeError> {
-        self.register_with_completed(keys, dag, states, &BTreeMap::new())
-    }
-
     pub(in crate::structure_runtime) fn register_with_completed(
         &mut self,
         keys: &BTreeSet<String>,

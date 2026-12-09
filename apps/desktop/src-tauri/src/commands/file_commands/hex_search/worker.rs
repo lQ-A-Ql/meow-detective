@@ -24,7 +24,7 @@ pub(super) struct HexSearchJob {
 }
 
 pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(), String> {
-    app_state.hex_search_jobs.update_if_current(
+    app_state.hex_search_jobs().update_if_current(
         &job.case_id,
         &job.file_id,
         &job.task_id,
@@ -46,7 +46,7 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
             return;
         }
         last_emit = Some(Instant::now());
-        app_state.hex_search_jobs.update_if_current(
+        app_state.hex_search_jobs().update_if_current(
             &job.case_id,
             &job.file_id,
             &job.task_id,
@@ -62,8 +62,8 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
         );
     };
     let result = app_services::evidence::EvidenceService::new(
-        app_state.preview_runtime.clone(),
-        app_state.bitlocker_runtime.clone(),
+        app_state.preview_runtime().clone(),
+        app_state.bitlocker_runtime().clone(),
     )
     .scan(
         &connection,
@@ -116,7 +116,7 @@ fn finish(
     phase: HexSearchPhase,
     error: Option<&str>,
 ) {
-    app_state.hex_search_jobs.update_if_current(
+    app_state.hex_search_jobs().update_if_current(
         &job.case_id,
         &job.file_id,
         &job.task_id,

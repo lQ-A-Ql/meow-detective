@@ -16,7 +16,7 @@ fn retained_rbd_candidates_reuse_worker_sessions_and_match_source_bytes() {
         .find(|source| source.kind == DataSourceKind::CephRbd)
         .unwrap();
     let connection =
-        source_kernel::source_db::open_registered_source_db_read_only(&case, &root, &source.id)
+        persistence_source::control::open_registered_source_db_read_only(&case, &root, &source.id)
             .unwrap();
     let discovered = crate::analysis_service::discover_evidence_candidates(&connection).unwrap();
     let mut eligible = discovered["LinuxArtifacts"]

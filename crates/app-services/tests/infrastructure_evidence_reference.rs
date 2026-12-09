@@ -147,7 +147,7 @@ fn index(case: &fixture::EvidenceCase, connection: &rusqlite::Connection) {
             scope,
             publication_lease: None,
             case_root: case.active.case_root.clone(),
-            db_path: source_kernel::source_db::registered_source_db_path(
+            db_path: persistence_source::control::registered_source_db_path(
                 connection,
                 &case.active.case_root,
                 &source,
@@ -155,7 +155,7 @@ fn index(case: &fixture::EvidenceCase, connection: &rusqlite::Connection) {
             .unwrap(),
             data_source_id: source.clone(),
             platform: domain::DataSourcePlatform::Windows,
-            index_dir: source_kernel::source_db::registered_source_index_dir(
+            index_dir: persistence_source::control::registered_source_index_dir(
                 connection,
                 &case.active.case_root,
                 &source,
@@ -197,7 +197,7 @@ fn replace_catalog(case: &fixture::EvidenceCase) {
     };
     let source = domain::DataSourceId("source".into());
     let control =
-        source_kernel::source_db::open_source_db(&case.active.case_root, &source).unwrap();
+        persistence_source::control::open_source_db(&case.active.case_root, &source).unwrap();
     let mut entry = persistence_source::repositories::file_repo::FileRepo::new(&control)
         .find_by_id(&domain::FileEntryId("42".into()))
         .unwrap()
@@ -211,7 +211,7 @@ fn replace_catalog(case: &fixture::EvidenceCase) {
     .unwrap();
     CatalogRecordStore::from_source_store(store.clone())
         .upsert(
-            &persistence_source::detail::file_record(&entry),
+            &persistence_source::repositories::file_repo::file_record(&entry),
             PersistMode::SyncAll,
         )
         .unwrap();
@@ -240,7 +240,7 @@ fn replace_catalog(case: &fixture::EvidenceCase) {
         |_, _| {},
     )
     .unwrap();
-    persistence_source::detail::bind_generation(&control, name).unwrap();
+    persistence_source::control::generation::bind_generation(&control, name).unwrap();
 }
 
 #[test]

@@ -4,11 +4,11 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     DataSourceProvenanceStatus,
 };
+use persistence_source::control::{open_source_db, safe_case_managed_destination, source_db_path};
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     source_revision_repo::SourceRevisionRepo,
 };
-use source_kernel::source_db::{open_source_db, safe_case_managed_destination, source_db_path};
 
 use super::{
     locator::IntakeLocator, persistence, StructureIntakeExecution, StructureIntakeServiceError,
@@ -103,7 +103,7 @@ pub(super) fn validate_source(
         .ok_or(StructureIntakeServiceError::SourceCollision)?;
     if storage.storage_model != "source_db"
         || storage.source_db_rel_path.as_deref()
-            != Some(source_kernel::source_db::canonical_source_db_rel_path(&id).as_str())
+            != Some(persistence_source::control::canonical_source_db_rel_path(&id).as_str())
         || storage.schema_version.as_deref()
             != Some(persistence_sqlite::runner::latest_source_version())
         || if locator.definition.source_kind.requires_observation() {

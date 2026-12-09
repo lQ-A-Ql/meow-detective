@@ -155,7 +155,7 @@ impl Fixture {
                 false,
             )
             .unwrap();
-        let control = source_kernel::source_db::open_source_db(root.path(), &source.id).unwrap();
+        let control = persistence_source::control::open_source_db(root.path(), &source.id).unwrap();
         DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();

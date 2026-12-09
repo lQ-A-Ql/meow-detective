@@ -1,11 +1,9 @@
 use domain::analysis_query::LinuxEvidenceEventDto;
-use domain::{CaseId, DataSourceId};
+use domain::CaseId;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, VecDeque};
-
-use source_kernel::source_db;
 
 use super::{ClusterServiceError, Result};
 
@@ -59,7 +57,7 @@ pub fn get_linux_evidence_events(
 
 struct EventSource {
     source_id: String,
-    fjall: source_kernel::source_db::FjallReadOnlySourceStorageHandle,
+    fjall: persistence_source::runtime::ReadOnlySourceStorageHandle,
     snapshot: persistence_source::fjall::SourceReadSnapshot,
     page: VecDeque<persistence_source::fjall::TimelineRecord>,
     next_cursor: Option<Vec<u8>>,
@@ -68,13 +66,10 @@ struct EventSource {
 
 impl EventSource {
     fn open(case_root: &std::path::Path, source_id: String) -> Result<Self> {
-        let fjall = source_db::open_registered_fjall_source_read_only(
-            case_root,
-            &DataSourceId(source_id.clone()),
-        )
-        .map_err(|error| {
-            ClusterServiceError::Db(persistence_sqlite::DbError::System(error.to_string()))
-        })?;
+        let fjall = persistence_source::runtime::open_source_read_only(case_root, &source_id)
+            .map_err(|error| {
+                ClusterServiceError::Db(persistence_sqlite::DbError::System(error.to_string()))
+            })?;
         let snapshot = fjall.snapshot();
         fjall
             .require_projection_complete(&snapshot, &source_id)

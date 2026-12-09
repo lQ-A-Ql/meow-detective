@@ -1,4 +1,7 @@
 use domain::{CaseId, DataSourceId, DataSourceKind, DataSourcePlatform};
+use persistence_source::control::{
+    open_registered_source_db, open_registered_source_db_read_only, GlobalFileId, SourceDbLocator,
+};
 use persistence_sqlite::{
     repositories::datasource_repo::{DataSourceRepo, DataSourceStorage},
     DbError,
@@ -62,7 +65,7 @@ pub fn open_ready_source_by_id(
         data_source_id,
     )
     .map_err(|error| DbError::System(error.to_string()))?;
-    let connection = super::open_registered_source_db(case_conn, case_root, data_source_id)?;
+    let connection = open_registered_source_db(case_conn, case_root, data_source_id)?;
 
     Ok(ReadySourceConnection {
         data_source_id: data_source_id.clone(),
@@ -85,8 +88,7 @@ pub fn open_ready_source_read_only_by_id(
         data_source_id,
     )
     .map_err(|error| DbError::System(error.to_string()))?;
-    let connection =
-        super::open_registered_source_db_read_only(case_conn, case_root, data_source_id)?;
+    let connection = open_registered_source_db_read_only(case_conn, case_root, data_source_id)?;
 
     Ok(ReadySourceConnection {
         data_source_id: data_source_id.clone(),
@@ -103,8 +105,7 @@ pub fn open_reconstruction_source_by_id(
 ) -> Result<ReconstructionSourceConnection, ReadySourceError> {
     let storage = source_storage_for_case(case_conn, case_id, data_source_id)?;
     let platform = validate_reconstruction_storage(data_source_id, &storage)?;
-    let connection =
-        super::open_registered_source_db_read_only(case_conn, case_root, data_source_id)?;
+    let connection = open_registered_source_db_read_only(case_conn, case_root, data_source_id)?;
 
     Ok(ReconstructionSourceConnection {
         data_source_id: data_source_id.clone(),
@@ -121,7 +122,7 @@ pub fn open_reconstruction_source_for_write_by_id(
 ) -> Result<ReconstructionSourceConnection, ReadySourceError> {
     let storage = source_storage_for_case(case_conn, case_id, data_source_id)?;
     let platform = validate_reconstruction_storage(data_source_id, &storage)?;
-    let connection = super::opening::open_registered_source_db_with_storage(
+    let connection = persistence_source::control::opening::open_registered_source_db_with_storage(
         case_root,
         data_source_id,
         &storage,
@@ -155,7 +156,7 @@ pub fn open_catalog_recovery_source_by_id(
             data_source_id: data_source_id.0.clone(),
         })?;
     validate_catalog_recovery_source(&source.kind, data_source_id, &storage)?;
-    Ok(super::open_registered_source_db(
+    Ok(open_registered_source_db(
         case_conn,
         case_root,
         data_source_id,
@@ -271,7 +272,7 @@ pub fn open_ready_source_connections(
         case_conn,
         case_root,
         case_id,
-        super::opening::open_registered_source_db_with_storage,
+        persistence_source::control::opening::open_registered_source_db_with_storage,
     )
 }
 
@@ -287,7 +288,7 @@ pub fn open_ready_source_connections_read_only(
         case_conn,
         case_root,
         case_id,
-        super::opening::open_registered_source_db_read_only_with_storage,
+        persistence_source::control::opening::open_registered_source_db_read_only_with_storage,
     )
 }
 
@@ -312,13 +313,13 @@ fn open_ready_source_connections_with(
 
 #[derive(Debug, Clone)]
 pub struct SourceConnectionManager {
-    locator: super::SourceDbLocator,
+    locator: SourceDbLocator,
 }
 
 impl SourceConnectionManager {
     pub fn new(case_root: impl Into<std::path::PathBuf>) -> Self {
         Self {
-            locator: super::SourceDbLocator::new(case_root),
+            locator: SourceDbLocator::new(case_root),
         }
     }
 
@@ -357,8 +358,8 @@ impl SourceConnectionManager {
         case_conn: &Connection,
         case_id: &CaseId,
         file_id: &domain::FileEntryId,
-    ) -> Result<(super::GlobalFileId, Connection), ReadySourceError> {
-        let global_id = super::GlobalFileId::parse(file_id)?;
+    ) -> Result<(GlobalFileId, Connection), ReadySourceError> {
+        let global_id = GlobalFileId::parse(file_id)?;
         let conn = self.open_ready(case_conn, case_id, &global_id.data_source_id)?;
         Ok((global_id, conn))
     }
@@ -369,8 +370,8 @@ impl SourceConnectionManager {
         case_conn: &Connection,
         case_id: &CaseId,
         file_id: &domain::FileEntryId,
-    ) -> Result<(super::GlobalFileId, Connection), ReadySourceError> {
-        let global_id = super::GlobalFileId::parse(file_id)?;
+    ) -> Result<(GlobalFileId, Connection), ReadySourceError> {
+        let global_id = GlobalFileId::parse(file_id)?;
         let conn = self.open_ready_read_only(case_conn, case_id, &global_id.data_source_id)?;
         Ok((global_id, conn))
     }

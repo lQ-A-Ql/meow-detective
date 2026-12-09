@@ -3,9 +3,7 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use rusqlite::Connection;
 
 use super::super::CorrelationError;
-use crate::artifact_service::result_identity::{
-    native_from_connection, storage_generation, ResultReadIdentity,
-};
+use crate::result_query::{native_from_connection, storage_generation, ResultReadIdentity};
 use domain::analysis_query::{CorrelationJumpTarget, CorrelationSnapshot};
 
 pub(super) struct CorrelationReadBinding {

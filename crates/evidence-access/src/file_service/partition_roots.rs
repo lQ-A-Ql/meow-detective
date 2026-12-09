@@ -111,9 +111,9 @@ fn replace_placeholder_native(
     root: &FsNode,
 ) -> DbResult<super::EnumerationStats> {
     let (cancel_token, deadline_unix_ms) = control;
-    let source_id = persistence_source::detail::source_id(conn)?
+    let source_id = persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| persistence_sqlite::DbError::System("source identity is missing".into()))?;
-    let source = persistence_source::detail::require_source_store(conn)?;
+    let source = persistence_source::runtime::require_source_store(conn)?;
     let manifest = persistence_source::fjall::read_source_generation_manifest(&source, &source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let repository = CatalogRecordStore::from_source_store((*source).clone());
@@ -135,7 +135,7 @@ fn replace_placeholder_native(
             ))
         })?;
     apply_real_root_metadata(&mut root_entry, root, root_name_override);
-    let root_record = persistence_source::detail::file_record(&root_entry);
+    let root_record = persistence_source::repositories::file_repo::file_record(&root_entry);
     let database = conn.path().ok_or_else(|| {
         persistence_sqlite::DbError::System("Catalog database path is missing".into())
     })?;
@@ -175,7 +175,11 @@ fn replace_placeholder_native(
                             batch.map(|entries| {
                                 entries
                                     .into_iter()
-                                    .map(|entry| persistence_source::detail::file_record(&entry))
+                                    .map(|entry| {
+                                        persistence_source::repositories::file_repo::file_record(
+                                            &entry,
+                                        )
+                                    })
                                     .collect()
                             })
                         })

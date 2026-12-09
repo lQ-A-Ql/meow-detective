@@ -1,10 +1,11 @@
 use crate::file_service::FileServiceError;
-use crate::source_db::{self, GlobalFileId};
+use crate::source_db;
 use domain::{evidence_lineage::EvidenceRef, source_query::RecentObject};
 use domain::{
     DataSourceHashStatus, DataSourceId, DataSourcePlatform, DataSourceProvenanceStatus, EntryType,
     FileEntry,
 };
+use persistence_source::control::GlobalFileId;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rusqlite::Connection;

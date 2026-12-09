@@ -110,11 +110,11 @@ pub fn catalog_error(error: BitLockerCatalogError) -> RuntimeError {
         }
         BitLockerCatalogError::Database(error)
         | BitLockerCatalogError::Enumeration(
-            import_core::parallel_enum::ParallelEnumError::Staging(error),
+            import_core::native_catalog_service::ParallelEnumError::Staging(error),
         ) => super::native_catalog::catalog_database_error(error),
-        BitLockerCatalogError::Enumeration(import_core::parallel_enum::ParallelEnumError::Io(
-            error,
-        )) => super::proof_state::classify(error),
+        BitLockerCatalogError::Enumeration(
+            import_core::native_catalog_service::ParallelEnumError::Io(error),
+        ) => super::proof_state::classify(error),
         BitLockerCatalogError::Io(error) => super::proof_state::classify(error),
         BitLockerCatalogError::Publication | BitLockerCatalogError::Encoding(_) => {
             RuntimeError::InvalidOutput

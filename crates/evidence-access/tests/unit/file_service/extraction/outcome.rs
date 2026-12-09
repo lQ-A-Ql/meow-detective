@@ -25,7 +25,7 @@ fn extraction() -> FileExtractionResult {
 fn completed_extraction_surfaces_audit_failure_as_partial_success() {
     let result = resolve_extraction_with_audit(
         Ok(extraction()),
-        Err(CommandError::internal("audit unavailable")),
+        Err(FileServiceError::other("audit unavailable")),
     )
     .expect("the published file remains a successful extraction");
 
@@ -80,10 +80,11 @@ fn outcome_audit_records_success_payload() {
 }
 
 #[test]
-fn outcome_audit_records_failure_payload_with_command_error_identity() {
+fn outcome_audit_records_failure_payload_with_typed_error_identity() {
     let connection = persistence_sqlite::open_in_memory().expect("open audit database");
     persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
-    let outcome: Result<FileExtractionResult, CommandError> = Err(CommandError::io("write failed"));
+    let outcome: Result<FileExtractionResult, FileServiceError> =
+        Err(FileServiceError::Io(std::io::Error::other("write failed")));
 
     audit_extraction_outcome(
         &connection,
@@ -103,7 +104,7 @@ fn outcome_audit_records_failure_payload_with_command_error_identity() {
         serde_json::from_str(&entries[0].details).expect("parse audit details");
     assert_eq!(details["status"], "failed");
     assert_eq!(details["overwrite"], false);
-    assert_eq!(details["errorCode"], "IO_ERROR");
+    assert_eq!(details["errorCode"], serde_json::Value::Null);
     assert_eq!(details["errorCategory"], "io");
 }
 
@@ -137,7 +138,7 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                 &storage,
             )?;
             let source_connection =
-                crate::source_db::open_source_db(&active.case_root, &data_source_id)?;
+                persistence_source::control::open_source_db(&active.case_root, &data_source_id)?;
             DataSourceRepo::new(&source_connection)
                 .upsert_source_local_metadata(&active.meta.id, &data_source)?;
 
@@ -161,7 +162,7 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                 ),
                 true,
             )?;
-            let store = persistence_source::detail::require_source_store(&source_connection)?;
+            let store = persistence_source::runtime::require_source_store(&source_connection)?;
             let key = persistence_source::fjall::encode_key(
                 "projection",
                 &[persistence_source::fjall::KeyPart::Text(
@@ -198,7 +199,7 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                 .find(|entry| entry.name == "note.txt")
                 .map(|entry| entry.id.0)
                 .expect("note.txt should be enumerated");
-            let file_id = crate::source_db::GlobalFileId::new(
+            let file_id = persistence_source::control::GlobalFileId::new(
                 data_source_id,
                 domain::FileEntryId(local_file_id),
             )

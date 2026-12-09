@@ -109,9 +109,9 @@ impl EmulationRegistry {
         )?;
         let _op_guard = session.op_lock.lock().map_err(|_| Self::lock_error())?;
         self.require_state(session_id, EmulationState::DescriptorReady)?;
-        let mut result = app_services::emulation_bypass::apply_bypass(
+        let mut result = emulation_services::emulation_bypass::apply_bypass(
             &session.disk,
-            &app_services::emulation_bypass::BypassCaseContext {
+            &emulation_services::emulation_bypass::BypassCaseContext {
                 case_conn: case.case_conn,
                 case_root: case.case_root,
                 case_id: case.case_id,
@@ -137,9 +137,9 @@ impl EmulationRegistry {
         )?;
         let _op_guard = session.op_lock.lock().map_err(|_| Self::lock_error())?;
         self.require_state(session_id, EmulationState::DescriptorReady)?;
-        let mut result = app_services::emulation_osdata::cleanup_osdata(
+        let mut result = emulation_services::emulation_osdata::cleanup_osdata(
             &session.disk,
-            &app_services::emulation_bypass::BypassCaseContext {
+            &emulation_services::emulation_bypass::BypassCaseContext {
                 case_conn: case.case_conn,
                 case_root: case.case_root,
                 case_id: case.case_id,
@@ -175,7 +175,7 @@ impl EmulationRegistry {
                 .and_then(|id| entry.media.iter().find(|medium| &medium.source_id == id))
                 .map_or_else(|| session.disk.clone(), |medium| medium.disk.clone())
         };
-        let mut result = app_services::emulation_efi_fallback::install_efi_fallback(
+        let mut result = emulation_services::emulation_efi_fallback::install_efi_fallback(
             &disk,
             &session.data_source_id,
         )?;
@@ -197,9 +197,9 @@ impl EmulationRegistry {
         )?;
         let _op_guard = session.op_lock.lock().map_err(|_| Self::lock_error())?;
         self.require_state(session_id, EmulationState::DescriptorReady)?;
-        let mut result = app_services::emulation_fs_repair::repair_linux_fs_journals(
+        let mut result = emulation_services::emulation_fs_repair::repair_linux_fs_journals(
             &session.disk,
-            &app_services::emulation_bypass::BypassCaseContext {
+            &emulation_services::emulation_bypass::BypassCaseContext {
                 case_conn: case.case_conn,
                 case_root: case.case_root,
                 case_id: case.case_id,

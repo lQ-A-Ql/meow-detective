@@ -1,7 +1,7 @@
 use persistence_source::fjall::{
     encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope, WriteBatchReceipt,
 };
-use source_kernel::storage_runtime::ReadWriteSourceStorageHandle;
+use persistence_source::runtime::ReadWriteSourceStorageHandle;
 
 pub fn mark_source_projection_complete(
     source: &ReadWriteSourceStorageHandle,

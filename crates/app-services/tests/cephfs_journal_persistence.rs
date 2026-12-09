@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use app_services::ceph_reconstruction::{
+use ceph_reconstruction::ceph_reconstruction::{
     bind_cephfs_descriptors, persist_cephfs_journal_replay as persist_with_map_evidence,
     CephFsDescriptor, CephFsJournalPersistenceError, CephFsJournalPersistenceOutcome,
     CephFsJournalReplay, CephFsJournalStopReason, CephFsMapEvidence, CephFsPoolEvidence,

@@ -1,10 +1,10 @@
 use app_services::{case_service, timeline_service};
 use chrono::{TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use persistence_source::control as source_db;
 use persistence_source::repositories::timeline_repo::TimelineRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rusqlite::Connection;
-use source_kernel::source_db;
 use std::path::Path;
 use timeline_service::{TimelineQuery, TimelineServiceError};
 
@@ -258,7 +258,7 @@ fn insertion_at_any_timestamp_invalidates_cursor() {
 }
 
 fn publish_source(conn: &Connection, source_id: &str) {
-    let store = persistence_source::detail::open_store_for_write(conn)
+    let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();
     timeline_projection::mark_complete(&store, source_id, TimelineRepo::new(conn).count().unwrap());

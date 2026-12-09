@@ -17,9 +17,13 @@ fn setup() -> (tempfile::TempDir, Connection, SourceStore) {
     std::fs::create_dir_all(&source_dir).unwrap();
     let connection =
         persistence_sqlite::open_or_create_source(&source_dir.join("source.db")).unwrap();
-    persistence_source::detail::configure_source_identity(&connection, "source-1").unwrap();
-    persistence_source::detail::configure_source_fjall(&connection, &source_dir.join("source.db"))
+    persistence_source::control::identity::configure_source_identity(&connection, "source-1")
         .unwrap();
+    persistence_source::control::generation::configure_source_fjall(
+        &connection,
+        &source_dir.join("source.db"),
+    )
+    .unwrap();
     let shared = persistence_source::fjall::open_shared_source_store(
         source_dir.join("source.fjall"),
         DatabaseConfig::default(),
@@ -29,7 +33,7 @@ fn setup() -> (tempfile::TempDir, Connection, SourceStore) {
     let artifacts = ArtifactRecordStore::from_source_store(store.clone());
     artifacts
         .upsert(
-            &persistence_source::detail::artifact_record(
+            &persistence_source::repositories::artifact_repo::artifact_record(
                 &artifact("old", "old", "linux.web.old"),
                 "source-1",
             ),
@@ -39,7 +43,7 @@ fn setup() -> (tempfile::TempDir, Connection, SourceStore) {
     let timeline = TimelineRecordStore::from_source_store(store.clone());
     timeline
         .upsert(
-            &persistence_source::detail::timeline_record(
+            &persistence_source::repositories::timeline_repo::timeline_record(
                 &event("old-event", "old", "linux.web.old"),
                 "source-1",
             ),
@@ -93,7 +97,7 @@ fn event(id: &str, object: &str, parser: &str) -> TimelineEvent {
 #[test]
 fn publication_and_projection_request_commit_together() {
     let (root, connection, _source) = setup();
-    let before = persistence_source::detail::require_source_store(&connection)
+    let before = persistence_source::runtime::require_source_store(&connection)
         .unwrap()
         .database()
         .path()
@@ -122,7 +126,7 @@ fn publication_and_projection_request_commit_together() {
             .is_none()
     );
     assert_eq!(
-        persistence_source::detail::require_source_store(&connection)
+        persistence_source::runtime::require_source_store(&connection)
             .unwrap()
             .database()
             .path(),
@@ -138,7 +142,7 @@ fn publication_and_projection_request_commit_together() {
             .as_deref(),
         Some(staged.name.as_str())
     );
-    let current = persistence_source::detail::require_source_store(&connection).unwrap();
+    let current = persistence_source::runtime::require_source_store(&connection).unwrap();
     let artifacts = ArtifactRecordStore::from_source_store((*current).clone());
     assert!(artifacts
         .get(&artifacts.read_snapshot(), "source-1", "published")
@@ -175,7 +179,7 @@ fn concurrent_staged_generations_require_the_original_publication() {
     let transaction = connection.unchecked_transaction().unwrap();
     assert!(second.bind(&transaction).is_err());
     drop(transaction);
-    let current = persistence_source::detail::require_source_store(&connection).unwrap();
+    let current = persistence_source::runtime::require_source_store(&connection).unwrap();
     let artifacts = ArtifactRecordStore::from_source_store((*current).clone());
     let snapshot = artifacts.read_snapshot();
     assert!(artifacts
@@ -382,7 +386,7 @@ fn cancellation_during_clone_removes_build_and_preserves_published_records() {
     let published = ArtifactRecordStore::from_source_store(source.clone());
     let records = (0..5_000)
         .map(|index| {
-            persistence_source::detail::artifact_record(
+            persistence_source::repositories::artifact_repo::artifact_record(
                 &artifact(&format!("extra-{index}"), "old", "linux.web.old"),
                 "source-1",
             )
@@ -457,7 +461,7 @@ fn replacement_reads_only_selected_source_objects_and_preserves_published_data()
     let (_root, connection, source) = setup();
     let records = (0..2_000)
         .map(|index| {
-            persistence_source::detail::artifact_record(
+            persistence_source::repositories::artifact_repo::artifact_record(
                 &artifact(
                     &format!("unrelated-{index}"),
                     &format!("object-{index}"),
@@ -615,11 +619,11 @@ fn plugin_failure_preserves_only_its_own_previous_producer() {
     originals
         .upsert_batch(
             &[
-                persistence_source::detail::artifact_record(
+                persistence_source::repositories::artifact_repo::artifact_record(
                     &artifact("plugin-a-old", "plugins", "plugin.a"),
                     "source-1",
                 ),
-                persistence_source::detail::artifact_record(
+                persistence_source::repositories::artifact_repo::artifact_record(
                     &artifact("plugin-b-old", "plugins", "plugin.b"),
                     "source-1",
                 ),

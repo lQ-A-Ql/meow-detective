@@ -38,7 +38,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
         DataSourceRepo::new(conn).insert_with_storage(&case.meta.id, &data_source, &storage)
     })
     .unwrap();
-    let control = source_kernel::source_db::open_source_db(&case.case_root, &source).unwrap();
+    let control = persistence_source::control::open_source_db(&case.case_root, &source).unwrap();
     record_import_target(&control, target).unwrap();
     let input_revision =
         persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&control)
@@ -53,7 +53,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
     let store = SourceStore::open(layout.build_path(), Default::default()).unwrap();
     let index_path = case
         .with_conn(|conn| {
-            source_kernel::source_db::registered_source_index_dir(conn, &case.case_root, &source)
+            persistence_source::control::registered_source_index_dir(conn, &case.case_root, &source)
         })
         .unwrap();
     let index = search::SearchIndex::create(&index_path).unwrap();
@@ -120,7 +120,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
     }
     case.with_conn(|conn| {
         StorageControlRepo::new(conn).insert_operation(&StorageOperationRecord {
-            operation_id: import_core::import_pipeline::source_import_operation_id(
+            operation_id: import_core::native_catalog_service::source_import_operation_id(
                 &source,
                 &domain::JobId("recovery-attempt".into()),
             ),
@@ -162,10 +162,12 @@ fn assert_published(fixture: &Fixture, readiness: &str) {
         .case
         .with_conn(|conn| {
             let operation = StorageControlRepo::new(conn)
-                .find_operation(&import_core::import_pipeline::source_import_operation_id(
-                    &fixture.source,
-                    &domain::JobId("recovery-attempt".into()),
-                ))?
+                .find_operation(
+                    &import_core::native_catalog_service::source_import_operation_id(
+                        &fixture.source,
+                        &domain::JobId("recovery-attempt".into()),
+                    ),
+                )?
                 .unwrap();
             assert_eq!(operation.state, StorageOperationState::Published);
             assert_eq!(
@@ -226,10 +228,12 @@ fn publication_failure_rolls_back_the_source_readiness_update() {
             );
             assert_eq!(
                 StorageControlRepo::new(conn)
-                    .find_operation(&import_core::import_pipeline::source_import_operation_id(
-                        &fixture.source,
-                        &domain::JobId("recovery-attempt".into()),
-                    ))?
+                    .find_operation(
+                        &import_core::native_catalog_service::source_import_operation_id(
+                            &fixture.source,
+                            &domain::JobId("recovery-attempt".into()),
+                        )
+                    )?
                     .unwrap()
                     .state,
                 StorageOperationState::Committed

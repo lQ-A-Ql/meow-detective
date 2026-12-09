@@ -24,7 +24,7 @@ fn evidence_service() -> EvidenceService {
 }
 
 fn publish_source(source_conn: &rusqlite::Connection, source_id: &domain::DataSourceId) {
-    let store = persistence_source::detail::open_store_for_write(source_conn)
+    let store = persistence_source::runtime::open_store_for_write(source_conn)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(
@@ -81,7 +81,7 @@ fn register_source(
             DataSourceRepo::new(conn).insert_with_storage(&active.meta.id, &source, &storage)
         })
         .unwrap();
-    let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &id).unwrap();
+    let source_conn = persistence_source::control::open_source_db(&active.case_root, &id).unwrap();
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .unwrap();
@@ -686,15 +686,15 @@ fn catalog_traversal_is_rejected_before_opening_file_handle() {
                 .unwrap();
 
             let source_id = domain::DataSourceId("ds-logical".to_string());
-            let source_conn = source_kernel::source_db::open_registered_source_db(
+            let source_conn = persistence_source::control::open_registered_source_db(
                 conn,
                 &active.case_root,
                 &source_id,
             )?;
-            let global_file_id = source_kernel::source_db::GlobalFileId::parse(
+            let global_file_id = persistence_source::control::GlobalFileId::parse(
                 &domain::FileEntryId(file_id.clone()),
             )?;
-            persistence_source::detail::update_catalog_path(
+            persistence_source::repositories::catalog_file_repo::update_catalog_path(
                 &source_conn,
                 &global_file_id.local_id.0,
                 "../outside.txt",
@@ -736,12 +736,12 @@ fn encrypted_file_export_fails_before_creating_destination() {
     active
         .with_conn(|conn| {
             let source_id = domain::DataSourceId("ds-logical".to_string());
-            let source_conn = source_kernel::source_db::open_registered_source_db(
+            let source_conn = persistence_source::control::open_registered_source_db(
                 conn,
                 &active.case_root,
                 &source_id,
             )?;
-            let store = persistence_source::detail::open_store_for_write(&source_conn)?
+            let store = persistence_source::runtime::open_store_for_write(&source_conn)?
                 .ok_or_else(|| {
                     persistence_sqlite::DbError::System("source storage is missing".to_string())
                 })?;
@@ -764,7 +764,7 @@ fn encrypted_file_export_fails_before_creating_destination() {
             catalog
                 .upsert_batch(&[record], PersistMode::SyncAll)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let global_file_id = source_kernel::source_db::GlobalFileId::new(
+            let global_file_id = persistence_source::control::GlobalFileId::new(
                 source_id.clone(),
                 domain::FileEntryId(file_id),
             )

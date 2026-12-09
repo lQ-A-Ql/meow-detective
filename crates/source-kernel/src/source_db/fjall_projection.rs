@@ -1,4 +1,7 @@
-use super::{open_registered_fjall_source_read_only, DataSourceId, FjallStorageRuntimeError};
+use domain::DataSourceId;
+use persistence_source::runtime::{
+    open_source_read_only, ReadOnlyStorageRuntime, StorageRuntimeError,
+};
 use std::path::Path;
 
 pub struct SourceProjectionCounts {
@@ -10,11 +13,10 @@ pub struct SourceProjectionCounts {
 pub fn ready_source_counts(
     connection: &rusqlite::Connection,
     data_source_id: &DataSourceId,
-) -> Result<SourceProjectionCounts, FjallStorageRuntimeError> {
-    let store = persistence_source::detail::require_source_store(connection)
-        .map_err(FjallStorageRuntimeError::Control)?;
-    let source =
-        crate::storage_runtime::ReadOnlyStorageRuntime::open(store.database().path())?.source();
+) -> Result<SourceProjectionCounts, StorageRuntimeError> {
+    let store = persistence_source::runtime::require_source_store(connection)
+        .map_err(StorageRuntimeError::Control)?;
+    let source = ReadOnlyStorageRuntime::open(store.database().path())?.source();
     let snapshot = source.snapshot();
     source.require_projection_complete(&snapshot, &data_source_id.0)?;
     Ok(SourceProjectionCounts {
@@ -27,8 +29,8 @@ pub fn ready_source_counts(
 pub fn ready_source_catalog_count(
     case_root: &Path,
     data_source_id: &DataSourceId,
-) -> Result<u64, FjallStorageRuntimeError> {
-    let source = open_registered_fjall_source_read_only(case_root, data_source_id)?;
+) -> Result<u64, StorageRuntimeError> {
+    let source = open_source_read_only(case_root, &data_source_id.0)?;
     let snapshot = source.snapshot();
     source.require_projection_complete(&snapshot, &data_source_id.0)?;
     source.catalog_count(&snapshot, &data_source_id.0)
@@ -37,8 +39,8 @@ pub fn ready_source_catalog_count(
 pub fn ready_source_timeline_count(
     case_root: &Path,
     data_source_id: &DataSourceId,
-) -> Result<u64, FjallStorageRuntimeError> {
-    let source = open_registered_fjall_source_read_only(case_root, data_source_id)?;
+) -> Result<u64, StorageRuntimeError> {
+    let source = open_source_read_only(case_root, &data_source_id.0)?;
     let snapshot = source.snapshot();
     source.require_projection_complete(&snapshot, &data_source_id.0)?;
 
@@ -49,8 +51,8 @@ pub fn ready_source_timeline_count(
 pub fn ready_source_artifact_count(
     case_root: &Path,
     data_source_id: &DataSourceId,
-) -> Result<u64, FjallStorageRuntimeError> {
-    let source = open_registered_fjall_source_read_only(case_root, data_source_id)?;
+) -> Result<u64, StorageRuntimeError> {
+    let source = open_source_read_only(case_root, &data_source_id.0)?;
     let snapshot = source.snapshot();
     source.require_projection_complete(&snapshot, &data_source_id.0)?;
     source.artifact_count(&snapshot, &data_source_id.0)

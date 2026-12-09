@@ -1,20 +1,23 @@
 use super::*;
+use crate::state::case_access::{require_active_case, require_case, snapshot_active_case};
 use app_services::case_service;
 use uuid::Uuid;
 
 #[test]
 fn active_case_snapshot_and_pool_connection_stay_in_sync() {
-    let root = std::env::temp_dir().join(format!(
-        "Meow_Detective-command-support-test-{}",
-        Uuid::new_v4()
-    ));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../.codex-tmp/case-access")
+        .join(format!(
+            "Meow_Detective-command-support-test-{}",
+            Uuid::new_v4()
+        ));
     let active = case_service::create_case(&root, "Command Support", Some("Codex Test")).unwrap();
     let state = AppState::default();
 
     assert!(snapshot_active_case(&state).unwrap().is_none());
 
-    *state.active_case.lock().unwrap() = Some(active);
-    state.init_db_pragmas().unwrap();
+    state.set_test_case(Some(active));
+    state.get_connection().unwrap();
 
     let snapshot = require_active_case(&state).unwrap();
     assert!(require_case(&state, "another-case").is_err());
@@ -25,11 +28,11 @@ fn active_case_snapshot_and_pool_connection_stay_in_sync() {
     get_case_connection(&state).unwrap();
     drop(snapshot);
 
-    *state.active_case.lock().unwrap() = None;
+    state.set_test_case(None);
     let err = require_active_case(&state).unwrap_err();
     assert_eq!(err.code, "NO_ACTIVE_CASE");
 
-    state.clear_db_state().unwrap();
+    state.clear_test_case().unwrap();
     std::fs::remove_dir_all(root).ok();
 }
 

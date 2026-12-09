@@ -24,10 +24,16 @@ macro_rules! native_source_test_support {
                     let database_path = source_dir.join("source.db");
                     let connection = persistence_sqlite::open_or_create_source(&database_path)
                         .expect("open native source database");
-                    persistence_source::detail::configure_source_identity(&connection, source_id)
-                        .expect("configure native source identity");
-                    persistence_source::detail::configure_source_fjall(&connection, &database_path)
-                        .expect("configure native source details");
+                    persistence_source::control::identity::configure_source_identity(
+                        &connection,
+                        source_id,
+                    )
+                    .expect("configure native source identity");
+                    persistence_source::control::generation::configure_source_fjall(
+                        &connection,
+                        &database_path,
+                    )
+                    .expect("configure native source details");
                     connection
                         .execute(
                             "INSERT INTO data_sources
@@ -51,7 +57,7 @@ macro_rules! native_source_test_support {
                 }
 
                 fn refresh_generation(&self) {
-                    let store = persistence_source::detail::open_store_for_write(&self.connection)
+                    let store = persistence_source::runtime::open_store_for_write(&self.connection)
                         .expect("open native source store")
                         .expect("configured native source store");
                     persistence_source::fjall::replace_source_generation(
@@ -78,7 +84,7 @@ macro_rules! native_source_test_support {
                 connection: &Connection,
                 source_id: &str,
             ) {
-                let store = persistence_source::detail::open_store_for_write(connection)
+                let store = persistence_source::runtime::open_store_for_write(connection)
                     .expect("open native source store")
                     .expect("configured native source store");
                 let key = persistence_source::fjall::encode_key(

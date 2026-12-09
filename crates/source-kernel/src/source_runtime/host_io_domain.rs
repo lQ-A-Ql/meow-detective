@@ -6,7 +6,9 @@ use super::leaf_schedule::HostIoDomainId;
 mod windows;
 
 /// Resolves only already-open backing handles; source paths never identify devices.
-pub fn identify<'a>(files: impl IntoIterator<Item = &'a File>) -> io::Result<HostIoDomainId> {
+pub fn identify_host_io_domain<'a>(
+    files: impl IntoIterator<Item = &'a File>,
+) -> io::Result<HostIoDomainId> {
     let mut devices = BTreeSet::new();
     for file in files {
         #[cfg(windows)]

@@ -19,7 +19,7 @@ fn disk_search_trial() {
         crate::native_processing_service::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,
     );
-    let db_path = source_kernel::source_db::registered_source_db_path(
+    let db_path = persistence_source::control::registered_source_db_path(
         &fixture.connection,
         &fixture.case_root,
         &fixture.source.id,
@@ -86,7 +86,7 @@ fn disk_search_trial() {
 fn catalog_revision_changes_are_detected_on_the_bound_connection() {
     let fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.publish();
-    let db_path = source_kernel::source_db::registered_source_db_path(
+    let db_path = persistence_source::control::registered_source_db_path(
         &fixture.connection,
         &fixture.case_root,
         &fixture.source.id,

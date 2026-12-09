@@ -67,7 +67,7 @@ fn setup() -> fixture::EvidenceCase {
                 )
                 .unwrap();
             let index = search::SearchIndex::create(
-                &source_kernel::source_db::registered_source_index_dir(
+                &persistence_source::control::registered_source_index_dir(
                     conn,
                     &case.active.case_root,
                     &domain::DataSourceId("source".into()),
@@ -107,7 +107,7 @@ fn setup() -> fixture::EvidenceCase {
             import_core::search_metadata_projection::publish_generation(
                 &source,
                 &scope,
-                &source_kernel::source_db::registered_source_index_dir(
+                &persistence_source::control::registered_source_index_dir(
                     conn,
                     &case.active.case_root,
                     &domain::DataSourceId("source".into()),
@@ -260,7 +260,10 @@ fn cancellation_preserves_the_published_index_and_retries_from_checkpoint() {
                 &cancel,
                 &|_, _| cancel.store(true, Ordering::Release),
             );
-            assert_eq!(result.unwrap_err().category, "cancelled");
+            assert!(matches!(
+                result.unwrap_err(),
+                content_index_service::ContentIndexError::Cancelled
+            ));
             assert_eq!(search(conn, &case, "named").len(), 1);
             assert!(search(conn, &case, "distinctive").is_empty());
             let before = conn
@@ -353,7 +356,7 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
                 &|_, _| cancel.store(true, Ordering::Release),
             )
             .unwrap_err();
-            let current = source_kernel::source_db::registered_source_index_dir(
+            let current = persistence_source::control::registered_source_index_dir(
                 conn,
                 &case.active.case_root,
                 &domain::DataSourceId("source".into()),

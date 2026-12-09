@@ -85,8 +85,11 @@ fn real_pve_retained_member_catalogs_and_previews() {
         .expect("read retained import set");
     assert_eq!(sets.len(), 1);
     let (import_set_id, import_set_name, root_path) = sets.into_iter().next().unwrap();
-    app_services::cluster_service::validate_linux_evidence_set_manifest(&case_root, &import_set_id)
-        .expect("verify retained import manifest");
+    source_reconstruction::cluster_service::validate_linux_evidence_set_manifest(
+        &case_root,
+        &import_set_id,
+    )
+    .expect("verify retained import manifest");
     let manifest_rel_path = format!("import-sets/{import_set_id}/import-set-manifest.json");
     let manifest: serde_json::Value = serde_json::from_slice(
         &std::fs::read(case_root.join(&manifest_rel_path)).expect("read retained manifest"),

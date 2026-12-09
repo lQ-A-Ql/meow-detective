@@ -29,7 +29,7 @@ impl StagedGeneration {
     }
 
     pub fn bind(&self, conn: &rusqlite::Transaction<'_>) -> Result<(), AnalysisServiceError> {
-        persistence_source::detail::bind_generation_if_current(
+        persistence_source::control::generation::bind_generation_if_current(
             conn,
             &self.parent_generation,
             &self.name,
@@ -199,7 +199,10 @@ impl StreamingGeneration {
             let records = artifacts
                 .iter()
                 .map(|artifact| {
-                    persistence_source::detail::artifact_record(artifact, &self.source_id)
+                    persistence_source::repositories::artifact_repo::artifact_record(
+                        artifact,
+                        &self.source_id,
+                    )
                 })
                 .collect::<Vec<_>>();
             ArtifactRecordStore::from_source_store(self.store.clone())
@@ -215,7 +218,12 @@ impl StreamingGeneration {
         if !events.is_empty() {
             let records = events
                 .iter()
-                .map(|event| persistence_source::detail::timeline_record(event, &self.source_id))
+                .map(|event| {
+                    persistence_source::repositories::timeline_repo::timeline_record(
+                        event,
+                        &self.source_id,
+                    )
+                })
                 .collect::<Vec<_>>();
             TimelineRecordStore::from_source_store(self.store.clone())
                 .upsert_batch_independent(&records, PersistMode::Buffer)
@@ -310,7 +318,7 @@ pub(super) fn begin_streaming(
     progress: impl FnMut(SourceCloneProgress),
 ) -> Result<StreamingGeneration, AnalysisServiceError> {
     crate::analysis_service::cancellation::ensure_not_cancelled(cancel_token)?;
-    let owner = persistence_source::detail::source_id(conn)?
+    let owner = persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
     if owner != source_id {
         return Err(AnalysisServiceError::InvalidInput(format!(
@@ -318,7 +326,7 @@ pub(super) fn begin_streaming(
             source_id, owner
         )));
     }
-    let source = persistence_source::detail::open_store(conn)?
+    let source = persistence_source::runtime::open_store(conn)?
         .ok_or_else(|| AnalysisServiceError::Other("source generation is missing".into()))?;
     let source = (*source).clone();
     let attempt = format!("analysis-{}", Uuid::new_v4());
@@ -356,7 +364,7 @@ pub(super) fn stage(
     events: &[TimelineEvent],
     replacements: &[super::state::AnalysisOutputReplacement],
 ) -> Result<StagedGeneration, AnalysisServiceError> {
-    let source = persistence_source::detail::open_store(conn)?
+    let source = persistence_source::runtime::open_store(conn)?
         .ok_or_else(|| AnalysisServiceError::Other("source generation is missing".into()))?;
     let source = (*source).clone();
     let attempt = format!("analysis-{}", Uuid::new_v4());
@@ -413,7 +421,9 @@ fn replace_records(
     )?;
     let artifact_records = artifacts
         .iter()
-        .map(|artifact| persistence_source::detail::artifact_record(artifact, source_id))
+        .map(|artifact| {
+            persistence_source::repositories::artifact_repo::artifact_record(artifact, source_id)
+        })
         .collect::<Vec<_>>();
     ArtifactRecordStore::from_source_store(store.clone())
         .upsert_batch(
@@ -423,7 +433,9 @@ fn replace_records(
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     let timeline_records = events
         .iter()
-        .map(|event| persistence_source::detail::timeline_record(event, source_id))
+        .map(|event| {
+            persistence_source::repositories::timeline_repo::timeline_record(event, source_id)
+        })
         .collect::<Vec<_>>();
     TimelineRecordStore::from_source_store(store.clone())
         .upsert_batch(

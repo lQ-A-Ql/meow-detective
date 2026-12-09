@@ -84,7 +84,7 @@ impl NativeSource {
             .unwrap()
             .remove(0)
             .id;
-        let control = source_kernel::source_db::open_registered_source_db(
+        let control = persistence_source::control::open_registered_source_db(
             &connection,
             &active.case_root,
             &source,
@@ -130,7 +130,7 @@ impl NativeSource {
     }
 
     fn source_connection(&self) -> rusqlite::Connection {
-        source_kernel::source_db::open_registered_source_db(
+        persistence_source::control::open_registered_source_db(
             &self.connection,
             &self.root,
             &self.source,

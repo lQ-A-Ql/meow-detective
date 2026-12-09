@@ -182,7 +182,7 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
             register_source(case_conn, &active, "importing", "linux", "importing", true)?;
             let source_id = DataSourceId("importing".to_string());
             let source_conn =
-                source_db::open_registered_source_db(case_conn, &active.case_root, &source_id)?;
+                persistence_source::control::open_registered_source_db(case_conn, &active.case_root, &source_id)?;
             FileRepo::new(&source_conn).insert_batch(&[FileEntry {
                 id: FileEntryId("file-1".to_string()),
                 parent_id: None,
@@ -385,8 +385,11 @@ fn case_overview_aggregates_ready_source_facts_without_v2_or_graph_payloads() {
         .with_conn(|case_conn| {
             register_source(case_conn, &active, "linux-ready", "linux", "ready", true)?;
             let source_id = DataSourceId("linux-ready".to_string());
-            let source_conn =
-                source_db::open_registered_source_db(case_conn, &active.case_root, &source_id)?;
+            let source_conn = persistence_source::control::open_registered_source_db(
+                case_conn,
+                &active.case_root,
+                &source_id,
+            )?;
             ArtifactRepo::new(&source_conn).insert_batch(
                 &[
                     Artifact {
@@ -470,12 +473,17 @@ fn case_metrics_and_search_coverage_use_published_fjall_counts() {
         .with_conn(|case_conn| {
             register_source(case_conn, &active, "ready", "windows", "ready", true)?;
             let source_id = DataSourceId("ready".to_string());
-            let source_conn =
-                source_db::open_registered_source_db(case_conn, &active.case_root, &source_id)?;
+            let source_conn = persistence_source::control::open_registered_source_db(
+                case_conn,
+                &active.case_root,
+                &source_id,
+            )?;
 
-            let fjall =
-                source_db::open_registered_fjall_source_read_write(&active.case_root, &source_id)
-                    .map_err(service_error)?;
+            let fjall = persistence_source::runtime::open_source_read_write(
+                &active.case_root,
+                &source_id.0,
+            )
+            .map_err(service_error)?;
             fjall
                 .catalog_upsert_batch(
                     &[
@@ -619,7 +627,8 @@ fn register_source(
     query_identity::register(case_conn, &active.meta.id, &source.id)?;
 
     if create_database {
-        let source_conn = source_db::open_source_db(&active.case_root, &source.id)?;
+        let source_conn =
+            persistence_source::control::open_source_db(&active.case_root, &source.id)?;
         DataSourceRepo::new(&source_conn).upsert_source_local_metadata(&active.meta.id, &source)?;
         if import_state == "ready" {
             publish_source(&source_conn, &source.id);
@@ -633,7 +642,7 @@ fn service_error(error: impl std::fmt::Display) -> persistence_sqlite::DbError {
 }
 
 fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
-    let store = persistence_source::detail::open_store_for_write(conn)
+    let store = persistence_source::runtime::open_store_for_write(conn)
         .expect("open source store")
         .expect("configured source store");
     timeline_projection::mark_complete(

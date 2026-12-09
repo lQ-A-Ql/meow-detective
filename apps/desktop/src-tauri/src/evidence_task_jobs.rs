@@ -8,7 +8,7 @@ use tauri::AppHandle;
 use transport::CommandError;
 
 use crate::{
-    commands::command_support::ActiveCaseSnapshot,
+    state::case_access::ActiveCaseSnapshot,
     state::{AppState, TaskScope},
 };
 
@@ -25,7 +25,8 @@ pub(crate) fn start(
     let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let registry = registry_input(&state, &connection, &active, &request)?;
-    let plan = evidence_tasks::plan(&connection, &active.case_root, &case, request, registry)?;
+    let plan = evidence_tasks::plan(&connection, &active.case_root, &case, request, registry)
+        .map_err(CommandError::from_typed_service_error)?;
     launch(state, app, active, plan)
 }
 
@@ -42,11 +43,11 @@ fn registry_input(
         case_conn: connection,
         case_root: &active.case_root,
         case_id: &active.meta.id,
-        bitlocker: &state.bitlocker_runtime,
-        preview: &state.preview_runtime,
+        bitlocker: state.bitlocker_runtime(),
+        preview: state.preview_runtime(),
     };
     let (session, scope) = analysis_core::registry_browser_service::task_input_for_session(
-        &state.registry_browser,
+        state.registry_browser(),
         &context,
         &request.session_id,
     )
@@ -56,10 +57,9 @@ fn registry_input(
             "Registry task source differs from its session",
         ));
     }
-    Ok(Some(evidence_tasks::PreparedRegistryInput {
-        scope,
-        session,
-    }))
+    evidence_tasks::PreparedRegistryInput::new(session, scope)
+        .map(Some)
+        .map_err(CommandError::from_typed_service_error)
 }
 
 pub(crate) fn launch(
@@ -78,31 +78,33 @@ pub(crate) fn launch(
     let connection = source_kernel::connection::open_existing_case_db(&db_path)
         .map_err(CommandError::from_typed_service_error)?;
     let task = plan.task.clone();
-    if !plan.launch || state.task_manager.is_running(&task.task_id) {
+    if !plan.launch || state.task_manager().is_running(&task.task_id) {
         return Ok(task);
     }
     plan.input
-        .validate(&connection, &active.case_root, &case, &plan.request)?;
+        .validate(&connection, &active.case_root, &case, &plan.request)
+        .map_err(CommandError::from_typed_service_error)?;
     let token = Arc::new(AtomicBool::new(false));
     let worker_token = token.clone();
-    let manager = state.task_manager.clone();
+    let manager = state.task_manager().clone();
     let source = &task.input.binding().capture().source;
     let scope = TaskScope::data_source(&active.case_id, &source.source_id, &task.task_id);
     crate::events::event_bridge::emit_job_created(&app, &case.0, &task.task_id, task.kind.as_str());
-    let context = worker::TaskContext {
+    let context = Arc::new(worker::TaskContext {
         _access: active._access.clone(),
-        capabilities: Arc::clone(&state.structure_run_capabilities),
+        capabilities: Arc::clone(state.structure_run_capabilities()),
         root: active.case_root.clone(),
         case,
         db_path,
         app,
         plan,
-        registry: state.registry_browser.clone(),
-        bitlocker: state.bitlocker_runtime.clone(),
-        preview: state.preview_runtime.clone(),
-    };
+        registry: state.registry_browser().clone(),
+        bitlocker: state.bitlocker_runtime().clone(),
+        preview: state.preview_runtime().clone(),
+    });
+    let worker_context = context.clone();
     if let Err(error) = manager.spawn_scoped(task.task_id.clone(), scope, token, move || {
-        worker::run(context, worker_token)
+        worker::run(worker_context, worker_token)
     }) {
         if matches!(
             error,
@@ -110,14 +112,19 @@ pub(crate) fn launch(
         ) {
             return Ok(task);
         }
-        let error = CommandError::internal(format!("Task registration failed: {error}"));
+        let error = evidence_tasks::EvidenceTaskError::Registration(error);
+        let result = Err(error);
         evidence_tasks::finish(
             &connection,
             &active.meta.id,
             &task.task_id,
-            Err(error.clone()),
-        )?;
-        return Err(error);
+            &context.plan.input,
+            &result,
+        )
+        .map_err(CommandError::from_typed_service_error)?;
+        return Err(CommandError::from_typed_service_error(
+            result.expect_err("registration failure has no successful result"),
+        ));
     }
     Ok(task)
 }
@@ -132,23 +139,24 @@ pub(crate) fn cancel(
     let case = &active.meta.id;
     let connection = source_kernel::connection::open_existing_case_db(&database)
         .map_err(CommandError::from_typed_service_error)?;
-    let task = evidence_tasks::get(&connection, case, id)?;
+    let task = evidence_tasks::get(&connection, case, id)
+        .map_err(CommandError::from_typed_service_error)?;
     if !task.state.is_terminal() {
-        state.task_manager.cancel(id);
-        let transaction = connection
-            .unchecked_transaction()
-            .map_err(CommandError::from_service_error)?;
+        state.task_manager().cancel(id);
+        let transaction = connection.unchecked_transaction().map_err(|error| {
+            CommandError::from_typed_service_error(persistence_sqlite::DbError::from(error))
+        })?;
         persistence_sqlite::repositories::evidence_task_repo::EvidenceTaskRepo::new(&transaction)
             .request_cancel(&case.0, id)
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CommandError::from_typed_service_error)?;
         persistence_sqlite::repositories::job_repo::JobRepo::new(&transaction)
             .mark_cancelling(&domain::JobId(id.into()), "Cancellation requested")
-            .map_err(CommandError::from_service_error)?;
-        transaction
-            .commit()
-            .map_err(CommandError::from_service_error)?;
+            .map_err(CommandError::from_typed_service_error)?;
+        transaction.commit().map_err(|error| {
+            CommandError::from_typed_service_error(persistence_sqlite::DbError::from(error))
+        })?;
     }
-    evidence_tasks::get(&connection, case, id)
+    evidence_tasks::get(&connection, case, id).map_err(CommandError::from_typed_service_error)
 }
 
 #[cfg(test)]

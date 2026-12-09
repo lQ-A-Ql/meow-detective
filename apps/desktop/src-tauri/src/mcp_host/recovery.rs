@@ -1,4 +1,4 @@
-use crate::{commands::command_support::ActiveCaseSnapshot, state::AppState};
+use crate::state::{case_access::ActiveCaseSnapshot, AppState};
 use persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo;
 use transport::CommandError;
 
@@ -10,9 +10,9 @@ pub(crate) fn recover_pending(
         .map_err(CommandError::from_typed_service_error)?;
     let pending = McpTaskBindingRepo::new(&connection)
         .pending_dispatches(&active.case_id)
-        .map_err(CommandError::from_service_error)?;
+        .map_err(CommandError::from_typed_service_error)?;
     for (id, kind, payload) in pending {
-        if state.task_manager.is_running(&id) {
+        if state.task_manager().is_running(&id) {
             continue;
         }
         match kind.as_str() {
@@ -22,15 +22,17 @@ pub(crate) fn recover_pending(
                     &active.case_root,
                     &active.meta.id,
                     &id,
-                )?;
+                )
+                .map_err(CommandError::from_typed_service_error)?;
                 let app = state
                     .app_handle()
                     .ok_or_else(|| CommandError::internal("桌面应用句柄尚未初始化"))?;
                 crate::evidence_task_jobs::launch(state.clone(), app, active.clone(), plan)?;
             }
             "Report export" => {
-                let request =
-                    serde_json::from_str(&payload).map_err(CommandError::from_service_error)?;
+                let request = serde_json::from_str(&payload).map_err(|error| {
+                    CommandError::internal(format!("Persisted report request is invalid: {error}"))
+                })?;
                 crate::mcp_report_task::start_existing(
                     state,
                     &active.meta,

@@ -34,7 +34,7 @@ impl NativeFixture {
             }
             let source = import_source(&active, &evidence);
             let connection =
-                source_kernel::source_db::open_source_db(&active.case_root, &source).unwrap();
+                persistence_source::control::open_source_db(&active.case_root, &source).unwrap();
             assert_eq!(
                 FileRepo::new(&connection).count_all().unwrap(),
                 files_per_source as u64 + 1,
@@ -50,7 +50,7 @@ impl NativeFixture {
     }
 
     pub fn source_connection(&self, index: usize) -> rusqlite::Connection {
-        source_kernel::source_db::open_source_db(&self.active.case_root, &self.sources[index])
+        persistence_source::control::open_source_db(&self.active.case_root, &self.sources[index])
             .unwrap()
     }
 

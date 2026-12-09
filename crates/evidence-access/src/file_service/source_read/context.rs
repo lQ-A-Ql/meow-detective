@@ -10,7 +10,7 @@ impl<'a> SourceReadContext<'a> {
         read_scope.validate_cached()?;
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
             .require_current(read_scope.source())?;
-        if persistence_source::detail::source_id(source_conn)?.as_deref()
+        if persistence_source::control::identity::source_id(source_conn)?.as_deref()
             != Some(read_scope.source().source_id.as_str())
         {
             return Err(FileServiceError::security(

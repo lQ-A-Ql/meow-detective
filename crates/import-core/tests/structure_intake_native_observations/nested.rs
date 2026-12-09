@@ -31,7 +31,7 @@ fn prepare_nested(fixture: &Fixture) -> (StructureBootstrapDefinition, SourceCap
     );
     let (_, catalog) = fixture.complete(&parent);
     let parent_id = DataSourceId(parent.input.source_id.clone());
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         &fixture.connection,
         fixture.root.path(),
         &parent_id,
@@ -41,7 +41,7 @@ fn prepare_nested(fixture: &Fixture) -> (StructureBootstrapDefinition, SourceCap
         .find_by_partition_and_path(&parent_id, 0, "child.vhd")
         .unwrap()
         .unwrap();
-    let global = evidence_access::source_db::encode_source_scoped_id(&parent_id, &entry.id.0);
+    let global = persistence_source::control::encode_source_scoped_id(&parent_id, &entry.id.0);
     let identity = evidence_access::digest_service::identity::snapshot(
         &fixture.connection,
         fixture.root.path(),

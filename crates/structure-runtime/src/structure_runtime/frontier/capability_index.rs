@@ -6,7 +6,7 @@ use super::{
 };
 
 #[derive(Debug)]
-pub struct CapabilityIndex {
+pub(crate) struct CapabilityIndex {
     entry_limit: usize,
     role_limit: usize,
     role_count: usize,
@@ -14,7 +14,7 @@ pub struct CapabilityIndex {
     by_prerequisite: BTreeMap<BindingPrerequisite, BTreeSet<String>>,
 }
 
-pub struct PreparedCapabilityBatch<'a> {
+pub(crate) struct PreparedCapabilityBatch<'a> {
     index: &'a mut CapabilityIndex,
     frontier: &'a mut Frontier,
     entries: Vec<(CapabilityEntry, bool)>,
@@ -37,11 +37,6 @@ impl PreparedCapabilityBatch<'_> {
 }
 
 impl CapabilityIndex {
-    /// Applies the same bound to capability entries and role associations.
-    pub fn new(limit: usize) -> Result<Self, FrontierError> {
-        Self::with_limits(limit, limit)
-    }
-
     pub fn with_limits(entry_limit: usize, role_limit: usize) -> Result<Self, FrontierError> {
         require_limit(entry_limit, FrontierResource::CapabilityEntries)?;
         require_limit(role_limit, FrontierResource::CapabilityRoles)?;
@@ -158,10 +153,6 @@ impl CapabilityIndex {
         self.entries.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
     pub(in crate::structure_runtime) fn remove(&mut self, id: &str) {
         let Some(entry) = self.entries.remove(id) else {
             return;
@@ -201,3 +192,7 @@ impl CapabilityIndex {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/structure_capability_index_helpers.rs"]
+mod tests;

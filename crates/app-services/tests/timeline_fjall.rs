@@ -5,10 +5,11 @@ use app_services::{
 use chrono::{TimeZone, Utc};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::{PersistMode, TimelineRecord};
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
-use source_kernel::source_db::{
-    open_fjall_source_for_build, open_registered_fjall_source_read_write, open_source_db,
+use persistence_source::{
+    control::open_source_db,
+    runtime::{open_source_for_build, open_source_read_write},
 };
+use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use std::collections::BTreeMap;
 
 #[path = "support/fjall_projection.rs"]
@@ -66,7 +67,7 @@ fn publish_source(
     DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
-    let fjall = open_fjall_source_for_build(&source_conn, &source.id).unwrap();
+    let fjall = open_source_for_build(&source_conn, &source.id).unwrap();
     for record in records {
         fjall.timeline_upsert(record, PersistMode::Buffer).unwrap();
     }
@@ -207,7 +208,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
 
-    let fjall = open_fjall_source_for_build(&source_conn, &source.id).unwrap();
+    let fjall = open_source_for_build(&source_conn, &source.id).unwrap();
     let base = Utc.with_ymd_and_hms(2026, 11, 2, 0, 0, 0).unwrap();
     for (id, offset) in [("new", 2), ("old", 1), ("oldest", 0)] {
         fjall
@@ -258,7 +259,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
         .to_string()
         .contains("source details are not ready"));
 
-    let fjall = open_registered_fjall_source_read_write(&case.case_root, &source.id).unwrap();
+    let fjall = open_source_read_write(&case.case_root, &source.id.0).unwrap();
     projection_support::mark_source_projection_complete(&fjall, &source.id.0);
     timeline_projection::mark_complete(fjall.source_store(), &source.id.0, 3);
     drop(fjall);
@@ -297,7 +298,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
     );
     let cursor = first.next_cursor.expect("remaining Fjall timeline row");
 
-    let fjall = open_registered_fjall_source_read_write(&case.case_root, &source.id).unwrap();
+    let fjall = open_source_read_write(&case.case_root, &source.id.0).unwrap();
     fjall
         .timeline_upsert(
             &event("inserted", base + chrono::Duration::hours(3)),

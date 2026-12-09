@@ -1,6 +1,6 @@
 #![cfg(windows)]
 
-mod fixture;
+pub(crate) mod fixture;
 
 use std::time::Duration;
 
@@ -30,7 +30,7 @@ fn registry_task_reads_the_live_hive_and_publishes_the_actual_search_result() {
     assert_eq!(
         fixture
             .state
-            .task_manager
+            .task_manager()
             .wait_task(&task.task_id, Duration::from_secs(10)),
         Some(Ok(()))
     );
@@ -51,7 +51,7 @@ fn registry_task_reads_the_live_hive_and_publishes_the_actual_search_result() {
             .status,
         "completed"
     );
-    assert!(fixture.state.case_lifecycle.try_write().is_ok());
+    assert!(fixture.state.try_case_transition().is_ok());
     assert_eq!(std::fs::read(&fixture.evidence).unwrap(), fixture.original);
 }
 
@@ -77,9 +77,9 @@ fn waiting_registry_task_retains_case_access_and_rejects_a_closed_hive_session()
             .state,
         EvidenceTaskState::Queued
     );
-    assert!(fixture.state.case_lifecycle.try_write().is_err());
+    assert!(fixture.state.try_case_transition().is_err());
     registry_browser_service::close_hive(
-        &fixture.state.registry_browser,
+        fixture.state.registry_browser(),
         &fixture.case.0,
         RegistryHiveCloseRequest {
             session_id: session,
@@ -90,7 +90,7 @@ fn waiting_registry_task_retains_case_access_and_rejects_a_closed_hive_session()
     assert_eq!(
         fixture
             .state
-            .task_manager
+            .task_manager()
             .wait_task(&task.task_id, Duration::from_secs(10)),
         Some(Ok(()))
     );
@@ -106,7 +106,7 @@ fn waiting_registry_task_retains_case_access_and_rejects_a_closed_hive_session()
             .status,
         "failed"
     );
-    assert!(fixture.state.case_lifecycle.try_write().is_ok());
+    assert!(fixture.state.try_case_transition().is_ok());
     assert_eq!(std::fs::read(&fixture.evidence).unwrap(), fixture.original);
 }
 
@@ -128,7 +128,7 @@ fn cancelled_registry_task_finishes_cancelled_without_publishing_search_results(
     assert_eq!(
         fixture
             .state
-            .task_manager
+            .task_manager()
             .wait_task(&task_id, Duration::from_secs(10)),
         Some(Ok(()))
     );
@@ -148,12 +148,12 @@ fn cancelled_registry_task_finishes_cancelled_without_publishing_search_results(
     assert_eq!(
         fixture
             .state
-            .registry_browser
+            .registry_browser()
             .stats()
             .unwrap()
             .session_count,
         1
     );
-    assert!(fixture.state.case_lifecycle.try_write().is_ok());
+    assert!(fixture.state.try_case_transition().is_ok());
     assert_eq!(std::fs::read(&fixture.evidence).unwrap(), fixture.original);
 }

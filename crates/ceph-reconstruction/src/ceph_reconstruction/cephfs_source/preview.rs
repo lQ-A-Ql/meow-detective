@@ -109,7 +109,7 @@ pub fn open_cephfs_file_reader(
             "CephFS namespace projection is stale".to_string(),
         ));
     }
-    let validation_connection = source_kernel::source_db::open_registered_source_db_read_only(
+    let validation_connection = persistence_source::control::open_registered_source_db_read_only(
         case_conn,
         case_root,
         data_source_id,

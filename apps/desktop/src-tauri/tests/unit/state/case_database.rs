@@ -1,9 +1,27 @@
 use super::*;
-use crate::commands::command_support::{require_active_case, run_case_read_command};
+use crate::commands::command_support::run_case_read_command;
+use crate::state::case_access::require_active_case;
 use std::time::Duration;
 
+impl AppState {
+    pub(crate) async fn case_transition(
+        &self,
+    ) -> Result<Arc<tokio::sync::OwnedRwLockWriteGuard<()>>, CommandError> {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            self.case_lifecycle.clone().write_owned(),
+        )
+        .await
+        .map(Arc::new)
+        .map_err(|_| CommandError::timeout("Timed out waiting for active case operations"))
+    }
+}
+
 fn case() -> (tempfile::TempDir, AppState) {
-    let temp = tempfile::tempdir().unwrap();
+    let parent =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.codex-tmp/case-database");
+    std::fs::create_dir_all(&parent).unwrap();
+    let temp = tempfile::tempdir_in(parent).unwrap();
     let active = app_services::case_service::create_case(temp.path(), "access", None).unwrap();
     let state = AppState::default();
     *state.active_case.lock().unwrap() = Some(active);
@@ -72,7 +90,9 @@ async fn aborted_async_query_retains_access_until_blocking_worker_exits() {
             started_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
             conn.query_row("SELECT count(*) FROM cases", [], |row| row.get::<_, i64>(0))
-                .map_err(CommandError::from_service_error)
+                .map_err(|error| {
+                    CommandError::from_typed_service_error(persistence_sqlite::DbError::from(error))
+                })
         })
         .await
     });
@@ -116,7 +136,7 @@ async fn transition_timeout_preserves_case_and_allows_retry() {
     assert_eq!(error.category, "timeout");
     assert!(state.active_case.lock().unwrap().is_some());
     assert!(state.read_pool.lock().unwrap().is_some());
-    assert!(state.clear_db_state().is_err());
+    assert!(state.clear_test_case().is_err());
     drop(reader);
     assert!(state.case_transition().await.is_ok());
 }

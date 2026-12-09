@@ -21,7 +21,9 @@ pub(super) fn visit_file_entries_from_fjall(
 ) -> Result<(), AnalysisServiceError> {
     visit_catalog_records_from_fjall(conn, |record| {
         if record.entry_type == CatalogEntryType::File {
-            visit(persistence_source::detail::file_entry(record))?;
+            visit(persistence_source::repositories::file_repo::file_entry(
+                record,
+            ))?;
         }
         Ok(())
     })
@@ -31,10 +33,10 @@ pub(crate) fn visit_catalog_records_from_fjall(
     conn: &Connection,
     mut visit: impl FnMut(FileEntryRecord) -> Result<(), AnalysisServiceError>,
 ) -> Result<(), AnalysisServiceError> {
-    let store = persistence_source::detail::open_store(conn)?.ok_or_else(|| {
+    let store = persistence_source::runtime::open_store(conn)?.ok_or_else(|| {
         AnalysisServiceError::InvalidInput("source detail storage is missing".into())
     })?;
-    let owner = persistence_source::detail::source_id(conn)?
+    let owner = persistence_source::control::identity::source_id(conn)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();

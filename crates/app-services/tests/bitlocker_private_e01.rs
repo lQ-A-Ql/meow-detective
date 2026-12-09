@@ -239,12 +239,12 @@ fn private_liuyang_memory_image_completes_the_production_unlock_service() {
             )
             .expect("attach private E01");
             let source_conn =
-                source_kernel::source_db::open_source_db(&active.case_root, &source.id)
+                persistence_source::control::open_source_db(&active.case_root, &source.id)
                     .expect("open isolated source DB");
             DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .expect("persist source-local metadata");
-            let partition_storage = source_kernel::source_db::open_fjall_source_read_write(
+            let partition_storage = persistence_source::runtime::open_source_read_write(
                 &active.case_root,
                 &source.id.0,
             )
@@ -431,12 +431,12 @@ fn private_liuyang_memory_unlock_reconstructs_the_expected_recovery_password() {
             )
             .expect("attach private E01");
             let source_conn =
-                source_kernel::source_db::open_source_db(&active.case_root, &source.id)
+                persistence_source::control::open_source_db(&active.case_root, &source.id)
                     .expect("open isolated source DB");
             DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .expect("persist source-local metadata");
-            let partition_storage = source_kernel::source_db::open_fjall_source_read_write(
+            let partition_storage = persistence_source::runtime::open_source_read_write(
                 &active.case_root,
                 &source.id.0,
             )

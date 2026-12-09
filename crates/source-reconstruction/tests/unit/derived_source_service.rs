@@ -214,7 +214,7 @@ fn catalog_manifest_supports_fast_reuse_and_explicit_deep_verification() {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::default(),
     };
-    let connection = source_kernel::source_db::open_source_db(temp.path(), &source.id)
+    let connection = persistence_source::control::open_source_db(temp.path(), &source.id)
         .expect("open source database");
     persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
@@ -229,9 +229,8 @@ fn catalog_manifest_supports_fast_reuse_and_explicit_deep_verification() {
     let lineage_fingerprint = "b".repeat(64);
     let summary =
         catalog_manifest::summarize_source_connection(&connection, source.clone()).unwrap();
-    let fjall_source =
-        source_kernel::source_db::open_fjall_source_for_build(&connection, &source.id)
-            .expect("open Fjall source storage");
+    let fjall_source = persistence_source::runtime::open_source_for_build(&connection, &source.id)
+        .expect("open Fjall source storage");
     fjall_source
         .partition_projection_publish(&source.id.0)
         .expect("publish Fjall partition projection");
@@ -243,7 +242,7 @@ fn catalog_manifest_supports_fast_reuse_and_explicit_deep_verification() {
     )
     .unwrap();
 
-    persistence_source::detail::update_catalog_parent(
+    persistence_source::repositories::catalog_file_repo::update_catalog_parent(
         &connection,
         "file",
         Some("other".into()),
@@ -294,10 +293,20 @@ fn catalog_digest_ignores_materialized_partition_routing_hints() {
     let before =
         catalog_manifest::summarize_source_connection(&fixture.connection, source.clone()).unwrap();
     for id in ["root-0", "file-0"] {
-        persistence_source::detail::set_partition_index(&fixture.connection, id, 0).unwrap();
+        persistence_source::repositories::catalog_file_repo::set_partition_index(
+            &fixture.connection,
+            id,
+            0,
+        )
+        .unwrap();
     }
     for id in ["root-1", "file-1"] {
-        persistence_source::detail::set_partition_index(&fixture.connection, id, 1).unwrap();
+        persistence_source::repositories::catalog_file_repo::set_partition_index(
+            &fixture.connection,
+            id,
+            1,
+        )
+        .unwrap();
     }
     let after = catalog_manifest::summarize_source_connection(&fixture.connection, source).unwrap();
 

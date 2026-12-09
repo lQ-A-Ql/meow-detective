@@ -8,7 +8,8 @@ use std::{
     time::Duration,
 };
 
-use app_services::evidence_tasks::{self, EvidenceTaskPlan};
+use app_services::evidence_tasks::{self, EvidenceTaskError, EvidenceTaskPlan};
+use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{
     evidence_task::{EvidenceTaskRequest, EvidenceTaskResult, EvidenceTaskState},
     CaseId, JobId,
@@ -18,7 +19,6 @@ use rusqlite::{
     hooks::{AuthAction, AuthContext, Authorization, TransactionOperation},
     Connection, Transaction, TransactionBehavior,
 };
-use transport::CommandError;
 
 use super::{case, fixture, reference, request};
 
@@ -49,7 +49,7 @@ fn digest(
     case: &fixture::EvidenceCase,
     plan: &EvidenceTaskPlan,
     cancel: &AtomicBool,
-) -> Result<EvidenceTaskResult, CommandError> {
+) -> Result<EvidenceTaskResult, EvidenceTaskError> {
     let EvidenceTaskRequest::Digest(request) = &plan.request else {
         unreachable!()
     };
@@ -84,7 +84,8 @@ fn cancel_and_commit(connection: &Connection, case_id: &CaseId, task_id: &str) -
 fn finish_behind_cancellation_writer(
     case: &fixture::EvidenceCase,
     task_id: &str,
-    result: Result<EvidenceTaskResult, CommandError>,
+    input: &evidence_tasks::PreparedTaskInput,
+    result: Result<EvidenceTaskResult, EvidenceTaskError>,
 ) {
     let cancelling = open_connection(case);
     let mut finishing = open_connection(case);
@@ -119,7 +120,7 @@ fn finish_behind_cancellation_writer(
         scope.spawn(move || {
             completed
                 .send(evidence_tasks::finish(
-                    &finishing, &case_id, task_id, result,
+                    &finishing, &case_id, task_id, input, &result,
                 ))
                 .unwrap();
         });
@@ -207,8 +208,18 @@ fn repeated_concurrent_cancellation_keeps_one_cancelled_task_and_job() {
         EvidenceTaskState::Cancelling
     );
     let result = digest(&case, &plan, &cancellation);
-    assert_eq!(result.as_ref().unwrap_err().category, "cancelled");
-    evidence_tasks::finish(&connection, &case.active.meta.id, task_id, result).unwrap();
+    assert_eq!(
+        result.as_ref().unwrap_err().category(),
+        ErrorCategory::Cancelled
+    );
+    evidence_tasks::finish(
+        &connection,
+        &case.active.meta.id,
+        task_id,
+        &plan.input,
+        &result,
+    )
+    .unwrap();
     assert_terminal_and_late_cancellation(&case, task_id, EvidenceTaskState::Cancelled);
 }
 
@@ -224,7 +235,7 @@ fn committed_digest_finish_waits_for_cancellation_and_preserves_the_actual_resul
         actual.value,
         infrastructure::hashing::sha256_bytes(b"evidence bytes")
     );
-    finish_behind_cancellation_writer(&case, &plan.task.task_id, Ok(result.clone()));
+    finish_behind_cancellation_writer(&case, &plan.task.task_id, &plan.input, Ok(result.clone()));
     assert_terminal_and_late_cancellation(&case, &plan.task.task_id, EvidenceTaskState::Completed);
     let stored = evidence_tasks::get(
         &open_connection(&case),
@@ -256,9 +267,9 @@ fn failed_digest_during_cancellation_finishes_both_records_and_rejects_late_canc
     .unwrap();
     let result = digest(&case, &plan, &AtomicBool::new(false));
     let error = result.as_ref().unwrap_err();
-    assert_ne!(error.category, "cancelled");
-    let code = error.code.clone();
-    finish_behind_cancellation_writer(&case, &plan.task.task_id, result);
+    assert_ne!(error.category(), ErrorCategory::Cancelled);
+    let code = error.code().unwrap_or("EVIDENCE_TASK_FAILED");
+    finish_behind_cancellation_writer(&case, &plan.task.task_id, &plan.input, result);
     assert_terminal_and_late_cancellation(&case, &plan.task.task_id, EvidenceTaskState::Failed);
     let stored = evidence_tasks::get(
         &open_connection(&case),
@@ -266,6 +277,6 @@ fn failed_digest_during_cancellation_finishes_both_records_and_rejects_late_canc
         &plan.task.task_id,
     )
     .unwrap();
-    assert_eq!(stored.error_code.as_deref(), Some(code.as_str()));
+    assert_eq!(stored.error_code.as_deref(), Some(code));
     assert!(stored.result.is_none());
 }

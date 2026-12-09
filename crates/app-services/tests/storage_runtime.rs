@@ -1,15 +1,15 @@
 use chrono::Utc;
 use domain::DataSourceId;
+use persistence_source::control as source_db;
 use persistence_source::fjall::{
     encode_key, CatalogEntryType, FileEntryRecord, KeyPart, KeyspaceName, PersistMode,
     ScanDirection, TimelineRecord, VersionedEnvelope,
 };
-use serde_json::json;
-use source_kernel::source_db;
-use source_kernel::storage_runtime::{
+use persistence_source::runtime::{
     open_source_read_only, open_source_read_write, source_storage_root, ReadOnlyStorageRuntime,
     ReadWriteStorageRuntime, StorageRuntimeError,
 };
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
 use tempfile::tempdir;
@@ -115,17 +115,15 @@ fn source_db_facade_opens_the_same_fjall_source_layout() {
     let root = tempdir().unwrap();
     let source_id = DataSourceId("source-02".to_owned());
     prepare_source(root.path(), &source_id.0);
-    let writable =
-        source_db::open_registered_fjall_source_read_write(root.path(), &source_id).unwrap();
+    let writable = open_source_read_write(root.path(), &source_id.0).unwrap();
     assert!(writable
         .source_root()
         .ends_with("sources/source-02/source.fjall"));
     drop(writable);
-    let readonly =
-        source_db::open_registered_fjall_source_read_only(root.path(), &source_id).unwrap();
+    let readonly = open_source_read_only(root.path(), &source_id.0).unwrap();
     assert_eq!(
         readonly.source_root(),
-        source_db::fjall_source_storage_root(root.path(), "source-02").unwrap()
+        source_storage_root(root.path(), "source-02").unwrap()
     );
 }
 

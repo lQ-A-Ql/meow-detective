@@ -2,7 +2,6 @@
 use domain::{evidence_lineage::GenerationRef, DataSourceId, FileEntry};
 use search::SearchFileDocument;
 use source_kernel::source_runtime::read_scope::SourceReadScope;
-use transport::CommandError;
 
 pub use persistence_source::runtime::search_marker::{
     SearchProjectionMarker, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION,
@@ -43,7 +42,7 @@ pub fn publish_generation(
     .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
     let key = encode_key("search", &[KeyPart::Text(source_id.0.clone())])
         .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
-    source_kernel::source_db::open_fjall_source_for_build(connection, &source_id)?
+    persistence_source::runtime::open_source_for_build(connection, &source_id)?
         .write_envelope(KeyspaceName::Meta, key, &envelope, PersistMode::SyncAll)
         .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
     scope.validate_full()?;
@@ -66,6 +65,16 @@ pub struct MetadataProjection {
     input_revision: String,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("search projection input changed")]
+pub struct MetadataProjectionInputChanged;
+
+impl domain::error::ServiceErrorCategory for MetadataProjectionInputChanged {
+    fn category(&self) -> domain::error::ErrorCategory {
+        domain::error::ErrorCategory::Validation
+    }
+}
+
 impl MetadataProjection {
     pub fn new(scope: &SourceReadScope, input_revision: String) -> std::io::Result<Self> {
         Ok(Self {
@@ -82,16 +91,23 @@ impl MetadataProjection {
         &self.input_revision
     }
 
-    pub fn validate(&self, source: &DataSourceId, revision: &str) -> Result<(), CommandError> {
+    pub fn validate(
+        &self,
+        source: &DataSourceId,
+        revision: &str,
+    ) -> Result<(), MetadataProjectionInputChanged> {
         if source.0 != self.catalog_generation.source_revision().source_id
             || revision != self.input_revision
         {
-            return Err(CommandError::security("Search projection input changed"));
+            return Err(MetadataProjectionInputChanged);
         }
         Ok(())
     }
 
-    pub fn entry(&self, entry: &FileEntry) -> Result<SearchFileDocument, CommandError> {
+    pub fn entry(
+        &self,
+        entry: &FileEntry,
+    ) -> Result<SearchFileDocument, MetadataProjectionInputChanged> {
         self.validate(&entry.data_source_id, &self.input_revision)?;
         Ok(SearchFileDocument {
             file_id: entry.id.0.clone(),

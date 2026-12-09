@@ -7,7 +7,6 @@ use serde_json::Value;
 const IDENTITY_PARSER_VERSION: &str = "1.3.8";
 
 use evidence_access::file_service::{read_file_bytes_for_case, SourceReadContext};
-use source_kernel::source_db;
 
 mod artifact_facts;
 mod catalog;
@@ -69,9 +68,11 @@ pub fn collect_linux_evidence_facts(
     case_id: &CaseId,
     data_source_id: &DataSourceId,
 ) -> LinuxEvidenceFacts {
-    let Ok(source_connection) =
-        source_db::open_registered_source_db_read_only(case_connection, case_root, data_source_id)
-    else {
+    let Ok(source_connection) = persistence_source::control::open_registered_source_db_read_only(
+        case_connection,
+        case_root,
+        data_source_id,
+    ) else {
         return LinuxEvidenceFacts {
             diagnostics: vec!["source DB could not be opened read-only".to_string()],
             ..Default::default()
@@ -158,7 +159,7 @@ fn load_persisted_linux_evidence_facts_from_fjall(
     data_source_id: &DataSourceId,
 ) -> Option<LinuxEvidenceFacts> {
     let source =
-        source_db::open_registered_fjall_source_read_only(case_root, data_source_id).ok()?;
+        persistence_source::runtime::open_source_read_only(case_root, &data_source_id.0).ok()?;
     let snapshot = source.snapshot();
     if !source
         .source_projection_complete(&snapshot, &data_source_id.0)

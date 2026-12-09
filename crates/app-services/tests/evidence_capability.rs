@@ -39,7 +39,7 @@ fn evidence_service_reads_and_closes_one_session() {
                 domain::DataSourceKind::LogicalDirectory,
             );
             fixture::entry(&source, "source-a", "file-1", "note.txt", 8);
-            let file_id = source_kernel::source_db::GlobalFileId::new(
+            let file_id = persistence_source::control::GlobalFileId::new(
                 domain::DataSourceId("source-a".into()),
                 domain::FileEntryId("file-1".into()),
             )

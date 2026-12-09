@@ -12,9 +12,9 @@ use domain::{DataSourceId, DataSourcePlatform};
 use fixture_builder::build_prefetch_v30;
 use import_core::import_analysis::ImportAnalysisMode;
 use import_core::import_precheck;
+use persistence_source::control as source_db;
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
 use persistence_sqlite::repositories::job_repo::JobRepo;
-use source_kernel::source_db;
 use structure_run_capabilities::StructureRunCapabilityPort;
 use tempfile::TempDir;
 

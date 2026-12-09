@@ -32,7 +32,7 @@ pub(super) fn seal(
     cancel: &AtomicBool,
 ) -> Result<String, BitLockerCatalogError> {
     super::active(cancel, None)?;
-    let store = persistence_source::detail::require_source_store(connection)?;
+    let store = persistence_source::runtime::require_source_store(connection)?;
     let receipt = store.write_envelope(
         KeyspaceName::Meta,
         marker_key(&record.identity)?,
@@ -71,7 +71,7 @@ pub(super) fn publish(
     validate: &dyn Fn(&Connection) -> Result<(), BitLockerCatalogError>,
 ) -> Result<BitLockerCatalogResult, BitLockerCatalogError> {
     let id = DataSourceId(record.identity.capture.source.source_id.clone());
-    let store = persistence_source::detail::require_source_store(build)?;
+    let store = persistence_source::runtime::require_source_store(build)?;
     let manifest =
         persistence_source::fjall::pin_verified_immutable_catalog(&store, &id.0, cancel)?;
     let stored = StoredPublication {
@@ -83,7 +83,7 @@ pub(super) fn publish(
     if encoded.len() > MAX_RECORD_BYTES {
         return Err(BitLockerCatalogError::Publication);
     }
-    let control = source_kernel::source_db::open_registered_source_db(case, root, &id)?;
+    let control = persistence_source::control::open_registered_source_db(case, root, &id)?;
     let _case_fence = lease.fence_connection(case);
     let _source_fence = lease.fence_connection(&control);
     let transaction = Transaction::new_unchecked(case, TransactionBehavior::Immediate)?;
@@ -109,7 +109,7 @@ pub(super) fn publish(
                 }
                 error => BitLockerCatalogError::Generation(error),
             })?;
-    persistence_source::detail::bind_generation_if_current(
+    persistence_source::control::generation::bind_generation_if_current(
         &source_transaction,
         &record.parent_generation,
         &record.generation,
@@ -167,7 +167,7 @@ fn read_publication(
 ) -> Result<Option<BitLockerCatalogResult>, BitLockerCatalogError> {
     super::active(cancel, None)?;
     super::require_capture(case, capture)?;
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         case,
         root,
         &DataSourceId(capture.source.source_id.clone()),
@@ -215,7 +215,7 @@ pub fn validate_bitlocker_catalog(
     }
     let record = CatalogRecord::from_result(result);
     validate_record(&native, &record, &result.publication.batch_receipt)?;
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         case,
         root,
         &DataSourceId(capture.source.source_id.clone()),
@@ -331,7 +331,7 @@ fn validate_original_publication(
         .parent()
         .ok_or(BitLockerCatalogError::Publication)?;
     let path =
-        source_kernel::source_db::safe_existing_case_path(root, &directory.join(generation))?;
+        persistence_source::control::safe_existing_case_path(root, &directory.join(generation))?;
     let original = persistence_source::runtime::ReadOnlyStorageRuntime::open(path)?.source();
     if original.verified_catalog_manifest(id, cancel)? != result.publication.manifest
         || result.publication.manifest.projection_batch_digest != result.publication.batch_receipt

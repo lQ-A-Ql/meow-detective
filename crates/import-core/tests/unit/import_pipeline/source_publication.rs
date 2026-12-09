@@ -50,9 +50,11 @@ fn prepared_native_observations_publish_after_a_competing_case_commit() {
         .unwrap();
     assert_eq!(indexes.len(), native.len());
     for index in indexes {
-        let detail =
-            persistence_source::detail::read_observation_detail(&source_connection, &index)
-                .unwrap();
+        let detail = persistence_source::repositories::observation_repo::read_observation_detail(
+            &source_connection,
+            &index,
+        )
+        .unwrap();
         let expected = native
             .iter()
             .find(|observation| observation.native_identity == index.native_identity)
@@ -298,7 +300,7 @@ fn a_busy_publication_preserves_the_database_error_code() {
     .unwrap_err();
     assert_eq!(error.code(), Some("DB_BUSY"));
     assert_eq!(error.category(), ErrorCategory::Io);
-    assert_eq!(error.recoverable, Some(true));
+    assert_eq!(error.recoverable(), Some(true));
     transaction.rollback().unwrap();
     assert_unpublished(&connection, &reference);
 }

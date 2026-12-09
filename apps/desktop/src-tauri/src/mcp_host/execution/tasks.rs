@@ -1,5 +1,5 @@
 use super::super::{invocation::Invocation, result::tool_response};
-use crate::{commands::command_support::ActiveCaseSnapshot, state::AppState};
+use crate::state::{case_access::ActiveCaseSnapshot, AppState};
 use app_services::mcp_host_service::task_submission::{self, TaskSubmission};
 use domain::{mcp::ToolCallRequest, report::ReportFormat};
 use serde_json::Value;
@@ -23,7 +23,7 @@ pub(super) fn cancel_job(
     )
     .map_err(CommandError::from_typed_service_error)?;
     if changed {
-        state.task_manager.cancel(&input.job_id);
+        state.task_manager().cancel(&input.job_id);
     }
     let job = app_services::job_service::get_job_from_db(&connection, &job_id)
         .map_err(CommandError::from_typed_service_error)?;
@@ -33,7 +33,7 @@ pub(super) fn cancel_job(
         status: job.status.as_str().into(),
     };
     transport::proto_json::to_value("meow.mcp.v1.CancelHostJobResult", &result)
-        .map_err(CommandError::from_service_error)
+        .map_err(|error| CommandError::internal(error.to_string()))
 }
 
 pub(super) fn start_content_index(
@@ -77,7 +77,7 @@ pub(super) fn start_content_index(
         "meow.tasks.v1.EvidenceTask",
         &task,
     )
-    .map_err(CommandError::from_service_error)?))
+    .map_err(|error| CommandError::internal(error.to_string()))?))
 }
 
 pub(super) fn start_report_export(

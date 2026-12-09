@@ -1,6 +1,5 @@
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 
-use app_services::cluster_service;
 use domain::{
     structure::{ByteRange, SourceRevisionRef},
     CaseId, DataSourceId,
@@ -10,10 +9,11 @@ use evidence_access::{
     lvm::{discover_volumes_from_registered_sources, RegisteredPvInput},
     structure_access::{plan_registered_block_mapping, NativeBlockMapping},
 };
+use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
-use source_kernel::source_db;
+use source_reconstruction::cluster_service;
 
 pub fn verify_registered_lvm_on_md(
     connection: &rusqlite::Connection,

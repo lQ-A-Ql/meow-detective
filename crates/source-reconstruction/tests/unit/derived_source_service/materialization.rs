@@ -248,19 +248,30 @@ fn setup_recoverable_catalog(
         )
         .expect("bind RBD derived revision");
     let attempt_id = "66666666-6666-4666-8666-666666666666";
-    let source_connection =
-        source_kernel::source_db::open_fresh_source_build_db(case_root, &source.id, attempt_id)
-            .expect("open source database");
+    let source_connection = persistence_source::publication::open_fresh_source_build_db(
+        case_root, &source.id, attempt_id,
+    )
+    .expect("open source database");
     DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
         .expect("insert source-local metadata");
     persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
         .insert_batch(&catalog_rows(&source))
         .expect("insert source catalog");
-    persistence_source::detail::set_partition_index(&source_connection, "root", 0).unwrap();
-    persistence_source::detail::set_partition_index(&source_connection, "file", 0).unwrap();
+    persistence_source::repositories::catalog_file_repo::set_partition_index(
+        &source_connection,
+        "root",
+        0,
+    )
+    .unwrap();
+    persistence_source::repositories::catalog_file_repo::set_partition_index(
+        &source_connection,
+        "file",
+        0,
+    )
+    .unwrap();
     let fjall_source =
-        source_kernel::source_db::open_fjall_source_for_build(&source_connection, &source.id)
+        persistence_source::runtime::open_source_for_build(&source_connection, &source.id)
             .expect("open Fjall source storage");
     fjall_source
         .partition_replace_by_source(
@@ -318,12 +329,12 @@ fn setup_recoverable_catalog(
             &std::sync::atomic::AtomicBool::new(false),
         )
         .expect("seal fixture generation");
-    source_kernel::source_db::finalize_source_build_db(&source_connection)
+    persistence_source::publication::finalize_source_build_db(&source_connection)
         .expect("finalize fixture source database");
     drop(source_connection);
-    source_kernel::source_db::publish_source_build_db(case_root, &source.id, attempt_id)
+    persistence_source::publication::publish_source_build_db(case_root, &source.id, attempt_id)
         .expect("publish fixture source database");
-    let source_db_rel_path = source_kernel::source_db::canonical_source_db_rel_path(&source.id);
+    let source_db_rel_path = persistence_source::control::canonical_source_db_rel_path(&source.id);
     let seal = seal_for(
         &source.id.0,
         attempt_id,
@@ -476,7 +487,7 @@ fn catalog_phase_and_ready_state_publish_atomically_without_prequeueing() {
             &source.id,
             attempt.attempt_id(),
             &catalog_fingerprint,
-            &source_kernel::source_db::canonical_source_db_rel_path(&source.id),
+            &persistence_source::control::canonical_source_db_rel_path(&source.id),
             &summary(source.clone()).catalog_digest,
         )
         .expect("prepare publication seal");
@@ -581,7 +592,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
     )
     .unwrap();
     let attempt = start_catalog(&connection, &source.id, &fingerprint).unwrap();
-    let build = source_kernel::source_db::open_fresh_source_build_db(
+    let build = persistence_source::publication::open_fresh_source_build_db(
         workspace.path(),
         &source.id,
         attempt.attempt_id(),
@@ -593,8 +604,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
     persistence_source::repositories::file_repo::FileRepo::new(&build)
         .insert_batch(&catalog_rows(&source))
         .unwrap();
-    let storage =
-        source_kernel::source_db::open_fjall_source_for_build(&build, &source.id).unwrap();
+    let storage = persistence_source::runtime::open_source_for_build(&build, &source.id).unwrap();
     let expected =
         super::super::catalog_manifest::summarize_source_connection(&build, source.clone())
             .unwrap();
@@ -609,7 +619,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
         &std::sync::atomic::AtomicBool::new(false),
     )
     .unwrap();
-    source_kernel::source_db::finalize_source_build_db(&build).unwrap();
+    persistence_source::publication::finalize_source_build_db(&build).unwrap();
     drop(build);
     connection
         .execute_batch(
@@ -657,13 +667,12 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
         attempt.attempt_id(),
     )
     .unwrap();
-    let close =
-        source_kernel::storage_runtime::close_source_store_at_path(&layout.published_path())
-            .unwrap()
-            .unwrap();
+    let close = persistence_source::runtime::close_source_store_at_path(&layout.published_path())
+        .unwrap()
+        .unwrap();
     std::fs::rename(layout.published_path(), layout.build_path()).unwrap();
     std::fs::rename(
-        source_kernel::source_db::source_db_path(workspace.path(), &source.id),
+        persistence_source::control::source_db_path(workspace.path(), &source.id),
         persistence_source::publication::source_build_db_path(
             workspace.path(),
             &source.id,
@@ -762,7 +771,7 @@ fn failed_catalog_publication_reuses_persisted_manifest_without_reenumeration() 
     assert_eq!(phases.len(), 1);
     assert_eq!(phases[0].phase, ProcessingPhase::Catalog);
     assert_eq!(phases[0].state, ProcessingPhaseState::Ready);
-    assert!(source_kernel::source_db::source_db_path(temp.path(), &source.id).is_file());
+    assert!(persistence_source::control::source_db_path(temp.path(), &source.id).is_file());
 }
 
 #[test]
@@ -812,7 +821,7 @@ fn catalog_recovery_finalizes_a_prepared_publication_after_rename() {
 fn catalog_recovery_rejects_seal_tampering_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
     let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
-    let source_path = source_kernel::source_db::source_db_path(temp.path(), &source.id);
+    let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
     connection
         .execute(
             "UPDATE data_source_catalog_publications
@@ -839,7 +848,7 @@ fn catalog_recovery_rejects_seal_tampering_without_deleting_source() {
 fn catalog_recovery_rejects_view_receipt_tampering_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
     let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
-    let source_path = source_kernel::source_db::source_db_path(temp.path(), &source.id);
+    let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
     let repo =
         persistence_sqlite::repositories::structure_view_attempt_repo::StructureViewAttemptRepo::new(
             &connection,
@@ -882,7 +891,7 @@ fn catalog_recovery_rejects_view_receipt_tampering_without_deleting_source() {
 fn catalog_recovery_rejects_view_input_lineage_mismatch() {
     let temp = tempfile::tempdir().expect("create temporary case root");
     let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
-    let source_path = source_kernel::source_db::source_db_path(temp.path(), &source.id);
+    let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
     connection
         .execute(
             "DELETE FROM structure_view_inputs
@@ -912,7 +921,7 @@ fn catalog_recovery_rejects_view_input_lineage_mismatch() {
 fn catalog_recovery_rejects_path_tampering_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
     let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
-    let source_path = source_kernel::source_db::source_db_path(temp.path(), &source.id);
+    let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
     connection
         .execute(
             "UPDATE data_source_catalog_publications
@@ -939,7 +948,7 @@ fn catalog_recovery_rejects_path_tampering_without_deleting_source() {
 fn catalog_recovery_rejects_digest_tampering_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
     let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
-    let source_path = source_kernel::source_db::source_db_path(temp.path(), &source.id);
+    let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
     connection
         .execute(
             "UPDATE data_source_catalog_publications
@@ -966,10 +975,10 @@ fn catalog_recovery_rejects_digest_tampering_without_deleting_source() {
 fn catalog_recovery_rejects_file_tree_drift_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
     let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
-    let source_path = source_kernel::source_db::source_db_path(temp.path(), &source.id);
-    let source_connection = source_kernel::source_db::open_source_db(temp.path(), &source.id)
+    let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
+    let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
         .expect("open source database");
-    let store = persistence_source::detail::open_store_for_write(&source_connection)
+    let store = persistence_source::runtime::open_store_for_write(&source_connection)
         .unwrap()
         .unwrap();
     persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone())
@@ -979,7 +988,7 @@ fn catalog_recovery_rejects_file_tree_drift_without_deleting_source() {
             persistence_source::fjall::PersistMode::SyncAll,
         )
         .unwrap();
-    source_kernel::source_db::checkpoint_source_db(&source_connection)
+    persistence_source::control::checkpoint_source_db(&source_connection)
         .expect("checkpoint source database");
     drop(source_connection);
 
@@ -1053,11 +1062,11 @@ fn catalog_rows(source: &DataSource) -> Vec<FileEntry> {
 fn catalog_recovery_rejects_partition_drift_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
     let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
-    let source_path = source_kernel::source_db::source_db_path(temp.path(), &source.id);
-    let source_connection = source_kernel::source_db::open_source_db(temp.path(), &source.id)
+    let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
+    let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
         .expect("open source database");
     let storage =
-        source_kernel::source_db::open_fjall_source_for_build(&source_connection, &source.id)
+        persistence_source::runtime::open_source_for_build(&source_connection, &source.id)
             .expect("open Fjall source storage");
     storage
         .partition_replace_by_source(
@@ -1095,7 +1104,7 @@ fn active_catalog_claim_and_attempt_build_are_not_reset_when_final_db_is_missing
         .join("sources")
         .join(&source.id.0)
         .join(format!("source.db.build.{}", attempt.attempt_id()));
-    let build = source_kernel::source_db::open_fresh_source_build_db(
+    let build = persistence_source::publication::open_fresh_source_build_db(
         temp.path(),
         &source.id,
         attempt.attempt_id(),
@@ -1131,13 +1140,14 @@ fn stale_catalog_attempt_cannot_publish_after_a_new_claim_takes_over() {
     let source = data_source();
     let stale_attempt =
         start_catalog(&connection, &source.id, FINGERPRINT).expect("claim stale attempt");
-    let stale_build = source_kernel::source_db::open_fresh_source_build_db(
+    let stale_build = persistence_source::publication::open_fresh_source_build_db(
         temp.path(),
         &source.id,
         stale_attempt.attempt_id(),
     )
     .expect("open stale attempt build");
-    source_kernel::source_db::finalize_source_build_db(&stale_build).expect("finalize stale build");
+    persistence_source::publication::finalize_source_build_db(&stale_build)
+        .expect("finalize stale build");
     drop(stale_build);
     persist_catalog_failure(
         &connection,
@@ -1157,11 +1167,11 @@ fn stale_catalog_attempt_cannot_publish_after_a_new_claim_takes_over() {
             &source.id,
             stale_attempt.attempt_id(),
             &catalog_fingerprint,
-            &source_kernel::source_db::canonical_source_db_rel_path(&source.id),
+            &persistence_source::control::canonical_source_db_rel_path(&source.id),
             &"b".repeat(64),
         )
         .expect_err("stale attempt must fail before publication");
-    assert!(!source_kernel::source_db::source_db_path(temp.path(), &source.id).exists());
+    assert!(!persistence_source::control::source_db_path(temp.path(), &source.id).exists());
     assert!(temp
         .path()
         .join("sources")
@@ -1259,11 +1269,10 @@ fn cancelled_catalog_is_deferred_and_remains_retryable() {
 fn catalog_recovery_rejects_changed_partition_uuid_metadata() {
     let temp = tempfile::tempdir().unwrap();
     let (connection, source, _, _) = setup_recoverable_catalog(temp.path());
-    let source_connection = source_kernel::source_db::open_source_db(temp.path(), &source.id)
+    let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
         .expect("open source database");
     let storage =
-        source_kernel::source_db::open_fjall_source_for_build(&source_connection, &source.id)
-            .unwrap();
+        persistence_source::runtime::open_source_for_build(&source_connection, &source.id).unwrap();
     let snapshot = storage.snapshot();
     let mut records = storage
         .partition_list_by_source(

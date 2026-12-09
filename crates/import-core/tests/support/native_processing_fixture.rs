@@ -154,7 +154,7 @@ impl Fixture {
     }
 
     pub fn source_connection(&self) -> rusqlite::Connection {
-        source_kernel::source_db::open_registered_source_db_read_only(
+        persistence_source::control::open_registered_source_db_read_only(
             &self.conn,
             &self.case_root,
             &self.source().id,

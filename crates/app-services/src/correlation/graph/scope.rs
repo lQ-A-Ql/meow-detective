@@ -174,5 +174,5 @@ fn scope_jump_target(
 }
 
 fn scoped_id(data_source_id: &domain::DataSourceId, id: &str) -> String {
-    source_kernel::source_db::encode_source_scoped_id(data_source_id, id)
+    persistence_source::control::encode_source_scoped_id(data_source_id, id)
 }

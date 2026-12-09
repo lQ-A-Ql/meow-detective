@@ -26,7 +26,7 @@ fn candidate(id: &str, partition_index: Option<usize>, path: &str) -> EvidenceCa
 
 fn derived_source_connection() -> (tempfile::TempDir, Connection) {
     let root = tempfile::tempdir().expect("create case root");
-    let connection = source_kernel::source_db::open_source_db(
+    let connection = persistence_source::control::open_source_db(
         root.path(),
         &domain::DataSourceId("derived-linux".to_owned()),
     )
@@ -40,7 +40,7 @@ fn derived_source_connection() -> (tempfile::TempDir, Connection) {
             [],
         )
         .expect("insert derived source");
-    let storage = source_kernel::storage_runtime::open_source_read_write_at_path(
+    let storage = persistence_source::runtime::open_source_read_write_at_path(
         root.path().join("sources/derived-linux/source.fjall"),
     )
     .expect("create Fjall source storage");

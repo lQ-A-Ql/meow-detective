@@ -13,7 +13,6 @@ use rusqlite::Connection;
 use std::path::Path;
 
 use super::TimelineServiceError;
-use source_kernel::source_db;
 
 pub fn get_timeline_projection_status(
     case_conn: &Connection,
@@ -38,7 +37,7 @@ pub(crate) fn read_source_status(
     case_root: &Path,
     source_id: &DataSourceId,
 ) -> Result<TimelineProjectionSourceStatus, TimelineServiceError> {
-    let handle = source_db::open_registered_fjall_source_read_only(case_root, source_id)?;
+    let handle = persistence_source::runtime::open_source_read_only(case_root, &source_id.0)?;
     let snapshot = handle.snapshot();
     let Some(payload) = handle.timeline_projection_state(&snapshot, &source_id.0)? else {
         return Ok(TimelineProjectionSourceStatus {

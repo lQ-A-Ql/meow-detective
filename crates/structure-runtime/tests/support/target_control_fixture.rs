@@ -1,3 +1,4 @@
+use crate as structure_runtime;
 use std::collections::BTreeSet;
 
 use domain::structure::{
@@ -14,7 +15,7 @@ use structure_runtime::structure_runtime::{
     ActivityDag, ActivityDefinition,
 };
 
-use crate::{fixture::Fixture, runs};
+use super::{fixture::Fixture, runs};
 
 pub struct Targets {
     pub fixture: Fixture,

@@ -18,8 +18,8 @@ fn open(fixture: &Fixture) -> FileNamespaceSnapshot {
 
 fn publish_analysis_clone(fixture: &Fixture, name: &str) -> fjall::SourceGenerationManifest {
     let control = fixture.control();
-    let previous = persistence_source::detail::generation_name(&control).unwrap();
-    let source = persistence_source::detail::require_source_store(&control).unwrap();
+    let previous = persistence_source::control::generation::generation_name(&control).unwrap();
+    let source = persistence_source::runtime::require_source_store(&control).unwrap();
     let target = source.database().path().parent().unwrap().join(name);
     let cancel = AtomicBool::new(false);
     let (cloned, receipt) = fjall::clone_verified_generation_with_control(
@@ -35,7 +35,8 @@ fn publish_analysis_clone(fixture: &Fixture, name: &str) -> fjall::SourceGenerat
     receipt.seal(&cloned, name, &cancel).unwrap();
     let manifest =
         fjall::read_source_generation_manifest(&cloned, &fixture.source.source_id).unwrap();
-    persistence_source::detail::bind_generation_if_current(&control, &previous, name).unwrap();
+    persistence_source::control::generation::bind_generation_if_current(&control, &previous, name)
+        .unwrap();
     manifest
 }
 

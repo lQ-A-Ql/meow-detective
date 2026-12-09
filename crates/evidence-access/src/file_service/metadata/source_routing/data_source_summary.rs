@@ -194,7 +194,7 @@ fn source_inventory(
     } else {
         Vec::new()
     };
-    let store = persistence_source::detail::require_source_store(&source_conn)?;
+    let store = persistence_source::runtime::require_source_store(&source_conn)?;
     let manifest = persistence_source::fjall::read_source_generation_manifest(&store, &source.id.0)
         .map_err(|error| FileServiceError::other(error.to_string()))?;
     scope.validate_cached()?;

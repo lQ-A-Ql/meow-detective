@@ -12,8 +12,7 @@ pub fn get_ledger_proof(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded =
         crate::commands::protobuf::decode::<wire::ProofRequest>(&request).and_then(|input| {
-            let expected =
-                crate::commands::command_support::require_case(state.inner(), &input.case_id)?;
+            let expected = crate::state::case_access::require_case(state.inner(), &input.case_id)?;
             Ok((input, expected))
         });
     async move {

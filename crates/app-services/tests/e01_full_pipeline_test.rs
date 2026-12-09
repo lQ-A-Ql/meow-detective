@@ -327,7 +327,8 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 },
             )?;
 
-            let source_conn = source_kernel::source_db::open_source_db(&active.case_root, &ds_id)?;
+            let source_conn =
+                persistence_source::control::open_source_db(&active.case_root, &ds_id)?;
             let source = DataSourceRepo::new(conn)
                 .find_by_case(&case_id)?
                 .into_iter()

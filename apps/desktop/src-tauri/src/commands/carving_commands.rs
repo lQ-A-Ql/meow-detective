@@ -3,11 +3,10 @@ use tauri::{
     ipc::{Request, Response},
     State,
 };
-use transport::proto::meow::carving::actions::v1 as wire;
+use transport::{proto::meow::carving::actions::v1 as wire, CommandError};
 
-use super::command_support::{
-    require_case, run_bound_case_read_command, run_bound_case_write_command,
-};
+use super::command_support::{run_bound_case_read_command, run_bound_case_write_command};
+use crate::state::case_access::require_case;
 
 #[tauri::command(async)]
 pub fn read_carved_artifact_range(
@@ -32,6 +31,7 @@ pub fn read_carved_artifact_range(
                         &active.meta.id,
                         &request,
                     )
+                    .map_err(CommandError::from_typed_service_error)
                 })
                 .await
             }
@@ -64,6 +64,7 @@ pub fn export_carved_artifact(
                         &active.meta.id,
                         &request,
                     )
+                    .map_err(CommandError::from_typed_service_error)
                 })
                 .await
             }
@@ -96,6 +97,7 @@ pub fn search_carved_artifacts(
                         &active.meta.id,
                         &request,
                     )
+                    .map_err(CommandError::from_typed_service_error)
                 })
                 .await
             }

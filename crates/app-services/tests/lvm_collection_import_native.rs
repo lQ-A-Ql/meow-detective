@@ -5,10 +5,9 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::{
-    case_service, cluster_service, content_index_service, search_service, timeline_service,
-};
+use app_services::{case_service, content_index_service, search_service, timeline_service};
 use evidence_access::file_service;
+use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo,
@@ -21,7 +20,7 @@ use persistence_sqlite::repositories::{
     storage_object_repo::StorageObjectRepo,
     structure_view_attempt_repo::StructureViewAttemptRepo,
 };
-use source_kernel::source_db;
+use source_reconstruction::cluster_service;
 
 #[path = "support/native_member_catalog.rs"]
 mod native_member_catalog;
@@ -102,7 +101,8 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     {
         let source_conn = source_db::open_source_db(&case.case_root, &source.id).unwrap();
         let native =
-            source_db::open_registered_fjall_source_read_only(&case.case_root, &source.id).unwrap();
+            persistence_source::runtime::open_source_read_only(&case.case_root, &source.id.0)
+                .unwrap();
         let partitions = native
             .partition_list_by_source(
                 &native.snapshot(),
@@ -289,7 +289,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     .is_ok());
     let source_conn = source_db::open_source_db(&case.case_root, &logical.id).unwrap();
     let native =
-        source_db::open_registered_fjall_source_read_only(&case.case_root, &logical.id).unwrap();
+        persistence_source::runtime::open_source_read_only(&case.case_root, &logical.id.0).unwrap();
     let partitions = native
         .partition_list_by_source(
             &native.snapshot(),
@@ -537,7 +537,8 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         &connection,
         &case.meta.id,
         &content.task.task_id,
-        Ok(domain::evidence_task::EvidenceTaskResult::ContentIndex(
+        &content.input,
+        &Ok(domain::evidence_task::EvidenceTaskResult::ContentIndex(
             index_summary,
         )),
     )
@@ -728,7 +729,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
 
     let replacement_conn = source_db::open_source_db(&case.case_root, &replacement.id).unwrap();
     let replacement_native =
-        source_db::open_registered_fjall_source_read_only(&case.case_root, &replacement.id)
+        persistence_source::runtime::open_source_read_only(&case.case_root, &replacement.id.0)
             .unwrap();
     let replacement_partitions = replacement_native
         .partition_list_by_source(

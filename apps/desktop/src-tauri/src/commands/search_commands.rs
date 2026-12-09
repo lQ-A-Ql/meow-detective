@@ -4,8 +4,9 @@ use tauri::{
 };
 use transport::{proto::meow::search::v1 as wire, CommandError};
 
-use crate::commands::command_support::{get_case_read_connection, snapshot_active_case};
+use crate::commands::command_support::get_case_read_connection;
 use crate::events::event_bridge;
+use crate::state::case_access::snapshot_active_case;
 use crate::state::AppState;
 
 /// Search files with explicit request parameters.

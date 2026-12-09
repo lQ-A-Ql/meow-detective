@@ -11,7 +11,7 @@ use super::super::protobuf;
 pub fn get_mcp_host_status(state: State<'_, AppState>, request: Request<'_>) -> Response {
     let result = protobuf::decode::<wire::GetHostStatusRequest>(&request).and_then(|_| {
         state
-            .mcp_host
+            .mcp_host()
             .status()
             .map_err(CommandError::from_typed_service_error)
     });
@@ -29,7 +29,7 @@ pub fn set_mcp_host_settings(
     async move {
         let result = match input {
             Ok(settings) => state
-                .mcp_host
+                .mcp_host()
                 .configure(state.clone(), settings)
                 .await
                 .map_err(CommandError::from_typed_service_error),

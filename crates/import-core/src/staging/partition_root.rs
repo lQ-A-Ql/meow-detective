@@ -10,32 +10,6 @@ pub(super) struct PartitionMergeStats {
     pub ignored_rows: u64,
 }
 
-/// Merge one partition while preserving the repository's atomic root-folding
-/// transaction. Placeholder synthesis, promotion, child re-parenting, rollback,
-/// and database detach remain one indivisible persistence operation.
-pub(super) fn merge_partition_into_main(
-    main_conn: &Connection,
-    staging_conn: &Connection,
-    data_source_id: &str,
-    partition: &PartitionEntry,
-) -> Result<PartitionMergeStats, StagingError> {
-    let staging_rows = count_staging_rows(staging_conn, partition.index)?;
-    let merged_rows = StagingRepo::merge_enum_staging_to_main(
-        main_conn,
-        staging_conn,
-        data_source_id,
-        partition.index,
-        &partition.name,
-    )
-    .map_err(StagingError::from)?;
-
-    Ok(PartitionMergeStats {
-        staging_rows,
-        merged_rows,
-        ignored_rows: staging_rows.saturating_sub(merged_rows),
-    })
-}
-
 pub(super) fn merge_partition_into_main_in_transaction(
     main_conn: &rusqlite::Transaction<'_>,
     staging_conn: &Connection,

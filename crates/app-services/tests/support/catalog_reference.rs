@@ -6,10 +6,9 @@ pub fn from_published(
         connection,
         &domain::DataSourceId(revision.source_id.clone()),
     );
-    let store = persistence_source::detail::require_source_store(connection).unwrap();
-    let native =
-        source_kernel::storage_runtime::ReadOnlyStorageRuntime::open(store.database().path())
-            .unwrap()
-            .source();
+    let store = persistence_source::runtime::require_source_store(connection).unwrap();
+    let native = persistence_source::runtime::ReadOnlyStorageRuntime::open(store.database().path())
+        .unwrap()
+        .source();
     source_kernel::source_runtime::read_scope::catalog_generation(revision, &native).unwrap()
 }

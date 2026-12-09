@@ -22,8 +22,8 @@ pub(super) async fn bind_case(
     next: Next,
 ) -> Response {
     let case = {
-        let active = state.active_case.lock().expect("case state lock poisoned");
-        let Some(active) = active.as_ref() else {
+        let active = crate::state::case_access::require_active_case(&state);
+        let Ok(active) = active else {
             tracing::info!(
                 action = "mcp.http.reject",
                 code = "MCP_CASE_REQUIRED",
@@ -32,8 +32,8 @@ pub(super) async fn bind_case(
             return StatusCode::FORBIDDEN.into_response();
         };
         CaseContext {
-            case_id: active.meta.id.0.clone(),
-            session_id: active.session_id.clone(),
+            case_id: active.case_id,
+            session_id: active.session_id,
         }
     };
     request.extensions_mut().insert(case);

@@ -3,12 +3,11 @@ use persistence_source::fjall::{
     scan_recovery_consistency, BatchReceiptState, DatabaseConfig, RecoveryScan, RecoveryState,
     SourceBuildLayout, SourceStore, SOURCE_GENERATION_MANIFEST_FILE,
 };
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationRecord, StorageOperationState,
 };
 use rusqlite::Connection;
-use source_kernel::source_db;
-use source_kernel::storage_runtime::ReadOnlySourceStorageHandle;
 use std::path::Path;
 
 mod readiness;
@@ -395,7 +394,7 @@ fn recovery_item(
 }
 
 fn open_source(case_root: &Path, source_id: &str) -> Option<ReadOnlySourceStorageHandle> {
-    source_db::open_fjall_source_read_only(case_root, source_id).ok()
+    persistence_source::runtime::open_source_read_only(case_root, source_id).ok()
 }
 
 fn receipt_state(
@@ -434,7 +433,7 @@ fn source_import_receipt_state_from_handle(
         |_, _| {},
     ) {
         Ok(manifest) => manifest,
-        Err(source_kernel::storage_runtime::StorageRuntimeError::Source(error)) => {
+        Err(persistence_source::runtime::StorageRuntimeError::Source(error)) => {
             return Ok((invalid_manifest_receipt_state(&error), None));
         }
         Err(_) => return Ok((BatchReceiptState::Corrupt, None)),

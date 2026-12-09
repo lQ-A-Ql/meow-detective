@@ -133,10 +133,10 @@ fn collection_plan_groups_native_pvs() {
     let primary_path = tmp.path().join("pv0.raw");
     let extra_path = tmp.path().join("pv1.raw");
     let (pv0, pv1) = native_multi_pv_lvm_disks();
-    let uuid0 = fs_lvm::label::parse_pv_label(&mut std::io::Cursor::new(&pv0), 0)
+    let uuid0 = fs_lvm::parse_pv_label(&mut std::io::Cursor::new(&pv0), 0)
         .unwrap()
         .pv_uuid;
-    let uuid1 = fs_lvm::label::parse_pv_label(&mut std::io::Cursor::new(&pv1), 0)
+    let uuid1 = fs_lvm::parse_pv_label(&mut std::io::Cursor::new(&pv1), 0)
         .unwrap()
         .pv_uuid;
     std::fs::write(&primary_path, pv0).unwrap();

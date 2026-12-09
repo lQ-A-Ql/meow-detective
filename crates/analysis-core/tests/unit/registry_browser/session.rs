@@ -68,7 +68,7 @@ impl Fixture {
                 true,
             )
             .unwrap();
-        let source_conn = source_kernel::source_db::open_source_db(&root, &source.id).unwrap();
+        let source_conn = persistence_source::control::open_source_db(&root, &source.id).unwrap();
         DataSourceRepo::new(&source_conn)
             .upsert_source_local_metadata(&case.id, &source)
             .unwrap();
@@ -96,7 +96,7 @@ impl Fixture {
                 hash_sha256: None,
             }])
             .unwrap();
-        let store = persistence_source::detail::open_store_for_write(&source_conn)
+        let store = persistence_source::runtime::open_store_for_write(&source_conn)
             .unwrap()
             .unwrap();
         persistence_source::fjall::replace_source_generation(
@@ -173,7 +173,7 @@ impl Fixture {
         FileRepo::new(&self.source_conn)
             .insert_batch(&[entry])
             .unwrap();
-        let store = persistence_source::detail::open_store_for_write(&self.source_conn)
+        let store = persistence_source::runtime::open_store_for_write(&self.source_conn)
             .unwrap()
             .unwrap();
         persistence_source::fjall::replace_source_generation(
@@ -199,7 +199,7 @@ impl Fixture {
             &self.conn, &self.root, &source,
         )
         .unwrap();
-        let global = source_kernel::source_db::GlobalFileId::new(
+        let global = persistence_source::control::GlobalFileId::new(
             domain::DataSourceId("source".into()),
             domain::FileEntryId("hive".into()),
         );
@@ -285,7 +285,7 @@ fn stale_catalog_reference_is_rejected_before_hive_bytes_are_read() {
         .unwrap();
     entry.archive = true;
     repository.insert_batch(&[entry]).unwrap();
-    let store = persistence_source::detail::open_store_for_write(&fixture.source_conn)
+    let store = persistence_source::runtime::open_store_for_write(&fixture.source_conn)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(
@@ -394,7 +394,7 @@ fn recovered_input_scope_binds_selected_companion_files() {
         &source,
     )
     .unwrap();
-    let global = source_kernel::source_db::GlobalFileId::new(
+    let global = persistence_source::control::GlobalFileId::new(
         domain::DataSourceId("source".into()),
         domain::FileEntryId("hive".into()),
     );

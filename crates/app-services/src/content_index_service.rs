@@ -1,4 +1,5 @@
 pub mod coverage;
+mod error;
 mod manifest;
 mod projection;
 mod workspace;
@@ -6,13 +7,13 @@ use domain::evidence_task::{
     ContentIndexRequest, ContentIndexSummary, EvidenceTaskRequest, TaskInputIdentity,
 };
 use domain::{CaseId, DataSourceId};
+pub use error::ContentIndexError;
 use persistence_source::repositories::{content_index_repo::ContentIndexRepo, file_repo::FileRepo};
 use search::SearchIndex;
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
-use transport::CommandError;
 
 pub fn build(
     connection: &rusqlite::Connection,
@@ -21,34 +22,27 @@ pub fn build(
     input: &crate::evidence_tasks::PreparedTaskInput,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<ContentIndexSummary, CommandError> {
+) -> Result<ContentIndexSummary, ContentIndexError> {
     ensure_active(cancel)?;
-    let reference = input.scope.source();
-    let request = EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
-        source_revision: reference.clone(),
-    });
-    input.validate(connection, root, case, &request)?;
+    let reference = input.scope().source();
+    input.validate_content_index(connection, root, case)?;
     let TaskInputIdentity::Source {
         input_fingerprint: revision,
         ..
-    } = &input.identity
+    } = input.identity()
     else {
-        return Err(CommandError::invalid_input(
+        return Err(ContentIndexError::InvalidInput(
             "Content index requires a source input",
         ));
     };
     let source_id = DataSourceId(reference.source_id.clone());
     let source = source_kernel::source_db::open_ready_source_read_only_by_id(
         connection, root, case, &source_id,
-    )
-    .map_err(CommandError::from_service_error)?;
-    let scope = &input.scope;
+    )?;
+    let scope = input.scope();
     let current =
-        source_kernel::source_db::registered_source_index_dir(connection, root, &source_id)
-            .map_err(CommandError::from_service_error)?;
-    let expected = FileRepo::new(&source.connection)
-        .count_by_data_source(&source_id)
-        .map_err(CommandError::from_service_error)?;
+        persistence_source::control::registered_source_index_dir(connection, root, &source_id)?;
+    let expected = FileRepo::new(&source.connection).count_by_data_source(&source_id)?;
     let key = manifest::fingerprint(&source_id.0, &revision);
     let next = current.with_extension(format!("content-{}", &key[..32]));
     let repository = ContentIndexRepo::new(connection);
@@ -61,8 +55,7 @@ pub fn build(
         revision: &revision,
         search_revision: import_core::search_metadata_projection::input_revision(
             &source.connection,
-        )
-        .map_err(CommandError::from_service_error)?,
+        )?,
         current: &current,
         key: &key,
     };
@@ -91,7 +84,7 @@ fn build_prepared(
     next: &Path,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
-) -> Result<ContentIndexSummary, CommandError> {
+) -> Result<ContentIndexSummary, ContentIndexError> {
     if let workspace::Prepared::Published { index, summary } = prepared {
         publication.finish(&index)?;
         return Ok(summary);
@@ -108,8 +101,7 @@ fn build_prepared(
     let projection = import_core::search_metadata_projection::MetadataProjection::new(
         publication.scope,
         publication.search_revision.clone(),
-    )
-    .map_err(CommandError::from_service_error)?;
+    )?;
     let opstamp = index_source(
         source,
         publication,
@@ -128,13 +120,9 @@ fn build_prepared(
     ensure_active(cancel)?;
     projection.validate(
         publication.source,
-        &import_core::search_metadata_projection::input_revision(source)
-            .map_err(CommandError::from_service_error)?,
+        &import_core::search_metadata_projection::input_revision(source)?,
     )?;
-    publication
-        .scope
-        .validate_full()
-        .map_err(CommandError::from_service_error)?;
+    publication.scope.validate_full()?;
     let summary = seal_build(
         &ContentIndexRepo::new(publication.connection),
         publication.key,
@@ -166,32 +154,31 @@ struct Publication<'a> {
 }
 
 impl Publication<'_> {
-    fn replace(&self, next: &Path) -> Result<(), CommandError> {
-        crate::search_service::clear_source_file_search_cache(self.root, &self.source.0)
-            .map_err(CommandError::from_service_error)?;
-        import_core::import_analysis::replace_index_generation(next, self.current)
-            .map_err(CommandError::from_service_error)?;
+    fn replace(&self, next: &Path) -> Result<(), ContentIndexError> {
+        crate::search_service::clear_source_file_search_cache(self.root, &self.source.0)?;
+        import_core::import_analysis::replace_index_generation(next, self.current)?;
         let index = SearchIndex::open(self.current).map_err(index_error)?;
         self.finish(&index)
     }
 
-    fn finish(&self, index: &SearchIndex) -> Result<(), CommandError> {
+    fn finish(&self, index: &SearchIndex) -> Result<(), ContentIndexError> {
         let request = EvidenceTaskRequest::ContentIndex(ContentIndexRequest {
             source_revision: self.scope.source().clone(),
         });
-        if crate::evidence_tasks::fingerprint(self.connection, self.root, self.case, &request)?
-            != self.revision
+        if crate::evidence_tasks::source_fingerprint(
+            self.connection,
+            self.root,
+            self.case,
+            &request,
+        )? != self.revision
         {
-            return Err(CommandError::security(
-                "Content index input changed before publication",
-            ));
+            return Err(ContentIndexError::InputChanged);
         }
-        let control = source_kernel::source_db::open_registered_source_db_read_only(
+        let control = persistence_source::control::open_registered_source_db_read_only(
             self.connection,
             self.root,
             self.source,
-        )
-        .map_err(CommandError::from_service_error)?;
+        )?;
         import_core::search_metadata_projection::publish_generation(
             &control,
             self.scope,
@@ -199,11 +186,9 @@ impl Publication<'_> {
             &self.search_revision,
             index.generation(),
             index.schema_version(),
-        )
-        .map_err(CommandError::from_service_error)?;
-        ContentIndexRepo::new(self.connection)
-            .publish(self.key)
-            .map_err(CommandError::from_service_error)
+        )?;
+        ContentIndexRepo::new(self.connection).publish(self.key)?;
+        Ok(())
     }
 }
 
@@ -213,34 +198,29 @@ fn seal_build(
     next: &Path,
     index: &SearchIndex,
     mut marker: manifest::Manifest,
-) -> Result<ContentIndexSummary, CommandError> {
+) -> Result<ContentIndexSummary, ContentIndexError> {
     if projection::processed(&marker.summary) != marker.summary.expected
         || index.document_count().map_err(index_error)? != marker.summary.expected
     {
-        return Err(CommandError::internal(
-            "Content index catalog coverage is incomplete",
-        ));
+        return Err(ContentIndexError::IncompleteCoverage);
     }
     marker.summary.complete = true;
     manifest::write(next, &marker)?;
-    repository
-        .seal(key, &encode(&marker.summary)?, marker.index_opstamp)
-        .map_err(CommandError::from_service_error)?;
+    repository.seal(key, &encode(&marker.summary)?, marker.index_opstamp)?;
     Ok(marker.summary)
 }
 
-fn ensure_active(cancel: &AtomicBool) -> Result<(), CommandError> {
+fn ensure_active(cancel: &AtomicBool) -> Result<(), ContentIndexError> {
     if cancel.load(Ordering::Acquire) {
-        return Err(CommandError::cancelled("Content indexing cancelled"));
+        return Err(ContentIndexError::Cancelled);
     }
     Ok(())
 }
-fn encode(summary: &ContentIndexSummary) -> Result<String, CommandError> {
-    serde_json::to_string(summary).map_err(CommandError::from_service_error)
+fn encode(summary: &ContentIndexSummary) -> Result<String, ContentIndexError> {
+    serde_json::to_string(summary).map_err(ContentIndexError::from)
 }
-fn index_error(error: search::indexer::tantivy_writer::IndexError) -> CommandError {
-    tracing::warn!(%error, "Search index operation failed");
-    CommandError::internal("Search index operation failed")
+fn index_error(error: search::indexer::tantivy_writer::IndexError) -> ContentIndexError {
+    ContentIndexError::Index(error)
 }
 
 struct IndexPageContext<'a> {
@@ -259,14 +239,13 @@ fn index_source(
     run: IndexPageContext<'_>,
     summary: &mut ContentIndexSummary,
     after: &mut String,
-) -> Result<u64, CommandError> {
+) -> Result<u64, ContentIndexError> {
     let mut context = evidence_access::file_service::SourceReadContext::new_bound(
         source,
         publication.connection,
         publication.root,
         publication.scope.clone(),
-    )
-    .map_err(CommandError::from_service_error)?;
+    )?;
     let mut writer = index.metadata_writer().map_err(index_error)?;
     index_remaining(&mut context, &mut writer, run, summary, after)?;
     writer.commit().map_err(index_error)
@@ -278,12 +257,11 @@ fn index_remaining(
     run: IndexPageContext<'_>,
     summary: &mut ContentIndexSummary,
     after: &mut String,
-) -> Result<(), CommandError> {
+) -> Result<(), ContentIndexError> {
     loop {
         ensure_active(run.cancel)?;
-        let entries = FileRepo::new(context.source_connection())
-            .index_page(run.source_id, after, 128)
-            .map_err(CommandError::from_service_error)?;
+        let entries =
+            FileRepo::new(context.source_connection()).index_page(run.source_id, after, 128)?;
         if entries.is_empty() {
             break;
         }
@@ -292,13 +270,15 @@ fn index_remaining(
             ensure_active(run.cancel)?;
             let (status, text) = projection::read(context, &entry, run.cancel)?;
             projection::count(summary, status);
-            let global = source_kernel::source_db::encode_source_scoped_id(
+            let global = persistence_source::control::encode_source_scoped_id(
                 &DataSourceId(run.source_id.into()),
                 &entry.id.0,
             );
-            let artifacts = ContentIndexRepo::new(context.source_connection())
-                .artifact_text(run.source_id, &entry.id.0, &global)
-                .map_err(CommandError::from_service_error)?;
+            let artifacts = ContentIndexRepo::new(context.source_connection()).artifact_text(
+                run.source_id,
+                &entry.id.0,
+                &global,
+            )?;
             writer
                 .add_content_document(&run.projection.entry(&entry)?, &text, &artifacts)
                 .map_err(index_error)?;
@@ -307,8 +287,7 @@ fn index_remaining(
         }
         let opstamp = writer.checkpoint().map_err(index_error)?;
         run.repository
-            .save_page(run.key, after, &encode(summary)?, &statuses, opstamp)
-            .map_err(CommandError::from_service_error)?;
+            .save_page(run.key, after, &encode(summary)?, &statuses, opstamp)?;
         (run.progress)(projection::processed(summary), summary.expected);
     }
     Ok(())

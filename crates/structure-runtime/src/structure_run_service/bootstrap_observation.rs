@@ -205,7 +205,7 @@ fn build_catalog(
         max_workers: Some(import_workers(submission)),
         event_sink: events
             .as_deref()
-            .map(|events| events as &dyn import_core::import_pipeline::ImportEventSink),
+            .map(|events| events as &dyn import_core::native_catalog_service::ImportEventSink),
         profiler: profiler.as_ref(),
         validate_publication: Some(&validate),
     });

@@ -1,10 +1,10 @@
 use std::{path::PathBuf, sync::Arc};
 
-use app_services::ceph_reconstruction::build_derived_rbd_runtime;
+use ceph_reconstruction::ceph_reconstruction::build_derived_rbd_runtime;
 use domain::DataSourceKind;
 use evidence_access::file_service::{SourceReadContext, SourceReadSession};
+use persistence_source::control as source_db;
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
-use source_kernel::source_db;
 
 #[test]
 #[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT retained private PVE cluster"]
@@ -73,7 +73,7 @@ fn retained_rbd_read_sessions_reuse_runtime_and_preserve_complete_file_bytes() {
         .iter()
         .find(|reference| reference.source_id != source.id.0)
         .expect("derived RBD depends on a registered parent source");
-    let foreign = source_kernel::source_db::open_registered_source_db_read_only(
+    let foreign = persistence_source::control::open_registered_source_db_read_only(
         &case_conn,
         &root,
         &domain::DataSourceId(parent.source_id.clone()),

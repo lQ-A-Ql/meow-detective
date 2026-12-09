@@ -40,12 +40,13 @@ pub fn resolve(
     source_id: &DataSourceId,
 ) -> Result<Option<PublishedSearchInput>, SearchError> {
     persistence_source::fjall::instrumentation::record_search_input_resolution();
-    let path = source_kernel::source_db::registered_source_index_dir(connection, root, source_id)?;
+    let path =
+        persistence_source::control::registered_source_index_dir(connection, root, source_id)?;
     if !path.try_exists()? {
         return Ok(None);
     }
-    source_kernel::source_db::safe_existing_case_path(root, &path)?;
-    let source = source_kernel::source_db::open_registered_fjall_source_read_only(root, source_id)
+    persistence_source::control::safe_existing_case_path(root, &path)?;
+    let source = persistence_source::runtime::open_source_read_only(root, &source_id.0)
         .map_err(|error| SearchError::Other(error.to_string()))?;
     let Some(marker) = source.search_projection_marker(&source.snapshot(), &source_id.0)? else {
         return Ok(None);
@@ -59,8 +60,9 @@ pub fn resolve(
     let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
         root, &reference,
     )?;
-    let control =
-        source_kernel::source_db::open_registered_source_db_read_only(connection, root, source_id)?;
+    let control = persistence_source::control::open_registered_source_db_read_only(
+        connection, root, source_id,
+    )?;
     if marker.catalog_generation != scope.generation_ref()?
         || marker.input_revision
             != import_core::search_metadata_projection::input_revision(&control)?

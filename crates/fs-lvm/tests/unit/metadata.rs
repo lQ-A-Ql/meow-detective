@@ -177,7 +177,12 @@ fn parse_metadata_uses_later_valid_raw_location_when_slot0_is_invalid() {
         size: mda_size,
     };
 
-    let vg = parse_metadata(&mut std::io::Cursor::new(disk), &region, 0).unwrap();
+    let vg = parse_metadata_from_regions(
+        &mut std::io::Cursor::new(disk),
+        std::slice::from_ref(&region),
+        0,
+    )
+    .unwrap();
 
     assert_eq!(vg.seqno, 42);
 }
@@ -662,7 +667,7 @@ fn committed_slot0_preferred_over_higher_seqno_precommit_slot1() {
     );
 
     let mut reader = std::io::Cursor::new(disk);
-    let vg = parse_metadata(&mut reader, &mda, 0).unwrap();
+    let vg = parse_metadata_from_regions(&mut reader, std::slice::from_ref(&mda), 0).unwrap();
 
     assert_eq!(vg.seqno, 7);
 }
@@ -691,7 +696,7 @@ fn wrapped_raw_location_is_accepted() {
     );
 
     let mut reader = std::io::Cursor::new(disk);
-    let vg = parse_metadata(&mut reader, &mda, 0).unwrap();
+    let vg = parse_metadata_from_regions(&mut reader, std::slice::from_ref(&mda), 0).unwrap();
 
     assert_eq!(vg.seqno, 77);
 }

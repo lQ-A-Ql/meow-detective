@@ -1,24 +1,30 @@
 //! Read-only LVM2 discovery and logical-volume readers.
 
-pub mod crc;
-pub mod error;
-pub mod label;
-pub mod lv_reader;
+mod crc;
+mod error;
+mod label;
+mod lv_reader;
 pub mod mdraid;
-pub mod metadata;
+mod metadata;
 mod pool;
 mod pool_thin;
 pub mod read_plan;
-pub mod segment;
-pub mod thin;
+mod segment;
+mod thin;
 mod thin_plan;
-pub mod thin_reader;
+mod thin_reader;
 
+pub use crc::lvm_crc32;
 pub use error::LvmError;
-pub use label::LvmLabel;
+pub use label::{parse_pv_label, DataRegion, LvmLabel};
 pub use lv_reader::LvReader;
-pub use metadata::{LvMeta, PvMeta, SegmentArea, SegmentMeta, SegmentType, VolumeGroup};
+pub use metadata::{
+    parse_metadata_from_regions, select_committed_metadata, LvMeta, LvRole, PvMeta, RaidComponent,
+    RaidComponentSource, SegmentArea, SegmentDependencies, SegmentMeta, SegmentType, VolumeGroup,
+};
 pub use pool::{LvInfo, LvmPool, LvmPoolPlan};
+pub use segment::validate_direct_metadata;
+pub use thin::{BlockTime, DeviceDetail, SpaceMapRoot, ThinMetadata, ThinSuperblock};
 pub use thin_reader::ThinLvReader;
 
 pub(crate) use pool::lv_info_from_meta;

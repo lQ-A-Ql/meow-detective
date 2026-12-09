@@ -62,7 +62,7 @@ pub enum StructureRunServiceError {
     #[error(transparent)]
     Catalog(#[from] import_core::native_catalog_service::NativeCatalogError),
     #[error(transparent)]
-    ImportProfile(#[from] import_core::import_pipeline::ImportProfileOutputError),
+    ImportProfile(#[from] import_core::native_catalog_service::ImportProfileOutputError),
     #[error(transparent)]
     Notebook(#[from] import_core::step_recorder::StepRecorderError),
     #[error(transparent)]

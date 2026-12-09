@@ -1,4 +1,4 @@
-use import_core::import_scheduler::ImportActivity;
+use import_core::native_catalog_service::ImportActivity;
 
 #[test]
 fn independent_import_activity_has_no_cpu_admission_wait_and_releases_guards() {

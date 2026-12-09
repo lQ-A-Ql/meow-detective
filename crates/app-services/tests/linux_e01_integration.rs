@@ -16,12 +16,7 @@ use analysis_core::analysis_service::{
     AnalysisRequest, AnalysisSourceReadRuntime,
 };
 use app_services::{
-    cluster_service::{
-        discover_linux_evidence_set_mdraid, open_mdraid_reader, plan_linux_evidence_set_import,
-        MdRaidMemberOrigin,
-    },
-    evidence::EvidenceService,
-    structure_run_capabilities::StructureRunCapabilityPort,
+    evidence::EvidenceService, structure_run_capabilities::StructureRunCapabilityPort,
 };
 use domain::analysis_query::{AnalysisExtractionRunDto, AnalysisParseStatusDto};
 use domain::evidence_io::FileRangeRequest;
@@ -33,9 +28,15 @@ use evidence_access::datasource_service::{
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
-use import_core::import_pipeline::{format_partition_record_root_name, format_partition_root_name};
+use import_core::native_catalog_service::{
+    format_partition_record_root_name, format_partition_root_name,
+};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
+use source_reconstruction::cluster_service::{
+    discover_linux_evidence_set_mdraid, open_mdraid_reader, plan_linux_evidence_set_import,
+    MdRaidMemberOrigin,
+};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, SeekFrom};
@@ -138,8 +139,8 @@ fn pve_cluster_root() -> PathBuf {
 }
 
 fn discover_plan_arrays(
-    plan: &app_services::cluster_service::LinuxEvidenceSetImportPlan,
-) -> Vec<app_services::cluster_service::MdRaidArrayPlan> {
+    plan: &source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan,
+) -> Vec<source_reconstruction::cluster_service::MdRaidArrayPlan> {
     let members = plan
         .members
         .iter()
@@ -291,7 +292,7 @@ fn write_synthetic_lvm_label(pv: &mut [u8], pv_uuid: &str) {
     sec[104..112].copy_from_slice(&1024u64.to_le_bytes());
     sec[112..120].copy_from_slice(&(4 * 512u64).to_le_bytes());
 
-    let crc = fs_lvm::crc::lvm_crc32(&sec[20..512]);
+    let crc = fs_lvm::lvm_crc32(&sec[20..512]);
     sec[16..20].copy_from_slice(&crc.to_le_bytes());
 }
 
@@ -312,12 +313,12 @@ fn write_synthetic_lvm_metadata(pv: &mut [u8], metadata_text: &str) {
 
     pv[text_offset..text_end].copy_from_slice(text_bytes);
 
-    let text_crc = fs_lvm::crc::lvm_crc32(text_bytes);
+    let text_crc = fs_lvm::lvm_crc32(text_bytes);
     {
         let mda = &mut pv[1024..1536];
         mda[48..56].copy_from_slice(&(text_bytes.len() as u64).to_le_bytes());
         mda[56..60].copy_from_slice(&text_crc.to_le_bytes());
-        let mda_crc = fs_lvm::crc::lvm_crc32(&mda[4..512]);
+        let mda_crc = fs_lvm::lvm_crc32(&mda[4..512]);
         mda[0..4].copy_from_slice(&mda_crc.to_le_bytes());
     }
 }
@@ -1129,7 +1130,7 @@ fn create_linux_test_data_source(conn: &Connection, case_id: &str, ds_id: &DataS
 struct LinuxFixtureSource {
     _root: tempfile::TempDir,
     connection: Connection,
-    partition_storage: source_kernel::storage_runtime::ReadWriteSourceStorageHandle,
+    partition_storage: persistence_source::runtime::ReadWriteSourceStorageHandle,
     case_connection: Connection,
     case_root: PathBuf,
     case_id: CaseId,
@@ -1229,14 +1230,14 @@ fn setup_linux_fixture_case(case_id: &str, ds_id: &DataSourceId) -> LinuxFixture
         true,
     )
     .unwrap();
-    let conn = source_kernel::source_db::open_source_db(&case_root, ds_id).unwrap();
+    let conn = persistence_source::control::open_source_db(&case_root, ds_id).unwrap();
     create_linux_test_data_source(&conn, case_id, ds_id);
     evidence_access::source_runtime::content::persist_registered_content(
         &conn, &revision, &content,
     )
     .unwrap();
     let partition_storage =
-        source_kernel::source_db::open_fjall_source_read_write(&case_root, &ds_id.0).unwrap();
+        persistence_source::runtime::open_source_read_write(&case_root, &ds_id.0).unwrap();
     LinuxFixtureSource {
         _root: root,
         connection: conn,
@@ -1493,18 +1494,21 @@ fn enumerate_registered_fixture(
             file_service::open_block_filesystem(candidate.kind, reader, offset, candidate.length)
                 .unwrap();
         let name = format_partition_root_name(candidate);
-        let partition = import_core::import_pipeline::enumerate_partition_with_fs(
-            import_core::import_pipeline::PartitionEnumerationRequest {
-                conn,
-                data_source_id: source_id,
-                fs: filesystem.as_ref(),
-                root_name: &name,
-                placeholder_roots: &placeholders,
-                candidate,
-                progress_cb: None,
-                cancel_token: None,
-                deadline_unix_ms: None,
-            },
+        let index = candidate
+            .partition_index
+            .expect("detected partition has an index");
+        let root = file_service::insert_partition_placeholder_root(
+            conn, source_id, index, &name, "queued",
+        )
+        .unwrap();
+        let partition = file_service::replace_placeholder_root_with_real_and_cancel(
+            conn,
+            &root,
+            filesystem.as_ref(),
+            Some(&name),
+            None,
+            None,
+            None,
         )
         .unwrap();
         stats.file_count += partition.file_count;
@@ -3985,7 +3989,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                     path
                 );
                 let global_id =
-                    source_kernel::source_db::GlobalFileId::new(ds_id.clone(), entry.file_id)
+                    persistence_source::control::GlobalFileId::new(ds_id.clone(), entry.file_id)
                         .encode();
                 let file_ref = file_service::get_file_metadata_for_case(
                     case_conn,

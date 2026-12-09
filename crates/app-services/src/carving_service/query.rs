@@ -1,3 +1,4 @@
+use super::CarvingError;
 use domain::carving::{CarvedArtifactPage, CarvedSearchRequest};
 use domain::{CaseId, DataSourceId};
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
@@ -8,7 +9,6 @@ use persistence_sqlite::repositories::source_meta_repo::{
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use transport::CommandError;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,31 +27,27 @@ pub fn search_carved_artifacts(
     root: &Path,
     case: &CaseId,
     request: &CarvedSearchRequest,
-) -> Result<CarvedArtifactPage, CommandError> {
+) -> Result<CarvedArtifactPage, CarvingError> {
     if request.query.len() > 128 || request.cursor.as_ref().is_some_and(|c| c.len() > 4096) {
-        return Err(CommandError::invalid_input("Invalid carving search"));
+        return Err(CarvingError::InvalidInput("Invalid carving search"));
     }
     let source_revision =
         super::access::source_revision(conn, root, case, &request.data_source_id)?;
     let reference =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .current(&case.0, &request.data_source_id)
-            .map_err(CommandError::from_service_error)?
+            .current(&case.0, &request.data_source_id)?
             .0;
     let source = source_kernel::source_db::open_ready_source_read_only_by_id(
         conn,
         root,
         case,
         &DataSourceId(request.data_source_id.clone()),
-    )
-    .map_err(CommandError::from_service_error)?;
+    )?;
     let transaction = source
         .connection
         .unchecked_transaction()
-        .map_err(CommandError::from_service_error)?;
-    let revision = SourceMetaRepo::new(&transaction)
-        .read_revision(ARTIFACT_CURSOR_REVISION_KEY)
-        .map_err(CommandError::from_service_error)?;
+        .map_err(persistence_sqlite::DbError::from)?;
+    let revision = SourceMetaRepo::new(&transaction).read_revision(ARTIFACT_CURSOR_REVISION_KEY)?;
     let mut cursor = Cursor {
         kind: "carving-v1".into(),
         case: case.0.clone(),
@@ -62,8 +58,7 @@ pub fn search_carved_artifacts(
         after: String::new(),
     };
     if let Some(token) = &request.cursor {
-        let decoded: Cursor =
-            decode_opaque_cursor(token).map_err(CommandError::from_service_error)?;
+        let decoded: Cursor = decode_opaque_cursor(token)?;
         if decoded.kind != cursor.kind
             || decoded.case != cursor.case
             || decoded.source != cursor.source
@@ -72,25 +67,27 @@ pub fn search_carved_artifacts(
             || decoded.revision != revision
             || decoded.after.len() > 256
         {
-            return Err(CommandError::invalid_input(
+            return Err(CarvingError::InvalidInput(
                 "Carving search cursor expired or changed scope",
             ));
         }
         cursor = decoded;
     }
-    let mut artifacts = ArtifactRepo::new(&transaction)
-        .carving_page(&cursor.source, &cursor.after, &cursor.query)
-        .map_err(CommandError::from_service_error)?;
+    let mut artifacts = ArtifactRepo::new(&transaction).carving_page(
+        &cursor.source,
+        &cursor.after,
+        &cursor.query,
+    )?;
     let more = artifacts.len() > 100;
     artifacts.truncate(100);
     let next_cursor = if more {
         cursor.after = artifacts
             .last()
-            .ok_or_else(|| CommandError::internal("Carving page boundary missing"))?
+            .expect("carving continuation has records")
             .id
             .0
             .clone();
-        Some(encode_opaque_cursor(&cursor).map_err(CommandError::from_service_error)?)
+        Some(encode_opaque_cursor(&cursor)?)
     } else {
         None
     };

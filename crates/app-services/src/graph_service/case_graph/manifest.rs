@@ -54,7 +54,9 @@ pub(super) fn collect_case_graph_manifest(
     let mut sources = Vec::new();
     for (source, storage) in source_db::ready_data_sources(case_conn, &CaseId(case_id.to_string()))?
     {
-        let database_path = source_db::registered_source_db_path(case_conn, case_root, &source.id)?;
+        let database_path = persistence_source::control::registered_source_db_path(
+            case_conn, case_root, &source.id,
+        )?;
         let schema_version = storage.schema_version.ok_or_else(|| {
             GraphServiceError::InvalidInput(format!(
                 "Data source '{}' has no source database schema version",

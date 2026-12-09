@@ -70,7 +70,8 @@ fn nullable_metadata_and_partition_identity_are_retained() {
 fn publication_rejects_a_replaced_input_revision_before_writing_a_marker() {
     let (fixture, _) = projection();
     let connection =
-        source_kernel::source_db::open_source_db(&fixture.case_root, &fixture.source.id).unwrap();
+        persistence_source::control::open_source_db(&fixture.case_root, &fixture.source.id)
+            .unwrap();
     let request = fixture.request(
         crate::native_processing_service::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,

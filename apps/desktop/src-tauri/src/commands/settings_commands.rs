@@ -15,7 +15,7 @@ pub fn get_app_settings(
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let request = super::protobuf::decode::<wire::GetSettingsRequest>(&request);
-    let path = state.app_settings_path.clone();
+    let path = state.app_settings_path().clone();
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
             request?;
@@ -35,7 +35,7 @@ pub fn save_app_settings(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let settings = super::protobuf::decode::<wire::SaveSettingsRequest>(&request)
         .and_then(codec::save_request);
-    let path = state.app_settings_path.clone();
+    let path = state.app_settings_path().clone();
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
             settings_service::save(&path, settings?).map_err(CommandError::from_typed_service_error)

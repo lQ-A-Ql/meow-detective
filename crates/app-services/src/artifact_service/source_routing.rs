@@ -7,10 +7,11 @@ use domain::{
 };
 use rusqlite::Connection;
 
-use source_kernel::source_db::{self, encode_source_scoped_id};
+use persistence_source::control::encode_source_scoped_id;
+use source_kernel::source_db;
 
-use super::result_identity::{native_from_connection, storage_generation, ResultReadIdentity};
 use super::{query::artifact_to_row, ArtifactServiceError};
+use crate::result_query::{native_from_connection, storage_generation, ResultReadIdentity};
 
 pub fn get_artifact_row_by_id_for_case(
     case_conn: &Connection,

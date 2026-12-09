@@ -1,10 +1,10 @@
 use domain::{CaseId, DataSourceId};
-use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
 use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
 use import_core::native_catalog_service::{
     build_native_catalog, published_catalog_result, CatalogBuildResult, CatalogInputPolicy,
     CatalogPublicationError, NativeCatalogError, NativeCatalogRequest,
 };
+use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, structure_run_repo::StructureRunRepo,
 };
@@ -124,7 +124,7 @@ fn catalog(
         cancel: context.cancel,
         deadline_unix_ms: context.request.resource_policy.deadline_unix_ms,
         max_workers: Some(
-            import_core::import_scheduler::resolve_import_worker_count(
+            import_core::native_catalog_service::resolve_import_worker_count(
                 parameters
                     .max_import_workers
                     .map(|workers| workers as usize),

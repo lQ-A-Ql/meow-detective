@@ -25,11 +25,9 @@ pub fn apply_emulation_bypass(
         "windows-bypass",
         move || {
             let (active, input, action) = decoded?;
-            let connection = state
-                .get_connection()
-                .map_err(CommandError::from_service_error)?;
+            let connection = state.get_connection()?;
             let result = state
-                .emulation_registry
+                .emulation_registry()
                 .apply_bypass(
                     &crate::emulation_registry::BypassCaseRef {
                         case_conn: &connection,
@@ -76,11 +74,9 @@ pub fn cleanup_emulation_osdata(
         "cleanup-osdata",
         move || {
             let (active, input) = decoded?;
-            let connection = state
-                .get_connection()
-                .map_err(CommandError::from_service_error)?;
+            let connection = state.get_connection()?;
             let result = state
-                .emulation_registry
+                .emulation_registry()
                 .cleanup_osdata(
                     &crate::emulation_registry::BypassCaseRef {
                         case_conn: &connection,
@@ -127,11 +123,9 @@ pub fn apply_emulation_linux_bypass(
         "linux-bypass",
         move || {
             let (active, input) = decoded?;
-            let connection = state
-                .get_connection()
-                .map_err(CommandError::from_service_error)?;
+            let connection = state.get_connection()?;
             let result = state
-                .emulation_registry
+                .emulation_registry()
                 .apply_linux_bypass(
                     &crate::emulation_registry::BypassCaseRef {
                         case_conn: &connection,

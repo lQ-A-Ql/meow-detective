@@ -33,7 +33,7 @@ fn record(id: usize, path: &str) -> FileEntryRecord {
 #[test]
 fn discovery_reuses_catalog_fields_and_preparation_never_requeries_storage() {
     let fixture = test_support::NativeSourceFixture::new("source", "case");
-    let store = persistence_source::detail::open_store_for_write(&fixture)
+    let store = persistence_source::runtime::open_store_for_write(&fixture)
         .unwrap()
         .unwrap();
     let catalog = CatalogRecordStore::from_source_store((*store).clone());

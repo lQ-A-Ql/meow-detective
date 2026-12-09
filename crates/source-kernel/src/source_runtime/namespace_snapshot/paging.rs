@@ -110,7 +110,12 @@ fn read_one(
                 .native
                 .catalog_get(&owner.snapshot, source, id)?
                 .ok_or(NamespaceSnapshotError::MissingEntry)?;
-            return Ok((Some(persistence_source::detail::file_entry(entry)), None));
+            return Ok((
+                Some(persistence_source::repositories::file_repo::file_entry(
+                    entry,
+                )),
+                None,
+            ));
         }
         IndexedQuery::All => owner.native.catalog_list_all(
             &owner.snapshot,
@@ -161,7 +166,7 @@ fn catalog_record(
         return Err(NamespaceSnapshotError::InvalidCatalog);
     }
     Ok((
-        record.map(persistence_source::detail::file_entry),
+        record.map(persistence_source::repositories::file_repo::file_entry),
         page.next_cursor.map(Position::Key),
     ))
 }
@@ -188,7 +193,7 @@ fn read_file_page(
     let mut eof = page.next_cursor.is_none();
     let mut result = Vec::with_capacity(page.records.len());
     for record in page.records {
-        let entry = persistence_source::detail::file_entry(record);
+        let entry = persistence_source::repositories::file_repo::file_entry(record);
         if !entry.is_file() || entry.data_source_id.0 != *source {
             return Err(NamespaceSnapshotError::InvalidCatalog);
         }

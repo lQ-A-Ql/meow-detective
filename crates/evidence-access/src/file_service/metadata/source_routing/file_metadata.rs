@@ -6,7 +6,8 @@ use persistence_source::repositories::file_repo::FileRepo;
 use rusqlite::Connection;
 
 use super::shared::{catalog_scope, open_source_for_file_id};
-use crate::{file_service::FileServiceError, source_db::GlobalFileId};
+use crate::file_service::FileServiceError;
+use persistence_source::control::GlobalFileId;
 
 pub fn get_file_metadata_for_case(
     case_conn: &Connection,

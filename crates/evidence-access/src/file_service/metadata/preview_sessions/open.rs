@@ -5,21 +5,19 @@ use domain::CaseId;
 
 use ::ceph_reconstruction::ceph_reconstruction::open_cephfs_file_reader;
 
-use crate::{
-    file_service::{
-        metadata::source_routing::{
-            bind_catalog_file_scope, open_source_for_file_id, resolve_catalog_file_reference,
-        },
-        preview_runtime::{PreparedFile, PreparedSourceFile, PreviewScopeToken, PreviewSession},
-        viewer::{
-            detect_preview_for_file, exact_partition_candidate, mft_file_locator_from_entry_id,
-            open_filesystem_reader, preview_descriptor_for_case, DetectedPreview,
-            PreviewDescriptor, PreviewReadContext,
-        },
-        FileServiceError, PreviewRuntimeRegistry, SourceReadContext,
+use crate::file_service::{
+    metadata::source_routing::{
+        bind_catalog_file_scope, open_source_for_file_id, resolve_catalog_file_reference,
     },
-    source_db::GlobalFileId,
+    preview_runtime::{PreparedFile, PreparedSourceFile, PreviewScopeToken, PreviewSession},
+    viewer::{
+        detect_preview_for_file, exact_partition_candidate, mft_file_locator_from_entry_id,
+        open_filesystem_reader, preview_descriptor_for_case, DetectedPreview, PreviewDescriptor,
+        PreviewReadContext,
+    },
+    FileServiceError, PreviewRuntimeRegistry, SourceReadContext,
 };
+use persistence_source::control::GlobalFileId;
 
 pub fn open_preview_session_for_case(
     registry: &PreviewRuntimeRegistry,

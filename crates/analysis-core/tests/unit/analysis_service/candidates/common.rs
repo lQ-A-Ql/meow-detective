@@ -85,7 +85,7 @@ fn image_record(id: usize, path: &str, size: u64) -> FileEntryRecord {
 
 fn image_fixture(records: &[FileEntryRecord]) -> test_support::NativeSourceFixture {
     let fixture = test_support::NativeSourceFixture::new("source", "case");
-    let store = persistence_source::detail::open_store_for_write(&fixture)
+    let store = persistence_source::runtime::open_store_for_write(&fixture)
         .unwrap()
         .unwrap();
     persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone())

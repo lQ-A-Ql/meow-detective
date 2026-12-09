@@ -306,7 +306,9 @@ fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_
         assert!(activity.output_receipt.is_none());
         assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
         let source = domain::DataSourceId("frozen-source-0".into());
-        assert!(!source_kernel::source_db::source_db_path(fixture.root.path(), &source).exists());
+        assert!(
+            !persistence_source::control::source_db_path(fixture.root.path(), &source).exists()
+        );
         assert!(fixture.connection.is_autocommit());
     }
 }

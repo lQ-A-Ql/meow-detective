@@ -58,7 +58,7 @@ pub(super) fn inspect_preflight(
         .map(|storage| storage.platform)
         .unwrap_or_default();
     let repo = FileRepo::new(&source.connection);
-    let _store = persistence_source::detail::require_source_store(&source.connection)?;
+    let _store = persistence_source::runtime::require_source_store(&source.connection)?;
     let mut reader = super::emulation_media_reader::open_for_scope(
         case_conn,
         case_root,

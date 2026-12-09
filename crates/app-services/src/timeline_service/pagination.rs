@@ -55,7 +55,7 @@ pub fn query_timeline_aggregated(
 ) -> Result<TimelineAggregated, TimelineServiceError> {
     validate_page_offset(offset)
         .map_err(|error| TimelineServiceError::InvalidInput(error.to_string()))?;
-    if persistence_source::detail::source_id(conn)?.is_none() {
+    if persistence_source::control::identity::source_id(conn)?.is_none() {
         return Err(TimelineServiceError::Other(
             "source identity is missing".into(),
         ));

@@ -2,9 +2,9 @@ use analysis_core::analysis_service;
 use app_services::{case_service, structure_run_capabilities};
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use persistence_source::control as source_db;
 use persistence_source::fjall::instrumentation;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
-use source_kernel::source_db;
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
@@ -70,7 +70,7 @@ fn repeated_runtime_linux_artifacts_preserve_confirmed_generation_and_cached_sum
     .unwrap();
     let summary = analysis_service::get_linux_artifact_summary(&source, 0, 200).unwrap();
     assert_eq!(summary.bash_command_count, 2);
-    let sequence = persistence_source::detail::require_source_store(&source)
+    let sequence = persistence_source::runtime::require_source_store(&source)
         .unwrap()
         .catalog_update_sequence()
         .unwrap();
@@ -110,7 +110,7 @@ fn repeated_runtime_linux_artifacts_preserve_confirmed_generation_and_cached_sum
     assert_eq!(after.generated_at, summary.generated_at);
     assert_eq!(after.bash_command_count, summary.bash_command_count);
     assert_eq!(
-        persistence_source::detail::require_source_store(&source)
+        persistence_source::runtime::require_source_store(&source)
             .unwrap()
             .catalog_update_sequence()
             .unwrap(),

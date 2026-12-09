@@ -170,7 +170,7 @@ fn capture_input(
         return Err(LvmPlanError::InvalidContentIdentity);
     }
     let mut reader = identity.open_verified(cancel, None)?;
-    let label = fs_lvm::label::parse_pv_label(&mut *reader, input.offset)?;
+    let label = fs_lvm::parse_pv_label(&mut *reader, input.offset)?;
     Ok((
         crate::datasource_service::LvmPhysicalVolumeSource {
             source_path: key,

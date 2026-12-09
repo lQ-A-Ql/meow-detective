@@ -62,7 +62,7 @@ pub(super) fn build_replica_bindings(
             let source = source_kernel::source_db::open_reconstruction_source_by_id(
                 case_conn, case_root, case_id, &source_id,
             )?;
-            let source_db_path = source_kernel::source_db::registered_source_db_path(
+            let source_db_path = persistence_source::control::registered_source_db_path(
                 case_conn, case_root, &source_id,
             )
             .map_err(DerivedRbdReaderError::Lineage)?;

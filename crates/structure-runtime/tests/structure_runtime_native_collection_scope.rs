@@ -307,3 +307,4 @@ fn cloned_native_uuids_keep_collection_acquisitions_and_parent_bindings() {
         assert_eq!(observed, observations(cloned));
     }
 }
+use structure_runtime;

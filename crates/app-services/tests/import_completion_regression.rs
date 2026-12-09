@@ -5,7 +5,7 @@ use app_services::{case_service, structure_run_capabilities::StructureRunCapabil
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{structure::RunState, DataSourcePlatform};
-use import_core::import_pipeline::{ImportEventSink, ImportProfiler};
+use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::{
     job_repo::JobRepo,

@@ -16,7 +16,7 @@ fn source() -> Source {
     let connection =
         persistence_source::control::opening::open_source_database(&path, "evtx-source").unwrap();
     connection.execute("INSERT INTO data_sources (id, case_id, name, kind, source_path, imported_at) VALUES ('evtx-source', 'case', 'EVTX', 'logical_directory', 'evidence', '2026-01-01T00:00:00Z')", []).unwrap();
-    let store = persistence_source::detail::open_store_for_write(&connection)
+    let store = persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(

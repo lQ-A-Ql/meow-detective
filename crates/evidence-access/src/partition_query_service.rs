@@ -48,7 +48,7 @@ impl<'a> PartitionQueryRepo<'a> {
         partition_index: u32,
         filesystem: &str,
     ) -> DbResult<bool> {
-        let source = crate::source_db::open_fjall_source_for_build(
+        let source = persistence_source::runtime::open_source_for_build(
             self.connection,
             &DataSourceId(data_source_id.to_owned()),
         )
@@ -91,16 +91,17 @@ fn partition_records(
         return Ok(None);
     };
     let source_id = DataSourceId(source_id.to_owned());
-    if let Some(owner) = persistence_source::detail::source_id(connection)? {
+    if let Some(owner) = persistence_source::control::identity::source_id(connection)? {
         if owner != source_id.0 {
             return Err(DbError::System(
                 "Source partition owner does not match the request".into(),
             ));
         }
-        let store = persistence_source::detail::require_source_store(connection)?;
-        let source = crate::storage_runtime::ReadOnlyStorageRuntime::open(store.database().path())
-            .map_err(storage_error)?
-            .source();
+        let store = persistence_source::runtime::require_source_store(connection)?;
+        let source =
+            persistence_source::runtime::ReadOnlyStorageRuntime::open(store.database().path())
+                .map_err(storage_error)?
+                .source();
         let snapshot = source.snapshot();
         if source
             .partition_projection_complete(&snapshot, &source_id.0)
@@ -116,18 +117,17 @@ fn partition_records(
                 source_id.0
             )));
         }
-        let source = crate::storage_runtime::ReadOnlyStorageRuntime::open(&build_root)
+        let source = persistence_source::runtime::ReadOnlyStorageRuntime::open(&build_root)
             .map_err(storage_error)?
             .source();
         let snapshot = source.snapshot();
         return read_partition_pages(&source, &snapshot, &source_id.0).map(Some);
     }
-    let storage_root = crate::source_db::fjall_source_storage_root(&case_root, &source_id.0)
+    let storage_root = persistence_source::runtime::source_storage_root(&case_root, &source_id.0)
         .map_err(storage_error)?;
     if storage_root.is_dir() {
-        let source =
-            crate::source_db::open_registered_fjall_source_read_only(&case_root, &source_id)
-                .map_err(storage_error)?;
+        let source = persistence_source::runtime::open_source_read_only(&case_root, &source_id.0)
+            .map_err(storage_error)?;
         let snapshot = source.snapshot();
         if source
             .source_projection_complete(&snapshot, &source_id.0)
@@ -144,7 +144,7 @@ fn partition_records(
 }
 
 fn read_partition_pages(
-    source: &crate::storage_runtime::ReadOnlySourceStorageHandle,
+    source: &persistence_source::runtime::ReadOnlySourceStorageHandle,
     snapshot: &persistence_source::fjall::SourceReadSnapshot,
     source_id: &str,
 ) -> DbResult<Vec<PartitionRecord>> {
@@ -217,6 +217,6 @@ fn active_import_storage_root(
     Ok(Some(layout.build_path()))
 }
 
-fn storage_error(error: crate::source_db::FjallStorageRuntimeError) -> DbError {
+fn storage_error(error: persistence_source::runtime::StorageRuntimeError) -> DbError {
     DbError::System(error.to_string())
 }

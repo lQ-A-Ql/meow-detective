@@ -16,16 +16,16 @@ pub fn read_source_observations(
     if indexes.is_empty() {
         return Ok(Vec::new());
     }
-    let source_conn = source_kernel::source_db::open_registered_source_db_read_only(
+    let source_conn = persistence_source::control::open_registered_source_db_read_only(
         case_conn,
         case_root,
         &DataSourceId(source.source_id.clone()),
     )?;
-    let store = persistence_source::detail::open_store(&source_conn)?
+    let store = persistence_source::runtime::open_store(&source_conn)?
         .ok_or(StructureObservationError::InvalidGeneration)?;
     let manifest =
         persistence_source::fjall::read_source_generation_manifest(&store, &source.source_id)?;
-    let generation = persistence_source::detail::generation_name(&source_conn)?;
+    let generation = persistence_source::control::generation::generation_name(&source_conn)?;
     let mut observations = Vec::with_capacity(indexes.len());
     for index in indexes {
         if index.generation != generation
@@ -34,7 +34,10 @@ pub fn read_source_observations(
         {
             return Err(StructureObservationError::InvalidGeneration);
         }
-        let detail = persistence_source::detail::read_observation_detail(&source_conn, &index)?;
+        let detail = persistence_source::repositories::observation_repo::read_observation_detail(
+            &source_conn,
+            &index,
+        )?;
         observations.push(NativeObservation {
             native_identity: index.native_identity,
             version: index.version,

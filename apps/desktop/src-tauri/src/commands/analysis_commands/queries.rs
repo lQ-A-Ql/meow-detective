@@ -16,7 +16,7 @@ pub fn get_system_info(
     let request = source_request(state.inner(), &request);
     let state = state.inner().clone();
     let runtime = analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-        state.bitlocker_runtime.clone(),
+        state.bitlocker_runtime().clone(),
     );
     async move {
         let result = match request {
@@ -50,7 +50,7 @@ pub fn get_kubernetes_cluster_summary(
         let result = match request {
             Ok((active, request)) => {
                 run_bound_read(state, active, move |connection, active| {
-                    app_services::cluster_service::get_source_kubernetes_cluster_summary(
+                    source_reconstruction::cluster_service::get_source_kubernetes_cluster_summary(
                         connection,
                         &active.case_root,
                         &active.meta.id,
@@ -101,7 +101,7 @@ pub fn get_android_package_summary(
     let request = page_request(state.inner(), &request);
     let state = state.inner().clone();
     let runtime = analysis_service::AnalysisSourceReadRuntime::with_bitlocker_runtime(
-        state.bitlocker_runtime.clone(),
+        state.bitlocker_runtime().clone(),
     );
     async move {
         let result = match request {

@@ -154,10 +154,6 @@ impl<'scope, P: Send + 'scope> ActivityWorkerPool<'scope, P> {
         }
     }
 
-    pub fn poll(&mut self) -> Result<Option<ActivityCompletion<P>>, RuntimeError> {
-        self.wait(Duration::ZERO)
-    }
-
     /// Each call waits at most 25 ms; the coordinator retains control of run
     /// cancellation, deadlines and publication between calls.
     pub fn wait(

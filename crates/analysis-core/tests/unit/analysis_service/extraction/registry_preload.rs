@@ -74,7 +74,7 @@ impl Fixture {
                 .into_iter()
                 .find(|entry| entry.path == format!("{SOFTWARE}.LOG1"))
                 .unwrap();
-            let store = persistence_source::detail::require_source_store(&connection).unwrap();
+            let store = persistence_source::runtime::require_source_store(&connection).unwrap();
             let catalog =
                 persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
             let mut log = catalog
@@ -136,7 +136,7 @@ impl Fixture {
 
 fn seal(connection: &rusqlite::Connection, source_id: &str) {
     use persistence_source::fjall::{KeyPart, KeyspaceName, PersistMode, VersionedEnvelope};
-    let store = persistence_source::detail::open_store_for_write(connection)
+    let store = persistence_source::runtime::open_store_for_write(connection)
         .unwrap()
         .unwrap();
     let key =

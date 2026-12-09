@@ -178,7 +178,7 @@ fn ensure_current_source_schemas(
         }
         if storage.schema_version.as_deref() != Some(expected) {
             let source_path =
-                source_kernel::source_db::registered_source_db_path(conn, root, &source.id)?;
+                persistence_source::control::registered_source_db_path(conn, root, &source.id)?;
             let source_conn =
                 persistence_source::control::opening::open_existing_source_database(&source_path)?;
             persistence_sqlite::migrations::runner::migrate_source_if_supported(&source_conn)
@@ -192,7 +192,7 @@ fn ensure_current_source_schemas(
             repo.update_schema_version(&source.id, expected)?;
         }
         let source_path =
-            source_kernel::source_db::registered_source_db_path(conn, root, &source.id)?;
+            persistence_source::control::registered_source_db_path(conn, root, &source.id)?;
         let source_conn =
             persistence_source::control::opening::open_source_database_read_only(&source_path)?;
         if persistence_sqlite::migrations::runner::current_version(&source_conn)?.as_deref()

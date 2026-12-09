@@ -35,8 +35,7 @@ pub(super) fn merge_enumeration_results(
         layout.build_path()
     };
     std::fs::create_dir_all(&target_root)?;
-    let fjall_source =
-        source_kernel::storage_runtime::open_source_read_write_at_path(&target_root)?;
+    let fjall_source = persistence_source::runtime::open_source_read_write_at_path(&target_root)?;
     let merged = super::super::profile::measure_optional(
         ctx.profiler.as_ref(),
         domain::import::benchmark::ImportBenchmarkPhase::StagingMerge,

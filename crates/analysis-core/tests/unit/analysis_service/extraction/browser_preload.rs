@@ -10,9 +10,9 @@ fn native_source() -> (tempfile::TempDir, Connection) {
     let database_path = source_dir.join("source.db");
     let connection =
         persistence_sqlite::open_or_create_source(&database_path).expect("open source database");
-    persistence_source::detail::configure_source_identity(&connection, "source-1")
+    persistence_source::control::identity::configure_source_identity(&connection, "source-1")
         .expect("configure source identity");
-    persistence_source::detail::configure_source_fjall(&connection, &database_path)
+    persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
         .expect("configure source details");
     connection
         .execute(
@@ -144,7 +144,10 @@ fn temporarily_unreadable_key_input_blocks_only_secret_stores() {
         entry.size = Some(bytes.len() as u64);
         files.push(entry);
     }
-    persistence_source::detail::upsert_files_with_partition(&conn, &files, 2).unwrap();
+    persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
+        &conn, &files, 2,
+    )
+    .unwrap();
     let catalog = preparation_catalog(&conn);
     let locked = std::fs::OpenOptions::new()
         .read(true)

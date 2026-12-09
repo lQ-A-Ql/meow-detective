@@ -1,6 +1,6 @@
-use crate::{
-    commands::command_support::{require_active_case, ActiveCaseSnapshot},
-    state::AppState,
+use crate::state::{
+    case_access::{require_active_case, ActiveCaseSnapshot},
+    AppState,
 };
 use tauri::ipc::Response;
 use transport::{proto::meow::emulation::v1 as wire, CommandError};
@@ -23,7 +23,7 @@ pub(super) fn session(
     }
     let active = case(state, case_id)?;
     state
-        .emulation_registry
+        .emulation_registry()
         .require_case(case_id, id)
         .map_err(CommandError::from_typed_service_error)?;
     Ok(active)

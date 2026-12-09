@@ -350,7 +350,7 @@ fn open_validated_pv(
         .map_err(|_| SourceBoundLvmError::EvidenceOpen {
             ordinal: pv.ordinal,
         })?;
-    let label = fs_lvm::label::parse_pv_label(reader.as_mut(), pv.pv_offset).map_err(|_| {
+    let label = fs_lvm::parse_pv_label(reader.as_mut(), pv.pv_offset).map_err(|_| {
         SourceBoundLvmError::PhysicalVolumeLabelInvalid {
             ordinal: pv.ordinal,
         }

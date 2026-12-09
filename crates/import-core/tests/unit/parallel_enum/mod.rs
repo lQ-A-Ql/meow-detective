@@ -1,5 +1,7 @@
 use super::*;
 
+mod api;
+use api::enumerate_partitions_parallel;
 mod lazy_ntfs;
 #[path = "../../support/import_ntfs_fixture.rs"]
 pub(super) mod ntfs_fixture;
@@ -296,18 +298,24 @@ fn mft_directory_index_backfill_actions(
 
 #[test]
 fn test_default_worker_count() {
-    let count = default_worker_count();
+    let count = resolve_worker_count(None);
     assert!(count >= 1);
 }
 
 #[test]
 fn test_resolve_worker_count() {
-    assert_eq!(resolve_worker_count(None), default_worker_count());
-    assert_eq!(resolve_worker_count(Some(0)), default_worker_count());
-    assert_eq!(resolve_worker_count(Some(2)), 2.min(default_worker_count()));
+    assert_eq!(
+        resolve_worker_count(None),
+        source_kernel::resource_budget::default_cpu_budget()
+    );
+    assert_eq!(resolve_worker_count(Some(0)), resolve_worker_count(None));
+    assert_eq!(
+        resolve_worker_count(Some(2)),
+        2.min(resolve_worker_count(None))
+    );
     assert_eq!(
         resolve_worker_count(Some(999)),
-        crate::import_scheduler::default_cpu_budget()
+        source_kernel::resource_budget::default_cpu_budget()
     );
 }
 

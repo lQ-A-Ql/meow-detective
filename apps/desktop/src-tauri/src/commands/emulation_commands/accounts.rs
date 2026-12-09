@@ -11,7 +11,7 @@ fn decode(
     request: &Request<'_>,
 ) -> Result<
     (
-        crate::commands::command_support::ActiveCaseSnapshot,
+        crate::state::case_access::ActiveCaseSnapshot,
         wire::SourcePartitionRequest,
     ),
     CommandError,
@@ -35,9 +35,9 @@ pub fn get_emulation_bypass_accounts(
             let (active, input) = decoded?;
             let connection =
                 source_kernel::connection::open_existing_case_read_only(&active.db_path())
-                    .map_err(CommandError::from_service_error)?;
-            app_services::emulation_bypass::list_bypass_accounts(
-                &app_services::emulation_bypass::BypassCaseContext {
+                    .map_err(CommandError::from_typed_service_error)?;
+            emulation_services::emulation_bypass::list_bypass_accounts(
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn: &connection,
                     case_root: &active.case_root,
                     case_id: &active.meta.id,
@@ -66,9 +66,9 @@ pub fn get_emulation_linux_accounts(
             let (active, input) = decoded?;
             let connection =
                 source_kernel::connection::open_existing_case_read_only(&active.db_path())
-                    .map_err(CommandError::from_service_error)?;
-            app_services::emulation_linux_bypass::list_linux_accounts(
-                &app_services::emulation_bypass::BypassCaseContext {
+                    .map_err(CommandError::from_typed_service_error)?;
+            emulation_services::emulation_linux_bypass::list_linux_accounts(
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn: &connection,
                     case_root: &active.case_root,
                     case_id: &active.meta.id,

@@ -1,9 +1,9 @@
-use app_services::cluster_service::{
-    discover_linux_evidence_set_mdraid, materialize_mdraid_array, plan_linux_evidence_set_import,
-};
 use domain::{CaseId, CaseMeta};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use source_reconstruction::cluster_service::{
+    discover_linux_evidence_set_mdraid, materialize_mdraid_array, plan_linux_evidence_set_import,
+};
 use std::time::Instant;
 #[test]
 #[ignore = "requires FORENSICS_PVE_CLUSTER_ROOT real mdraid Btrfs E01 directory"]
@@ -83,15 +83,14 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
     let source = materialize_mdraid_array(&conn, &case_root, &case_id, &array, &inputs)
         .expect("materialize MD RAID Btrfs");
     let elapsed = started.elapsed();
-    let source_path = source_kernel::source_db::source_db_path(&case_root, &source.id);
+    let source_path = persistence_source::control::source_db_path(&case_root, &source.id);
     let source_conn =
         persistence_sqlite::connection::open_existing(&source_path).expect("open source database");
     let count = FileRepo::new(&source_conn)
         .count_by_data_source(&source.id)
         .expect("count catalog records");
-    let native =
-        source_kernel::source_db::open_registered_fjall_source_read_only(&case_root, &source.id)
-            .expect("open published Fjall source");
+    let native = persistence_source::runtime::open_source_read_only(&case_root, &source.id.0)
+        .expect("open published Fjall source");
     let snapshot = native.snapshot();
     let partitions = native
         .partition_list_by_source(

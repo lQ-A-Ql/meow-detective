@@ -45,7 +45,7 @@ pub fn source_db() -> SourceFixture {
     let root = tempfile::TempDir::new().expect("create source fixture root");
     let case_root = root.path().join("case");
     let conn =
-        source_kernel::source_db::open_source_db(&case_root, &DataSourceId(SOURCE_ID.into()))
+        persistence_source::control::open_source_db(&case_root, &DataSourceId(SOURCE_ID.into()))
             .expect("open source database");
     conn.execute(
         "INSERT INTO data_sources
@@ -55,7 +55,7 @@ pub fn source_db() -> SourceFixture {
         rusqlite::params![SOURCE_ID, CASE_ID],
     )
     .expect("register source");
-    let store = persistence_source::detail::open_store_for_write(&conn)
+    let store = persistence_source::runtime::open_store_for_write(&conn)
         .expect("open source detail store")
         .expect("source detail store is configured");
     persistence_source::fjall::replace_source_generation(

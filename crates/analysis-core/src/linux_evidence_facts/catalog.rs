@@ -26,10 +26,12 @@ fn read_entries(
     source: &DataSourceId,
     limit: usize,
 ) -> DbResult<Vec<FileEntry>> {
-    if persistence_source::detail::source_id(connection)?.as_deref() != Some(source.0.as_str()) {
+    if persistence_source::control::identity::source_id(connection)?.as_deref()
+        != Some(source.0.as_str())
+    {
         return Err(DbError::System("source catalog owner mismatch".into()));
     }
-    let store = persistence_source::detail::require_source_store(connection)?;
+    let store = persistence_source::runtime::require_source_store(connection)?;
     let catalog = CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
     let mut entries = Vec::new();
@@ -63,7 +65,9 @@ fn read_entries(
                             "Linux facts exceed catalog query limit".into(),
                         ));
                     }
-                    entries.push(persistence_source::detail::file_entry(record));
+                    entries.push(persistence_source::repositories::file_repo::file_entry(
+                        record,
+                    ));
                 }
             }
             cursor = page.next_cursor;

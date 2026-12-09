@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
 use transport::CommandError;
 
@@ -11,21 +9,6 @@ pub(crate) use query::{
     run_bound_case_read_command, run_case_read_command, run_optional_case_read_command,
 };
 pub(crate) use write::run_bound_case_write_command;
-
-#[derive(Clone, Debug)]
-pub(crate) struct ActiveCaseSnapshot {
-    pub case_id: String,
-    pub session_id: String,
-    pub case_root: PathBuf,
-    pub meta: domain::CaseMeta,
-    pub(crate) _access: crate::state::case_database::CaseAccess,
-}
-
-impl ActiveCaseSnapshot {
-    pub(crate) fn db_path(&self) -> PathBuf {
-        self.case_root.join("app.db")
-    }
-}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum EmulationAuditEvent {
@@ -54,75 +37,26 @@ impl EmulationAuditEvent {
     }
 }
 
-pub(crate) fn snapshot_active_case(
-    state: &AppState,
-) -> Result<Option<ActiveCaseSnapshot>, CommandError> {
-    let access = state.case_access()?;
-    let guard = state
-        .active_case
-        .lock()
-        .map_err(|e| CommandError::from_lock_error("Case", e))?;
-
-    Ok(guard.as_ref().map(|active| ActiveCaseSnapshot {
-        case_id: active.meta.id.0.clone(),
-        session_id: active.session_id.clone(),
-        case_root: active.case_root.clone(),
-        meta: active.meta.clone(),
-        _access: access.clone(),
-    }))
-}
-
-pub(crate) fn require_active_case(state: &AppState) -> Result<ActiveCaseSnapshot, CommandError> {
-    snapshot_active_case(state)?.ok_or_else(CommandError::no_active_case)
-}
-
-pub(crate) fn require_case(
-    state: &AppState,
-    case_id: &str,
-) -> Result<ActiveCaseSnapshot, CommandError> {
-    if case_id.trim().is_empty() {
-        return Err(CommandError::invalid_input("caseId is required"));
-    }
-    let snapshot = require_active_case(state)?;
-    if snapshot.case_id != case_id {
-        return Err(CommandError::conflict("Case context changed"));
-    }
-    Ok(snapshot)
-}
-
 /// Get a fresh connection to the active case's database.
 pub(crate) fn get_case_connection(
     state: &AppState,
 ) -> Result<crate::state::case_database::CaseWriteConnection, CommandError> {
-    state.get_connection().map_err(|error| {
-        if error.contains("No active case") {
-            CommandError::no_active_case()
-        } else {
-            CommandError::from_service_error(error)
-        }
-    })
+    state.get_connection()
 }
 
 pub(crate) fn get_case_read_connection(
     state: &AppState,
 ) -> Result<crate::state::case_database::CaseReadConnection, CommandError> {
-    state.get_read_connection().map_err(|error| {
-        if error.contains("No active case") {
-            CommandError::no_active_case()
-        } else {
-            CommandError::from_service_error(error)
-        }
-    })
+    state.get_read_connection()
 }
 
 /// Get the case ID from the active case (if any).
-/// Get the case ID from the active case (if any).
 pub fn current_case_id(state: &AppState) -> Option<String> {
     state
-        .active_case
-        .lock()
+        .current_case_meta()
         .ok()
-        .and_then(|guard| guard.as_ref().map(|active| active.meta.id.0.clone()))
+        .flatten()
+        .map(|meta| meta.id.0)
 }
 
 /// Write an audit log entry for the active case.

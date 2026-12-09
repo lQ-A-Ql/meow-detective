@@ -30,10 +30,9 @@ use source_kernel::{
     source_runtime::{leaf_admission::global_leaf_admission, work_admission::global_admission},
 };
 use structure_runtime::structure_runtime::{
-    frontier::CapabilityEntry,
     native_catalog::{published_source_seed, register_published_catalog},
-    registered_registry, registered_source_seed, run, source_scope_id, ExecutableRegistry,
-    RuntimeStart,
+    registered_registry, registered_source_seed, run, source_scope_id, CapabilityEntry,
+    ExecutableRegistry, RuntimeStart,
 };
 
 use fixture::Fixture;

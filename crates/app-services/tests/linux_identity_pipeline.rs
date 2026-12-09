@@ -1,9 +1,8 @@
 use analysis_core::analysis_service;
-use app_services::{
-    case_service, cluster_service, structure_run_capabilities::StructureRunCapabilityPort,
-};
+use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
 use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use source_reconstruction::cluster_service;
 use std::sync::{atomic::AtomicBool, Arc};
 
 #[path = "support/bound_analysis.rs"]

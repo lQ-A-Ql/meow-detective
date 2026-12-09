@@ -20,7 +20,7 @@ pub struct CancellationChanges {
 }
 
 impl ActivityCancellation {
-    pub fn token(
+    pub(crate) fn token(
         &mut self,
         dag: &ActivityDag,
         plan: &DemandPlan,

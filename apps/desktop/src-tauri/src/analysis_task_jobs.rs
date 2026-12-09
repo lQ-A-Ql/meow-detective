@@ -65,7 +65,7 @@ where
     let worker_db_path = db_path.clone();
     let worker_job_id = task_id.clone();
     let worker_case_id = request.case_id.to_owned();
-    let manager = state.task_manager.clone();
+    let manager = state.task_manager().clone();
     let registration = manager.spawn_scoped(task_id.clone(), scope, token, move || {
         let result = execute_with_outcome(
             Some(&worker_app),

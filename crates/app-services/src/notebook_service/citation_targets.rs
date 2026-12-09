@@ -63,7 +63,7 @@ fn evidence(
     let local = reference
         .local_id()
         .ok_or(NotebookError::Invalid("citation object is required"))?;
-    let id = source_kernel::source_db::encode_source_scoped_id(
+    let id = persistence_source::control::encode_source_scoped_id(
         &domain::DataSourceId(source.source_id.clone()),
         local,
     );

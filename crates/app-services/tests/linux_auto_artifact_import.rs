@@ -4,9 +4,9 @@ use app_services::{case_service, structure_run_capabilities};
 use import_core::{
     import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_from_path,
 };
+use persistence_source::control as source_db;
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::job_repo::JobRepo;
-use source_kernel::source_db;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use structure_run_capabilities::StructureRunCapabilityPort;

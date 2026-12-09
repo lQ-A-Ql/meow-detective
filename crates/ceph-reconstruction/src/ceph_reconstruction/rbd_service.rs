@@ -84,10 +84,9 @@ pub fn find_rbd_header_from_case_storage(
     }
     const HEADER_KIND: &str = "ceph_bluestore_rbd_headers";
     const MAX_HEADERS: usize = 4096;
-    if let Ok(source) = source_kernel::source_db::open_registered_fjall_source_read_only(
-        case_root,
-        &replica.data_source_id,
-    ) {
+    if let Ok(source) =
+        persistence_source::runtime::open_source_read_only(case_root, &replica.data_source_id.0)
+    {
         let snapshot = source.snapshot();
         if source
             .source_projection_complete(&snapshot, &replica.data_source_id.0)

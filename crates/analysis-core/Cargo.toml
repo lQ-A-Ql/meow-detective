@@ -23,7 +23,6 @@ uuid.workspace = true
 rusqlite.workspace = true
 
 domain.workspace = true
-transport.workspace = true
 infrastructure.workspace = true
 persistence-sqlite.workspace = true
 persistence-source.workspace = true
@@ -43,6 +42,7 @@ analysis-plugins.workspace = true
 plugin-api = { path = "../plugin-api" }
 
 [dev-dependencies]
+transport.workspace = true
 rusqlite = { workspace = true, features = ["functions"] }
 tempfile.workspace = true
 sha2.workspace = true

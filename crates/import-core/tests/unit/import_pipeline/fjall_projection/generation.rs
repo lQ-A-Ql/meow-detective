@@ -1,5 +1,7 @@
 use super::*;
+use persistence_source::fjall::{DatabaseConfig, PersistMode, SourceBuildLayout, SourceStore};
 use persistence_source::fjall::{KeyspaceName, WriteAction};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 #[test]
@@ -85,4 +87,3 @@ fn native_digest_page_cancellation_preserves_an_existing_generation_manifest() {
     assert_eq!(actual.attempt_id, "first");
     assert_eq!(actual.projection_batch_digest, digest);
 }
-use std::path::PathBuf;

@@ -397,3 +397,4 @@ fn interrupt_window_during_the_4098th_success_transaction() {
 #[path = "support/runtime_report_test_ext.rs"]
 pub mod runtime_report_test_ext;
 use runtime_report_test_ext::RuntimeReportTestExt;
+use structure_runtime;

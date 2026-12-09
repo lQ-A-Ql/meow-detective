@@ -3,10 +3,10 @@ use chrono::{Duration, TimeZone, Utc};
 use domain::error::ErrorCategory;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use infrastructure::paging::MAX_PAGE_OFFSET;
+use persistence_source::control as source_db;
 use persistence_source::fjall::{ArtifactRecord, PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rusqlite::Connection;
-use source_kernel::source_db;
 use std::{collections::BTreeMap, path::Path};
 use transport::CommandError;
 
@@ -40,7 +40,8 @@ fn register_source(case: &source_kernel::active_case::ActiveCase) {
     DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
-    let handle = source_db::open_fjall_source_for_build(&connection, &source.id).unwrap();
+    let handle =
+        persistence_source::runtime::open_source_for_build(&connection, &source.id).unwrap();
     let base = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
     for start in (0..RECORDS).step_by(500) {
         let indexes = start..(start + 500).min(RECORDS);

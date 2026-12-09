@@ -14,9 +14,8 @@ fn visit_current_kind(
     kind: &str,
     mut visit: impl FnMut(ParserRecord) -> Result<(), AnalysisServiceError>,
 ) -> Result<(), AnalysisServiceError> {
-    let source =
-        source_kernel::source_db::open_registered_fjall_source_read_only(case_root, source_id)
-            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+    let source = persistence_source::runtime::open_source_read_only(case_root, &source_id.0)
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     let snapshot = source.snapshot();
     source
         .require_projection_complete(&snapshot, &source_id.0)

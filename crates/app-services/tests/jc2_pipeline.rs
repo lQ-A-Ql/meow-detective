@@ -3,7 +3,7 @@
 //! jc2_pipeline -- --ignored --nocapture`.
 
 use analysis_core::analysis_service::{extract_evtx_candidate, extract_registry_candidate};
-use app_services::{case_service, correlation, timeline_service, v2_governance_service};
+use app_services::{case_service, correlation, governance, timeline_service};
 use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::datasource_service;
 use evidence_access::file_service;
@@ -349,7 +349,7 @@ fn jc2_full_pipeline() {
 
             // Phase 9: Governance
             let t4 = Instant::now();
-            let gov = v2_governance_service::get_v2_governance_snapshot_for_case_read_only(conn, &active.case_root, &case_id.0).unwrap();
+            let gov = governance::get_v2_governance_snapshot_for_case_read_only(conn, &active.case_root, &case_id.0).unwrap();
             let gov_ms = t4.elapsed().as_millis();
             println!(
                 "[BENCH-OUTPUT] scenario=governance_snapshot dataset_level=large p95_ms={gov_ms} rss_mb={rss_final} score={} grade={}",

@@ -76,7 +76,7 @@ fn seal_source_fixture(path: &std::path::Path, source: &DataSourceId) {
     use persistence_source::fjall::{KeyPart, KeyspaceName, PersistMode, VersionedEnvelope};
     let control =
         persistence_source::control::opening::open_existing_source_database(path).unwrap();
-    let store = persistence_source::detail::open_store_for_write(&control)
+    let store = persistence_source::runtime::open_store_for_write(&control)
         .unwrap()
         .unwrap();
     let key =
@@ -233,13 +233,13 @@ fn retained_worker_meta(connection: &Connection, key: &str) -> String {
 }
 
 fn content_index(fixture: &Fixture) -> search::SearchIndex {
-    let metadata = source_kernel::source_db::registered_source_index_dir(
+    let metadata = persistence_source::control::registered_source_index_dir(
         &fixture.connection,
         &fixture.case_root,
         &fixture.source.id,
     )
     .unwrap();
-    search::SearchIndex::open(&source_kernel::source_db::source_content_index_dir(
+    search::SearchIndex::open(&persistence_source::control::source_content_index_dir(
         &metadata,
     ))
     .unwrap()
@@ -413,7 +413,7 @@ fn native_search_keeps_unmerged_staging_out_of_published_documents() {
         1
     );
     assert_eq!(retained_worker_meta(&worker, "merged"), "false");
-    let index = source_kernel::source_db::registered_source_index_dir(
+    let index = persistence_source::control::registered_source_index_dir(
         &fixture.connection,
         &fixture.case_root,
         &fixture.source.id,
@@ -463,7 +463,7 @@ fn content_search_preserves_catalog_metadata_and_publishes_its_exact_index() {
     );
     let generation = request.scope.generation_ref().unwrap();
     let result = execute_native_processing(request).unwrap();
-    let path = source_kernel::source_db::registered_source_index_dir(
+    let path = persistence_source::control::registered_source_index_dir(
         &fixture.connection,
         &fixture.case_root,
         &fixture.source.id,

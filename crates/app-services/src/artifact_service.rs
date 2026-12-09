@@ -2,7 +2,6 @@ mod aggregation;
 mod error;
 mod family_facets;
 mod query;
-pub(crate) mod result_identity;
 mod source_routing;
 
 pub use aggregation::{

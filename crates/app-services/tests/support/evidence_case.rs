@@ -87,8 +87,8 @@ impl EvidenceCase {
                     true,
                 )
                 .unwrap();
-        let local =
-            source_kernel::source_db::open_source_db(&self.active.case_root, &source.id).unwrap();
+        let local = persistence_source::control::open_source_db(&self.active.case_root, &source.id)
+            .unwrap();
         DataSourceRepo::new(&local)
             .upsert_source_local_metadata(&self.active.meta.id, &source)
             .unwrap();
@@ -153,7 +153,7 @@ pub fn entry_with_metadata(
 }
 
 fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
-    let store = persistence_source::detail::open_store_for_write(conn)
+    let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();
     persistence_source::fjall::replace_source_generation(

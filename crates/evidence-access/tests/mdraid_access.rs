@@ -244,7 +244,7 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
     let mut metadata_free =
         evidence_access::datasource_service::open_evidence_reader(&paths[1], &DataSourceKind::Raw)
             .unwrap();
-    let label = fs_lvm::label::parse_pv_label(&mut metadata_free, 0).unwrap();
+    let label = fs_lvm::parse_pv_label(&mut metadata_free, 0).unwrap();
     assert!(label.metadata_areas.is_empty());
     let kind = DataSourceKind::Raw;
     let members = paths

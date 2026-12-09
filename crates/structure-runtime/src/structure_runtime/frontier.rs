@@ -5,8 +5,8 @@ use std::collections::{BTreeSet, VecDeque};
 
 use domain::structure::{CapabilityError, CapabilityKind, CapabilityRef};
 
-pub use capability_index::{CapabilityIndex, PreparedCapabilityBatch};
-pub use pending_bindings::PendingBindings;
+pub(crate) use capability_index::CapabilityIndex;
+pub(crate) use pending_bindings::PendingBindings;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BindingPrerequisite {
@@ -52,7 +52,7 @@ impl CapabilityEntry {
 /// Queued IDs are deduplicated until consumed. Publication deduplication
 /// across consumed entries belongs to `CapabilityIndex`.
 #[derive(Debug)]
-pub struct Frontier {
+pub(crate) struct Frontier {
     limit: usize,
     queue: VecDeque<String>,
     queued: BTreeSet<String>,

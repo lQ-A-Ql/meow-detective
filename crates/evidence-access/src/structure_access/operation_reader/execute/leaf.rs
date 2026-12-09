@@ -154,17 +154,18 @@ impl Executor<'_> {
             &backing.capture.source,
         )
         .map_err(io::Error::other)?;
-        let control = source_kernel::source_db::open_registered_source_db_read_only(
+        let control = persistence_source::control::open_registered_source_db_read_only(
             self.connection,
             self.root,
             &domain::DataSourceId(backing.capture.source.source_id.clone()),
         )
         .map_err(io::Error::other)?;
-        let binding = persistence_source::detail::read_physical_content_binding(
-            &control,
-            &backing.capture.source,
-        )
-        .map_err(io::Error::other)?;
+        let binding =
+            persistence_source::repositories::physical_content_repo::read_physical_content_binding(
+                &control,
+                &backing.capture.source,
+            )
+            .map_err(io::Error::other)?;
         if backing.content_manifest_sha256.as_deref() != Some(binding.manifest_sha256.as_str()) {
             return Err(invalid(
                 "physical manifest differs from the native read plan",

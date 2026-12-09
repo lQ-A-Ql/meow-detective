@@ -10,8 +10,8 @@ use import_core::application_events::{
     publish_application_event, ApplicationEvent, ApplicationEventSink, JobChange,
 };
 use structure_runtime::structure_runtime::{
-    frontier::CapabilityEntry, ExecutableRegistry, RunTaskEvent, RunTaskPhase,
-    RuntimeCapabilityPort, RuntimeError,
+    CapabilityEntry, ExecutableRegistry, RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort,
+    RuntimeError,
 };
 
 use crate::bitlocker_service::catalog::BitLockerReaderPort;
@@ -25,8 +25,8 @@ pub struct StructureRunCapabilityPort {
     analysis_plugins: Option<analysis_plugins::plugin_loader::PluginLoadReport>,
     processing_progress:
         Option<Arc<dyn import_core::native_processing_service::NativeProcessingProgress>>,
-    import_events: Option<Arc<dyn import_core::import_pipeline::ImportEventSink + Send>>,
-    import_profiler: Option<import_core::import_pipeline::ImportProfiler>,
+    import_events: Option<Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>>,
+    import_profiler: Option<import_core::native_catalog_service::ImportProfiler>,
     application_events: Option<Arc<dyn ApplicationEventSink>>,
     processing_run: Option<Arc<crate::post_import_service::ProcessingRunLifecycle>>,
     timeline_policy: TimelineProjectionPolicy,
@@ -80,7 +80,7 @@ impl StructureRunCapabilityPort {
 
     pub fn with_import_events(
         &self,
-        events: Arc<dyn import_core::import_pipeline::ImportEventSink + Send>,
+        events: Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>,
     ) -> Self {
         Self {
             bitlocker: self.bitlocker.clone(),
@@ -96,7 +96,7 @@ impl StructureRunCapabilityPort {
 
     pub fn with_import_profiler(
         &self,
-        profiler: import_core::import_pipeline::ImportProfiler,
+        profiler: import_core::native_catalog_service::ImportProfiler,
     ) -> Self {
         Self {
             bitlocker: self.bitlocker.clone(),
@@ -206,13 +206,13 @@ impl RuntimeCapabilityPort for StructureRunCapabilityPort {
         }
     }
 
-    fn import_profiler(&self) -> Option<import_core::import_pipeline::ImportProfiler> {
+    fn import_profiler(&self) -> Option<import_core::native_catalog_service::ImportProfiler> {
         self.import_profiler.clone()
     }
 
     fn import_events(
         &self,
-    ) -> Option<Arc<dyn import_core::import_pipeline::ImportEventSink + Send>> {
+    ) -> Option<Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>> {
         self.import_events.clone()
     }
     fn processing_progress(

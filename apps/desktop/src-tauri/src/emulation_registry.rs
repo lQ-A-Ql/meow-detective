@@ -91,7 +91,7 @@ pub enum EmulationRegistryError {
     #[error("WinPE recovery media validation failed: {0}")]
     RecoveryMedia(String),
     #[error("emulation bypass failed: {0}")]
-    Bypass(#[from] app_services::emulation_bypass::EmulationBypassError),
+    Bypass(#[from] emulation_services::emulation_bypass::EmulationBypassError),
 }
 
 impl domain::error::ServiceErrorCategory for EmulationRegistryError {

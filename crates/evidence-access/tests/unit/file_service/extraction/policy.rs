@@ -41,7 +41,7 @@ fn existing_files_and_directories_follow_overwrite_policy() {
 
 fn case_with_evidence() -> (
     tempfile::TempDir,
-    crate::active_case::ActiveCase,
+    source_kernel::active_case::ActiveCase,
     std::path::PathBuf,
 ) {
     let temporary = tempfile::TempDir::new().unwrap();

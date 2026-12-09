@@ -311,7 +311,7 @@ impl TraversalState {
 fn represented_sources<'a>(node_ids: impl Iterator<Item = &'a String>) -> Vec<String> {
     node_ids
         .filter_map(|node_id| {
-            source_db::parse_source_scoped_id("Graph node id", node_id)
+            persistence_source::control::parse_source_scoped_id("Graph node id", node_id)
                 .ok()
                 .map(|(source_id, _)| source_id.0)
         })
@@ -321,7 +321,7 @@ fn represented_sources<'a>(node_ids: impl Iterator<Item = &'a String>) -> Vec<St
 }
 
 fn parse_scoped_node_id(node_id: &str) -> Result<(DataSourceId, String), GraphServiceError> {
-    source_db::parse_source_scoped_id("Graph node id", node_id).map_err(|error| {
+    persistence_source::control::parse_source_scoped_id("Graph node id", node_id).map_err(|error| {
         GraphServiceError::InvalidInput(format!("{error}. Expected ds:<dataSourceId>:<localId>"))
     })
 }
@@ -356,13 +356,15 @@ fn validate_confidence(value: Option<f64>) -> Result<Option<f64>, GraphServiceEr
 }
 
 fn scope_node(mut node: GraphNode, source_id: &DataSourceId) -> GraphNode {
-    node.id = source_db::encode_source_scoped_id(source_id, &node.id);
+    node.id = persistence_source::control::encode_source_scoped_id(source_id, &node.id);
     node
 }
 
 fn scope_edge(mut edge: GraphEdge, source_id: &DataSourceId) -> GraphEdge {
-    edge.id = source_db::encode_source_scoped_id(source_id, &edge.id);
-    edge.source_id = source_db::encode_source_scoped_id(source_id, &edge.source_id);
-    edge.target_id = source_db::encode_source_scoped_id(source_id, &edge.target_id);
+    edge.id = persistence_source::control::encode_source_scoped_id(source_id, &edge.id);
+    edge.source_id =
+        persistence_source::control::encode_source_scoped_id(source_id, &edge.source_id);
+    edge.target_id =
+        persistence_source::control::encode_source_scoped_id(source_id, &edge.target_id);
     edge
 }

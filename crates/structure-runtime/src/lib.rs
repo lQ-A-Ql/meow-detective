@@ -9,3 +9,7 @@ pub mod structure_run_event_service;
 pub mod structure_run_query_service;
 pub mod structure_run_service;
 pub mod structure_runtime;
+
+#[cfg(test)]
+#[path = "../tests/unit/mod.rs"]
+mod tests;

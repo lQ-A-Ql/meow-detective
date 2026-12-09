@@ -26,11 +26,11 @@ async fn import(
     state: AppState,
     input: domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<domain::bitlocker::BitLockerCatalogImport, CommandError> {
-    let preview = state.preview_runtime.clone();
-    let runtime = state.bitlocker_runtime.clone();
-    let keys = state.bitlocker_key_store.clone();
-    let capabilities = state.structure_run_capabilities.clone();
-    let tasks = state.task_manager.clone();
+    let preview = state.preview_runtime().clone();
+    let runtime = state.bitlocker_runtime().clone();
+    let keys = state.bitlocker_key_store().clone();
+    let capabilities = state.structure_run_capabilities().clone();
+    let tasks = state.task_manager().clone();
     let scheduling_tasks = tasks.clone();
     let scheduled = run_active_case_command(state, move |connection, active| {
         if input.source_revision.case_id != active.case_id {

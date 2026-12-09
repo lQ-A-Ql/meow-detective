@@ -72,13 +72,13 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
         .expect("attach the source");
-    let source_db = source_kernel::source_db::source_db_path(&active.case_root, &ds.id);
+    let source_db = persistence_source::control::source_db_path(&active.case_root, &ds.id);
     std::fs::create_dir_all(source_db.parent().unwrap()).unwrap();
     {
         let _source_conn = persistence_sqlite::connection::open_or_create_source(&source_db)
             .expect("create the source database");
         evidence_access::partition_storage_service::replace_from_probe(
-            &source_kernel::source_db::open_fjall_source_read_write(&active.case_root, &ds.id.0)
+            &persistence_source::runtime::open_source_read_write(&active.case_root, &ds.id.0)
                 .expect("open source Fjall store"),
             &ds.id,
             &probe.partitions,
@@ -95,8 +95,8 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let accounts = active
         .with_conn(|case_conn| {
-            app_services::emulation_linux_bypass::list_linux_accounts(
-                &app_services::emulation_bypass::BypassCaseContext {
+            emulation_services::emulation_linux_bypass::list_linux_accounts(
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,
@@ -138,9 +138,9 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
     );
     let result = active
         .with_conn(|case_conn| {
-            app_services::emulation_linux_bypass::apply_linux_bypass(
+            emulation_services::emulation_linux_bypass::apply_linux_bypass(
                 &disk,
-                &app_services::emulation_bypass::BypassCaseContext {
+                &emulation_services::emulation_bypass::BypassCaseContext {
                     case_conn,
                     case_root: &case_root,
                     case_id: &case_id,

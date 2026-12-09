@@ -10,7 +10,7 @@ pub(super) struct ContentIndexWorkspace {
 
 impl ContentIndexWorkspace {
     pub fn new(metadata_index: &Path) -> Self {
-        let current = source_kernel::source_db::source_content_index_dir(metadata_index);
+        let current = persistence_source::control::source_content_index_dir(metadata_index);
         let build = current.with_extension(format!("native-{}", uuid::Uuid::new_v4()));
         Self {
             current,

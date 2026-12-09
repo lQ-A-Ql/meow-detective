@@ -47,14 +47,8 @@ impl Invocation {
         request_cancel: CancellationToken,
         content: bool,
     ) -> Result<Self, CommandError> {
-        let (case_id, session_id) = {
-            let active = state
-                .active_case
-                .lock()
-                .map_err(|_| CommandError::internal("案件状态不可用"))?;
-            let active = active.as_ref().ok_or_else(CommandError::no_active_case)?;
-            (active.meta.id.0.clone(), active.session_id.clone())
-        };
+        let active = crate::state::case_access::require_active_case(state)?;
+        let (case_id, session_id) = (active.case_id, active.session_id);
         if case
             .as_ref()
             .is_some_and(|case| case.case_id != case_id || case.session_id != session_id)
@@ -64,7 +58,7 @@ impl Invocation {
         let http = case.is_some();
         let actor = if http { "http" } else { "desktop" }.into();
         let shutdown = state
-            .mcp_host
+            .mcp_host()
             .execution_cancel
             .lock()
             .map_err(|_| CommandError::internal("MCP 状态不可用"))?

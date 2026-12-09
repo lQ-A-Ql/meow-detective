@@ -3,12 +3,12 @@ use domain::{Artifact, ArtifactId, DataSource, DataSourceId, EntryType, FileEntr
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
 };
+use persistence_source::{control as source_db, runtime::open_source_read_write};
 use persistence_sqlite::repositories::{
     audit_repo::AuditRepo, datasource_repo::DataSourceRepo, datasource_repo::DataSourceStorage,
     job_repo::JobRepo,
 };
 use serde_json::Value;
-use source_kernel::{source_db, storage_runtime::open_source_read_write};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -147,7 +147,7 @@ fn publish_source_projection(
     conn: &rusqlite::Connection,
     source_id: &DataSourceId,
 ) -> persistence_sqlite::DbResult<()> {
-    let store = persistence_source::detail::open_store_for_write(conn)?.ok_or_else(|| {
+    let store = persistence_source::runtime::open_store_for_write(conn)?.ok_or_else(|| {
         persistence_sqlite::DbError::System("source store is missing".to_string())
     })?;
     persistence_source::fjall::replace_source_generation(

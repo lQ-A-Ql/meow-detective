@@ -17,7 +17,7 @@ pub fn persist_registered_content(
     content.snapshot.validate().map_err(error)?;
     let payload = serde_json::to_vec(content).map_err(error)?;
     let manifest_sha256 = physical_manifest_sha256(content).map_err(error)?;
-    persistence_source::detail::write_physical_content(
+    persistence_source::repositories::physical_content_repo::write_physical_content(
         conn,
         &PhysicalContentBinding {
             source: source.clone(),
@@ -57,12 +57,15 @@ pub fn load_registered_content(
             None,
         )
         .map_err(error)?;
-    let control = source_kernel::source_db::open_registered_source_db_read_only(
+    let control = persistence_source::control::open_registered_source_db_read_only(
         conn,
         root,
         &domain::DataSourceId(source.source_id.clone()),
     )?;
-    let (binding, payload) = persistence_source::detail::read_physical_content(&control, source)?;
+    let (binding, payload) =
+        persistence_source::repositories::physical_content_repo::read_physical_content(
+            &control, source,
+        )?;
     let content: SourceContent = serde_json::from_slice(&payload).map_err(error)?;
     content.validate().map_err(error)?;
     let sources = DataSourceRepo::new(conn);
@@ -101,9 +104,12 @@ pub(crate) fn physical_backing_paths(
             continue;
         }
         let control =
-            source_kernel::source_db::open_registered_source_db_read_only(conn, root, &id)?;
+            persistence_source::control::open_registered_source_db_read_only(conn, root, &id)?;
         let binding =
-            persistence_source::detail::read_physical_content_binding(&control, &dependency)?;
+            persistence_source::repositories::physical_content_repo::read_physical_content_binding(
+                &control,
+                &dependency,
+            )?;
         let (_, revision) =
             SourceRevisionRepo::new(conn).current(&dependency.case_id, &dependency.source_id)?;
         if binding.logical_size != revision.logical_size

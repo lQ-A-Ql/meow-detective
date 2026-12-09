@@ -87,26 +87,6 @@ impl StagingManifest {
         std::fs::rename(tmp_path, path)?;
         Ok(())
     }
-
-    pub fn pending_partitions(&self) -> Vec<&PartitionEntry> {
-        self.partitions
-            .iter()
-            .filter(|partition| {
-                matches!(
-                    partition.status,
-                    PartitionStatus::Pending | PartitionStatus::Failed
-                )
-            })
-            .collect()
-    }
-
-    pub fn all_partitions_done(&self) -> bool {
-        !self.partitions.is_empty()
-            && self
-                .partitions
-                .iter()
-                .all(|partition| partition.status == PartitionStatus::Done)
-    }
 }
 
 pub fn staging_dir(case_root: &Path, data_source_id: &str) -> PathBuf {

@@ -39,12 +39,12 @@ impl ExecutableDescriptor {
 pub struct BindingContext<'a> {
     pub request: &'a StructureRequest,
     pub changed: &'a CapabilityEntry,
-    pub capabilities: &'a CapabilityIndex,
-    pub admitted_captures: &'a BTreeMap<String, SourceCaptureRef>,
-    pub source_queries: Option<&'a SourceBindingQueries<'a>>,
+    pub(crate) capabilities: &'a CapabilityIndex,
+    pub(crate) admitted_captures: &'a BTreeMap<String, SourceCaptureRef>,
+    pub(crate) source_queries: Option<&'a SourceBindingQueries<'a>>,
 }
 
-pub struct SourceBindingQueries<'a> {
+pub(crate) struct SourceBindingQueries<'a> {
     pub connection: &'a rusqlite::Connection,
     pub case_root: &'a std::path::Path,
     pub owner: &'a RunOwner,
@@ -53,6 +53,21 @@ pub struct SourceBindingQueries<'a> {
 }
 
 impl BindingContext<'_> {
+    pub fn matching_capabilities(
+        &self,
+        prerequisite: &BindingPrerequisite,
+    ) -> Result<Vec<&CapabilityEntry>, super::FrontierError> {
+        self.capabilities.matching(prerequisite)
+    }
+
+    pub fn match_analysis_inputs(
+        &self,
+        scope_id: &str,
+        requirements: &[super::AnalysisInputRequirement],
+    ) -> Result<super::AnalysisInputMatch, super::AnalysisInputError> {
+        super::match_inputs(scope_id, requirements, self.capabilities)
+    }
+
     pub(in crate::structure_runtime) fn target_selected(
         &self,
         target: &domain::structure::TargetSelector,
