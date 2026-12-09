@@ -115,6 +115,7 @@ fn insert_events(conn: &rusqlite::Connection, rows: &[(&str, &str, &str, &str)])
         })
         .collect();
     TimelineRepo::new(conn).insert_batch(&events).unwrap();
+    mark_source_projection_complete(conn, "ds-1").unwrap();
 }
 
 fn metric_value(report: &PerformanceReport, key: &str) -> Option<f64> {
@@ -524,7 +525,7 @@ fn timeline_case_pagination_is_stable_across_source_identity_ties() {
 }
 
 #[test]
-fn timeline_cursor_freezes_snapshot_and_tracks_only_consumed_keys() {
+fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
     let temp = tempfile::TempDir::new().unwrap();
     let active =
         app_services::case_service::create_case(temp.path(), "timeline-cursor", Some("tester"))
@@ -578,19 +579,6 @@ fn timeline_cursor_freezes_snapshot_and_tracks_only_consumed_keys() {
                 .next_cursor
                 .expect("cursor for remaining snapshot rows");
 
-            let source_b = persistence_source::control::open_source_db(
-                &active.case_root,
-                &DataSourceId("source-b".to_string()),
-            )?;
-            TimelineRepo::new(&source_b).insert_batch_with_case(
-                &[timeline_event(
-                    "inserted-later",
-                    timestamp + chrono::Duration::days(1),
-                )],
-                &active.meta.id.0,
-            )?;
-            drop(source_b);
-
             let second = query_timeline_filtered_for_case(
                 case_conn,
                 &active.case_root,
@@ -615,6 +603,51 @@ fn timeline_cursor_freezes_snapshot_and_tracks_only_consumed_keys() {
                 vec!["ds:source-b:same-a", "ds:source-a:old"]
             );
             assert!(second.next_cursor.is_none());
+
+            let source_b = persistence_source::control::open_source_db(
+                &active.case_root,
+                &DataSourceId("source-b".to_string()),
+            )?;
+            TimelineRepo::new(&source_b).insert_batch_with_case(
+                &[timeline_event(
+                    "inserted-later",
+                    timestamp + chrono::Duration::days(1),
+                )],
+                &active.meta.id.0,
+            )?;
+            drop(source_b);
+            let changed = query_timeline_filtered_for_case(
+                case_conn,
+                &active.case_root,
+                &active.meta.id,
+                TimelineQuery {
+                    offset: 0,
+                    limit: 10,
+                    time_start: None,
+                    time_end: None,
+                    event_type: Some("FILE_CREATED"),
+                    cursor: Some(&cursor),
+                },
+            )
+            .unwrap_err();
+            assert!(matches!(changed, TimelineServiceError::InvalidInput(_)));
+            let refreshed = query_timeline_filtered_for_case(
+                case_conn,
+                &active.case_root,
+                &active.meta.id,
+                TimelineQuery {
+                    offset: 0,
+                    limit: 2,
+                    time_start: None,
+                    time_end: None,
+                    event_type: Some("FILE_CREATED"),
+                    cursor: None,
+                },
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            assert_eq!(refreshed.total, 5);
+            assert_eq!(refreshed.items[0].id, "ds:source-b:inserted-later");
+            let cursor = refreshed.next_cursor.unwrap();
 
             let wrong_filter = query_timeline_filtered_for_case(
                 case_conn,
@@ -1110,6 +1143,7 @@ fn timeline_large_aggregation_remains_bounded() {
         .collect();
     TimelineRepo::new(&conn).insert_batch(&events).unwrap();
 
+    mark_source_projection_complete(&conn, "ds-1").unwrap();
     let started = std::time::Instant::now();
     let result = query_timeline_aggregated(&conn, 0, 20).unwrap();
     let total_clusters: usize = result

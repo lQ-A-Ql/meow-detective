@@ -10,6 +10,9 @@ use persistence_source::repositories::artifact_repo::ArtifactRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use source_kernel::active_case::ActiveCase;
 
+#[path = "support/query_identity.rs"]
+mod query_identity;
+
 #[test]
 fn normal_windows_and_linux_sources_pass_platform_integrity() {
     let snapshot = governance_snapshot(
@@ -166,16 +169,18 @@ fn register_source(
     let source = DataSource {
         id: DataSourceId(source_id.to_string()),
         name: source_id.to_string(),
-        kind: DataSourceKind::E01,
-        source_path: active.case_root.join(format!("{source_id}.E01")),
+        kind: DataSourceKind::LogicalDirectory,
+        source_path: active.case_root.join(format!("{source_id}-evidence")),
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
+    std::fs::create_dir_all(&source.source_path).unwrap();
     let mut storage = DataSourceStorage::source_db(source_id, Some(platform), None);
     storage.import_state = "ready".to_string();
     DataSourceRepo::new(case_conn)
         .insert_with_storage(&active.meta.id, &source, &storage)
         .expect("register ready source");
+    query_identity::register(case_conn, &active.meta.id, &source.id).unwrap();
 
     let source_conn =
         source_db::open_source_db(&active.case_root, &source.id).expect("create source database");
