@@ -1,6 +1,10 @@
 use domain::structure::{AcquisitionId, SourceBinding, SourceCaptureRef, SourceRevisionRef};
+use domain::{
+    error::{ErrorCategory, ServiceErrorCategory},
+    structure::ViewModelError,
+};
 use prost::Message;
-use transport::binding::{from_proto, to_proto, BindingError};
+use transport::binding::{from_proto, to_proto, BindingDecodeError, BindingEncodeError};
 use transport::proto::meow::{common::v1 as common, evidence::v1 as evidence};
 
 fn revision(source_id: &str, revision: u64) -> SourceRevisionRef {
@@ -51,7 +55,7 @@ fn conversion_rejects_absent_capture_or_source() {
     wire.capture = None;
     assert!(matches!(
         from_proto(&wire),
-        Err(BindingError::MissingCapture)
+        Err(BindingDecodeError::MissingCapture)
     ));
     wire.capture = Some(common::SourceCaptureRef {
         source: None,
@@ -59,7 +63,7 @@ fn conversion_rejects_absent_capture_or_source() {
     });
     assert!(matches!(
         from_proto(&wire),
-        Err(BindingError::MissingSource)
+        Err(BindingDecodeError::MissingSource)
     ));
 }
 
@@ -67,7 +71,10 @@ fn conversion_rejects_absent_capture_or_source() {
 fn conversion_rejects_invalid_capture_identity() {
     let mut wire = proto_binding();
     wire.capture.as_mut().unwrap().acquisition_id.clear();
-    assert!(matches!(from_proto(&wire), Err(BindingError::Identity(_))));
+    assert!(matches!(
+        from_proto(&wire),
+        Err(BindingDecodeError::Identity(_))
+    ));
     let mut wire = proto_binding();
     wire.capture
         .as_mut()
@@ -76,7 +83,10 @@ fn conversion_rejects_invalid_capture_identity() {
         .as_mut()
         .unwrap()
         .revision = 0;
-    assert!(matches!(from_proto(&wire), Err(BindingError::Identity(_))));
+    assert!(matches!(
+        from_proto(&wire),
+        Err(BindingDecodeError::Identity(_))
+    ));
 }
 
 #[test]
@@ -84,7 +94,10 @@ fn conversion_rejects_invalid_fingerprint_length() {
     for length in [0, 31, 33] {
         let mut wire = proto_binding();
         wire.scope_fingerprint.resize(length, 0xab);
-        assert!(matches!(from_proto(&wire), Err(BindingError::Identity(_))));
+        assert!(matches!(
+            from_proto(&wire),
+            Err(BindingDecodeError::Identity(_))
+        ));
     }
 }
 
@@ -94,7 +107,10 @@ fn conversion_rejects_invalid_dependency_identity() {
         let mut wire = proto_binding();
         wire.dependencies[1].source_id = source_id.into();
         wire.dependencies[1].revision = revision;
-        assert!(matches!(from_proto(&wire), Err(BindingError::Identity(_))));
+        assert!(matches!(
+            from_proto(&wire),
+            Err(BindingDecodeError::Identity(_))
+        ));
     }
 }
 
@@ -102,18 +118,45 @@ fn conversion_rejects_invalid_dependency_identity() {
 fn conversion_rejects_noncanonical_dependencies() {
     let mut wire = proto_binding();
     wire.dependencies.reverse();
-    assert!(matches!(from_proto(&wire), Err(BindingError::Identity(_))));
+    assert!(matches!(
+        from_proto(&wire),
+        Err(BindingDecodeError::Identity(_))
+    ));
     let mut wire = proto_binding();
     wire.dependencies.push(wire.dependencies[1].clone());
-    assert!(matches!(from_proto(&wire), Err(BindingError::Identity(_))));
+    assert!(matches!(
+        from_proto(&wire),
+        Err(BindingDecodeError::Identity(_))
+    ));
 }
 
 #[test]
 fn conversion_rejects_cross_case_and_missing_input_dependencies() {
     let mut wire = proto_binding();
     wire.dependencies[1].case_id = "case-2".into();
-    assert!(matches!(from_proto(&wire), Err(BindingError::Identity(_))));
+    assert!(matches!(
+        from_proto(&wire),
+        Err(BindingDecodeError::Identity(_))
+    ));
     let mut wire = proto_binding();
     wire.dependencies.remove(0);
-    assert!(matches!(from_proto(&wire), Err(BindingError::Identity(_))));
+    assert!(matches!(
+        from_proto(&wire),
+        Err(BindingDecodeError::Identity(_))
+    ));
+}
+
+#[test]
+fn conversion_errors_use_the_direction_category() {
+    assert_eq!(
+        BindingDecodeError::MissingCapture.category(),
+        ErrorCategory::Validation
+    );
+    let fingerprint = hex::decode("zz").unwrap_err();
+    assert_eq!(
+        BindingEncodeError::Fingerprint(fingerprint).category(),
+        ErrorCategory::Internal
+    );
+    let identity = BindingEncodeError::Identity(ViewModelError::EmptyField { field: "test" });
+    assert_eq!(identity.category(), ErrorCategory::Internal);
 }

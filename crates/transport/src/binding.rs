@@ -2,29 +2,42 @@ use domain::structure::{SourceBinding, SourceRevisionRef};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum BindingError {
+pub enum BindingDecodeError {
     #[error("evidence binding capture is missing")]
     MissingCapture,
     #[error("evidence binding capture source is missing")]
     MissingSource,
     #[error(transparent)]
     Identity(#[from] domain::structure::ViewModelError),
-    #[error(transparent)]
-    Fingerprint(#[from] hex::FromHexError),
 }
 
-impl domain::error::ServiceErrorCategory for BindingError {
+impl domain::error::ServiceErrorCategory for BindingDecodeError {
     fn category(&self) -> domain::error::ErrorCategory {
         domain::error::ErrorCategory::Validation
     }
 }
 
+#[derive(Debug, Error)]
+pub enum BindingEncodeError {
+    #[error(transparent)]
+    Fingerprint(#[from] hex::FromHexError),
+    #[error(transparent)]
+    Identity(#[from] domain::structure::ViewModelError),
+}
+
+impl domain::error::ServiceErrorCategory for BindingEncodeError {
+    fn category(&self) -> domain::error::ErrorCategory {
+        domain::error::ErrorCategory::Internal
+    }
+}
+
 pub fn to_proto(
     binding: &SourceBinding,
-) -> Result<crate::proto::meow::evidence::v1::EvidenceBinding, BindingError> {
+) -> Result<crate::proto::meow::evidence::v1::EvidenceBinding, BindingEncodeError> {
     use crate::proto::meow::common::v1 as common;
     use crate::proto::meow::evidence::v1 as evidence;
 
+    binding.validate()?;
     Ok(evidence::EvidenceBinding {
         capture: Some(common::SourceCaptureRef {
             source: Some(revision_to_proto(&binding.capture().source)),
@@ -42,8 +55,11 @@ pub fn to_proto(
 
 pub fn from_proto(
     value: &crate::proto::meow::evidence::v1::EvidenceBinding,
-) -> Result<SourceBinding, BindingError> {
-    let capture = value.capture.as_ref().ok_or(BindingError::MissingCapture)?;
+) -> Result<SourceBinding, BindingDecodeError> {
+    let capture = value
+        .capture
+        .as_ref()
+        .ok_or(BindingDecodeError::MissingCapture)?;
     let capture = capture_from_proto(capture)?;
     SourceBinding::from_canonical(
         capture,
@@ -51,13 +67,16 @@ pub fn from_proto(
         value.generation_identity.clone(),
         value.dependencies.iter().map(revision_from_proto).collect(),
     )
-    .map_err(BindingError::from)
+    .map_err(BindingDecodeError::from)
 }
 
 pub fn capture_from_proto(
     value: &crate::proto::meow::common::v1::SourceCaptureRef,
-) -> Result<domain::structure::SourceCaptureRef, BindingError> {
-    let source = value.source.as_ref().ok_or(BindingError::MissingSource)?;
+) -> Result<domain::structure::SourceCaptureRef, BindingDecodeError> {
+    let source = value
+        .source
+        .as_ref()
+        .ok_or(BindingDecodeError::MissingSource)?;
     Ok(domain::structure::SourceCaptureRef::new(
         revision_from_proto(source),
         domain::structure::AcquisitionId(value.acquisition_id.clone()),

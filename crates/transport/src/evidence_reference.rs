@@ -7,29 +7,43 @@ use thiserror::Error;
 use crate::proto::meow::evidence::v1 as wire;
 
 #[derive(Debug, Error)]
-pub enum EvidenceReferenceError {
+pub enum EvidenceReferenceDecodeError {
     #[error("evidence reference is incomplete")]
     Incomplete,
     #[error("evidence reference must identify a catalog file")]
     NotFile,
+    #[error(transparent)]
+    Identity(#[from] domain::evidence_lineage::EvidenceLineageError),
+}
+
+impl domain::error::ServiceErrorCategory for EvidenceReferenceDecodeError {
+    fn category(&self) -> domain::error::ErrorCategory {
+        domain::error::ErrorCategory::Validation
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum EvidenceReferenceEncodeError {
+    #[error("evidence reference is incomplete")]
+    Incomplete,
     #[error("evidence reference kind is unsupported")]
     UnsupportedKind,
     #[error(transparent)]
     Identity(#[from] domain::evidence_lineage::EvidenceLineageError),
 }
 
-impl domain::error::ServiceErrorCategory for EvidenceReferenceError {
+impl domain::error::ServiceErrorCategory for EvidenceReferenceEncodeError {
     fn category(&self) -> domain::error::ErrorCategory {
-        domain::error::ErrorCategory::Validation
+        domain::error::ErrorCategory::Internal
     }
 }
 
-pub fn from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceReferenceError> {
+pub fn from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceReferenceDecodeError> {
     use wire::evidence_ref::Target;
     let target = value
         .target
         .as_ref()
-        .ok_or(EvidenceReferenceError::Incomplete)?;
+        .ok_or(EvidenceReferenceDecodeError::Incomplete)?;
     match target {
         Target::SourceRevision(source) => {
             return Ok(EvidenceRef::source_revision(revision(source))?)
@@ -40,7 +54,7 @@ pub fn from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceRefe
                     value
                         .source_revision
                         .as_ref()
-                        .ok_or(EvidenceReferenceError::Incomplete)?,
+                        .ok_or(EvidenceReferenceDecodeError::Incomplete)?,
                 ),
                 domain::structure::ObservationId(value.observation_id.clone()),
             )?)
@@ -63,7 +77,7 @@ pub fn from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceRefe
         Target::Receipt(value) => {
             return Ok(EvidenceRef::receipt(
                 crate::receipt_reference::from_proto(value.clone())
-                    .map_err(|_| EvidenceReferenceError::Incomplete)?,
+                    .map_err(|_| EvidenceReferenceDecodeError::Incomplete)?,
             )?)
         }
         _ => {}
@@ -79,11 +93,11 @@ pub fn from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceRefe
     };
     let generation = generation
         .as_ref()
-        .ok_or(EvidenceReferenceError::Incomplete)?;
+        .ok_or(EvidenceReferenceDecodeError::Incomplete)?;
     let source = generation
         .source_revision
         .as_ref()
-        .ok_or(EvidenceReferenceError::Incomplete)?;
+        .ok_or(EvidenceReferenceDecodeError::Incomplete)?;
     let generation = GenerationRef::new(
         domain::structure::SourceRevisionRef {
             case_id: source.case_id.clone(),
@@ -105,34 +119,40 @@ pub fn from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceRefe
     })
 }
 
-pub fn file_from_proto(value: &wire::EvidenceRef) -> Result<EvidenceRef, EvidenceReferenceError> {
+pub fn file_from_proto(
+    value: &wire::EvidenceRef,
+) -> Result<EvidenceRef, EvidenceReferenceDecodeError> {
     if !matches!(
         value.target.as_ref(),
         Some(wire::evidence_ref::Target::File(_))
     ) {
-        return Err(EvidenceReferenceError::NotFile);
+        return Err(EvidenceReferenceDecodeError::NotFile);
     }
     from_proto(value)
 }
 
-pub fn to_proto(value: &EvidenceRef) -> Result<wire::EvidenceRef, EvidenceReferenceError> {
+pub fn to_proto(value: &EvidenceRef) -> Result<wire::EvidenceRef, EvidenceReferenceEncodeError> {
     use wire::evidence_ref::Target;
     value.validate()?;
     if value.kind() == EvidenceKind::SourceRevision {
         return Ok(wire::EvidenceRef {
             target: Some(Target::SourceRevision(crate::binding::revision_to_proto(
-                value.source().ok_or(EvidenceReferenceError::Incomplete)?,
+                value
+                    .source()
+                    .ok_or(EvidenceReferenceEncodeError::Incomplete)?,
             ))),
         });
     }
     let special = match value.kind() {
         EvidenceKind::Observation => Some(Target::Observation(wire::ObservationRef {
             source_revision: Some(crate::binding::revision_to_proto(
-                value.source().ok_or(EvidenceReferenceError::Incomplete)?,
+                value
+                    .source()
+                    .ok_or(EvidenceReferenceEncodeError::Incomplete)?,
             )),
             observation_id: value
                 .observation_id()
-                .ok_or(EvidenceReferenceError::Incomplete)?
+                .ok_or(EvidenceReferenceEncodeError::Incomplete)?
                 .0
                 .clone(),
         })),
@@ -140,14 +160,14 @@ pub fn to_proto(value: &EvidenceRef) -> Result<wire::EvidenceRef, EvidenceRefere
             case_id: value.case_id().into(),
             object_version_id: value
                 .object_version_id()
-                .ok_or(EvidenceReferenceError::Incomplete)?
+                .ok_or(EvidenceReferenceEncodeError::Incomplete)?
                 .0
                 .clone(),
         })),
         EvidenceKind::Assertion => {
             let identity = value
                 .assertion_identity()
-                .ok_or(EvidenceReferenceError::Incomplete)?;
+                .ok_or(EvidenceReferenceEncodeError::Incomplete)?;
             Some(Target::Assertion(wire::AssertionRef {
                 case_id: identity.case_id().into(),
                 logical_key: identity.logical_key().into(),
@@ -157,7 +177,7 @@ pub fn to_proto(value: &EvidenceRef) -> Result<wire::EvidenceRef, EvidenceRefere
         EvidenceKind::Receipt => Some(Target::Receipt(crate::receipt_reference::to_proto(
             value
                 .receipt_ref()
-                .ok_or(EvidenceReferenceError::Incomplete)?,
+                .ok_or(EvidenceReferenceEncodeError::Incomplete)?,
         ))),
         _ => None,
     };
@@ -168,7 +188,7 @@ pub fn to_proto(value: &EvidenceRef) -> Result<wire::EvidenceRef, EvidenceRefere
     }
     let generation = value
         .generation()
-        .ok_or(EvidenceReferenceError::Incomplete)?;
+        .ok_or(EvidenceReferenceEncodeError::Incomplete)?;
     let generation = Some(wire::GenerationRef {
         source_revision: Some(crate::binding::revision_to_proto(
             generation.source_revision(),
@@ -177,7 +197,7 @@ pub fn to_proto(value: &EvidenceRef) -> Result<wire::EvidenceRef, EvidenceRefere
     });
     let local_id = value
         .local_id()
-        .ok_or(EvidenceReferenceError::Incomplete)?
+        .ok_or(EvidenceReferenceEncodeError::Incomplete)?
         .to_owned();
     let target = match value.kind() {
         EvidenceKind::File => Target::File(wire::FileEvidenceRef {
@@ -204,7 +224,7 @@ pub fn to_proto(value: &EvidenceRef) -> Result<wire::EvidenceRef, EvidenceRefere
             generation,
             report_id: local_id,
         }),
-        _ => return Err(EvidenceReferenceError::UnsupportedKind),
+        _ => return Err(EvidenceReferenceEncodeError::UnsupportedKind),
     };
     Ok(wire::EvidenceRef {
         target: Some(target),
