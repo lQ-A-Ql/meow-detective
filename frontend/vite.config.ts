@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 const REACT_PACKAGES = new Set(['react', 'react-dom', 'scheduler', 'react-router', 'react-router-dom']);
 
 const STYLE_EXTENSIONS = ['.css', '.scss', '.sass', '.less', '.styl'];
+const TRANSLATION_ROOT = `${path.resolve(__dirname, 'src/i18n').replace(/\\/g, '/')}/`;
 
 /**
  * Resolves the installed package name owning a module id, or undefined for app
@@ -84,12 +85,18 @@ export default defineConfig(({ mode, command }) => {
       rollupOptions: {
         output: {
           /**
-           * Keep the monolithic entry chunk from carrying every third-party
-           * library. Only `node_modules` ids are grouped (app source returns
-           * undefined and keeps Rollup's route-level splitting); stylesheets are
-           * excluded so CSS emission is unchanged.
+           * Shared translation resources and installed libraries have stable
+           * ownership boundaries. Other application modules retain Rollup's
+           * route-level splitting; stylesheets keep their normal CSS emission.
            */
           manualChunks(id) {
+            const normalized = id.replace(/\\/g, '/').split('?')[0];
+            if (
+              normalized === `${TRANSLATION_ROOT}resources.ts` ||
+              (normalized.startsWith(TRANSLATION_ROOT) && normalized.endsWith('.json'))
+            ) {
+              return 'translations';
+            }
             const packageName = packageNameFromModuleId(id);
             if (!packageName) return undefined;
             return vendorChunkFor(packageName);
