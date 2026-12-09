@@ -2,7 +2,7 @@ use crate::datasource_service;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_core::FsNode;
 use persistence_source::fjall::{CatalogRecordStore, CatalogStreamError};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::file_repo::{file_record, FileRepo};
 use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
@@ -135,7 +135,7 @@ fn replace_placeholder_native(
             ))
         })?;
     apply_real_root_metadata(&mut root_entry, root, root_name_override);
-    let root_record = persistence_source::repositories::file_repo::file_record(&root_entry);
+    let root_record = file_record(&root_entry);
     let database = conn.path().ok_or_else(|| {
         persistence_sqlite::DbError::System("Catalog database path is missing".into())
     })?;
@@ -175,11 +175,7 @@ fn replace_placeholder_native(
                             batch.map(|entries| {
                                 entries
                                     .into_iter()
-                                    .map(|entry| {
-                                        persistence_source::repositories::file_repo::file_record(
-                                            &entry,
-                                        )
-                                    })
+                                    .map(|entry| file_record(&entry))
                                     .collect()
                             })
                         })

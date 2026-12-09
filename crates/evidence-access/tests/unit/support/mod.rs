@@ -67,13 +67,21 @@ macro_rules! native_source_test_support {
                         .expect("configure native source identity");
                     persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
                         .expect("configure native source details");
-                    connection
-                        .execute(
-                            "INSERT INTO data_sources
-                             (id, case_id, name, kind, source_path, imported_at)
-                             VALUES (?1, ?2, ?1, 'directory', 'evidence',
-                                     '2026-01-01T00:00:00Z')",
-                            rusqlite::params![source_id, case_id],
+                    let evidence = root.path().join("evidence");
+                    std::fs::create_dir(&evidence).expect("create logical evidence directory");
+                    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
+                        &connection,
+                    )
+                        .upsert_source_local_metadata(
+                            &domain::CaseId(case_id.to_owned()),
+                            &domain::DataSource {
+                                id: domain::DataSourceId(source_id.to_owned()),
+                                name: source_id.to_owned(),
+                                kind: domain::DataSourceKind::LogicalDirectory,
+                                source_path: evidence,
+                                imported_at: chrono::Utc::now(),
+                                provenance: domain::DataSourceProvenance::unknown(),
+                            },
                         )
                         .expect("register native source");
                     let fixture = Self {
