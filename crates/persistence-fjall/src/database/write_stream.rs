@@ -12,6 +12,8 @@ pub(crate) struct WriteStream<'a> {
     immutable_epoch: &'a AtomicU64,
     immutable_changed: bool,
     immutable_sealed: &'a AtomicBool,
+    analysis_epoch: &'a AtomicU64,
+    analysis_changed: bool,
 }
 
 impl<'a> WriteStream<'a> {
@@ -21,6 +23,7 @@ impl<'a> WriteStream<'a> {
         mode: PersistMode,
         immutable_epoch: &'a AtomicU64,
         immutable_sealed: &'a AtomicBool,
+        analysis_epoch: &'a AtomicU64,
     ) -> Self {
         Self {
             transaction,
@@ -32,11 +35,14 @@ impl<'a> WriteStream<'a> {
             immutable_epoch,
             immutable_changed: false,
             immutable_sealed,
+            analysis_epoch,
+            analysis_changed: false,
         }
     }
 
     pub(crate) fn put(&mut self, keyspace: KeyspaceName, key: Vec<u8>, value: Vec<u8>) {
         self.immutable_changed |= immutable_keyspace(keyspace);
+        self.analysis_changed |= analysis_keyspace(keyspace);
         self.action_bytes += key.len() + value.len();
         hash_action(
             self.hasher
@@ -63,6 +69,7 @@ impl<'a> WriteStream<'a> {
 
     pub(crate) fn delete(&mut self, keyspace: KeyspaceName, key: Vec<u8>) {
         self.immutable_changed |= immutable_keyspace(keyspace);
+        self.analysis_changed |= analysis_keyspace(keyspace);
         self.action_bytes += key.len();
         hash_action(
             self.hasher
@@ -141,6 +148,9 @@ impl<'a> WriteStream<'a> {
             .map_err(|_| FjallStorageError::WriteConflict)?;
         if self.immutable_changed {
             self.immutable_epoch.fetch_add(1, Ordering::Release);
+        }
+        if self.analysis_changed {
+            self.analysis_epoch.fetch_add(1, Ordering::Release);
         }
         if operation_count > 0 {
             record_write_batch(

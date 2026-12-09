@@ -94,9 +94,9 @@ impl AnalysisBaseline {
                 "analysis baseline manifest changed".into(),
             ));
         }
-        if serde_json::json!({"immutable": manifest.immutable_data_digest}).to_string()
-            != scope.generation_identity()
-        {
+        let expected_identity =
+            serde_json::json!({"immutable": manifest.immutable_data_digest}).to_string();
+        if expected_identity != scope.generation_identity() {
             return Err(AnalysisServiceError::InvalidInput(
                 "analysis baseline catalog changed".into(),
             ));
@@ -156,7 +156,7 @@ impl AnalysisBaseline {
 
     fn reuse_fence(&self) -> Result<RwLockWriteGuard<'_, ()>, AnalysisServiceError> {
         self.store
-            .catalog_update_fence(self.sequence)
+            .analysis_update_fence(self.sequence)
             .map_err(|error| match error {
                 FjallStorageError::WriteConflict => AnalysisServiceError::InvalidInput(
                     "analysis baseline records changed after validation".into(),

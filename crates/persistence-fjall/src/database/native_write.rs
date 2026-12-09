@@ -66,6 +66,9 @@ impl SourceWriteSession {
             }
             let started = Instant::now();
             ingestion.finish()?;
+            if analysis_keyspace(name) {
+                database.analysis_epoch.fetch_add(1, Ordering::Release);
+            }
             self.metrics.finish_micros.fetch_add(
                 started.elapsed().as_micros().try_into().unwrap_or(u64::MAX),
                 Ordering::Relaxed,

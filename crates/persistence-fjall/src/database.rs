@@ -76,6 +76,7 @@ pub(crate) struct DatabaseState {
     engine: fjall::OptimisticTxDatabase,
     path: PathBuf,
     immutable_epoch: AtomicU64,
+    pub(crate) analysis_epoch: AtomicU64,
     pub(crate) lifecycle: RwLock<()>,
     pub(crate) immutable_sealed: AtomicBool,
     session_active: AtomicBool,
@@ -118,6 +119,7 @@ impl SourceDatabase {
                 path,
                 keyspaces: Arc::new(keyspaces),
                 immutable_epoch: AtomicU64::new(0),
+                analysis_epoch: AtomicU64::new(0),
                 lifecycle: RwLock::new(()),
                 immutable_sealed: AtomicBool::new(catalog.is_some()),
                 session_active: AtomicBool::new(false),
@@ -215,6 +217,16 @@ pub(crate) fn immutable_keyspace(keyspace: KeyspaceName) -> bool {
             | KeyspaceName::CatalogIndexes
             | KeyspaceName::PartitionRecords
             | KeyspaceName::PartitionIndexes
+    )
+}
+
+pub(crate) fn analysis_keyspace(keyspace: KeyspaceName) -> bool {
+    matches!(
+        keyspace,
+        KeyspaceName::ArtifactRecords
+            | KeyspaceName::ArtifactIndexes
+            | KeyspaceName::TimelineRecords
+            | KeyspaceName::TimelineIndexes
     )
 }
 
