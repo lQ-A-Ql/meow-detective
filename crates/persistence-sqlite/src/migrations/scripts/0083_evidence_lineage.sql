@@ -146,6 +146,10 @@ CREATE INDEX idx_evidence_support_links_forward
     ON evidence_support_links(case_id, input_ref_id, ledger_sequence, link_id);
 CREATE INDEX idx_evidence_support_links_reverse
     ON evidence_support_links(case_id, subject_ref_id, ledger_sequence, link_id);
+CREATE INDEX idx_evidence_support_links_required_assertion
+    ON evidence_support_links(
+        case_id, assertion_version_id, subject_ref_id, ledger_sequence, link_id
+    ) WHERE required=1;
 
 CREATE TABLE execution_evidence_links (
     case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,

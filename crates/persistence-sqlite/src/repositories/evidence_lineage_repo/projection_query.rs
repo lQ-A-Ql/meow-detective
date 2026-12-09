@@ -118,12 +118,13 @@ const RUN_RECOVERY: &str =
         intent.manifest_sha256,intent.ledger_sequence,intent.state,intent.owner_id,
         intent.attempt_number,intent.lease_until_ms,intent.completed_items,
         intent.cursor,intent.failure_code
-     FROM structure_run_activity_checkpoints AS checkpoint
+     FROM lineage_projection_intents AS intent INDEXED BY idx_lineage_projection_recovery
+     CROSS JOIN provenance_assertion_versions AS assertion
+     CROSS JOIN structure_run_activity_checkpoints AS checkpoint
         INDEXED BY idx_structure_run_checkpoint_latest
-     CROSS JOIN lineage_projection_intents AS intent
-     JOIN provenance_assertion_versions AS assertion
-        ON assertion.case_id=intent.case_id AND assertion.version_id=intent.assertion_version_id
-     WHERE checkpoint.case_id=?1 AND checkpoint.run_id=?2
+     WHERE intent.case_id=?1
+        AND assertion.case_id=intent.case_id AND assertion.version_id=intent.assertion_version_id
+        AND checkpoint.case_id=?1 AND checkpoint.run_id=?2
         AND intent.case_id=checkpoint.case_id
         AND checkpoint.checkpoint_id='lineage:'||json_extract(checkpoint.checkpoint_json,'$.intentId')
         AND json_extract(checkpoint.checkpoint_json,'$.caseId')=checkpoint.case_id
