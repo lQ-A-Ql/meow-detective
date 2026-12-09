@@ -102,11 +102,9 @@ pub fn metrics(value: HostMetrics) -> wire::HostMetrics {
         failed_calls: value.failed_calls,
         cancelled_calls: value.cancelled_calls,
         total_duration_ms,
-        average_duration_ms: if value.total_calls == 0 {
-            0
-        } else {
-            total_duration_ms / value.total_calls
-        },
+        average_duration_ms: total_duration_ms
+            .checked_div(value.total_calls)
+            .unwrap_or(0),
         current_rss_mb: value.current_rss_mb,
         peak_rss_mb: value.peak_rss_mb,
     }

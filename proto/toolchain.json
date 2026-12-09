@@ -1,6 +1,6 @@
 {
   "buf": "1.76.0",
-  "protocGenProst": "0.2.3",
+  "protocGenProst": "0.5.0",
   "protocGenJsonschema": "0.12.0",
   "protocGenEs": "2.17.0"
 }

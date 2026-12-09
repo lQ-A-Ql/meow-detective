@@ -88,7 +88,7 @@ pub fn row_response(result: Result<TimelineRow, CommandError>) -> Vec<u8> {
     use wire::get_timeline_event_by_id_response::Result;
     wire::GetTimelineEventByIdResponse {
         result: Some(match result.and_then(row) {
-            Ok(value) => Result::Value(value),
+            Ok(value) => Result::Value(Box::new(value)),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }

@@ -171,6 +171,10 @@ proto/
 
 生成代码提交到 Git。普通 `cargo build` 不要求本机安装 protoc，也不连接远程生成服务。
 
+`proto/toolchain.json` 固定 `protoc-gen-prost` 为 `0.5.0`。`buf.gen.yaml` 使用 `flat_output_dir=true`，并通过完整消息字段路径为大型 `oneof` 成员配置 `boxed`。Rust 生成消息与领域活动计划使用单一所有权的 `Box`，转换只移动原有字段；Protobuf 字段编号、二进制编码、TypeScript 类型及 ProtoJSON 表示保持一致。普通 Rust 调用直接传递领域值，不增加编解码。
+
+装箱配置与生成结果一同提交，使用 `scripts/generate-proto.ps1 -Check` 验证。新增消息接受正常 Clippy 检查；大型成员的布局调整在生成配置中表达。
+
 ### 4.2 核心消息
 
 `proto/meow/common/v1/identity.proto` 持有修订与采集身份，`proto/meow/evidence/v1/binding.proto` 引用它们：

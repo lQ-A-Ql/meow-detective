@@ -50,7 +50,7 @@ pub(crate) fn response(
                     ),
                 })
             }) {
-                Ok(value) => Result::Value(value),
+                Ok(value) => Result::Value(Box::new(value)),
                 Err(error) => Result::Error(transport::rpc::error(error)),
             },
         ),

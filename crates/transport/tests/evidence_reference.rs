@@ -5,7 +5,7 @@ use domain::{
 };
 use prost::Message;
 use transport::{
-    evidence_reference::{from_proto, to_proto, EvidenceReferenceError},
+    evidence_reference::{file_from_proto, from_proto, to_proto, EvidenceReferenceError},
     proto::meow::{common::v1 as common, evidence::v1 as wire},
 };
 
@@ -103,8 +103,10 @@ fn file_reference_rejects_invalid_domain_identity() {
 #[test]
 fn file_reference_adapter_rejects_other_evidence_kinds() {
     let source = EvidenceRef::source_revision(reference(1).source().unwrap().clone()).unwrap();
+    let encoded = to_proto(&source).unwrap();
+    assert_eq!(from_proto(&encoded).unwrap(), source);
     assert!(matches!(
-        to_proto(&source),
+        file_from_proto(&encoded),
         Err(EvidenceReferenceError::NotFile)
     ));
 }

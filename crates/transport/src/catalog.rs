@@ -171,7 +171,7 @@ pub fn metadata_response(result: Result<model::FileEntryRow, CommandError>) -> V
     use wire::get_file_metadata_response::Result;
     wire::GetFileMetadataResponse {
         result: Some(match result.and_then(row) {
-            Ok(value) => Result::Value(value),
+            Ok(value) => Result::Value(Box::new(value)),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }
@@ -239,7 +239,7 @@ pub fn jump_response(result: Result<model::FileJumpContext, CommandError>) -> Ve
     use wire::get_file_jump_context_response::Result;
     wire::GetFileJumpContextResponse {
         result: Some(match result.and_then(jump) {
-            Ok(value) => Result::Value(value),
+            Ok(value) => Result::Value(Box::new(value)),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }

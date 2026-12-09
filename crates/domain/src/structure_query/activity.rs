@@ -17,8 +17,8 @@ pub struct StandardActivityPlan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivityPlan {
-    Standard(StandardActivityPlan),
-    Bootstrap(BootstrapActivityDefinition),
+    Standard(Box<StandardActivityPlan>),
+    Bootstrap(Box<BootstrapActivityDefinition>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

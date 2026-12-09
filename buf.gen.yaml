@@ -193,6 +193,29 @@ plugins:
   - local: protoc-gen-prost
     out: rust
     strategy: all
+    opt:
+      - flat_output_dir=true
+      - boxed=.meow.artifacts.v1.GetArtifactByIdResponse.result.value
+      - boxed=.meow.timeline.v1.GetTimelineEventByIdResponse.result.value
+      - boxed=.meow.analysis.v1.GovernanceSnapshotResponse.result.value
+      - boxed=.meow.analysis.v1.LinuxArtifactSummaryResponse.result.value
+      - boxed=.meow.analysis.v1.RegistryStructuredSummaryResponse.result.value
+      - boxed=.meow.analysis.v1.SystemInfoResponse.result.value
+      - boxed=.meow.bitlocker.v1.VolumeResponse.result.value
+      - boxed=.meow.bitlocker.v1.CatalogImportResponse.result.value
+      - boxed=.meow.tasks.v1.EvidenceTaskResponse.result.value
+      - boxed=.meow.registry.browser.v1.OpenHiveResponse.result.value
+      - boxed=.meow.structure.inputs.v1.RunInputResponse.result.value
+      - boxed=.meow.structure.planning.v1.ActivityPlan.plan.standard
+      - boxed=.meow.structure.planning.v1.ActivityPlan.plan.bootstrap
+      - boxed=.meow.structure.query.v1.RunSummaryResponse.result.value
+      - boxed=.meow.structure.receipts.v1.StructureReceipt.receipt.range
+      - boxed=.meow.structure.receipts.v1.StructureReceipt.receipt.snapshot
+      - boxed=.meow.structure.receipts.v1.ReceiptResponse.result.value
+      - boxed=.meow.evidence.v1.GetFileMetadataResponse.result.value
+      - boxed=.meow.evidence.v1.GetFileJumpContextResponse.result.value
+      - boxed=.meow.preview.image.v1.ImageMetadataResponse.result.value
+      - boxed=.meow.preview.steg.v1.ImageStegResponse.result.value
 
   - local: [node, frontend/node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es]
     out: ts

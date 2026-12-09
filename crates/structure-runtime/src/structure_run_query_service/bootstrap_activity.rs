@@ -54,7 +54,7 @@ pub(super) fn project(
         state: record.state,
         dependencies: value.registration.dependencies.into_iter().collect(),
         input_capability_ids: record.input_capability_ids.iter().cloned().collect(),
-        plan: ActivityPlan::Bootstrap(definition),
+        plan: ActivityPlan::Bootstrap(Box::new(definition)),
         output_receipt: record.output_receipt.clone(),
         result,
         error: record.failure.clone(),

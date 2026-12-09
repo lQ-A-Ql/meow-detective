@@ -135,7 +135,7 @@ pub fn row_response(result: Result<ArtifactRow, CommandError>) -> Vec<u8> {
     use wire::get_artifact_by_id_response::Result;
     wire::GetArtifactByIdResponse {
         result: Some(match result.and_then(row) {
-            Ok(value) => Result::Value(value),
+            Ok(value) => Result::Value(Box::new(value)),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }

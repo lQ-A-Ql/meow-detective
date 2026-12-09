@@ -35,7 +35,7 @@ pub fn response(result: Result<EvidenceTask, CommandError>) -> Vec<u8> {
     use wire::evidence_task_response::Result;
     wire::EvidenceTaskResponse {
         result: Some(match result.and_then(task_to_proto) {
-            Ok(value) => Result::Value(value),
+            Ok(value) => Result::Value(Box::new(value)),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }

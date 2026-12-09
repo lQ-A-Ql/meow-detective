@@ -203,7 +203,7 @@ fn actual_bootstrap_and_registered_activities_share_query_with_native_input_resu
     assert_eq!(bootstrap.target_id, input.input_subject_id);
     assert_eq!(
         bootstrap.plan,
-        ActivityPlan::Bootstrap(input.definition.clone())
+        ActivityPlan::Bootstrap(Box::new(input.definition.clone()))
     );
     assert_eq!(bootstrap.result, Some(input.result.clone()));
     assert_eq!(
