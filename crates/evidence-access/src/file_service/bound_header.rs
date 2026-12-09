@@ -1,10 +1,11 @@
-use std::{cell::RefCell, collections::HashMap, io, path::Path, sync::Arc};
+use std::{cell::RefCell, io, path::Path, sync::Arc};
 
 use domain::{DataSourceId, FileEntryId};
 use evidence_core::EvidenceReader;
 use serde_json::Value;
 
 use super::{
+    source_read::bounded_cache::BoundedCache,
     viewer::{self, PreviewDescriptor, PreviewPartitionCandidate, PreviewReadContext},
     FileServiceError,
 };
@@ -32,7 +33,7 @@ pub(super) fn read_header(
     conn: &rusqlite::Connection,
     case_id: &str,
     source_id: &DataSourceId,
-    cache: &RefCell<HashMap<String, Value>>,
+    cache: &RefCell<BoundedCache<String, Value>>,
     resolver: &BoundEvidenceReaderResolver,
     file_id: &FileEntryId,
     max_bytes: usize,
@@ -56,7 +57,7 @@ struct BoundHeaderContext<'a> {
     conn: &'a rusqlite::Connection,
     case_id: &'a str,
     source_id: &'a DataSourceId,
-    cache: &'a RefCell<HashMap<String, Value>>,
+    cache: &'a RefCell<BoundedCache<String, Value>>,
     resolver: &'a BoundEvidenceReaderResolver,
 }
 
@@ -71,16 +72,10 @@ impl PreviewReadContext for BoundHeaderContext<'_> {
         true
     }
     fn get_cached_preview_descriptor(&mut self, key: &str) -> Option<Value> {
-        self.cache.borrow().get(key).cloned()
+        self.cache.borrow_mut().get(key).cloned()
     }
     fn set_cached_preview_descriptor(&mut self, key: &str, value: &Value) {
-        let mut cache = self.cache.borrow_mut();
-        if cache.len() >= super::source_read::MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES
-            && !cache.contains_key(key)
-        {
-            cache.clear();
-        }
-        cache.insert(key.into(), value.clone());
+        self.cache.borrow_mut().insert(key.into(), value.clone());
     }
     fn open_evidence_reader(
         &mut self,

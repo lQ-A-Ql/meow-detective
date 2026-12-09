@@ -1,4 +1,4 @@
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 use domain::{CaseId, DataSourceId, FileEntryId};
 use persistence_source::repositories::file_repo::FileRepo;
@@ -18,7 +18,9 @@ use crate::file_service::{
     FileServiceError,
 };
 mod bitlocker;
+pub(super) mod bounded_cache;
 mod cache;
+pub(super) mod cache_limits;
 mod context;
 mod derived_cache;
 mod hint;
@@ -32,15 +34,18 @@ mod scope;
 mod session;
 mod stream;
 
+use bounded_cache::BoundedCache;
 use cache::{cache_partition_candidates, cache_preview_descriptor};
+pub(crate) use cache_limits::MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES;
+pub(crate) use cache_limits::MAX_SOURCE_PARTITION_CACHE_ENTRIES;
 use derived_cache::DerivedSourceReadCache;
 pub use parallel::ParallelSourceReaders;
 pub use session::SourceReadSession;
 pub use stream::SourceExtractionMode;
 
-pub(crate) const MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES: usize = 4_096;
-const MAX_SOURCE_PARTITION_CACHE_ENTRIES: usize = 64;
-const MAX_CEPHFS_PREPARED_READERS: usize = 8;
+pub fn source_read_session_reservation() -> source_kernel::resource_budget::Resources {
+    cache_limits::reservation()
+}
 
 #[derive(Debug, Clone)]
 pub struct SourceReadFileHint {
@@ -66,20 +71,39 @@ pub struct SourceReadContext<'a> {
     state: SourceReadState,
 }
 
-#[derive(Default)]
 struct SourceReadState {
-    descriptors: HashMap<String, Value>,
+    descriptors: BoundedCache<String, Value>,
     source_location: Option<(String, String)>,
     partition_candidates:
-        HashMap<usize, Vec<crate::file_service::viewer::PreviewPartitionCandidate>>,
+        BoundedCache<usize, Vec<crate::file_service::viewer::PreviewPartitionCandidate>>,
     derived_runtime: Option<Arc<DerivedRbdRuntime>>,
     derived_reads: DerivedSourceReadCache,
-    native_filesystems: HashMap<String, Box<dyn evidence_core::FileSystemReader + Send>>,
-    cephfs_readers: HashMap<String, PreparedCephFsFileReader>,
+    native_filesystems: BoundedCache<String, Box<dyn evidence_core::FileSystemReader + Send>>,
+    cephfs_readers: BoundedCache<String, PreparedCephFsFileReader>,
     bitlocker_runtime: Option<Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
     bounded_readers: bool,
     prepared_lvm: Option<Arc<crate::lvm::PreparedLvmFilesystem>>,
     prepared_lvm_partitions: Option<Vec<crate::file_service::viewer::PreviewPartitionCandidate>>,
+}
+
+impl Default for SourceReadState {
+    fn default() -> Self {
+        Self {
+            descriptors: BoundedCache::new(MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES),
+            source_location: None,
+            partition_candidates: BoundedCache::new(MAX_SOURCE_PARTITION_CACHE_ENTRIES),
+            derived_runtime: None,
+            derived_reads: DerivedSourceReadCache::default(),
+            native_filesystems: BoundedCache::new(
+                cache_limits::MAX_NATIVE_FILESYSTEM_CACHE_ENTRIES,
+            ),
+            cephfs_readers: BoundedCache::new(cache_limits::MAX_CEPHFS_PREPARED_READERS),
+            bitlocker_runtime: None,
+            bounded_readers: false,
+            prepared_lvm: None,
+            prepared_lvm_partitions: None,
+        }
+    }
 }
 
 #[cfg(test)]

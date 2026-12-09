@@ -35,9 +35,6 @@ impl SourceReadContext<'_> {
         let key = serde_json::to_string(&(descriptor.source_path.as_str(), candidate))
             .map_err(|error| FileServiceError::other(error.to_string()))?;
         if !self.state.native_filesystems.contains_key(&key) {
-            if self.state.native_filesystems.len() >= 4 {
-                self.state.native_filesystems.clear();
-            }
             let (reader, offset, _) =
                 self.open_candidate_for_bounded_read(descriptor, candidate)?;
             let filesystem = open_filesystem_reader(candidate, reader, offset)?;

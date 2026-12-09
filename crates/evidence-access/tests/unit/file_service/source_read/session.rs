@@ -1,6 +1,7 @@
 use super::*;
 use crate as evidence;
 use domain::DataSourceKind;
+use source_kernel::resource_budget::Resources;
 use std::io::Read;
 
 #[allow(dead_code)]
@@ -26,12 +27,13 @@ fn configured_sessions_retain_the_original_scope_and_release_connection_permits(
     let reference = fixture.source("session-source", &bytes, &[]);
     let scope = scope(&fixture, &reference);
     let preparation = source_kernel::source_runtime::resources::raw_parse_request();
+    let reservation = crate::file_service::source_read::cache_limits::reservation();
     let budget = source_kernel::resource_budget::global_pool()
         .bounded_scope(
             Resources {
-                bytes: preparation.bytes + 64 * 1024,
+                bytes: preparation.bytes + reservation.bytes,
                 metadata: preparation.metadata,
-                handles: preparation.handles + 2,
+                handles: preparation.handles + reservation.handles,
                 readers: 2,
                 workers: 2,
                 cpu: 2,
@@ -51,7 +53,7 @@ fn configured_sessions_retain_the_original_scope_and_release_connection_permits(
             Ok(context)
         })
         .unwrap();
-    assert_eq!(pool.snapshot().0.handles, 2);
+    assert_eq!(pool.snapshot().0.handles, reservation.handles);
     for _ in 0..2 {
         let actual = session
             .with_context(|context| {

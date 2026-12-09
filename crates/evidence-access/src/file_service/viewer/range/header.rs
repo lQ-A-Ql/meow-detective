@@ -4,7 +4,8 @@ use domain::FileEntryId;
 use rusqlite::Connection;
 use serde_json::Value;
 
-use crate::file_service::source_read::MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES;
+use crate::file_service::source_read::bounded_cache::BoundedCache;
+use crate::file_service::source_read::cache_limits::MAX_BOUND_HEADER_DESCRIPTOR_CACHE_ENTRIES;
 use crate::file_service::FileServiceError;
 
 use super::api::{read_file_bytes_for_case, read_file_bytes_for_descriptor_with_context};
@@ -52,7 +53,7 @@ pub struct FileHeaderReadCache {
         domain::DataSourceId,
         crate::file_service::BoundEvidenceReaderResolver,
     )>,
-    pub(crate) descriptors: RefCell<HashMap<String, Value>>,
+    pub(crate) descriptors: RefCell<BoundedCache<String, Value>>,
     scopes: RefCell<HashMap<String, source_kernel::source_runtime::read_scope::SourceReadScope>>,
 }
 
@@ -61,7 +62,7 @@ impl FileHeaderReadCache {
         Self {
             case_id: case_id.into(),
             bound: None,
-            descriptors: RefCell::new(HashMap::new()),
+            descriptors: RefCell::new(BoundedCache::new(MAX_BOUND_HEADER_DESCRIPTOR_CACHE_ENTRIES)),
             scopes: RefCell::new(HashMap::new()),
         }
     }
@@ -74,7 +75,7 @@ impl FileHeaderReadCache {
         Self {
             case_id: case_id.into(),
             bound: Some((source_id, resolver)),
-            descriptors: RefCell::new(HashMap::new()),
+            descriptors: RefCell::new(BoundedCache::new(MAX_BOUND_HEADER_DESCRIPTOR_CACHE_ENTRIES)),
             scopes: RefCell::new(HashMap::new()),
         }
     }
@@ -102,7 +103,7 @@ impl FileHeaderReadCache {
         let scope = self.source_scope(conn)?;
         read_header_chunks(max_bytes, |offset, length| {
             scope.validate_cached()?;
-            let get_cache = |key: &str| self.descriptors.borrow().get(key).cloned();
+            let get_cache = |key: &str| self.descriptors.borrow_mut().get(key).cloned();
             let set_cache = |key: &str, value: &Value| self.cache_descriptor(key, value);
             let mut bytes = read_file_bytes_for_case(
                 (conn, self.case_id.as_str(), get_cache, set_cache),
@@ -149,17 +150,10 @@ impl FileHeaderReadCache {
     }
 
     /// Stores one descriptor while keeping the map bounded per worker.
-    ///
-    /// Mirrors the `source_read` cache policy: clear-all only when the map is
-    /// at capacity and the key is new, so updates of retained keys are free.
     pub(crate) fn cache_descriptor(&self, key: &str, value: &Value) {
-        let mut descriptors = self.descriptors.borrow_mut();
-        if descriptors.len() >= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES
-            && !descriptors.contains_key(key)
-        {
-            descriptors.clear();
-        }
-        descriptors.insert(key.to_string(), value.clone());
+        self.descriptors
+            .borrow_mut()
+            .insert(key.to_string(), value.clone());
     }
 }
 

@@ -187,13 +187,15 @@ impl Fixture {
         AnalysisSourceReadRuntime,
         source_kernel::source_runtime::SourcePublicationLease,
     ) {
+        let session_handles =
+            evidence_access::file_service::source_read_session_reservation().handles;
         let budget = source_kernel::resource_budget::global_pool()
             .bounded_scope(
                 Resources {
                     bytes: 512 * MIB,
                     metadata: 512 * MIB,
                     readers: 1,
-                    handles: 2,
+                    handles: session_handles,
                     workers: 1,
                     cpu: 1,
                     catalogs: 1,
@@ -455,7 +457,10 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
     let charged = pool.snapshot().0;
     assert_eq!(charged.workers, 1);
     assert_eq!(charged.readers, 1);
-    assert_eq!(charged.handles, 2);
+    assert_eq!(
+        charged.handles,
+        evidence_access::file_service::source_read_session_reservation().handles
+    );
     let mut bytes = Vec::new();
     reader.read_to_end(&mut bytes).unwrap();
     assert_eq!(
@@ -465,7 +470,10 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
     drop(reader);
     assert_eq!(pool.snapshot().0.workers, 0);
     assert_eq!(pool.snapshot().0.readers, 0);
-    assert_eq!(pool.snapshot().0.handles, 2);
+    assert_eq!(
+        pool.snapshot().0.handles,
+        evidence_access::file_service::source_read_session_reservation().handles
+    );
     assert!(pool.snapshot().0.bytes >= 384 * MIB);
     drop(reads);
     drop(buffers);
@@ -541,7 +549,10 @@ fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
     let peak = pool.snapshot().1;
     assert_eq!(peak.workers, 1);
     assert_eq!(peak.readers, 1);
-    assert_eq!(peak.handles, 2);
+    assert_eq!(
+        peak.handles,
+        evidence_access::file_service::source_read_session_reservation().handles
+    );
     assert!(peak.bytes <= 512 * MIB);
     assert!(peak.cpu <= 1);
     let control = persistence_source::control::open_registered_source_db_read_only(

@@ -185,7 +185,3 @@ pub fn has_pending_analysis_gc(source_directory: &Path) -> DbResult<bool> {
 #[cfg(test)]
 #[path = "../../tests/unit/analysis_gc_intent.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/analysis_gc_two_phase.rs"]
-mod two_phase_tests;

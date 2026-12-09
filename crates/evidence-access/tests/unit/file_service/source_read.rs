@@ -44,7 +44,7 @@ impl evidence_core::EvidenceReader for MemoryEvidence {
 
 #[test]
 fn descriptor_cache_is_bounded_for_large_analysis_scans() {
-    let mut cache = HashMap::new();
+    let mut cache = BoundedCache::new(MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
     for index in 0..=MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES {
         cache_preview_descriptor(
             &mut cache,
@@ -53,7 +53,8 @@ fn descriptor_cache_is_bounded_for_large_analysis_scans() {
         );
     }
 
-    assert_eq!(cache.len(), 1);
+    assert_eq!(cache.len(), MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
+    assert!(!cache.contains_key("file-0"));
     assert!(cache.contains_key(&format!("file-{MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES}")));
 }
 
@@ -438,12 +439,13 @@ fn source_read_hint_preserves_encrypted_file_fact() {
 
 #[test]
 fn partition_candidate_cache_is_bounded() {
-    let mut cache = HashMap::new();
+    let mut cache = BoundedCache::new(MAX_SOURCE_PARTITION_CACHE_ENTRIES);
     for partition_index in 0..=MAX_SOURCE_PARTITION_CACHE_ENTRIES {
         cache_partition_candidates(&mut cache, partition_index, Vec::new());
     }
 
-    assert_eq!(cache.len(), 1);
+    assert_eq!(cache.len(), MAX_SOURCE_PARTITION_CACHE_ENTRIES);
+    assert!(!cache.contains_key(&0));
     assert!(cache.contains_key(&MAX_SOURCE_PARTITION_CACHE_ENTRIES));
 }
 

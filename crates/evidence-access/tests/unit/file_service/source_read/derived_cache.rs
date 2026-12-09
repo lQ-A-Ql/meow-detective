@@ -10,6 +10,7 @@ use super::*;
 use crate::file_service::filesystem_locators::{
     restore_directory_locators, restore_file_locators, RestoredFilesystemLocatorCounts,
 };
+use crate::file_service::source_read::cache_limits::MAX_RESOLVED_PATH_CACHE_ENTRIES;
 
 const CATALOG_FINGERPRINT: &str =
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -119,7 +120,8 @@ fn resolved_path_cache_is_bounded_for_large_analysis_scans() {
         );
     }
 
-    assert_eq!(cache.resolved_paths.len(), 1);
+    assert_eq!(cache.resolved_paths.len(), MAX_RESOLVED_PATH_CACHE_ENTRIES);
+    assert!(!cache.resolved_paths.contains_key("file-0"));
     assert!(cache
         .resolved_paths
         .contains_key(&format!("file-{MAX_RESOLVED_PATH_CACHE_ENTRIES}")));

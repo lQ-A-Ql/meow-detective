@@ -1433,11 +1433,11 @@ fn header_read_cache_bounds_distinct_descriptors() {
     }
 
     assert!(cache.descriptors.borrow().len() <= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
-    assert!(!cache.descriptors.borrow().is_empty());
+    assert!(cache.descriptors.borrow().len() > 0);
 }
 
 #[test]
-fn header_read_cache_recovers_after_capacity_clear() {
+fn header_read_cache_accepts_entries_after_reaching_capacity() {
     let cache = FileHeaderReadCache::new("case-header-cache-refill");
     for index in 0..20_000 {
         cache.cache_descriptor(
@@ -1447,14 +1447,14 @@ fn header_read_cache_recovers_after_capacity_clear() {
     }
 
     assert!(cache.descriptors.borrow().len() <= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
-    assert!(!cache.descriptors.borrow().is_empty());
+    assert!(cache.descriptors.borrow().len() > 0);
 
     cache.cache_descriptor(
         "file-after-clear",
         &serde_json::json!({"fileId": "after-clear"}),
     );
     assert!(cache.descriptors.borrow().len() <= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
-    assert!(!cache.descriptors.borrow().is_empty());
+    assert!(cache.descriptors.borrow().len() > 0);
 }
 
 #[test]
@@ -1478,7 +1478,13 @@ fn header_read_cache_updates_at_capacity_without_clearing() {
     );
 
     cache.cache_descriptor("file-new", &serde_json::json!({"fileId": "new"}));
-    assert_eq!(cache.descriptors.borrow().len(), 1);
+    assert_eq!(
+        cache.descriptors.borrow().len(),
+        MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES
+    );
+    assert!(cache.descriptors.borrow().contains_key("file-new"));
+    assert!(cache.descriptors.borrow().contains_key("file-0"));
+    assert!(!cache.descriptors.borrow().contains_key("file-1"));
 }
 
 #[test]

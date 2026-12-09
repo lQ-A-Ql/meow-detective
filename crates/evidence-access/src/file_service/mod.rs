@@ -93,7 +93,9 @@ pub use partition_roots::{
 };
 pub use preview_runtime::{PreviewRuntimeRegistry, PreviewRuntimeStats};
 pub mod session_preview;
-pub use source_read::{SourceReadContext, SourceReadFileHint, SourceReadSession};
+pub use source_read::{
+    source_read_session_reservation, SourceReadContext, SourceReadFileHint, SourceReadSession,
+};
 pub use viewer::image_structure::{
     analyze_image, ExifBlockReport, ExifFields, ImageAnalysisReport, ImageAnalysisStatus,
     ImageAnalyzeOptions, ImageByteSource, ImageFinding, ImageFormat, ImageIssueSeverity,

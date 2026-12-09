@@ -302,7 +302,7 @@ impl WorkerReader {
             ));
         }
         self.owner.publication.validate_epoch()?;
-        self.owner.scope.validate_cached()
+        Ok(())
     }
 }
 

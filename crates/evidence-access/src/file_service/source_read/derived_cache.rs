@@ -1,4 +1,5 @@
-use std::{collections::HashMap, sync::Arc};
+use super::{bounded_cache::BoundedCache, cache_limits};
+use std::sync::Arc;
 
 use evidence_core::FileSystemReader;
 
@@ -17,22 +18,38 @@ use crate::file_service::{
     FileServiceError,
 };
 
-const MAX_RESOLVED_PATH_CACHE_ENTRIES: usize = 4_096;
-
 #[derive(Debug, Clone)]
 struct ResolvedFilePath {
     filesystem_key: String,
     path: String,
 }
 
-#[derive(Default)]
 pub(super) struct DerivedSourceReadCache {
-    filesystems: HashMap<String, Box<dyn FileSystemReader + Send>>,
-    filesystem_candidates: HashMap<String, PreviewPartitionCandidate>,
-    filesystem_locator_scopes: HashMap<String, String>,
-    persisted_locator_counts: HashMap<String, RestoredFilesystemLocatorCounts>,
-    resolved_paths: HashMap<String, ResolvedFilePath>,
+    filesystems: BoundedCache<String, Box<dyn FileSystemReader + Send>>,
+    filesystem_candidates: BoundedCache<String, PreviewPartitionCandidate>,
+    filesystem_locator_scopes: BoundedCache<String, String>,
+    persisted_locator_counts: BoundedCache<String, RestoredFilesystemLocatorCounts>,
+    resolved_paths: BoundedCache<String, ResolvedFilePath>,
     filesystem_open_operations: u64,
+}
+
+impl Default for DerivedSourceReadCache {
+    fn default() -> Self {
+        Self {
+            filesystems: BoundedCache::new(cache_limits::MAX_NATIVE_FILESYSTEM_CACHE_ENTRIES),
+            filesystem_candidates: BoundedCache::new(
+                cache_limits::MAX_SOURCE_PARTITION_CACHE_ENTRIES,
+            ),
+            filesystem_locator_scopes: BoundedCache::new(
+                cache_limits::MAX_SOURCE_PARTITION_CACHE_ENTRIES,
+            ),
+            persisted_locator_counts: BoundedCache::new(
+                cache_limits::MAX_SOURCE_PARTITION_CACHE_ENTRIES,
+            ),
+            resolved_paths: BoundedCache::new(cache_limits::MAX_RESOLVED_PATH_CACHE_ENTRIES),
+            filesystem_open_operations: 0,
+        }
+    }
 }
 
 impl DerivedSourceReadCache {
@@ -187,7 +204,7 @@ impl DerivedSourceReadCache {
         source_conn: &rusqlite::Connection,
         data_source_id: &domain::DataSourceId,
     ) -> Result<(), FileServiceError> {
-        for (key, filesystem) in &self.filesystems {
+        for (key, filesystem) in self.filesystems.iter() {
             let current_counts = RestoredFilesystemLocatorCounts {
                 directories: filesystem.directory_locators().len(),
                 files: filesystem.file_locators().len(),
@@ -235,11 +252,6 @@ impl DerivedSourceReadCache {
     }
 
     fn cache_resolved_path(&mut self, file_id: String, resolved: ResolvedFilePath) {
-        if self.resolved_paths.len() >= MAX_RESOLVED_PATH_CACHE_ENTRIES
-            && !self.resolved_paths.contains_key(&file_id)
-        {
-            self.resolved_paths.clear();
-        }
         self.resolved_paths.insert(file_id, resolved);
     }
 }

@@ -95,8 +95,8 @@ fn persisted_authorization_resumes_after_real_partial_directory_removal() {
         retired::Outcome::Quarantined(generation) => generation,
         _ => panic!("expected quarantined generation"),
     };
-    let quarantine = intent.intent().quarantine(&directory);
-    let intent_path = intent.intent().path.clone();
+    let quarantine = intent.intent.quarantine(&directory);
+    let intent_path = intent.intent.path.clone();
     assert!(!old.exists());
     assert!(intent_path.is_file());
     std::fs::remove_file(quarantine.join(SOURCE_GENERATION_MANIFEST_FILE)).unwrap();
@@ -148,7 +148,7 @@ fn authorization_never_deletes_a_replacement_or_the_current_directory() {
         retired::Outcome::Quarantined(generation) => generation,
         _ => panic!("expected quarantined generation"),
     };
-    let quarantine = intent.intent().quarantine(&directory);
+    let quarantine = intent.intent.quarantine(&directory);
     let preserved = directory.join("preserved-authorized-directory");
     std::fs::rename(&quarantine, &preserved).unwrap();
     std::fs::create_dir(&quarantine).unwrap();
@@ -203,11 +203,11 @@ fn a_modified_foreign_intent_cannot_authorize_directory_deletion() {
         retired::Outcome::Quarantined(generation) => generation,
         _ => panic!("expected quarantined generation"),
     };
-    let quarantine = intent.intent().quarantine(&directory);
+    let quarantine = intent.intent.quarantine(&directory);
     let mut record: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&intent.intent().path).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(&intent.intent.path).unwrap()).unwrap();
     record["sourceId"] = "another-source".into();
-    std::fs::write(&intent.intent().path, serde_json::to_vec(&record).unwrap()).unwrap();
+    std::fs::write(&intent.intent.path, serde_json::to_vec(&record).unwrap()).unwrap();
     drop(intent);
     drop(guard);
     assert!(!has_pending_analysis_gc(&directory).unwrap());
@@ -219,4 +219,25 @@ fn a_modified_foreign_intent_cannot_authorize_directory_deletion() {
         0
     );
     assert!(quarantine.is_dir());
+}
+
+#[test]
+fn quarantine_releases_the_source_lock_before_deletion() {
+    let (_root, directory, source) = fixture();
+    let retired = old_generation(&source);
+    let (outcome, quarantined) = quarantine_analysis_generations(&directory)
+        .unwrap()
+        .expect("idle source admits reclamation");
+    assert_eq!(outcome.removed, 0);
+    assert_eq!(quarantined.len(), 1);
+    assert!(!retired.exists());
+    assert!(
+        crate::control::opening::open_source_database_read_only(&directory.join("source.db"))
+            .is_ok()
+    );
+    assert!(try_begin_generation_gc(&directory).unwrap().is_some());
+    for generation in quarantined {
+        generation.remove().unwrap();
+    }
+    assert!(!has_pending_analysis_gc(&directory).unwrap());
 }

@@ -117,9 +117,6 @@ impl PreviewReadContext for SourceReadContext<'_> {
             self.state.cephfs_readers.remove(&cache_key);
         }
         if !self.state.cephfs_readers.contains_key(&cache_key) {
-            if self.state.cephfs_readers.len() >= MAX_CEPHFS_PREPARED_READERS {
-                self.state.cephfs_readers.clear();
-            }
             let reader = open_cephfs_file_reader(
                 self.case_conn,
                 self.case_root,

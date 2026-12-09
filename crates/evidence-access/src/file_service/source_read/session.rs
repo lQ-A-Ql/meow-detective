@@ -1,7 +1,8 @@
+use super::cache_limits;
 use super::{SourceReadContext, SourceReadState};
 use crate::file_service::FileServiceError;
 use domain::DataSourceId;
-use source_kernel::resource_budget::{ResourcePermit, Resources};
+use source_kernel::resource_budget::ResourcePermit;
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 use std::path::{Path, PathBuf};
 
@@ -24,14 +25,7 @@ impl SourceReadSession {
         read_scope.validate_cached()?;
         let source_id = DataSourceId(read_scope.source().source_id.clone());
         let reservation = source_kernel::resource_budget::global_pool()
-            .acquire(
-                Resources {
-                    bytes: 64 * 1024,
-                    handles: 2,
-                    ..Default::default()
-                },
-                None,
-            )
+            .acquire(cache_limits::reservation(), None)
             .map_err(|error| FileServiceError::Io(error.into_io()))?;
         let case = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
