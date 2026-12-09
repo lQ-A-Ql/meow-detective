@@ -90,10 +90,13 @@ impl Fixture {
             .unwrap();
     }
 
-    fn hydrate(&self, summary: &mut AndroidPackageSummaryDto) -> Result<(), AnalysisServiceError> {
+    fn reader(&self) -> SourceReadContext<'_> {
         let case_id = CaseId("case".into());
         let source_id = DataSourceId("source".into());
-        let store = persistence_source::runtime::require_source_store(&self.source).unwrap();
+        let store = persistence_source::runtime::open_store_for_write(&self.source)
+            .unwrap()
+            .unwrap();
+        test_support::mark_source_projection_complete(&self.source, "source");
         persistence_source::fjall::replace_source_generation(
             &store,
             "source",
@@ -101,7 +104,6 @@ impl Fixture {
             &"a".repeat(64),
         )
         .unwrap();
-        test_support::mark_source_projection_complete(&self.source, "source");
         let reference =
             persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
                 &self.case,
@@ -121,11 +123,9 @@ impl Fixture {
             &self.case,
             self.root.path(),
             &reference,
-        )?;
-        let mut reader =
-            SourceReadContext::new_bound(&self.source, &self.case, self.root.path(), scope)
-                .map_err(|error| AnalysisServiceError::Read(error.to_string()))?;
-        hydrate_package_presentations(&self.source, &mut reader, summary)
+        )
+        .unwrap();
+        SourceReadContext::new_bound(&self.source, &self.case, self.root.path(), scope).unwrap()
     }
 }
 
@@ -145,8 +145,9 @@ fn restrictions_keep_prior_warnings_and_file_diagnostics() {
     fixture.restrictions("0", Some(b"<broken"));
     fixture.restrictions("1", None);
     fixture.restrictions("invalid", Some(b"<package-restrictions/>"));
+    let mut reader = fixture.reader();
     let mut summary = summary();
-    fixture.hydrate(&mut summary).unwrap();
+    hydrate_package_presentations(&fixture.source, &mut reader, &mut summary).unwrap();
     assert!(summary
         .warnings
         .iter()
@@ -169,13 +170,14 @@ fn restrictions_keep_prior_warnings_and_file_diagnostics() {
 #[test]
 fn cancellation_and_missing_source_registration_abort_hydration() {
     let fixture = Fixture::new();
+    let mut reader = fixture.reader();
     let control =
         std::sync::Arc::new(persistence_sqlite::read_operation::ReadCancellation::default());
     {
         let _scope = control.enter();
         control.cancel();
         assert!(matches!(
-            fixture.hydrate(&mut summary()),
+            hydrate_package_presentations(&fixture.source, &mut reader, &mut summary()),
             Err(AnalysisServiceError::Cancelled)
         ));
     }
@@ -183,5 +185,5 @@ fn cancellation_and_missing_source_registration_abort_hydration() {
         .case
         .execute("DELETE FROM data_sources WHERE id='source'", [])
         .unwrap();
-    assert!(fixture.hydrate(&mut summary()).is_err());
+    assert!(hydrate_package_presentations(&fixture.source, &mut reader, &mut summary()).is_err());
 }
