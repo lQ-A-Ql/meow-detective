@@ -15,7 +15,7 @@ use domain::structure::{canonical_identity_digest, AcquisitionId, SourceRevision
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
-use super::lease::SourceReadLease;
+use super::{lease::SourceReadLease, SourceInvalidated};
 
 pub use binding::binding_for_scope;
 pub use binding::{catalog_generation, require_generation, require_match, BindingError};
@@ -42,6 +42,7 @@ struct Scope {
     manifest_identity: String,
     physical: Vec<Arc<physical::PhysicalScope>>,
     physical_content: bool,
+    published_generation: bool,
     _reservation: crate::resource_budget::ResourcePermit,
 }
 
@@ -67,17 +68,41 @@ struct Database {
 
 impl SourceReadScope {
     pub fn acquire(case_root: &Path, source: &SourceRevisionRef) -> io::Result<Self> {
-        Self::acquire_with_policy(case_root, source, false)
+        Self::acquire_with_policy(case_root, source, &[], false, None)
     }
 
     pub fn acquire_physical(case_root: &Path, source: &SourceRevisionRef) -> io::Result<Self> {
-        Self::acquire_with_policy(case_root, source, true)
+        Self::acquire_with_policy(case_root, source, &[], true, None)
+    }
+
+    pub fn acquire_published_generation(
+        case_root: &Path,
+        source: &SourceRevisionRef,
+        dependencies: &[SourceRevisionRef],
+        generation: &str,
+        generation_identity: &str,
+    ) -> io::Result<Self> {
+        if generation.trim().is_empty() || generation_identity.trim().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "published generation identity is empty",
+            ));
+        }
+        Self::acquire_with_policy(
+            case_root,
+            source,
+            dependencies,
+            false,
+            Some((generation, generation_identity)),
+        )
     }
 
     fn acquire_with_policy(
         case_root: &Path,
         source: &SourceRevisionRef,
+        fixed_dependencies: &[SourceRevisionRef],
         physical_content: bool,
+        published_generation: Option<(&str, &str)>,
     ) -> io::Result<Self> {
         let connection =
             persistence_sqlite::open_existing_case_read_only(&case_root.join("app.db"))
@@ -85,13 +110,17 @@ impl SourceReadScope {
         let transaction = connection
             .unchecked_transaction()
             .map_err(io::Error::other)?;
-        let dependencies = SourceRevisionRepo::new(&transaction)
-            .dependency_revisions(source)
-            .map_err(io::Error::other)?;
+        let dependencies = if published_generation.is_some() {
+            fixed_dependencies.to_vec()
+        } else {
+            SourceRevisionRepo::new(&transaction)
+                .dependency_revisions(source)
+                .map_err(io::Error::other)?
+        };
         let acquisition_id = SourceRevisionRepo::new(&transaction)
-            .current(&source.case_id, &source.source_id)
+            .find_revision(source)
             .map_err(io::Error::other)?
-            .1
+            .ok_or_else(|| io::Error::other(SourceInvalidated))?
             .acquisition_id;
         let reservation = crate::resource_budget::global_pool()
             .acquire(
@@ -102,18 +131,27 @@ impl SourceReadScope {
                 None,
             )
             .map_err(crate::resource_budget::ResourceError::into_io)?;
-        let leases = dependencies
-            .iter()
-            .map(|reference| {
-                if physical_content {
-                    SourceReadLease::acquire_physical(&reference.case_id, &reference.source_id)
-                } else {
-                    SourceReadLease::acquire(&reference.case_id, &reference.source_id)
-                }
-            })
-            .collect::<Vec<_>>();
+        let leases = if published_generation.is_some() {
+            vec![SourceReadLease::acquire_published(
+                &source.case_id,
+                &source.source_id,
+            )]
+        } else {
+            dependencies
+                .iter()
+                .map(|reference| {
+                    if physical_content {
+                        SourceReadLease::acquire_physical(&reference.case_id, &reference.source_id)
+                    } else {
+                        SourceReadLease::acquire(&reference.case_id, &reference.source_id)
+                    }
+                })
+                .collect()
+        };
         let snapshot = if physical_content {
             snapshot::capture_physical(&transaction, source, &dependencies)?
+        } else if published_generation.is_some() {
+            snapshot::capture_published_generation(&transaction, source, &dependencies)?
         } else {
             snapshot::capture(&transaction, source, &dependencies)?
         };
@@ -121,6 +159,17 @@ impl SourceReadScope {
         transaction.commit().map_err(io::Error::other)?;
         let (generation, manifest_identity) = if physical_content {
             (None, fingerprint.clone())
+        } else if let Some((name, expected_identity)) = published_generation {
+            (
+                Some(open_published_generation(
+                    &connection,
+                    case_root,
+                    source,
+                    name,
+                    expected_identity,
+                )?),
+                expected_identity.to_owned(),
+            )
         } else {
             open_generation(&connection, case_root, source)?
         };
@@ -139,6 +188,7 @@ impl SourceReadScope {
             manifest_identity,
             physical: Vec::new(),
             physical_content,
+            published_generation: published_generation.is_some(),
             _reservation: reservation,
         }));
         scope.validate_full()?;
@@ -263,4 +313,62 @@ fn open_generation(
         }),
         identity,
     ))
+}
+
+fn open_published_generation(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    source: &SourceRevisionRef,
+    name: &str,
+    expected_identity: &str,
+) -> io::Result<Generation> {
+    let source_id = domain::DataSourceId(source.source_id.clone());
+    let storage = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+        .find_storage(&source_id)
+        .map_err(io::Error::other)?
+        .ok_or_else(|| io::Error::other("source registration is missing"))?;
+    if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
+        return Err(io::Error::other(
+            "published generation requires a ready source",
+        ));
+    }
+    let control =
+        persistence_source::control::open_registered_source_db_read_only(conn, root, &source_id)
+            .map_err(io::Error::other)?;
+    let database: String = control
+        .query_row(
+            "SELECT file FROM pragma_database_list WHERE name = 'main'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(io::Error::other)?;
+    let directory = Path::new(&database)
+        .parent()
+        .ok_or_else(|| io::Error::other("source database has no directory"))?;
+    let path = persistence_source::control::safe_existing_case_path(root, &directory.join(name))
+        .map_err(io::Error::other)?;
+    let native = persistence_source::runtime::open_source_generation_read_only(
+        root,
+        &source.source_id,
+        name,
+    )
+    .map_err(io::Error::other)?;
+    let identity = snapshot::manifest_identity(&native, &source.source_id)?;
+    if identity != expected_identity {
+        return Err(io::Error::other(SourceInvalidated));
+    }
+    Ok(Generation {
+        native: native.clone(),
+        binding: name.to_owned(),
+        root: path
+            .parent()
+            .ok_or_else(|| io::Error::other("published generation has no source directory"))?
+            .to_path_buf(),
+        control: Mutex::new(GenerationControl {
+            connection: control,
+            data_version: None,
+            verified_binding: name.to_owned(),
+            current: native,
+        }),
+    })
 }

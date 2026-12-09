@@ -517,11 +517,18 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
         CapabilityStateDto::Ready
     );
     let conn = fixture.case.connection().unwrap();
+    let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+        &conn,
+        &fixture.case.meta.id,
+        &fixture.source,
+    )
+    .unwrap();
     let summary = analysis_core::analysis_service::get_source_linux_summary(
         &conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
         &fixture.source,
+        &receipt,
         0,
         20,
     )
@@ -944,11 +951,18 @@ fn android_partial_extraction_publishes_available_facts_and_a_partial_capability
         CapabilityStateDto::Partial
     );
     let conn = fixture.case.connection().unwrap();
+    let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+        &conn,
+        &fixture.case.meta.id,
+        &fixture.source,
+    )
+    .unwrap();
     let facts = analysis_core::analysis_service::get_source_android_device_info(
         &conn,
         &fixture.case.case_root,
         &fixture.case.meta.id,
         &fixture.source,
+        &receipt,
     )
     .unwrap();
     assert_eq!(facts.model.as_deref(), Some("Inspection phone"));

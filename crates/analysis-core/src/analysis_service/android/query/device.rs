@@ -1,17 +1,17 @@
 use crate::analysis_service::{android::records, AnalysisServiceError};
 use domain::analysis_query::{AnalysisParseStatusDto, AndroidDeviceInfoDto};
 use domain::DataSourceId;
-use std::{
-    collections::{BTreeMap, HashSet},
-    path::Path,
-};
+use persistence_source::fjall::SourceReadSnapshot;
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use std::collections::{BTreeMap, HashSet};
 
 pub(crate) fn get_android_device_info(
-    case_root: &Path,
+    source: &ReadOnlySourceStorageHandle,
+    snapshot: &SourceReadSnapshot,
     data_source_id: &DataSourceId,
 ) -> Result<AndroidDeviceInfoDto, AnalysisServiceError> {
     let mut stored = Vec::new();
-    super::visit_current_kind(case_root, data_source_id, "system_fact", |record| {
+    super::visit_kind(source, snapshot, data_source_id, "system_fact", |record| {
         stored.push(records::read_fact(record.payload)?);
         Ok(())
     })?;

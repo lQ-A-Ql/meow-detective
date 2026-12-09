@@ -23,7 +23,7 @@ mod timeline_pages;
 
 pub use bound::{open_source_for_build, open_source_read_only_from_source_db_path};
 pub use connection::{open_store, open_store_for_write, require_source_store};
-pub use generation::open_source_generation_read_only;
+pub use generation::{open_source_generation_read_only, require_source_generation_store};
 pub use generation_pin::{pin_source_generation, SourceGenerationPin};
 pub(crate) use generation_pin::{pinned_generation, PinnedGeneration};
 use std::path::{Path, PathBuf};

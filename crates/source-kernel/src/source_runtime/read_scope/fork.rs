@@ -19,6 +19,19 @@ impl SourceReadScope {
                 .ok_or_else(|| io::Error::other("source scope has no registered case path"))?;
             let worker = if self.0.physical_content {
                 Self::acquire_physical(root, &self.0.source)?
+            } else if self.0.published_generation {
+                let generation = self
+                    .0
+                    .generation
+                    .as_ref()
+                    .ok_or_else(|| io::Error::other("published generation is missing"))?;
+                Self::acquire_published_generation(
+                    root,
+                    &self.0.source,
+                    &self.0.dependencies,
+                    &generation.binding,
+                    &self.0.manifest_identity,
+                )?
             } else {
                 Self::acquire(root, &self.0.source)?
             };

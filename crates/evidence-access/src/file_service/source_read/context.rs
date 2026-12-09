@@ -28,6 +28,34 @@ impl<'a> SourceReadContext<'a> {
         })
     }
 
+    pub fn new_published_generation(
+        source_conn: &'a rusqlite::Connection,
+        case_conn: &'a rusqlite::Connection,
+        case_root: &'a Path,
+        read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    ) -> Result<Self, FileServiceError> {
+        read_scope.validate_cached()?;
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+            .find_revision(read_scope.source())?
+            .ok_or_else(|| FileServiceError::security("source revision is missing"))?;
+        if persistence_source::control::identity::source_id(source_conn)?.as_deref()
+            != Some(read_scope.source().source_id.as_str())
+        {
+            return Err(FileServiceError::security(
+                "source database does not belong to the bound read scope",
+            ));
+        }
+        Ok(Self {
+            source_conn,
+            case_conn,
+            case_root,
+            case_id: CaseId(read_scope.source().case_id.clone()),
+            data_source_id: DataSourceId(read_scope.source().source_id.clone()),
+            read_scope,
+            state: SourceReadState::default(),
+        })
+    }
+
     pub fn source_connection(&self) -> &rusqlite::Connection {
         self.source_conn
     }

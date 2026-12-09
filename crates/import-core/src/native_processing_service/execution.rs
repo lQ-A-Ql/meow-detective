@@ -60,20 +60,24 @@ fn finish_result(
     before: persistence_source::fjall::SourceGenerationManifest,
     plugin_policy: Option<String>,
 ) -> Result<NativeProcessingResult, NativeProcessingError> {
-    let native =
-        persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
-    let catalog = native.verified_catalog_manifest(&input.source_id.0, &request.cancel)?;
+    let generation = persistence_source::control::generation::generation_name(&input.source)?;
+    let native_handle = persistence_source::runtime::open_source_generation_read_only(
+        request.case_root,
+        &input.source_id.0,
+        &generation,
+    )?;
+    let catalog = native_handle.generation_manifest(&input.source_id.0)?;
     if catalog.immutable_data_digest != before.immutable_data_digest {
         return Err(NativeProcessingError::GenerationChanged);
     }
-    let snapshot = native.snapshot();
-    output.counts.catalog_records = native.catalog_count(&snapshot, &input.source_id.0)?;
-    output.counts.artifact_records = native.artifact_count(&snapshot, &input.source_id.0)?;
+    let snapshot = native_handle.snapshot();
+    output.counts.catalog_records = native_handle.catalog_count(&snapshot, &input.source_id.0)?;
+    output.counts.artifact_records = native_handle.artifact_count(&snapshot, &input.source_id.0)?;
     output.counts.timeline_records =
-        native.timeline_count_by_time(&snapshot, &input.source_id.0, None, None)?;
-    let artifact_revision = native.artifact_cursor_revision(&snapshot)?;
-    let timeline_revision = native.timeline_cursor_revision(&snapshot)?;
-    let record_sets = record_sets::collect(request, &input, &native, &snapshot)?;
+        native_handle.timeline_count_by_time(&snapshot, &input.source_id.0, None, None)?;
+    let artifact_revision = native_handle.artifact_cursor_revision(&snapshot)?;
+    let timeline_revision = native_handle.timeline_cursor_revision(&snapshot)?;
+    let record_sets = record_sets::collect(request, &input, &native_handle, &snapshot)?;
     let selected_categories = selected_categories(request.kind, input.platform)?;
     let mut covered_categories = baseline
         .as_ref()
@@ -86,13 +90,12 @@ fn finish_result(
     if request.kind == NativeProcessingKind::Android {
         output.counts.parser_records = record_sets[0].record_count;
     }
-    let generation = persistence_source::control::generation::generation_name(&input.source)?;
     if let Some(baseline) = &baseline {
         baseline.require_reused_generation(&generation)?;
     }
     let bound_root =
         persistence_source::runtime::source_storage_root(request.case_root, &input.source_id.0)?;
-    if bound_root.canonicalize()? != native.source_root().canonicalize()? {
+    if bound_root.canonicalize()? != native_handle.source_root().canonicalize()? {
         return Err(NativeProcessingError::GenerationChanged);
     }
     let summary = serde_json::to_vec(&(

@@ -16,15 +16,15 @@ impl ReadOnlySourcePageStorage {
         source: &SourceRevisionRef,
         scope: AnalysisResultScope,
     ) -> Result<Self, AnalysisResultError> {
-        let source = AnalysisSource::acquire(case_root, source, scope)?;
-        let directory = source.page_directory(false)?;
+        let source = AnalysisSource::acquire(case_root, source, scope, true)?;
+        let directory = source.read_page_directory()?;
         let store = ReadOnlyStorageRuntime::open(directory)?.source();
-        source.validate()?;
+        source.validate(true)?;
         Ok(Self { source, store })
     }
 
     pub fn store(&self) -> Result<&ReadOnlySourceStorageHandle, AnalysisResultError> {
-        self.source.validate()?;
+        self.source.validate(true)?;
         Ok(&self.store)
     }
 

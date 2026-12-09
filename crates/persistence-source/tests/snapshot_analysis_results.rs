@@ -366,7 +366,7 @@ fn existing_receipt_cannot_be_read_under_another_source() {
 }
 
 #[test]
-fn stale_source_revisions_reject_reads_and_writes() {
+fn stale_source_revisions_reject_writes_and_preserve_published_reads() {
     let fixture = Fixture::new();
     let source = fixture.source("source-a");
     let output = json!({"count": 2});
@@ -387,7 +387,12 @@ fn stale_source_revisions_reject_reads_and_writes() {
         .unwrap();
     assert_ne!(source.revision, next.revision);
     assert!(write_analysis_result(fixture.root.path(), &receipt, &output).is_err());
-    assert!(read_analysis_result(fixture.root.path(), &source, &receipt.id).is_err());
+    assert_eq!(
+        read_analysis_result(fixture.root.path(), &source, &receipt.id)
+            .unwrap()
+            .output,
+        output
+    );
     assert!(fixture.directory(&receipt).is_dir());
 }
 
@@ -789,10 +794,12 @@ fn receipt_generation_identity_must_match_the_current_real_input_manifest() {
         write_analysis_result(fixture.root.path(), &receipt, &output),
         Err(AnalysisResultError::GenerationMismatch)
     ));
-    assert!(matches!(
-        read_analysis_result(fixture.root.path(), &source, &receipt.id),
-        Err(AnalysisResultError::GenerationMismatch)
-    ));
+    assert_eq!(
+        read_analysis_result(fixture.root.path(), &source, &receipt.id)
+            .unwrap()
+            .output,
+        output
+    );
 }
 
 #[test]

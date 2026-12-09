@@ -72,13 +72,17 @@ impl AnalysisBaseline {
             ));
         }
         let selected = confirmed_baseline(connection, root, &binding)?;
-        let generation = selected
-            .as_ref()
-            .map_or("source.fjall", |(manifest, _)| manifest.generation.as_str());
+        let control = persistence_source::control::open_registered_source_db_read_only(
+            connection,
+            root,
+            &domain::DataSourceId(capture.source.source_id.clone()),
+        )?;
+        let current_generation =
+            persistence_source::control::generation::generation_name(&control)?;
         let handle = persistence_source::runtime::open_source_generation_read_only(
             root,
             &capture.source.source_id,
-            generation,
+            &current_generation,
         )
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
         let manifest = handle
@@ -98,12 +102,46 @@ impl AnalysisBaseline {
                 "analysis baseline catalog changed".into(),
             ));
         }
-        let store = Arc::new(handle.source_store().clone());
+        if let Some((confirmed, result)) = selected.as_ref() {
+            let result_handle = persistence_source::runtime::open_source_generation_read_only(
+                root,
+                &capture.source.source_id,
+                &confirmed.generation,
+            )
+            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+            let result_manifest = result_handle
+                .generation_manifest(&capture.source.source_id)
+                .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+            if confirmed.catalog.immutable_data_digest != result_manifest.immutable_data_digest {
+                return Err(AnalysisServiceError::InvalidInput(
+                    "confirmed analysis result manifest changed".into(),
+                ));
+            }
+            let result_store = persistence_source::runtime::require_source_generation_store(
+                root,
+                &capture.source.source_id,
+                &confirmed.generation,
+            )
+            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+            super::baseline_validation::verified_snapshot(
+                &result_store,
+                &result_handle,
+                &capture.source.source_id,
+                Some(result),
+                cancel,
+            )?;
+        }
+        let store = persistence_source::runtime::require_source_generation_store(
+            root,
+            &capture.source.source_id,
+            &current_generation,
+        )
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
         let (snapshot, sequence) = super::baseline_validation::verified_snapshot(
             &store,
             &handle,
             &capture.source.source_id,
-            selected.as_ref().map(|(_, result)| result),
+            None,
             cancel,
         )?;
         let (reference, categories) = selected.map_or_else(
@@ -187,10 +225,9 @@ impl AnalysisBaseline {
         if self.reference.is_none() {
             return Ok(false);
         }
-        let current = persistence_source::runtime::require_source_store(connection)?;
-        if Arc::ptr_eq(&current, &self.store)
-            || current.database().path() == self.store.database().path()
-        {
+        let current_generation =
+            persistence_source::control::generation::generation_name(connection)?;
+        if self.generation_name() == current_generation {
             let _fence = self.reuse_fence()?;
             return Ok(true);
         }

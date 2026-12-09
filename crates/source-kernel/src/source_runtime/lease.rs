@@ -35,6 +35,13 @@ impl SourceReadLease {
         }
     }
 
+    pub(super) fn acquire_published(case_id: &str, source_id: &str) -> Self {
+        Self {
+            revision: domain::structure::RevisionReadLease::acquire_generation(case_id, source_id),
+            generation: None,
+        }
+    }
+
     pub fn validate(&self) -> io::Result<()> {
         if !self.revision.is_current()
             || self

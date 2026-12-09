@@ -157,9 +157,21 @@ fn linux_e01_service_docker_acceptance_and_performance() {
             eprintln!("ACCEPTANCE_EXTRACTION {record}");
             trials.push(record);
         }
-        let verified = verify_views(connection, &source, &active.case_root, &active.meta.id, &source_id);
         confirmed_analysis::artifacts(
             connection, &active.case_root, &active.meta.id, &source_id, &cancel,
+        );
+        let receipt = analysis_service::current_artifacts_receipt(
+            connection,
+            &active.meta.id,
+            &source_id,
+        )
+        .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+        let verified = verify_views(
+            connection,
+            &active.case_root,
+            &active.meta.id,
+            &source_id,
+            &receipt,
         );
         let confirmed_digest = acceptance::artifact_digest(&source);
         let replay_started = Instant::now();
@@ -269,19 +281,20 @@ fn dump_containerd_input(
 
 fn verify_views(
     case: &Connection,
-    source: &Connection,
     root: &Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
+    receipt: &domain::evidence_lineage::ReceiptRef,
 ) -> Value {
     let mut offset = 0;
     let mut services = Vec::new();
     let mut containers = Vec::new();
     let mut images = Vec::new();
     loop {
-        let summary =
-            analysis_service::get_source_linux_summary(case, root, case_id, source_id, offset, 200)
-                .unwrap();
+        let summary = analysis_service::get_source_linux_summary(
+            case, root, case_id, source_id, receipt, offset, 200,
+        )
+        .unwrap();
         for row in &summary.system_configs {
             match row.config_kind.as_str() {
                 "systemdServiceUnit"
@@ -327,9 +340,38 @@ fn verify_views(
     let preview_ms = preview_started.elapsed().as_secs_f64() * 1000.0;
     assert!(preview.content.contains("[Service]"));
     assert!(preview.content.contains("ExecStart="));
-    let raw_containers: u64 = source.query_row("SELECT COUNT(*) FROM file_entries WHERE ('/'||path) LIKE '%/var/lib/docker/containers/%/config.v2.json'", [], |row|row.get(0)).unwrap();
-    let raw_images: u64 = source.query_row("SELECT COUNT(*) FROM file_entries WHERE ('/'||path) LIKE '%/var/lib/docker/image/%/repositories.json'", [], |row|row.get(0)).unwrap();
-    let containerd_stores: u64 = source.query_row("SELECT COUNT(*) FROM file_entries WHERE path LIKE '%/io.containerd.metadata.v1.bolt/meta.db'", [], |row|row.get(0)).unwrap();
+    let source_connection =
+        persistence_source::control::open_registered_source_db_read_only(case, root, source_id)
+            .unwrap();
+    let mut raw_containers = 0;
+    let mut raw_images = 0;
+    let mut containerd_stores = 0;
+    let mut enablement_links = 0;
+    persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
+        .visit_all(Some(&source_id.0), |entry| {
+            let path = format!("/{}", entry.path.trim_start_matches('/'));
+            if path.contains("/var/lib/docker/containers/") && path.ends_with("/config.v2.json") {
+                raw_containers += 1;
+            }
+            if path.contains("/var/lib/docker/image/") && path.ends_with("/repositories.json") {
+                raw_images += 1;
+            }
+            if path.ends_with("/io.containerd.metadata.v1.bolt/meta.db") {
+                containerd_stores += 1;
+            }
+            let enablement_path = path.starts_with("/etc/systemd/system/")
+                && (path.contains(".wants/") || path.contains(".requires/"))
+                && path.ends_with(".service");
+            if enablement_path
+                && entry
+                    .unix_mode
+                    .is_some_and(|mode| mode & 0o170000 == 0o120000)
+            {
+                enablement_links += 1;
+            }
+            Ok(())
+        })
+        .unwrap();
     assert_eq!(
         containers.len() as u64,
         raw_containers,
@@ -345,7 +387,6 @@ fn verify_views(
         .iter()
         .filter(|row| row.enabled == Some(true))
         .count();
-    let enablement_links: u64 = source.query_row("SELECT COUNT(*) FROM file_entries WHERE (('/'||path) LIKE '/etc/systemd/system/%.wants/%.service' OR ('/'||path) LIKE '/etc/systemd/system/%.requires/%.service') AND (unix_mode & 61440)=40960", [], |row|row.get(0)).unwrap();
     if enablement_links > 0 {
         assert!(
             enabled > 0,

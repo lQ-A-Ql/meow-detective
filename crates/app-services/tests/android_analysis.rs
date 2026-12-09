@@ -1,15 +1,10 @@
 use std::fs;
 
 use analysis_core::analysis_service::{
-    get_source_android_device_info, get_source_android_package_summary, run_bound_android_analysis,
-    AnalysisSourceReadRuntime,
+    get_source_android_device_info, get_source_android_package_summary, AnalysisSourceReadRuntime,
 };
-use domain::{
-    CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType,
-    FileEntry, FileEntryId,
-};
+use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::fjall::ScanDirection;
-use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -17,6 +12,8 @@ use persistence_sqlite::repositories::{
 
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "support/confirmed_analysis.rs"]
+mod confirmed_analysis;
 #[path = "support/android_fjall_regression.rs"]
 mod fjall_regression;
 
@@ -29,33 +26,35 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
     let case_id = CaseId("case-android-analysis".to_string());
     let case_connection = case_connection(&case_id, case_root.path());
 
-    let source = register_ready_source(
+    let source = register_source(
         &case_connection,
         &case_id,
         case_root.path(),
         evidence_root.path(),
     );
     let runtime = AnalysisSourceReadRuntime::default();
-    let before = source_manifest(case_root.path(), &source.id);
-    let prepared = bound_analysis::PreparedAnalysis::new(
+    let result = confirmed_analysis::artifacts(
         &case_connection,
         case_root.path(),
         &case_id,
         &source.id,
-    )
-    .unwrap();
-    let run = run_bound_android_analysis(
-        &prepared.input().unwrap(),
-        &runtime,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .expect("run Android analysis");
+        &std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    );
+    let run: domain::analysis_query::AndroidAnalysisRunDto =
+        serde_json::from_value(result.details["analysis"].clone()).unwrap();
     assert_eq!(run.device_fact_count, 7, "{:?}", run.warnings);
     assert_eq!(run.package_count, 2);
+    let before = source_manifest(case_root.path(), &source.id);
+    let receipt = current_receipt(&case_connection, &case_id, &source.id);
 
-    let device =
-        get_source_android_device_info(&case_connection, case_root.path(), &case_id, &source.id)
-            .expect("read device facts");
+    let device = get_source_android_device_info(
+        &case_connection,
+        case_root.path(),
+        &case_id,
+        &source.id,
+        &receipt,
+    )
+    .expect("read device facts");
     assert_eq!(device.model.as_deref(), Some("Pixel Test"));
     assert_eq!(device.android_version.as_deref(), Some("15"));
     assert_eq!(device.android_id.as_deref(), Some("abcdef0123456789"));
@@ -70,6 +69,7 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         case_root.path(),
         &case_id,
         &source.id,
+        &receipt,
         0,
         50,
         &runtime,
@@ -87,12 +87,13 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         .iter()
         .any(|package| package.package_name == "org.example.listonly"));
 
-    run_bound_android_analysis(
-        &prepared.input().unwrap(),
-        &runtime,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .expect("rerun Android analysis");
+    confirmed_analysis::artifacts(
+        &case_connection,
+        case_root.path(),
+        &case_id,
+        &source.id,
+        &std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    );
     let fjall = persistence_source::runtime::open_source_read_only(case_root.path(), &source.id.0)
         .expect("open Android parser projection");
     let snapshot = fjall.snapshot();
@@ -143,11 +144,18 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
     write_android_artifacts(evidence_root.path());
     let case_id = CaseId("case-android-missing-manifest".into());
     let connection = case_connection(&case_id, case_root.path());
-    let source = register_ready_source(
+    let source = register_source(
         &connection,
         &case_id,
         case_root.path(),
         evidence_root.path(),
+    );
+    confirmed_analysis::catalog(
+        &connection,
+        case_root.path(),
+        &case_id,
+        &source.id,
+        &std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     );
     let generation = case_root
         .path()
@@ -160,7 +168,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
         bound_analysis::PreparedAnalysis::new(&connection, case_root.path(), &case_id, &source.id)
             .err()
             .expect("missing publication must fail");
-    assert!(error.to_string().contains("manifest"));
+    assert!(error.to_string().contains("manifest"), "{error:?}");
     let source_connection = persistence_source::control::open_registered_source_db_read_only(
         &connection,
         case_root.path(),
@@ -181,15 +189,34 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
         .unwrap()
         .records
         .is_empty());
-    assert!(
-        get_source_android_device_info(&connection, case_root.path(), &case_id, &source.id)
-            .is_err()
-    );
+    let missing = domain::evidence_lineage::ReceiptRef::new(
+        domain::evidence_lineage::ReceiptKind::SnapshotAnalysis,
+        domain::evidence_lineage::GenerationRef::new(
+            domain::structure::SourceRevisionRef {
+                case_id: case_id.0.clone(),
+                source_id: source.id.0.clone(),
+                revision: 1,
+            },
+            "missing",
+        )
+        .unwrap(),
+        "missing",
+    )
+    .unwrap();
+    assert!(get_source_android_device_info(
+        &connection,
+        case_root.path(),
+        &case_id,
+        &source.id,
+        &missing,
+    )
+    .is_err());
     assert!(get_source_android_package_summary(
         &connection,
         case_root.path(),
         &case_id,
         &source.id,
+        &missing,
         0,
         10,
         &AnalysisSourceReadRuntime::default()
@@ -211,7 +238,16 @@ fn source_manifest(
         .expect("validate Android generation")
 }
 
-fn register_ready_source(
+fn current_receipt(
+    connection: &rusqlite::Connection,
+    case_id: &CaseId,
+    source_id: &DataSourceId,
+) -> domain::evidence_lineage::ReceiptRef {
+    analysis_core::analysis_service::current_artifacts_receipt(connection, case_id, source_id)
+        .unwrap()
+}
+
+fn register_source(
     case_connection: &rusqlite::Connection,
     case_id: &CaseId,
     case_root: &std::path::Path,
@@ -226,7 +262,7 @@ fn register_ready_source(
         provenance: DataSourceProvenance::unknown(),
     };
     let mut storage = DataSourceStorage::source_db(&source.id.0, Some("android"), None);
-    storage.import_state = "ready".to_string();
+    storage.import_state = "pending".to_string();
     DataSourceRepo::new(case_connection)
         .insert_with_storage(case_id, &source, &storage)
         .expect("register source");
@@ -236,116 +272,8 @@ fn register_ready_source(
     DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(case_id, &source)
         .expect("persist source metadata");
-    FileRepo::new(&source_connection)
-        .insert_batch(&[
-            fixture_file(evidence_root, "build-prop", "system/build.prop"),
-            fixture_file(
-                evidence_root,
-                "settings",
-                "system/users/0/settings_secure.xml",
-            ),
-            fixture_file(
-                evidence_root,
-                "settings-global",
-                "system/users/0/settings_global.xml",
-            ),
-            fixture_file(evidence_root, "packages", "system/packages.xml"),
-            fixture_file(evidence_root, "packages-list", "system/packages.list"),
-            fixture_file(
-                evidence_root,
-                "package-restrictions",
-                "system/users/0/package-restrictions.xml",
-            ),
-        ])
-        .expect("catalog fixture files");
-    let total_bytes = FileRepo::new(&source_connection)
-        .find_by_data_source(&source.id)
-        .unwrap()
-        .iter()
-        .filter_map(|entry| entry.size)
-        .sum();
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        case_connection,
-    )
-    .bind(
-        &case_id.0,
-        &source.id.0,
-        &domain::structure::SourceRevisionContent::observed(
-            domain::structure::AcquisitionId::new("android-fixture").unwrap(),
-            total_bytes,
-            None,
-        ),
-        true,
-    )
-    .expect("bind Android source revision");
-    let store = persistence_source::runtime::open_store_for_write(&source_connection)
-        .expect("open Android builder")
-        .expect("Android source has a builder");
-    let key = persistence_source::fjall::encode_key(
-        "projection",
-        &[persistence_source::fjall::KeyPart::Text(
-            source.id.0.clone(),
-        )],
-    )
-    .unwrap();
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
-        "source_projection_complete",
-        1,
-        format!("projection:{}", source.id.0),
-        &source.id.0,
-        1,
-        source.id.0.as_bytes().to_vec(),
-    );
-    let receipt = store
-        .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
-            key,
-            &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
-        )
-        .expect("commit Android projection marker");
-    persistence_source::fjall::seal_source_generation_with_control(
-        &store,
-        &source.id.0,
-        "android-fixture",
-        &hex::encode(receipt.batch_digest),
-        &std::sync::atomic::AtomicBool::new(false),
-        |_, _| {},
-    )
-    .expect("seal Android catalog");
     drop(source_connection);
     source
-}
-
-fn fixture_file(root: &std::path::Path, id: &str, path: &str) -> FileEntry {
-    FileEntry {
-        id: FileEntryId(id.to_string()),
-        parent_id: None,
-        data_source_id: DataSourceId("android-source".to_string()),
-        path: path.to_string(),
-        name: path.rsplit('/').next().unwrap_or(path).to_string(),
-        entry_type: EntryType::File,
-        size: Some(
-            fs::metadata(root.join(path))
-                .expect("read fixture metadata")
-                .len(),
-        ),
-        ext: path
-            .rsplit_once('.')
-            .map(|(_, extension)| extension.to_string()),
-        deleted: false,
-        hidden: false,
-        system: false,
-        encrypted: false,
-        read_only: true,
-        archive: false,
-        unix_mode: None,
-        created_at: None,
-        modified_at: None,
-        accessed_at: None,
-        changed_at: None,
-        hash_sha256: None,
-    }
 }
 
 fn write_android_artifacts(root: &std::path::Path) {

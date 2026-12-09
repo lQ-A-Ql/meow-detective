@@ -150,15 +150,7 @@ pub fn get_source_linux_summary(
         receipt,
         "LinuxArtifacts",
     )?;
-    let _storage = open_linux_storage(case_root, data_source_id)?;
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-            .current(&case_id.0, &data_source_id.0)?
-            .0;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-        case_conn, case_root, &reference,
-    )?;
-    let generation = scope.generation_ref()?;
+    let generation = source.generation()?;
     let mut summary = get_linux_artifact_summary(&source.connection, offset, limit)?;
     for record in &mut summary.system_configs {
         let global = persistence_source::control::GlobalFileId::parse(&domain::FileEntryId(
@@ -169,7 +161,7 @@ pub fn get_source_linux_summary(
                 .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?,
         );
     }
-    scope.validate_cached()?;
+    source.scope.validate_cached()?;
     Ok(summary)
 }
 
@@ -188,16 +180,7 @@ pub fn materialize_source_linux_summary(
         receipt,
         "LinuxArtifacts",
     )?;
-    let _storage = open_linux_storage(case_root, data_source_id)?;
     crate::analysis_service::warm_linux_artifact_summary(&source.connection, 200)
-}
-
-fn open_linux_storage(
-    case_root: &Path,
-    data_source_id: &DataSourceId,
-) -> Result<persistence_source::runtime::ReadOnlySourceStorageHandle, AnalysisServiceError> {
-    persistence_source::runtime::open_source_read_only(case_root, &data_source_id.0)
-        .map_err(|error| AnalysisServiceError::Other(error.to_string()))
 }
 
 pub fn get_source_linux_system_config_page(

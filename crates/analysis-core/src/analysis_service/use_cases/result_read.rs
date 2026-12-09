@@ -4,12 +4,15 @@ use domain::{
 };
 use persistence_source::{
     analysis_results::{read_analysis_result, AnalysisResultError},
-    runtime::{pin_source_generation, SourceGenerationPin, StorageRuntimeError},
+    runtime::{
+        pin_source_generation, ReadOnlySourceStorageHandle, SourceGenerationPin,
+        StorageRuntimeError,
+    },
 };
 use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
 use persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo;
 use rusqlite::Connection;
-use std::path::Path;
+use std::{io, path::Path};
 
 use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::{
@@ -19,6 +22,8 @@ use crate::analysis_service::{
 pub(crate) struct AnalysisResultRead {
     pub(crate) connection: Connection,
     pub(crate) platform: DataSourcePlatform,
+    pub(crate) handle: ReadOnlySourceStorageHandle,
+    pub(crate) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     _pin: SourceGenerationPin,
 }
 
@@ -30,6 +35,24 @@ impl AnalysisResultRead {
         data_source_id: &DataSourceId,
         receipt: &ReceiptRef,
         capability: &str,
+    ) -> Result<Self, AnalysisServiceError> {
+        Self::open_for_capabilities(
+            case_conn,
+            case_root,
+            case_id,
+            data_source_id,
+            receipt,
+            &[capability],
+        )
+    }
+
+    pub(crate) fn open_for_capabilities(
+        case_conn: &Connection,
+        case_root: &Path,
+        case_id: &CaseId,
+        data_source_id: &DataSourceId,
+        receipt: &ReceiptRef,
+        capabilities: &[&str],
     ) -> Result<Self, AnalysisServiceError> {
         if receipt.kind() != ReceiptKind::SnapshotAnalysis {
             return Err(AnalysisServiceError::InvalidInput(
@@ -76,7 +99,27 @@ impl AnalysisResultRead {
             .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?;
         let analysis_source =
             open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
-        validate_analysis_categories(analysis_source.platform, &[capability])?;
+        validate_analysis_categories(analysis_source.platform, capabilities)?;
+        let handle = persistence_source::runtime::open_source_generation_read_only(
+            case_root,
+            &data_source_id.0,
+            &manifest.generation,
+        )
+        .map_err(|error| match error {
+            StorageRuntimeError::MissingRoot(_)
+            | StorageRuntimeError::InvalidRoot(_)
+            | StorageRuntimeError::SourceClosing(_) => AnalysisServiceError::ResultRetired,
+            error => AnalysisServiceError::Other(error.to_string()),
+        })?;
+        let generation_identity = confirmed.generation_identity;
+        let scope = source_kernel::source_runtime::read_scope::SourceReadScope::acquire_published_generation(
+            case_root,
+            source,
+            &confirmed.dependency_revisions,
+            &manifest.generation,
+            &generation_identity,
+        )
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
         let pin = pin_source_generation(
             &analysis_source.connection,
             case_root,
@@ -92,8 +135,18 @@ impl AnalysisResultRead {
         Ok(Self {
             connection: analysis_source.connection,
             platform: analysis_source.platform,
+            handle,
+            scope,
             _pin: pin,
         })
+    }
+
+    pub(crate) fn generation(&self) -> io::Result<domain::evidence_lineage::GenerationRef> {
+        domain::evidence_lineage::GenerationRef::new(
+            self.scope.source().clone(),
+            self.scope.generation_identity(),
+        )
+        .map_err(io::Error::other)
     }
 }
 

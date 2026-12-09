@@ -1,6 +1,5 @@
 use analysis_core::analysis_service::{
-    get_source_android_device_info, get_source_android_package_summary, run_bound_android_analysis,
-    AnalysisSourceReadRuntime,
+    get_source_android_device_info, get_source_android_package_summary, AnalysisSourceReadRuntime,
 };
 use domain::analysis_query::{
     AnalysisParseStatusDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto,
@@ -16,6 +15,9 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+#[path = "confirmed_analysis.rs"]
+mod confirmed_analysis;
 
 struct Fixture {
     connection: rusqlite::Connection,
@@ -78,7 +80,7 @@ impl Fixture {
             provenance: DataSourceProvenance::unknown(),
         };
         let mut storage = DataSourceStorage::source_db(&source.id.0, Some("android"), None);
-        storage.import_state = "ready".into();
+        storage.import_state = "pending".into();
         DataSourceRepo::new(&connection)
             .insert_with_storage(&case, &source, &storage)
             .unwrap();
@@ -86,67 +88,7 @@ impl Fixture {
         DataSourceRepo::new(&source_connection)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
-        let reader = evidence_core::LogicalFsReader::open(&evidence, "Android").unwrap();
-        evidence_access::file_service::enumerate_filesystem(
-            &source_connection,
-            &source.id,
-            &reader,
-        )
-        .unwrap();
-        let total_bytes =
-            persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
-                .find_by_data_source(&source.id)
-                .unwrap()
-                .iter()
-                .filter_map(|entry| entry.size)
-                .sum();
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &connection,
-        )
-        .bind(
-            &case.0,
-            &source.id.0,
-            &domain::structure::SourceRevisionContent::observed(
-                domain::structure::AcquisitionId::new("android-fixture").unwrap(),
-                total_bytes,
-                None,
-            ),
-            true,
-        )
-        .unwrap();
-        let store = persistence_source::runtime::require_source_store(&source_connection).unwrap();
-        let key = persistence_source::fjall::encode_key(
-            "projection",
-            &[persistence_source::fjall::KeyPart::Text(
-                source.id.0.clone(),
-            )],
-        )
-        .unwrap();
-        let marker = persistence_source::fjall::VersionedEnvelope::new(
-            "source_projection_complete",
-            1,
-            format!("projection:{}", source.id.0),
-            &source.id.0,
-            1,
-            source.id.0.as_bytes().to_vec(),
-        );
-        let receipt = store
-            .write_envelope(
-                persistence_source::fjall::KeyspaceName::Meta,
-                key,
-                &marker,
-                PersistMode::SyncAll,
-            )
-            .unwrap();
-        persistence_source::fjall::seal_source_generation_with_control(
-            &store,
-            &source.id.0,
-            "android-fixture",
-            &hex::encode(receipt.batch_digest),
-            &std::sync::atomic::AtomicBool::new(false),
-            |_, _| {},
-        )
-        .unwrap();
+        drop(source_connection);
         Self {
             connection,
             root,
@@ -158,24 +100,24 @@ impl Fixture {
     }
 
     fn run(&self) {
-        let prepared = super::bound_analysis::PreparedAnalysis::new(
+        confirmed_analysis::artifacts(
             &self.connection,
             &self.root,
             &self.case,
             &self.source,
-        )
-        .unwrap();
-        run_bound_android_analysis(
-            &prepared.input().unwrap(),
-            &AnalysisSourceReadRuntime::default(),
-            &std::sync::atomic::AtomicBool::new(false),
-        )
-        .unwrap();
+            &std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
     }
 
     fn device(&self) -> AndroidDeviceInfoDto {
-        get_source_android_device_info(&self.connection, &self.root, &self.case, &self.source)
-            .unwrap()
+        get_source_android_device_info(
+            &self.connection,
+            &self.root,
+            &self.case,
+            &self.source,
+            &self.receipt(),
+        )
+        .unwrap()
     }
 
     fn packages(&self) -> AndroidPackageSummaryDto {
@@ -184,9 +126,19 @@ impl Fixture {
             &self.root,
             &self.case,
             &self.source,
+            &self.receipt(),
             0,
             20,
             &AnalysisSourceReadRuntime::default(),
+        )
+        .unwrap()
+    }
+
+    fn receipt(&self) -> domain::evidence_lineage::ReceiptRef {
+        analysis_core::analysis_service::current_artifacts_receipt(
+            &self.connection,
+            &self.case,
+            &self.source,
         )
         .unwrap()
     }
@@ -211,8 +163,14 @@ impl Fixture {
 #[test]
 fn android_reanalysis_replaces_removed_facts_and_packages_and_can_publish_empty_results() {
     let fixture = Fixture::new(|_| {});
-    assert_eq!(fixture.device().status, AnalysisParseStatusDto::NotParsed);
-    assert_eq!(fixture.packages().total_count, 0);
+    assert!(matches!(
+        analysis_core::analysis_service::current_artifacts_receipt(
+            &fixture.connection,
+            &fixture.case,
+            &fixture.source,
+        ),
+        Err(analysis_core::analysis_service::AnalysisServiceError::ResultRetired)
+    ));
     fixture.run();
     assert_eq!(fixture.device().facts.len(), 4);
     let packages = fixture.packages();
@@ -224,6 +182,7 @@ fn android_reanalysis_replaces_removed_facts_and_packages_and_can_publish_empty_
         &fixture.root,
         &fixture.case,
         &fixture.source,
+        &fixture.receipt(),
         0,
         1,
         &AnalysisSourceReadRuntime::default(),
@@ -234,6 +193,7 @@ fn android_reanalysis_replaces_removed_facts_and_packages_and_can_publish_empty_
         &fixture.root,
         &fixture.case,
         &fixture.source,
+        &fixture.receipt(),
         1,
         1,
         &AnalysisSourceReadRuntime::default(),
@@ -330,7 +290,8 @@ fn android_queries_ignore_other_families_with_the_same_kind_and_reject_bad_paylo
         &fixture.connection,
         &fixture.root,
         &fixture.case,
-        &fixture.source
+        &fixture.source,
+        &fixture.receipt(),
     )
     .is_err());
     let mut package = store
@@ -357,6 +318,7 @@ fn android_queries_ignore_other_families_with_the_same_kind_and_reject_bad_paylo
         &fixture.root,
         &fixture.case,
         &fixture.source,
+        &fixture.receipt(),
         0,
         20,
         &AnalysisSourceReadRuntime::default()

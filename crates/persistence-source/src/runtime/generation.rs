@@ -4,6 +4,18 @@ use domain::DataSourceId;
 
 use super::{ReadOnlySourceStorageHandle, ReadOnlyStorageRuntime, StorageRuntimeError};
 
+pub fn require_source_generation_store(
+    case_root: impl AsRef<Path>,
+    source_id: &str,
+    generation_name: &str,
+) -> Result<std::sync::Arc<persistence_fjall::SourceStore>, StorageRuntimeError> {
+    let handle = open_source_generation_read_only(case_root, source_id, generation_name)?;
+    super::registry::open_shared_source_store(
+        handle.source_root(),
+        persistence_fjall::DatabaseConfig::default(),
+    )
+}
+
 pub fn open_source_generation_read_only(
     case_root: impl AsRef<Path>,
     source_id: &str,

@@ -189,12 +189,15 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
     let runtime = analysis::AnalysisSourceReadRuntime::default();
     assert_source_unchanged(&active.case_root, &id, || {
         let (root, key) = (&active.case_root, &active.meta.id);
+        let receipt = retired_receipt(&case, key, &id);
         assert!(!analysis::classify_source_files(&case, root, key, &id, 10)
             .unwrap()
             .is_empty());
         analysis::get_file_classification_board(&case, root, key, &id, 10, &runtime).unwrap();
-        analysis::get_source_evidence_summary(&case, root, key, &id).unwrap();
-        analysis::get_source_system_info(&case, root, key, &id, &runtime).unwrap();
+        assert!(analysis::get_source_evidence_summary(&case, root, key, &id, &receipt).is_err());
+        assert!(
+            analysis::get_source_system_info(&case, root, key, &id, &receipt, &runtime).is_err()
+        );
         let request = domain::report::ExportReportRequest {
             case_id: key.0.clone(),
             format: domain::report::ReportFormat::Json,
@@ -215,11 +218,19 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
             report,
             Err(app_services::report::ReportError::AnalysisUnavailable)
         ));
-        analysis::get_source_registry_summary(&case, root, key, &id, 0, 10).unwrap();
-        analysis::get_source_registry_structured_summary(&case, root, key, &id).unwrap();
-        analysis::get_source_browser_summary(&case, root, key, &id, 0, 10).unwrap();
-        analysis::get_source_email_summary(&case, root, key, &id, 0, 10).unwrap();
-        analysis::get_source_evtx_summary(&case, root, key, &id, None, 0, 10).unwrap();
+        for result in [
+            analysis::get_source_registry_summary(&case, root, key, &id, &receipt, 0, 10)
+                .map(|_| ()),
+            analysis::get_source_registry_structured_summary(&case, root, key, &id, &receipt)
+                .map(|_| ()),
+            analysis::get_source_browser_summary(&case, root, key, &id, &receipt, 0, 10)
+                .map(|_| ()),
+            analysis::get_source_email_summary(&case, root, key, &id, &receipt, 0, 10).map(|_| ()),
+            analysis::get_source_evtx_summary(&case, root, key, &id, &receipt, None, 0, 10)
+                .map(|_| ()),
+        ] {
+            assert!(result.is_err());
+        }
     });
     assert_eq!(
         std::fs::read(active.case_root.join("evidence-windows/one.txt")).unwrap(),
@@ -241,35 +252,57 @@ fn linux_and_android_summary_queries_do_not_open_writers() {
         .unwrap();
     let case = persistence_sqlite::open_existing_source_read_only(&active.db_path()).unwrap();
     assert_source_unchanged(&active.case_root, &ids[0], || {
-        analysis::get_source_linux_summary(
+        let receipt = retired_receipt(&case, &active.meta.id, &ids[0]);
+        assert!(analysis::get_source_linux_summary(
             &case,
             &active.case_root,
             &active.meta.id,
             &ids[0],
+            &receipt,
             0,
             10,
         )
-        .unwrap();
+        .is_err());
     });
     assert_source_unchanged(&active.case_root, &ids[1], || {
-        analysis::get_source_android_device_info(
+        let receipt = retired_receipt(&case, &active.meta.id, &ids[1]);
+        assert!(analysis::get_source_android_device_info(
             &case,
             &active.case_root,
             &active.meta.id,
             &ids[1],
+            &receipt,
         )
-        .unwrap();
-        analysis::get_source_android_package_summary(
+        .is_err());
+        assert!(analysis::get_source_android_package_summary(
             &case,
             &active.case_root,
             &active.meta.id,
             &ids[1],
+            &receipt,
             0,
             10,
             &analysis::AnalysisSourceReadRuntime::default(),
         )
-        .unwrap();
+        .is_err());
     });
+}
+
+fn retired_receipt(
+    connection: &Connection,
+    case_id: &domain::CaseId,
+    source_id: &DataSourceId,
+) -> domain::evidence_lineage::ReceiptRef {
+    let (revision, _) =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+            .current(&case_id.0, &source_id.0)
+            .unwrap();
+    domain::evidence_lineage::ReceiptRef::new(
+        domain::evidence_lineage::ReceiptKind::SnapshotAnalysis,
+        domain::evidence_lineage::GenerationRef::new(revision, "missing").unwrap(),
+        "missing",
+    )
+    .unwrap()
 }
 
 #[test]

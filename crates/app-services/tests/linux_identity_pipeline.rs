@@ -46,14 +46,15 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
         .unwrap();
         active
             .with_conn(|connection| {
-                let job = JobRepo::new(connection).create(&active.meta.id.0, "OS identity")?;
+                let catalog_job =
+                    JobRepo::new(connection).create(&active.meta.id.0, "OS identity catalog")?;
                 let cancel = Arc::new(AtomicBool::new(false));
                 unified_import::execute(
                     connection,
                     &active.meta.id,
                     &active.case_root,
                     config,
-                    &job,
+                    &catalog_job,
                     unified_import::ImportSettings {
                         cancel: &cancel,
                         max_import_workers: Some(1),
@@ -61,10 +62,34 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                         analysis_mode: ImportAnalysisMode::MetadataOnly,
                         capabilities: &StructureRunCapabilityPort::ordinary(),
                     },
-                )?;
+                )
+                .map_err(|error| {
+                    persistence_sqlite::DbError::System(format!(
+                        "execute metadata-only import: {error}"
+                    ))
+                })?;
                 let sources = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?;
                 assert_eq!(sources.len(), 1);
                 let source_id = &sources[0].id;
+                let initial_control =
+                    persistence_source::control::open_registered_source_db_read_only(
+                        connection,
+                        &active.case_root,
+                        source_id,
+                    )?;
+                let initial_generation =
+                    persistence_source::control::generation::generation_name(&initial_control)?;
+                assert!(
+                    active
+                        .case_root
+                        .join("sources")
+                        .join(&source_id.0)
+                        .join(&initial_generation)
+                        .join("source-generation.manifest.json")
+                        .is_file(),
+                    "initial generation manifest is missing: {initial_generation}"
+                );
+                drop(initial_control);
                 let facts = cluster_service::collect_linux_evidence_facts(
                     connection,
                     &active.case_root,
@@ -83,7 +108,11 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                     &active.meta.id,
                     source_id,
                 )
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+                .map_err(|error| {
+                    persistence_sqlite::DbError::System(format!(
+                        "prepare initial analysis: {error}"
+                    ))
+                })?;
                 let baseline = prepared.baseline().unwrap();
                 let run = analysis_service::run_bound_analysis(
                     &prepared.input().unwrap(),
@@ -97,36 +126,69 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                     },
                     |_| {},
                 )
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+                .map_err(|error| {
+                    persistence_sqlite::DbError::System(format!("run initial analysis: {error}"))
+                })?;
                 assert!(run.dto.artifact_count > 0);
-                let summary = analysis_service::get_source_linux_summary(
-                    connection,
-                    &active.case_root,
-                    &active.meta.id,
-                    source_id,
-                    0,
-                    200,
-                )
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-                let identity = summary.system_info.unwrap();
-                assert_eq!(identity.os_pretty_name.as_deref(), Some(expected_name));
-                assert_eq!(identity.os_id.as_deref(), Some(expected_id));
-                confirmed_analysis::artifacts(
+                let published = confirmed_analysis::artifacts(
                     connection,
                     &active.case_root,
                     &active.meta.id,
                     source_id,
                     &cancel,
                 );
+                let receipt = analysis_service::current_artifacts_receipt(
+                    connection,
+                    &active.meta.id,
+                    source_id,
+                )
+                .map_err(|error| {
+                    persistence_sqlite::DbError::System(format!(
+                        "read current artifacts receipt: {error}"
+                    ))
+                })?;
+                let identity = analysis_service::get_source_linux_summary(
+                    connection,
+                    &active.case_root,
+                    &active.meta.id,
+                    source_id,
+                    &receipt,
+                    0,
+                    200,
+                )
+                .map_err(|error| {
+                    persistence_sqlite::DbError::System(format!(
+                        "read pinned Linux summary: {error}"
+                    ))
+                })?
+                .system_info
+                .unwrap();
+                assert_eq!(identity.os_pretty_name.as_deref(), Some(expected_name));
+                assert_eq!(identity.os_id.as_deref(), Some(expected_id));
+                assert!(published.is_complete());
                 let prepared = bound_analysis::PreparedAnalysis::new(
                     connection,
                     &active.case_root,
                     &active.meta.id,
                     source_id,
                 )
-                .unwrap();
+                .map_err(|error| {
+                    persistence_sqlite::DbError::System(format!("prepare replay analysis: {error}"))
+                })?;
                 let baseline = prepared.baseline().unwrap();
                 assert!(baseline.reference().is_some());
+                let control = persistence_source::control::open_registered_source_db_read_only(
+                    connection,
+                    &active.case_root,
+                    source_id,
+                )?;
+                let current_generation =
+                    persistence_source::control::generation::generation_name(&control)?;
+                assert_ne!(
+                    baseline.reference().unwrap().generation_name,
+                    current_generation,
+                    "fixture must exercise checkpoint reuse after a later publication"
+                );
                 let replay = analysis_service::run_bound_analysis(
                     &prepared.input().unwrap(),
                     analysis_service::AnalysisRequest {
@@ -139,8 +201,18 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                     },
                     |_| {},
                 )
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-                assert!(replay.dto.checkpoint_hit_count > 0);
+                .map_err(|error| {
+                    persistence_sqlite::DbError::System(format!(
+                        "run Linux identity replay analysis: {error}"
+                    ))
+                })?;
+                assert!(
+                    replay.dto.checkpoint_hit_count > 0,
+                    "checkpoint hits: {}, warnings: {:?}, diagnostics: {:?}",
+                    replay.dto.checkpoint_hit_count,
+                    replay.dto.warnings,
+                    replay.dto.diagnostic_counts
+                );
                 Ok(())
             })
             .unwrap();

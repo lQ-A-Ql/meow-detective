@@ -9,8 +9,10 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
+use domain::structure::{AcquisitionId, SourceRevisionContent};
 use evidence_core::RawImageReader;
 use persistence_source::fjall;
+use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use source_kernel::source_runtime::{read_scope::SourceReadScope, SourceInvalidated};
 
 use fixture::Fixture;
@@ -274,6 +276,87 @@ fn control_generation_rebinding_preserves_only_identical_catalog_content() {
     assert_eq!(data_version(&fixture.case), case_version);
     assert_invalidated(scope.validate_cached().unwrap_err());
     assert_invalidated(worker.validate_cached().unwrap_err());
+}
+
+#[test]
+fn published_generation_scope_remains_bound_after_the_source_revision_changes() {
+    let fixture = Fixture::new(1);
+    let current = persistence_source::runtime::open_source_read_only(
+        fixture.root.path(),
+        &fixture.source.source_id,
+    )
+    .unwrap();
+    let generation = current
+        .source_root()
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap()
+        .to_owned();
+    drop(current);
+    let control = fixture.control();
+    let replacement = fixture
+        .root
+        .path()
+        .join("sources")
+        .join(&fixture.source.source_id)
+        .join("source.fjall.build.published-read");
+    let source_store = persistence_source::runtime::require_source_store(&control).unwrap();
+    let cancel = AtomicBool::new(false);
+    let (successor, receipt) = fjall::clone_verified_generation_with_control(
+        &source_store,
+        &source_store.database().read_snapshot(),
+        &fixture.source.source_id,
+        &replacement,
+        fjall::DatabaseConfig::default(),
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
+    receipt.seal(&successor, "published-read", &cancel).unwrap();
+    persistence_source::control::generation::bind_generation_if_current(
+        &control,
+        &generation,
+        "source.fjall.build.published-read",
+    )
+    .unwrap();
+    drop(successor);
+    drop(source_store);
+    drop(control);
+    SourceRevisionRepo::new(&fixture.case)
+        .bind(
+            &fixture.source.case_id,
+            &fixture.source.source_id,
+            &SourceRevisionContent::observed(
+                AcquisitionId("published-read-revision".into()),
+                128,
+                Some("metadata-v2:published-read-revision".into()),
+            ),
+            true,
+        )
+        .unwrap();
+    let handle = persistence_source::runtime::open_source_generation_read_only(
+        fixture.root.path(),
+        &fixture.source.source_id,
+        &generation,
+    )
+    .unwrap();
+    let identity = serde_json::json!({
+        "immutable": handle
+            .generation_manifest(&fixture.source.source_id)
+            .unwrap()
+            .immutable_data_digest,
+    })
+    .to_string();
+    let scope = SourceReadScope::acquire_published_generation(
+        fixture.root.path(),
+        &fixture.source,
+        std::slice::from_ref(&fixture.source),
+        &generation,
+        &identity,
+    )
+    .unwrap();
+    scope.validate_full().unwrap();
+    assert_eq!(scope.generation_identity(), identity);
 }
 
 #[test]

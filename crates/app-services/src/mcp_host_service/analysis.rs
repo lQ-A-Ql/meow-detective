@@ -1,5 +1,6 @@
 use serde_json::Value;
 use transport::analysis::mcp as requests;
+use transport::receipt_reference;
 
 use super::arguments::validate_arguments;
 use super::{McpHostQueryContext, McpHostServiceError};
@@ -51,13 +52,16 @@ fn execute_source_tool(
     name: &str,
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
+    if name == "forensics.get_file_classification_board" {
+        return classification_board(context, arguments);
+    }
+    let arguments = with_analysis_receipt(context, arguments)?;
     match name {
         "forensics.get_analysis_system_info"
         | "forensics.get_evidence_classification_summary"
         | "forensics.get_registry_structured_summary" => {
-            execute_summary_tool(context, name, arguments)
+            execute_summary_tool(context, name, &arguments)
         }
-        "forensics.get_file_classification_board" => classification_board(context, arguments),
         "forensics.get_registry_summary"
         | "forensics.get_browser_history_summary"
         | "forensics.get_email_summary"
@@ -65,14 +69,46 @@ fn execute_source_tool(
         | "forensics.get_linux_artifact_summary"
         | "forensics.list_linux_services"
         | "forensics.list_docker_containers"
-        | "forensics.list_docker_images" => execute_paged_tool(context, name, arguments),
+        | "forensics.list_docker_images" => execute_paged_tool(context, name, &arguments),
         "forensics.get_android_device_info"
         | "forensics.get_android_package_summary"
         | "forensics.get_plugin_family_entries" => {
-            execute_source_detail_tool(context, name, arguments)
+            execute_source_detail_tool(context, name, &arguments)
         }
         _ => Err(McpHostServiceError::InvalidInput),
     }
+}
+
+fn with_analysis_receipt(
+    context: &McpHostAnalysisQueryContext<'_>,
+    arguments: &Value,
+) -> Result<Value, McpHostServiceError> {
+    if arguments.get("result").is_some() {
+        return Ok(arguments.clone());
+    }
+    let source_id = arguments
+        .get("dataSourceId")
+        .and_then(Value::as_str)
+        .ok_or(McpHostServiceError::InvalidInput)?;
+    let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+        context.query.connection,
+        &context.query.case_meta.id,
+        &domain::DataSourceId(source_id.into()),
+    )
+    .map_err(analysis_error)?;
+    let mut arguments = arguments.clone();
+    arguments
+        .as_object_mut()
+        .ok_or(McpHostServiceError::InvalidInput)?
+        .insert(
+            "result".into(),
+            transport::proto_json::to_value(
+                "meow.evidence.v1.ReceiptRef",
+                &receipt_reference::to_proto(&receipt),
+            )
+            .map_err(McpHostServiceError::from)?,
+        );
+    Ok(arguments)
 }
 
 fn classification_board(
@@ -136,6 +172,7 @@ fn source_system_info(
         context.query.case_root,
         &context.query.case_meta.id,
         &request.data_source_id,
+        &request.result,
         context.runtime,
     ))
 }
@@ -152,6 +189,7 @@ fn source_evidence_summary(
             context.query.case_root,
             &context.query.case_meta.id,
             &request.data_source_id,
+            &request.result,
         ),
     )
 }
@@ -331,6 +369,7 @@ fn android_device_info(
             context.query.case_root,
             &context.query.case_meta.id,
             &request.data_source_id,
+            &request.result,
         ),
     )
 }
@@ -347,6 +386,7 @@ fn android_package_summary(
             context.query.case_root,
             &context.query.case_meta.id,
             &request.source.data_source_id,
+            &request.source.result,
             request.offset,
             request.limit,
             context.runtime,

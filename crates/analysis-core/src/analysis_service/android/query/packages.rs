@@ -1,16 +1,18 @@
 use crate::analysis_service::{android::records, AnalysisServiceError};
 use domain::analysis_query::{AnalysisParseStatusDto, AndroidPackageSummaryDto};
 use domain::DataSourceId;
-use std::path::Path;
+use persistence_source::fjall::SourceReadSnapshot;
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
 
 pub(crate) fn get_android_package_summary(
-    case_root: &Path,
+    source: &ReadOnlySourceStorageHandle,
+    snapshot: &SourceReadSnapshot,
     data_source_id: &DataSourceId,
     offset: u64,
     limit: u32,
 ) -> Result<AndroidPackageSummaryDto, AnalysisServiceError> {
     let mut packages = Vec::new();
-    super::visit_current_kind(case_root, data_source_id, "package", |record| {
+    super::visit_kind(source, snapshot, data_source_id, "package", |record| {
         packages.push(records::read_package(record.payload)?);
         Ok(())
     })?;

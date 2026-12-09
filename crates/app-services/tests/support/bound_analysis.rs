@@ -14,7 +14,6 @@ pub struct PreparedAnalysis<'case> {
     scope: SourceReadScope,
     publication: SourcePublicationLease,
     platform: DataSourcePlatform,
-    pub capture: SourceCaptureRef,
 }
 
 impl<'case> PreparedAnalysis<'case> {
@@ -54,7 +53,6 @@ impl<'case> PreparedAnalysis<'case> {
             scope,
             publication,
             platform,
-            capture,
         })
     }
 

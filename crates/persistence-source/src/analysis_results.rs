@@ -73,9 +73,9 @@ pub fn write_analysis_result_with_scope(
     receipt.validate()?;
     validate_receipt_id(&receipt.id)?;
     verify_output(receipt, output)?;
-    let source = AnalysisSource::acquire(case_root, &receipt.source_revision, scope)?;
+    let source = AnalysisSource::acquire(case_root, &receipt.source_revision, scope, true)?;
     source.require_receipt_inputs(receipt)?;
-    let directory = source.page_directory(true)?;
+    let directory = source.write_page_directory()?;
     let reference = storage::write(&directory, receipt, output)?;
     source.require_receipt_inputs(receipt)?;
     Ok(reference)
@@ -101,10 +101,10 @@ pub fn read_analysis_result_with_scope(
     scope: AnalysisResultScope,
 ) -> Result<AnalysisResult, AnalysisResultError> {
     validate_receipt_id(receipt_id)?;
-    let source = AnalysisSource::acquire(case_root, source, scope)?;
-    let directory = source.page_directory(false)?;
+    let source = AnalysisSource::acquire(case_root, source, scope, false)?;
+    let directory = source.read_page_directory()?;
     let result = storage::read(&directory, source.revision(), receipt_id)?;
-    source.require_receipt_inputs(&result.receipt)?;
+    source.require_read_receipt(&result.receipt)?;
     Ok(result)
 }
 

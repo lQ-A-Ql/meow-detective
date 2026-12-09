@@ -20,6 +20,7 @@ fn linux_config_tools_match_the_analysis_service() {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap();
+    let receipt = analysis_service::current_artifacts_receipt(&conn, &meta.id, &source).unwrap();
     let runtime = AnalysisSourceReadRuntime::default();
     for (tool, kind) in [
         ("forensics.list_linux_services", "systemdServiceUnit"),
@@ -27,7 +28,7 @@ fn linux_config_tools_match_the_analysis_service() {
         ("forensics.list_docker_images", "dockerImage"),
     ] {
         let expected = analysis_service::get_source_linux_system_config_page(
-            &conn, &root, &meta.id, &source, kind, 0, 25,
+            &conn, &root, &meta.id, &source, &receipt, kind, 0, 25,
         )
         .unwrap();
         let result = execute_analysis_tool(
@@ -59,17 +60,20 @@ fn linux_summary_materialization_serves_the_cached_first_page() {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap();
+    let receipt = analysis_service::current_artifacts_receipt(&conn, &meta.id, &source).unwrap();
 
     let materialize_started = Instant::now();
-    let materialized =
-        analysis_service::materialize_source_linux_summary(&conn, &root, &meta.id, &source)
-            .unwrap();
+    let materialized = analysis_service::materialize_source_linux_summary(
+        &conn, &root, &meta.id, &source, &receipt,
+    )
+    .unwrap();
     let materialize_elapsed = materialize_started.elapsed();
 
     let cached_started = Instant::now();
-    let cached =
-        analysis_service::get_source_linux_summary(&conn, &root, &meta.id, &source, 0, 200)
-            .unwrap();
+    let cached = analysis_service::get_source_linux_summary(
+        &conn, &root, &meta.id, &source, &receipt, 0, 200,
+    )
+    .unwrap();
     let cached_elapsed = cached_started.elapsed();
 
     eprintln!(
@@ -109,11 +113,13 @@ fn linux_summary_reads_existing_page_cache_in_a_cold_process() {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap();
+    let receipt = analysis_service::current_artifacts_receipt(&conn, &meta.id, &source).unwrap();
 
     let started = Instant::now();
-    let summary =
-        analysis_service::get_source_linux_summary(&conn, &root, &meta.id, &source, 0, 200)
-            .unwrap();
+    let summary = analysis_service::get_source_linux_summary(
+        &conn, &root, &meta.id, &source, &receipt, 0, 200,
+    )
+    .unwrap();
     let elapsed = started.elapsed();
     eprintln!(
         "LINUX_SUMMARY_COLD_CACHE ms={} total_artifacts={}",

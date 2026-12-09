@@ -53,7 +53,7 @@ impl SourceReadScope {
             .lock()
             .map_err(|_| io::Error::other("source scope lock poisoned"))?;
         let case_version = snapshot::data_version(&database.connection)?;
-        if full || Some(case_version) != database.data_version {
+        if !self.0.published_generation && (full || Some(case_version) != database.data_version) {
             self.verify_database(&database)?;
         }
         let mut control = self
@@ -88,6 +88,12 @@ impl SourceReadScope {
             .map_err(io::Error::other)?;
         let current = if self.0.physical_content {
             snapshot::capture_physical(&transaction, &self.0.source, &self.0.dependencies)?
+        } else if self.0.published_generation {
+            snapshot::capture_published_generation(
+                &transaction,
+                &self.0.source,
+                &self.0.dependencies,
+            )?
         } else {
             snapshot::capture(&transaction, &self.0.source, &self.0.dependencies)?
         };
@@ -104,6 +110,17 @@ impl SourceReadScope {
         full: bool,
     ) -> io::Result<GenerationCheck> {
         let version = snapshot::data_version(&control.connection)?;
+        if self.0.published_generation {
+            if snapshot::manifest_identity(&generation.native, &self.0.source.source_id)?
+                != self.0.manifest_identity
+            {
+                return Err(io::Error::other(SourceInvalidated));
+            }
+            return Ok(GenerationCheck {
+                data_version: version,
+                replacement: None,
+            });
+        }
         let replacement = if full || Some(version) != control.data_version {
             let binding =
                 persistence_source::control::generation::generation_name(&control.connection)

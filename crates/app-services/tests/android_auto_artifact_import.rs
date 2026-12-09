@@ -112,9 +112,20 @@ fn android_logical_import_automatically_populates_device_and_package_queries() {
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(ready.platform, DataSourcePlatform::Android);
-            let device =
-                get_source_android_device_info(conn, &active.case_root, &active.meta.id, source_id)
-                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+                conn,
+                &active.meta.id,
+                source_id,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let device = get_source_android_device_info(
+                conn,
+                &active.case_root,
+                &active.meta.id,
+                source_id,
+                &receipt,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(device.status, AnalysisParseStatusDto::Parsed);
             assert_eq!(device.model.as_deref(), Some("Pixel Test"));
             assert_eq!(device.manufacturer.as_deref(), Some("Google"));
@@ -139,6 +150,7 @@ fn android_logical_import_automatically_populates_device_and_package_queries() {
                 &active.case_root,
                 &active.meta.id,
                 source_id,
+                &receipt,
                 0,
                 50,
                 &AnalysisSourceReadRuntime::default(),

@@ -23,7 +23,7 @@ pub(super) fn capture(
     source: &SourceRevisionRef,
     dependencies: &[SourceRevisionRef],
 ) -> io::Result<ScopeSnapshot> {
-    capture_with_policy(conn, source, dependencies, false)
+    capture_with_policy(conn, source, dependencies, false, false)
 }
 
 pub(super) fn capture_physical(
@@ -31,7 +31,15 @@ pub(super) fn capture_physical(
     source: &SourceRevisionRef,
     dependencies: &[SourceRevisionRef],
 ) -> io::Result<ScopeSnapshot> {
-    capture_with_policy(conn, source, dependencies, true)
+    capture_with_policy(conn, source, dependencies, true, false)
+}
+
+pub(super) fn capture_published_generation(
+    conn: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    dependencies: &[SourceRevisionRef],
+) -> io::Result<ScopeSnapshot> {
+    capture_with_policy(conn, source, dependencies, false, true)
 }
 
 fn capture_with_policy(
@@ -39,6 +47,7 @@ fn capture_with_policy(
     source: &SourceRevisionRef,
     dependencies: &[SourceRevisionRef],
     physical_content: bool,
+    published_generation: bool,
 ) -> io::Result<ScopeSnapshot> {
     let revisions = SourceRevisionRepo::new(conn);
     let sources = DataSourceRepo::new(conn);
@@ -53,8 +62,19 @@ fn capture_with_policy(
             let id = DataSourceId(reference.source_id.clone());
             let storage = sources.find_storage(&id).map_err(io::Error::other)?
                 .ok_or_else(|| io::Error::other(super::super::SourceInvalidated))?;
-            let (current, revision) = revisions.current(&reference.case_id, &reference.source_id).map_err(io::Error::other)?;
-            if current != *reference {
+            let revision = revisions
+                .find_revision(reference)
+                .map_err(io::Error::other)?
+                .ok_or_else(|| io::Error::other(super::super::SourceInvalidated))?;
+            if !published_generation || physical_content && reference == source {
+                let (current, _) = revisions
+                    .current(&reference.case_id, &reference.source_id)
+                    .map_err(io::Error::other)?;
+                if current != *reference {
+                    return Err(io::Error::other(super::super::SourceInvalidated));
+                }
+            }
+            if physical_content && reference != source {
                 return Err(io::Error::other(super::super::SourceInvalidated));
             }
             let kind = sources.source_kind(&id).map_err(io::Error::other)?;
@@ -90,17 +110,12 @@ fn capture_with_policy(
             ))
         })
         .collect::<io::Result<Vec<_>>>()?;
-    if revisions
-        .dependency_revisions(source)
-        .map_err(io::Error::other)?
-        != dependencies
-    {
-        return Err(io::Error::other(super::super::SourceInvalidated));
-    }
     let source_kind =
         source_kind.ok_or_else(|| io::Error::other(super::super::SourceInvalidated))?;
     let versions = capture_versions(conn, source, &source_kind, physical_content)?;
-    let publication = if physical_content {
+    let publication = if published_generation {
+        "published_generation".into()
+    } else if physical_content {
         "captured_physical_metadata".into()
     } else {
         capture_publication(conn, source, &source_id)?

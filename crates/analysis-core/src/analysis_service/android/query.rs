@@ -5,26 +5,24 @@ mod presentation_catalog;
 
 use crate::analysis_service::AnalysisServiceError;
 use domain::DataSourceId;
-use persistence_source::fjall::{ParserRecord, ScanDirection};
-use std::path::Path;
+use persistence_source::fjall::{ParserRecord, ScanDirection, SourceReadSnapshot};
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
 
-fn visit_current_kind(
-    case_root: &Path,
+fn visit_kind(
+    source: &ReadOnlySourceStorageHandle,
+    snapshot: &SourceReadSnapshot,
     source_id: &DataSourceId,
     kind: &str,
     mut visit: impl FnMut(ParserRecord) -> Result<(), AnalysisServiceError>,
 ) -> Result<(), AnalysisServiceError> {
-    let source = persistence_source::runtime::open_source_read_only(case_root, &source_id.0)
-        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
-    let snapshot = source.snapshot();
     source
-        .require_projection_complete(&snapshot, &source_id.0)
+        .require_projection_complete(snapshot, &source_id.0)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     let mut cursor = None;
     loop {
         let page = source
             .parser_list_by_family(
-                &snapshot,
+                snapshot,
                 &source_id.0,
                 super::records::FAMILY,
                 cursor.as_deref(),

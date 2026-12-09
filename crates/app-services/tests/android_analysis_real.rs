@@ -1,12 +1,13 @@
 use std::path::PathBuf;
 
 use analysis_core::analysis_service::{
-    get_source_android_device_info, get_source_android_package_summary, run_bound_android_analysis,
-    AnalysisSourceReadRuntime,
+    get_source_android_device_info, get_source_android_package_summary, AnalysisSourceReadRuntime,
 };
 use domain::{CaseId, DataSourceId};
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "support/confirmed_analysis.rs"]
+mod confirmed_analysis;
 
 #[test]
 #[ignore = "requires an explicitly selected private Android source database"]
@@ -18,27 +19,35 @@ fn private_android_source_produces_package_metadata() {
         persistence_sqlite::open_existing(&case_root.join("app.db")).expect("open case database");
     let runtime = AnalysisSourceReadRuntime::default();
 
-    let prepared = bound_analysis::PreparedAnalysis::new(
+    let result = confirmed_analysis::artifacts(
         &case_connection,
         &case_root,
         &case_id,
         &data_source_id,
+        &std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    );
+    let run: domain::analysis_query::AndroidAnalysisRunDto =
+        serde_json::from_value(result.details["analysis"].clone()).unwrap();
+    let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+        &case_connection,
+        &case_id,
+        &data_source_id,
     )
     .unwrap();
-    let run = run_bound_android_analysis(
-        &prepared.input().unwrap(),
-        &runtime,
-        &std::sync::atomic::AtomicBool::new(false),
+    let device = get_source_android_device_info(
+        &case_connection,
+        &case_root,
+        &case_id,
+        &data_source_id,
+        &receipt,
     )
-    .expect("run Android analysis");
-    let device =
-        get_source_android_device_info(&case_connection, &case_root, &case_id, &data_source_id)
-            .expect("read Android device facts");
+    .expect("read Android device facts");
     let packages = get_source_android_package_summary(
         &case_connection,
         &case_root,
         &case_id,
         &data_source_id,
+        &receipt,
         0,
         20,
         &runtime,

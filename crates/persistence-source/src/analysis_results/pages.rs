@@ -19,20 +19,20 @@ impl SourcePageStorage {
         source: &SourceRevisionRef,
         scope: AnalysisResultScope,
     ) -> Result<Self, AnalysisResultError> {
-        let source = AnalysisSource::acquire(case_root, source, scope)?;
-        let directory = source.page_directory(true)?;
+        let source = AnalysisSource::acquire(case_root, source, scope, true)?;
+        let directory = source.write_page_directory()?;
         let store = ReadWriteStorageRuntime::open(directory)?.source();
-        source.validate()?;
+        source.validate(true)?;
         Ok(Self { source, store })
     }
 
     pub fn store(&self) -> Result<&ReadWriteSourceStorageHandle, AnalysisResultError> {
-        self.source.validate()?;
+        self.source.validate(true)?;
         Ok(&self.store)
     }
 
     pub fn validate(&self) -> Result<(), AnalysisResultError> {
-        self.source.validate()
+        self.source.validate(true)
     }
 
     pub fn require_snapshot_inputs(

@@ -23,6 +23,7 @@ pub(super) struct AnalysisSource {
     dependencies: Vec<SourceRevisionRef>,
     leases: Vec<RevisionReadLease>,
     scope: AnalysisResultScope,
+    current: bool,
     validated_versions: Cell<Option<(u64, u64)>>,
 }
 
@@ -31,6 +32,7 @@ impl AnalysisSource {
         case_root: &Path,
         source: &SourceRevisionRef,
         scope: AnalysisResultScope,
+        require_current: bool,
     ) -> Result<Self, AnalysisResultError> {
         let case_path = crate::control::path_safety::safe_existing_case_path(
             case_root,
@@ -38,16 +40,20 @@ impl AnalysisSource {
         )?;
         let case = persistence_sqlite::open_existing_case_read_only(&case_path)?;
         let source_id = DataSourceId(source.source_id.clone());
-        require_case(&case, source)?;
-        let dependencies = SourceRevisionRepo::new(&case).dependency_revisions(source)?;
+        require_case(&case, source, require_current)?;
+        let dependencies = if require_current {
+            SourceRevisionRepo::new(&case).dependency_revisions(source)?
+        } else {
+            Vec::new()
+        };
         let leases = dependencies
             .iter()
-            .flat_map(|reference| {
-                let revision = RevisionReadLease::acquire(&reference.case_id, &reference.source_id);
-                let generation = (scope == AnalysisResultScope::PublishedGeneration).then(|| {
+            .map(|reference| {
+                if scope == AnalysisResultScope::PublishedGeneration {
                     RevisionReadLease::acquire_generation(&reference.case_id, &reference.source_id)
-                });
-                std::iter::once(revision).chain(generation)
+                } else {
+                    RevisionReadLease::acquire(&reference.case_id, &reference.source_id)
+                }
             })
             .collect();
         let database =
@@ -68,9 +74,10 @@ impl AnalysisSource {
             dependencies,
             leases,
             scope,
+            current: require_current,
             validated_versions: Cell::new(None),
         };
-        context.validate()?;
+        context.validate(require_current)?;
         Ok(context)
     }
 
@@ -89,13 +96,48 @@ impl AnalysisSource {
         )
     }
 
+    pub fn require_read_receipt(
+        &self,
+        receipt: &SnapshotAnalysisReceipt,
+    ) -> Result<(), AnalysisResultError> {
+        self.validate(false)?;
+        if receipt.source_revision != self.source {
+            return Err(AnalysisResultError::DependencyMismatch);
+        }
+        for reference in &receipt.dependency_revisions {
+            if SourceRevisionRepo::new(&self.case)
+                .find_revision(reference)?
+                .is_none()
+            {
+                return Err(AnalysisResultError::DependencyMismatch);
+            }
+        }
+        if self.scope == AnalysisResultScope::VerifiedPhysical {
+            let id = DataSourceId(self.source.source_id.clone());
+            let content = SourceRevisionRepo::new(&self.case)
+                .find_revision(&self.source)?
+                .ok_or(AnalysisResultError::SourceChanged)?;
+            if !matches!(
+                DataSourceRepo::new(&self.case).source_kind(&id)?,
+                domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+            ) || content.metadata_identity.is_none()
+                || receipt.dependency_revisions.as_slice()
+                    != std::slice::from_ref(&receipt.source_revision)
+            {
+                return Err(AnalysisResultError::DependencyMismatch);
+            }
+            return Ok(());
+        }
+        self.require_generation_identity(&receipt.generation_identity)
+    }
+
     pub(super) fn require_inputs(
         &self,
         source: &SourceRevisionRef,
         dependencies: &[SourceRevisionRef],
         generation_identity: &str,
     ) -> Result<(), AnalysisResultError> {
-        self.validate()?;
+        self.validate(true)?;
         if *source != self.source || dependencies != self.dependencies {
             return Err(AnalysisResultError::DependencyMismatch);
         }
@@ -113,34 +155,67 @@ impl AnalysisSource {
             }
             return Ok(());
         }
-        let generation = crate::control::bound_source_generation_root(
+        self.require_generation_identity(generation_identity)
+    }
+
+    fn require_generation_identity(&self, expected: &str) -> Result<(), AnalysisResultError> {
+        if self.scope == AnalysisResultScope::PublishedGeneration && !self.current {
+            self.find_generation(expected)?;
+            return Ok(());
+        }
+        let current = crate::control::bound_source_generation_root(
             &self.control,
             &DataSourceId(self.source.source_id.clone()),
         )?;
-        if generation.canonicalize()?.parent() != Some(self.directory.as_path()) {
-            return Err(AnalysisResultError::UnsafePath);
-        }
-        let runtime = crate::runtime::ReadOnlyStorageRuntime::open(&generation)?;
-        let manifest = runtime
-            .source()
-            .generation_manifest(&self.source.source_id)?;
-        let identity = serde_json::json!({
-            "immutable": manifest.immutable_data_digest,
-        })
-        .to_string();
-        if identity != generation_identity {
+        if generation_identity(&current, &self.source.source_id)? != expected {
             return Err(AnalysisResultError::GenerationMismatch);
         }
-        self.validate()?;
         Ok(())
     }
 
-    pub(super) fn page_directory(&self, create: bool) -> Result<PathBuf, AnalysisResultError> {
-        self.validate()?;
-        let path = self.analysis_parent(create)?.join("publication-pages");
-        if create {
-            create_directory_if_absent(&path)?;
+    fn find_generation(&self, expected: &str) -> Result<PathBuf, AnalysisResultError> {
+        for entry in fs::read_dir(&self.directory)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if crate::control::generation::validate_generation_name(name).is_err() {
+                continue;
+            }
+            let metadata = std::fs::symlink_metadata(entry.path())?;
+            if !metadata.is_dir() || metadata.file_type().is_symlink() {
+                continue;
+            }
+            let path = std::fs::canonicalize(entry.path())?;
+            if path.parent() != Some(self.directory.as_path()) {
+                continue;
+            }
+            let Ok(identity) = self.generation_identity(&path) else {
+                continue;
+            };
+            if identity == expected {
+                return Ok(path);
+            }
         }
+        Err(AnalysisResultError::GenerationMismatch)
+    }
+
+    fn generation_identity(&self, path: &Path) -> Result<String, AnalysisResultError> {
+        generation_identity(path, &self.source.source_id)
+    }
+
+    pub(super) fn write_page_directory(&self) -> Result<PathBuf, AnalysisResultError> {
+        self.validate(true)?;
+        let path = self.analysis_parent(true)?.join("publication-pages");
+        create_directory_if_absent(&path)?;
+        require_local_directory(&path)?;
+        Ok(path)
+    }
+
+    pub(super) fn read_page_directory(&self) -> Result<PathBuf, AnalysisResultError> {
+        self.validate(false)?;
+        let path = self.analysis_parent(false)?.join("publication-pages");
         require_local_directory(&path)?;
         Ok(path)
     }
@@ -154,7 +229,7 @@ impl AnalysisSource {
         Ok(parent)
     }
 
-    pub(super) fn validate(&self) -> Result<(), AnalysisResultError> {
+    pub(super) fn validate(&self, require_current: bool) -> Result<(), AnalysisResultError> {
         if self.leases.iter().any(|lease| !lease.is_current()) {
             return Err(AnalysisResultError::SourceChanged);
         }
@@ -169,7 +244,7 @@ impl AnalysisSource {
         if self.validated_versions.get() == Some(versions) {
             return Ok(());
         }
-        require_case(&self.case, &self.source)?;
+        require_case(&self.case, &self.source, require_current)?;
         if crate::detail::source_id(&self.control)?.as_deref()
             != Some(self.source.source_id.as_str())
             || DataSourceRepo::new(&self.control)
@@ -179,17 +254,16 @@ impl AnalysisSource {
         {
             return Err(AnalysisResultError::SourceOwnerMismatch);
         }
-        if SourceRevisionRepo::new(&self.case).dependency_revisions(&self.source)?
-            != self.dependencies
-        {
-            return Err(AnalysisResultError::DependencyMismatch);
-        }
         self.validated_versions.set(Some(versions));
         Ok(())
     }
 }
 
-fn require_case(case: &Connection, source: &SourceRevisionRef) -> Result<(), AnalysisResultError> {
+fn require_case(
+    case: &Connection,
+    source: &SourceRevisionRef,
+    require_current: bool,
+) -> Result<(), AnalysisResultError> {
     if DataSourceRepo::new(case)
         .case_id(&DataSourceId(source.source_id.clone()))?
         .0
@@ -197,8 +271,18 @@ fn require_case(case: &Connection, source: &SourceRevisionRef) -> Result<(), Ana
     {
         return Err(AnalysisResultError::SourceOwnerMismatch);
     }
-    SourceRevisionRepo::new(case).require_current(source)?;
+    let revisions = SourceRevisionRepo::new(case);
+    if require_current {
+        revisions.require_current(source)?;
+    } else if revisions.find_revision(source)?.is_none() {
+        return Err(AnalysisResultError::SourceChanged);
+    }
     Ok(())
+}
+
+fn generation_identity(path: &Path, source_id: &str) -> Result<String, AnalysisResultError> {
+    let manifest = persistence_fjall::read_source_generation_manifest_at_path(path, source_id)?;
+    Ok(serde_json::json!({"immutable": manifest.immutable_data_digest}).to_string())
 }
 
 fn create_directory_if_absent(path: &Path) -> Result<bool, AnalysisResultError> {

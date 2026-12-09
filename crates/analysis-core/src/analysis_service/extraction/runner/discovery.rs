@@ -54,11 +54,11 @@ pub(super) fn load_checkpoint_scans(
     baseline: Option<&super::super::AnalysisBaseline>,
 ) -> Result<CheckpointScans, AnalysisServiceError> {
     let started = Instant::now();
-    let scans = if baseline
+    let checkpoint_permitted = baseline
         .map(|baseline| baseline.permits_checkpoints(conn))
         .transpose()?
-        .unwrap_or(true)
-    {
+        .unwrap_or(true);
+    let scans = if checkpoint_permitted {
         CheckpointScans {
             clean: existing_clean_scan_keys(conn)?,
             diagnostic: existing_diagnostic_scan_keys(conn)?,

@@ -15,6 +15,7 @@ use import_core::{
     },
 };
 use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
+use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
 use fixture::Fixture;
 
@@ -107,6 +108,18 @@ fn linux_artifacts_persist_real_system_and_command_parser_records_without_search
     fixture.import(DataSourcePlatform::Linux);
     let mut request = fixture.request(NativeProcessingKind::Artifacts);
     request.max_workers = Some(1);
+    let expected_policy = request.read_runtime.plugin_policy_identity(
+        DataSourcePlatform::from_storage_str(Some(
+            DataSourceRepo::new(&fixture.conn)
+                .find_storage(&fixture.source().id)
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .platform
+                .as_str(),
+        ))
+        .unwrap(),
+    );
     let result = execute_native_processing(request).unwrap();
     let conn = fixture.source_connection();
     let records = ArtifactRepo::new(&conn).list_by_family(None).unwrap();
@@ -119,10 +132,7 @@ fn linux_artifacts_persist_real_system_and_command_parser_records_without_search
         .find(|record_set| record_set.collection == "artifacts")
         .unwrap();
     assert_eq!(manifest.record_count, records.len() as u64);
-    assert_eq!(
-        manifest.producer_policy,
-        analysis_core::analysis_service::analysis_extraction_policy_identity()
-    );
+    assert_eq!(manifest.producer_policy, expected_policy);
     assert_eq!(manifest.records_sha256.len(), 64);
     let output = serde_json::to_string(&records).unwrap();
     assert!(output.contains("Native Test Linux"));
@@ -210,16 +220,14 @@ fn android_uses_its_native_device_package_records_without_host_artifact_dispatch
         result.manifest.record_sets[0].producer_policy,
         "android.system-packages.v1"
     );
-    let info = analysis_core::analysis_service::get_source_android_device_info(
-        &fixture.conn,
-        &fixture.case_root,
-        &fixture.case_id,
-        &fixture.source().id,
-    )
-    .unwrap();
-    assert!(serde_json::to_string(&info)
-        .unwrap()
-        .contains("Native Model"));
+    assert!(matches!(
+        analysis_core::analysis_service::current_artifacts_receipt(
+            &fixture.conn,
+            &fixture.case_id,
+            &fixture.source().id,
+        ),
+        Err(analysis_core::analysis_service::AnalysisServiceError::ResultRetired)
+    ));
     fixture.assert_no_phase_records();
 }
 

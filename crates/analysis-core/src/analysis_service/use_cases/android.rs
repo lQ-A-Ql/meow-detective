@@ -4,11 +4,12 @@ use std::sync::atomic::AtomicBool;
 use domain::analysis_query::{
     AndroidAnalysisRunDto, AndroidDeviceInfoDto, AndroidPackageSummaryDto,
 };
+use domain::evidence_lineage::ReceiptRef;
 use domain::{CaseId, DataSourceId};
 use rusqlite::Connection;
 
+use super::result_read::AnalysisResultRead;
 use super::runtime::AnalysisSourceReadRuntime;
-use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::android;
 use crate::analysis_service::{validate_analysis_categories, AnalysisInput, AnalysisServiceError};
 use evidence_access::file_service::SourceReadContext;
@@ -50,11 +51,17 @@ pub fn get_source_android_device_info(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
 ) -> Result<AndroidDeviceInfoDto, AnalysisServiceError> {
-    let source =
-        open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
-    validate_analysis_categories(source.platform, &["AndroidDevice"])?;
-    android::get_android_device_info(case_root, data_source_id)
+    let source = AnalysisResultRead::open(
+        case_conn,
+        case_root,
+        case_id,
+        data_source_id,
+        receipt,
+        "AndroidDevice",
+    )?;
+    android::get_android_device_info(&source.handle, &source.handle.snapshot(), data_source_id)
 }
 
 pub fn get_source_android_package_summary(
@@ -62,20 +69,36 @@ pub fn get_source_android_package_summary(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
     offset: u64,
     limit: u32,
     runtime: &AnalysisSourceReadRuntime,
 ) -> Result<AndroidPackageSummaryDto, AnalysisServiceError> {
-    let source =
-        open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
-    validate_analysis_categories(source.platform, &["AndroidPackages"])?;
-    let scope = super::source::catalog_scope(case_conn, case_root, case_id, data_source_id)?;
+    let source = AnalysisResultRead::open(
+        case_conn,
+        case_root,
+        case_id,
+        data_source_id,
+        receipt,
+        "AndroidPackages",
+    )?;
     let mut reader = runtime.bind(
-        SourceReadContext::new_bound(&source.connection, case_conn, case_root, scope)
-            .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
+        SourceReadContext::new_published_generation(
+            &source.connection,
+            case_conn,
+            case_root,
+            source.scope.clone(),
+        )
+        .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
     );
-    let mut summary =
-        android::get_android_package_summary(case_root, data_source_id, offset, limit)?;
+    let snapshot = source.handle.snapshot();
+    let mut summary = android::get_android_package_summary(
+        &source.handle,
+        &snapshot,
+        data_source_id,
+        offset,
+        limit,
+    )?;
     android::hydrate_package_presentations(&source.connection, &mut reader, &mut summary)?;
     Ok(summary)
 }
