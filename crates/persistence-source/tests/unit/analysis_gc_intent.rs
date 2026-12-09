@@ -82,7 +82,7 @@ fn persisted_authorization_resumes_after_real_partial_directory_removal() {
     let (_root, directory, source) = fixture();
     let old = old_generation(&source);
     let guard = try_begin_generation_gc(&directory).unwrap().unwrap();
-    let intent = retired::stage(
+    let intent = match retired::stage(
         &guard,
         &directory,
         source.database().path(),
@@ -91,9 +91,12 @@ fn persisted_authorization_resumes_after_real_partial_directory_removal() {
         &HashSet::new(),
     )
     .unwrap()
-    .unwrap();
-    let quarantine = intent.quarantine(&directory);
-    let intent_path = intent.path.clone();
+    {
+        retired::Outcome::Quarantined(generation) => generation,
+        _ => panic!("expected quarantined generation"),
+    };
+    let quarantine = intent.intent().quarantine(&directory);
+    let intent_path = intent.intent().path.clone();
     assert!(!old.exists());
     assert!(intent_path.is_file());
     std::fs::remove_file(quarantine.join(SOURCE_GENERATION_MANIFEST_FILE)).unwrap();
@@ -132,7 +135,7 @@ fn authorization_never_deletes_a_replacement_or_the_current_directory() {
         &HashSet::new()
     )
     .is_err());
-    let intent = retired::stage(
+    let intent = match retired::stage(
         &guard,
         &directory,
         source.database().path(),
@@ -141,8 +144,11 @@ fn authorization_never_deletes_a_replacement_or_the_current_directory() {
         &HashSet::new(),
     )
     .unwrap()
-    .unwrap();
-    let quarantine = intent.quarantine(&directory);
+    {
+        retired::Outcome::Quarantined(generation) => generation,
+        _ => panic!("expected quarantined generation"),
+    };
+    let quarantine = intent.intent().quarantine(&directory);
     let preserved = directory.join("preserved-authorized-directory");
     std::fs::rename(&quarantine, &preserved).unwrap();
     std::fs::create_dir(&quarantine).unwrap();
@@ -184,7 +190,7 @@ fn a_modified_foreign_intent_cannot_authorize_directory_deletion() {
     let (_root, directory, source) = fixture();
     let old = old_generation(&source);
     let guard = try_begin_generation_gc(&directory).unwrap().unwrap();
-    let intent = retired::stage(
+    let intent = match retired::stage(
         &guard,
         &directory,
         source.database().path(),
@@ -193,12 +199,15 @@ fn a_modified_foreign_intent_cannot_authorize_directory_deletion() {
         &HashSet::new(),
     )
     .unwrap()
-    .unwrap();
-    let quarantine = intent.quarantine(&directory);
+    {
+        retired::Outcome::Quarantined(generation) => generation,
+        _ => panic!("expected quarantined generation"),
+    };
+    let quarantine = intent.intent().quarantine(&directory);
     let mut record: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&intent.path).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(&intent.intent().path).unwrap()).unwrap();
     record["sourceId"] = "another-source".into();
-    std::fs::write(&intent.path, serde_json::to_vec(&record).unwrap()).unwrap();
+    std::fs::write(&intent.intent().path, serde_json::to_vec(&record).unwrap()).unwrap();
     drop(intent);
     drop(guard);
     assert!(!has_pending_analysis_gc(&directory).unwrap());

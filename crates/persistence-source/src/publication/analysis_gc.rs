@@ -1,9 +1,11 @@
 use crate::control::connections::try_begin_generation_gc;
+use deletion::QuarantinedGeneration;
 use domain::DataSourceId;
 use persistence_sqlite::{DbError, DbResult};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+mod deletion;
 mod identity;
 mod intent;
 mod published;
@@ -22,8 +24,22 @@ pub struct AnalysisGenerationGcOutcome {
 pub fn reclaim_analysis_generations(
     source_directory: &Path,
 ) -> DbResult<Option<AnalysisGenerationGcOutcome>> {
+    let Some((mut outcome, quarantined)) = quarantine_analysis_generations(source_directory)?
+    else {
+        return Ok(None);
+    };
+    for generation in quarantined {
+        generation.remove()?;
+        outcome.removed += 1;
+    }
+    Ok(Some(outcome))
+}
+
+fn quarantine_analysis_generations(
+    source_directory: &Path,
+) -> DbResult<Option<(AnalysisGenerationGcOutcome, Vec<QuarantinedGeneration>)>> {
     if !source_directory.exists() {
-        return Ok(Some(AnalysisGenerationGcOutcome::default()));
+        return Ok(Some((AnalysisGenerationGcOutcome::default(), Vec::new())));
     }
     let directory = std::fs::canonicalize(source_directory)?;
     let source = source_identity(&directory)?;
@@ -47,17 +63,18 @@ pub fn reclaim_analysis_generations(
         pending,
         ..Default::default()
     };
+    let mut quarantined = Vec::new();
     let mut attempts = 0;
     for intent in intents {
         attempts += 1;
-        if retired::resume(&guard, &directory, &current, intent, &published)? {
-            outcome.removed += 1;
-        } else {
-            outcome.pending = true;
+        match retired::resume(&guard, &directory, &current, intent, &published)? {
+            retired::Outcome::Quarantined(generation) => quarantined.push(generation),
+            retired::Outcome::Finished => outcome.removed += 1,
+            retired::Outcome::Skipped => outcome.pending = true,
         }
     }
     if attempts == MAX_RECLAIMED_GENERATIONS {
-        return Ok(Some(outcome));
+        return Ok(Some((outcome, quarantined)));
     }
     let (candidates, more) = candidates(
         &directory,
@@ -68,13 +85,13 @@ pub fn reclaim_analysis_generations(
     )?;
     outcome.pending |= more;
     for path in candidates {
-        if retired::start(&guard, &directory, &current, &path, &source, &published)? {
-            outcome.removed += 1;
-        } else {
-            outcome.pending = true;
+        match retired::start(&guard, &directory, &current, &path, &source, &published)? {
+            retired::Outcome::Quarantined(generation) => quarantined.push(generation),
+            retired::Outcome::Finished => outcome.removed += 1,
+            retired::Outcome::Skipped => outcome.pending = true,
         }
     }
-    Ok(Some(outcome))
+    Ok(Some((outcome, quarantined)))
 }
 
 fn candidates(
@@ -168,3 +185,7 @@ pub fn has_pending_analysis_gc(source_directory: &Path) -> DbResult<bool> {
 #[cfg(test)]
 #[path = "../../tests/unit/analysis_gc_intent.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/analysis_gc_two_phase.rs"]
+mod two_phase_tests;

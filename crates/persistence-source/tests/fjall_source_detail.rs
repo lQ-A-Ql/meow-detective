@@ -98,10 +98,11 @@ fn source_detail_records_are_written_only_to_fjall() {
         assert_eq!(count, 0, "source SQLite must not contain {table}");
     }
 
-    let handle =
-        persistence_source::runtime::ReadWriteStorageRuntime::open(root.path().join("source.fjall"))
-            .unwrap()
-            .source();
+    let handle = persistence_source::runtime::ReadWriteStorageRuntime::open(
+        root.path().join("source.fjall"),
+    )
+    .unwrap()
+    .source();
     let store = handle.source_store();
     let snapshot = store.database().read_snapshot();
     let catalog = CatalogRecordStore::from_source_store(store.clone());
