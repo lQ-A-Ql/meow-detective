@@ -12,12 +12,7 @@ pub const JUMP_BOOT: [u8; 3] = [0xEB, 0x76, 0x90];
 /// Boot sector signature: AA55h
 pub const BOOT_SIGNATURE: u16 = 0xAA55;
 
-/// Extended boot signature: AA550000h
-pub const EXTENDED_BOOT_SIGNATURE: u32 = 0xAA55_0000;
-
 // FAT entry values
-/// End of chain marker (>= 0xFFFF_FFF8)
-pub const END_OF_CHAIN: u32 = 0xFFFF_FFFF;
 /// Bad cluster marker
 pub const BAD_CLUSTER: u32 = 0xFFFF_FFF7;
 /// Free cluster
@@ -32,16 +27,10 @@ pub const ENTRY_TYPE_FILE: u8 = 0x05;
 pub const ENTRY_TYPE_STREAM: u8 = 0x00;
 /// File Name directory entry
 pub const ENTRY_TYPE_FILENAME: u8 = 0x01;
-/// Allocation Bitmap directory entry
-pub const ENTRY_TYPE_BITMAP: u8 = 0x01;
 /// Up-case Table directory entry
 pub const ENTRY_TYPE_UPCASE: u8 = 0x02;
 /// Volume Label directory entry
 pub const ENTRY_TYPE_LABEL: u8 = 0x03;
-/// Vendor Extension directory entry
-pub const ENTRY_TYPE_VENDOR_EXT: u8 = 0x04;
-/// Vendor Allocation directory entry
-pub const ENTRY_TYPE_VENDOR_ALLOC: u8 = 0x05;
 
 // Directory entry flags
 /// In-use flag (bit 7 of EntryType)

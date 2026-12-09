@@ -27,8 +27,10 @@ fn parse_file_directory_entry() {
     data[5] = 0x00;
 
     let entry = DirectoryEntry::parse(&data).unwrap();
-    assert!(entry.is_file());
-    assert!(entry.is_directory());
+    assert!(matches!(
+        entry,
+        DirectoryEntry::File { file_attributes, .. } if file_attributes & ATTR_DIRECTORY != 0
+    ));
 }
 
 #[test]
@@ -74,7 +76,7 @@ fn parse_stream_entry() {
     data[23] = 0;
 
     let entry = DirectoryEntry::parse(&data).unwrap();
-    assert!(entry.is_stream());
+    assert!(matches!(entry, DirectoryEntry::Stream { .. }));
 }
 
 #[test]
@@ -88,7 +90,7 @@ fn parse_filename_entry() {
     data[8] = b'T';
 
     let entry = DirectoryEntry::parse(&data).unwrap();
-    assert!(entry.is_filename());
+    assert!(matches!(entry, DirectoryEntry::FileName { .. }));
     if let DirectoryEntry::FileName { name } = entry {
         assert_eq!(name, "TEST");
     }
@@ -100,7 +102,7 @@ fn parse_deleted_entry() {
     data[0] = 0x00; // Not in-use
 
     let entry = DirectoryEntry::parse(&data).unwrap();
-    assert!(entry.is_deleted());
+    assert!(matches!(entry, DirectoryEntry::Deleted));
 }
 
 #[test]
@@ -223,7 +225,13 @@ fn file_entry_attributes_expose_read_only_hidden_system_archive_bits() {
     data[4..6].copy_from_slice(&attributes.to_le_bytes());
 
     let entry = DirectoryEntry::parse(&data).unwrap();
-    let parsed = entry.file_attributes().expect("file attributes");
+    let DirectoryEntry::File {
+        file_attributes: parsed,
+        ..
+    } = entry
+    else {
+        panic!("expected file attributes");
+    };
     assert_eq!(parsed & ATTR_READ_ONLY, ATTR_READ_ONLY);
     assert_eq!(parsed & ATTR_HIDDEN, ATTR_HIDDEN);
     assert_eq!(parsed & ATTR_SYSTEM, ATTR_SYSTEM);

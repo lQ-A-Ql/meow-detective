@@ -15,18 +15,6 @@ fn fat_entry_from_raw() {
 }
 
 #[test]
-fn fat_entry_methods() {
-    let eoc = FatEntry::EndOfChain;
-    assert!(eoc.is_end_of_chain());
-    assert!(!eoc.is_bad_cluster());
-    assert_eq!(eoc.next_cluster(), None);
-
-    let cluster = FatEntry::Cluster(5);
-    assert!(!cluster.is_end_of_chain());
-    assert_eq!(cluster.next_cluster(), Some(5));
-}
-
-#[test]
 fn walk_simple_chain() {
     // Simulate FAT: 2 -> 3 -> 4 -> EOC
     let fat = |cluster: u32| -> io::Result<FatEntry> {
@@ -38,7 +26,7 @@ fn walk_simple_chain() {
         }
     };
 
-    let chain = walk_cluster_chain(2, fat).unwrap();
+    let chain = walk_cluster_chain_with_limit(2, None, fat).unwrap();
     assert_eq!(chain, vec![2, 3, 4]);
 }
 
@@ -52,7 +40,7 @@ fn walk_single_cluster_chain() {
         }
     };
 
-    let chain = walk_cluster_chain(5, fat).unwrap();
+    let chain = walk_cluster_chain_with_limit(5, None, fat).unwrap();
     assert_eq!(chain, vec![5]);
 }
 
@@ -60,7 +48,7 @@ fn walk_single_cluster_chain() {
 fn walk_empty_chain() {
     let fat = |_cluster: u32| -> io::Result<FatEntry> { Ok(FatEntry::Free) };
 
-    let chain = walk_cluster_chain(0, fat).unwrap();
+    let chain = walk_cluster_chain_with_limit(0, None, fat).unwrap();
     assert!(chain.is_empty());
 }
 
@@ -75,7 +63,7 @@ fn walk_cycle_detected() {
         }
     };
 
-    let result = walk_cluster_chain(2, fat);
+    let result = walk_cluster_chain_with_limit(2, None, fat);
     assert!(result.is_err());
     assert!(result.unwrap_err().to_string().contains("cycle"));
 }
@@ -90,7 +78,7 @@ fn walk_unexpected_free_cluster_errors() {
         }
     };
 
-    let result = walk_cluster_chain(2, fat);
+    let result = walk_cluster_chain_with_limit(2, None, fat);
     assert!(result.is_err());
     assert!(result
         .unwrap_err()
@@ -100,7 +88,7 @@ fn walk_unexpected_free_cluster_errors() {
 
 #[test]
 fn walk_bad_cluster_errors_instead_of_treating_it_as_end() {
-    let result = walk_cluster_chain(2, |_cluster| Ok(FatEntry::BadCluster));
+    let result = walk_cluster_chain_with_limit(2, None, |_cluster| Ok(FatEntry::BadCluster));
     let error = result.unwrap_err();
     assert!(error.to_string().contains("bad cluster"));
 }

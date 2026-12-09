@@ -111,12 +111,11 @@ pub(crate) fn load(reader: &ExfatReader) -> io::Result<UpcaseTable> {
                 upcase_entry = Some((first_cluster, data_length, checksum));
             }
             DirectoryEntry::Deleted => {}
-            DirectoryEntry::Unknown(_)
+            DirectoryEntry::Unknown
             | DirectoryEntry::File { .. }
             | DirectoryEntry::Stream { .. }
             | DirectoryEntry::FileName { .. }
-            | DirectoryEntry::Bitmap { .. }
-            | DirectoryEntry::VolumeLabel { .. } => {}
+            | DirectoryEntry::VolumeLabel => {}
         }
     }
 

@@ -26,7 +26,6 @@ pub enum DirectoryEntry {
     /// Stream extension with data location info.
     Stream {
         name_length: u8,
-        name_hash: u16,
         valid_data_length: u64,
         first_cluster: u32,
         data_length: u64,
@@ -34,12 +33,6 @@ pub enum DirectoryEntry {
     },
     /// File name fragment (15 UTF-16LE characters).
     FileName { name: String },
-    /// Allocation Bitmap.
-    Bitmap {
-        bitmap_flags: u8,
-        first_cluster: u32,
-        data_length: u64,
-    },
     /// Up-case Table.
     UpcaseTable {
         checksum: u32,
@@ -47,11 +40,11 @@ pub enum DirectoryEntry {
         data_length: u64,
     },
     /// Volume Label.
-    VolumeLabel { label: String },
+    VolumeLabel,
     /// Deleted entry (not in use).
     Deleted,
     /// Unknown entry type.
-    Unknown(u8),
+    Unknown,
 }
 
 impl DirectoryEntry {
@@ -76,7 +69,7 @@ impl DirectoryEntry {
             ENTRY_TYPE_FILENAME => Self::parse_filename_entry(data),
             ENTRY_TYPE_UPCASE if data[1] == 0x00 => Self::parse_upcase_entry(data),
             ENTRY_TYPE_LABEL => Self::parse_label_entry(data),
-            _ => Ok(Self::Unknown(type_code)),
+            _ => Ok(Self::Unknown),
         }
     }
 
@@ -123,7 +116,6 @@ impl DirectoryEntry {
 
         Ok(Self::Stream {
             name_length: data[3],
-            name_hash: u16::from_le_bytes([data[4], data[5]]),
             valid_data_length,
             first_cluster,
             data_length,
@@ -179,59 +171,9 @@ impl DirectoryEntry {
         let end = 2usize
             .checked_add(byte_len)
             .ok_or_else(|| invalid_fs_data("invalid volume label length"))?;
-        let label_bytes = data
-            .get(2..end)
+        data.get(2..end)
             .ok_or_else(|| invalid_fs_data("invalid volume label length"))?;
-        let chars: Vec<u16> = label_bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
-
-        Ok(Self::VolumeLabel {
-            label: String::from_utf16_lossy(&chars),
-        })
-    }
-
-    /// Check if this is a File entry.
-    pub fn is_file(&self) -> bool {
-        matches!(self, Self::File { .. })
-    }
-
-    /// Check if this is a Stream entry.
-    pub fn is_stream(&self) -> bool {
-        matches!(self, Self::Stream { .. })
-    }
-
-    /// Check if this is a FileName entry.
-    pub fn is_filename(&self) -> bool {
-        matches!(self, Self::FileName { .. })
-    }
-
-    /// Check if this entry is deleted.
-    pub fn is_deleted(&self) -> bool {
-        matches!(self, Self::Deleted)
-    }
-
-    /// Get the file attributes if this is a File entry.
-    pub fn file_attributes(&self) -> Option<u16> {
-        match self {
-            Self::File {
-                file_attributes, ..
-            } => Some(*file_attributes),
-            _ => None,
-        }
-    }
-
-    /// Check if this represents a directory.
-    pub fn is_directory(&self) -> bool {
-        match self {
-            Self::File {
-                file_attributes, ..
-            } => file_attributes & ATTR_DIRECTORY != 0,
-            _ => false,
-        }
+        Ok(Self::VolumeLabel)
     }
 }
 
@@ -277,11 +219,6 @@ impl FileEntrySet {
     /// Check if this is a directory.
     pub fn is_directory(&self) -> bool {
         self.attributes & ATTR_DIRECTORY != 0
-    }
-
-    /// Check if this is a file.
-    pub fn is_file(&self) -> bool {
-        !self.is_directory()
     }
 }
 

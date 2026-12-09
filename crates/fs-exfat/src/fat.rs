@@ -34,24 +34,6 @@ impl FatEntry {
             _ => FatEntry::Free, // Treat invalid low values as free
         }
     }
-
-    /// Check if this entry represents an end-of-chain marker.
-    pub fn is_end_of_chain(&self) -> bool {
-        matches!(self, FatEntry::EndOfChain)
-    }
-
-    /// Check if this entry is a bad cluster marker.
-    pub fn is_bad_cluster(&self) -> bool {
-        matches!(self, FatEntry::BadCluster)
-    }
-
-    /// Get the next cluster index, if any.
-    pub fn next_cluster(&self) -> Option<u32> {
-        match self {
-            FatEntry::Cluster(c) => Some(*c),
-            _ => None,
-        }
-    }
 }
 
 /// Helper to read FAT entries from a volume.
@@ -77,17 +59,6 @@ impl FatReader {
         let value = u32::from_le_bytes(*data);
         FatEntry::from_raw(value)
     }
-}
-
-/// Walk a cluster chain starting from `start_cluster`.
-///
-/// Returns a vector of all cluster indices in the chain (including the start cluster).
-/// Stops at end-of-chain, bad cluster, free cluster, or cycle detection.
-pub fn walk_cluster_chain<F>(start_cluster: u32, read_fat_entry: F) -> io::Result<Vec<u32>>
-where
-    F: Fn(u32) -> io::Result<FatEntry>,
-{
-    walk_cluster_chain_with_limit(start_cluster, None, read_fat_entry)
 }
 
 /// Walk a cluster chain with an optional maximum chain length.

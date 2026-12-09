@@ -12,12 +12,6 @@ const BOOT_REGION_SECTOR_COUNT: u64 = 12;
 /// Parsed exFAT Boot Sector.
 #[derive(Debug, Clone)]
 pub struct ExfatBootSector {
-    /// Jump instruction (should be EBh 76h 90h)
-    pub jump_boot: [u8; 3],
-    /// File system name (should be "EXFAT   ")
-    pub file_system_name: [u8; 8],
-    /// Sector offset of the partition
-    pub partition_offset: u64,
     /// Volume size in sectors
     pub volume_length: u64,
     /// Sector offset of the first FAT
@@ -30,8 +24,6 @@ pub struct ExfatBootSector {
     pub cluster_count: u32,
     /// First cluster of the root directory
     pub first_cluster_of_root: u32,
-    /// Volume serial number
-    pub volume_serial_number: u32,
     /// File system revision (major.minor)
     pub file_system_revision: u16,
     /// Volume flags
@@ -42,10 +34,6 @@ pub struct ExfatBootSector {
     pub sectors_per_cluster_shift: u8,
     /// Number of FATs (1 or 2)
     pub number_of_fats: u8,
-    /// Drive number for INT 13h
-    pub drive_select: u8,
-    /// Percentage of allocated clusters (0-100 or 0xFF if unknown)
-    pub percent_in_use: u8,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -135,38 +123,18 @@ impl ExfatBootSector {
             sectors_per_cluster_shift,
         )?;
 
-        // Helper closure to safely extract fixed-size arrays
-        // SAFETY: We already validated data.len() >= 512 at the top of parse()
-        let file_system_name: [u8; 8] = data[3..11]
-            .try_into()
-            .map_err(|_| invalid_fs_data("invalid filesystem name slice"))?;
-
         Ok(Self {
-            jump_boot: [data[0], data[1], data[2]],
-            file_system_name,
-            partition_offset: u64::from_le_bytes(
-                data[64..72]
-                    .try_into()
-                    .map_err(|_| invalid_fs_data("invalid partition offset"))?,
-            ),
             volume_length: geometry.volume_length,
             fat_offset: geometry.fat_offset,
             fat_length: geometry.fat_length,
             cluster_heap_offset: geometry.cluster_heap_offset,
             cluster_count: geometry.cluster_count,
             first_cluster_of_root: geometry.first_cluster_of_root,
-            volume_serial_number: u32::from_le_bytes(
-                data[100..104]
-                    .try_into()
-                    .map_err(|_| invalid_fs_data("invalid volume serial"))?,
-            ),
             file_system_revision: u16::from_le_bytes([data[104], data[105]]),
             volume_flags: u16::from_le_bytes([data[106], data[107]]),
             bytes_per_sector_shift,
             sectors_per_cluster_shift,
             number_of_fats,
-            drive_select: data[111],
-            percent_in_use: data[112],
         })
     }
 
@@ -183,11 +151,6 @@ impl ExfatBootSector {
     /// Cluster size in bytes.
     pub fn cluster_size(&self) -> u64 {
         self.bytes_per_sector() as u64 * self.sectors_per_cluster() as u64
-    }
-
-    /// Byte offset of the FAT region.
-    pub fn fat_byte_offset(&self) -> u64 {
-        self.fat_offset as u64 * self.bytes_per_sector() as u64
     }
 
     /// Byte offset of the active FAT selected by VolumeFlags.

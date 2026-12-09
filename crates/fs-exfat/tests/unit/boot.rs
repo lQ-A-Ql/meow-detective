@@ -52,7 +52,6 @@ fn parse_valid_boot_sector() {
     assert_eq!(boot.cluster_heap_offset, 32);
     assert_eq!(boot.cluster_count, 100);
     assert_eq!(boot.first_cluster_of_root, 5);
-    assert_eq!(boot.volume_serial_number, 0x12345678);
     assert_eq!(boot.revision_major(), 1);
     assert_eq!(boot.revision_minor(), 0);
     assert_eq!(boot.number_of_fats, 1);
@@ -135,7 +134,6 @@ fn active_fat_offset_follows_volume_flags() {
     data[88..92].copy_from_slice(&30u32.to_le_bytes());
     data[106..108].copy_from_slice(&1u16.to_le_bytes());
     let boot = ExfatBootSector::parse(&data).unwrap();
-    assert_eq!(boot.fat_byte_offset(), 24 * 512);
     assert_eq!(boot.active_fat_byte_offset(), 26 * 512);
 }
 
