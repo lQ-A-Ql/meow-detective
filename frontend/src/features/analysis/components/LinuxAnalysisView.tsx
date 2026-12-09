@@ -10,6 +10,7 @@ import type { LinuxAnalysisTabKey } from '@/features/analysis/types';
 import { DeletedRecoveryPanel } from '@/features/recovery/components/DeletedRecoveryPanel';
 import type { DeletedRecoveryViewModel } from '@/features/recovery/types';
 import { PluginWorkspaceContainer } from '@/features/analysis/containers/PluginWorkspaceContainer';
+import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 export interface LinuxAnalysisViewProps {
   activeTab: LinuxAnalysisTabKey;
@@ -31,6 +32,7 @@ export interface LinuxAnalysisViewProps {
   pluginModules?: PluginModule[];
   activePluginId?: string;
   dataSourceId?: string;
+  result?: ReceiptRef;
 }
 
 export function LinuxAnalysisView({
@@ -52,6 +54,7 @@ export function LinuxAnalysisView({
   pluginModules,
   activePluginId,
   dataSourceId,
+  result,
 }: LinuxAnalysisViewProps) {
   const { t } = useTranslation();
   const activePluginModule =
@@ -67,6 +70,7 @@ export function LinuxAnalysisView({
           dataSourceId ? (
             <PluginWorkspaceContainer
               dataSourceId={dataSourceId}
+              result={result}
               module={activePluginModule}
               loadContextKey={dataSourceId}
             />

@@ -10,7 +10,8 @@ pub(super) fn records(conn: &rusqlite::Connection) -> DbResult<Vec<ArtifactRecor
         .ok_or_else(|| DbError::System("source identity is missing".into()))?;
     let store = crate::detail::require_source_store(conn)?;
     let repository = ArtifactRecordStore::from_source_store((*store).clone());
-    let snapshot = repository.read_snapshot();
+    let repo = ArtifactRepo::new(conn);
+    let snapshot = repo.snapshot(&repository);
     let mut cursor = None;
     let mut records = Vec::new();
     loop {
@@ -75,7 +76,7 @@ impl ArtifactRepo<'_> {
             let source_id = crate::detail::source_id(self.conn)?
                 .ok_or_else(|| DbError::System("source identity is missing".into()))?;
             let repository = ArtifactRecordStore::from_source_store((*store).clone());
-            let snapshot = repository.read_snapshot();
+            let snapshot = self.snapshot(&repository);
             let mut cursor = None;
             loop {
                 persistence_sqlite::read_operation::ensure_active()?;
@@ -109,7 +110,7 @@ impl ArtifactRepo<'_> {
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         let store = crate::detail::require_source_store(self.conn)?;
         let repository = ArtifactRecordStore::from_source_store((*store).clone());
-        let snapshot = repository.read_snapshot();
+        let snapshot = self.snapshot(&repository);
         let mut cursor = None;
         loop {
             persistence_sqlite::read_operation::ensure_active()?;
@@ -150,7 +151,7 @@ impl ArtifactRepo<'_> {
             let source_id = crate::detail::source_id(self.conn)?
                 .ok_or_else(|| DbError::System("source identity is missing".into()))?;
             let repository = ArtifactRecordStore::from_source_store((*store).clone());
-            let snapshot = repository.read_snapshot();
+            let snapshot = self.snapshot(&repository);
             let mut cursor = None;
             loop {
                 persistence_sqlite::read_operation::ensure_active()?;

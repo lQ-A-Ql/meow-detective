@@ -38,9 +38,10 @@ fn classify_files_request_deserializes_sample_size() {
     let request: transport::proto::meow::analysis::classification::v1::GetFileClassificationBoardRequest =
         from_value(
             "meow.analysis.classification.v1.GetFileClassificationBoardRequest",
-            json!({"dataSourceId":"ds-1","sampleSize":1000}),
+            json!({"caseId":"case-1","dataSourceId":"ds-1","sampleSize":1000}),
         ).expect("classification request must deserialize");
 
+    assert_eq!(request.case_id, "case-1");
     assert_eq!(request.data_source_id, "ds-1");
     assert_eq!(request.sample_size, Some(1000));
 }
@@ -54,6 +55,18 @@ fn evtx_summary_request_preserves_view_and_page_size() {
             offset: 500,
             limit: 500,
             view: Some(transport::proto::meow::analysis::v1::EvtxEventView::Process as i32),
+            result: Some(transport::proto::meow::evidence::v1::ReceiptRef {
+                kind: transport::proto::meow::evidence::v1::ReceiptKind::SnapshotAnalysis as i32,
+                generation: Some(transport::proto::meow::evidence::v1::GenerationRef {
+                    source_revision: Some(transport::proto::meow::common::v1::SourceRevisionRef {
+                        case_id: "case".into(),
+                        source_id: "ds-1".into(),
+                        revision: 1,
+                    }),
+                    generation: "catalog".into(),
+                }),
+                id: "receipt-1".into(),
+            }),
         },
     )
     .unwrap();

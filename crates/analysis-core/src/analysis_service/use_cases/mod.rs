@@ -9,6 +9,7 @@ mod extraction_progress;
 mod generation_gc;
 mod parallel_reads;
 mod queries;
+mod result_read;
 mod runtime;
 mod source;
 mod system_info;
@@ -26,6 +27,7 @@ pub use queries::{
     get_source_registry_structured_summary, get_source_registry_summary,
     materialize_source_linux_summary,
 };
+pub use result_read::current_artifacts_receipt;
 pub use runtime::AnalysisSourceReadRuntime;
 pub use source::{open_ready_analysis_source, AnalysisSource};
 pub use system_info::get_source_system_info;

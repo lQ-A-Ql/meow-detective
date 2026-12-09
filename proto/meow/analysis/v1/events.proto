@@ -4,6 +4,7 @@ package meow.analysis.v1;
 
 import "meow/analysis/v1/common.proto";
 import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
 
 enum EvtxEventView {
   EVTX_EVENT_VIEW_UNSPECIFIED = 0; EVTX_EVENT_VIEW_BOOT = 1; EVTX_EVENT_VIEW_LOGON = 2;
@@ -12,6 +13,7 @@ enum EvtxEventView {
 message EvtxEventRequest {
   string case_id = 1; string data_source_id = 2; uint64 offset = 3; uint32 limit = 4;
   optional EvtxEventView view = 5;
+  meow.evidence.v1.ReceiptRef result = 6;
 }
 message EvtxEventSummary {
   ParseStatus status = 1; uint64 page_total = 2; uint64 boot_shutdown_count = 3;

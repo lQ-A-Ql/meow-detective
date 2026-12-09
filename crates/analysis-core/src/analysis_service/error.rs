@@ -24,6 +24,8 @@ pub enum AnalysisServiceError {
     Unsupported(String),
     #[error("analysis extraction cancelled")]
     Cancelled,
+    #[error("analysis result generation is no longer available")]
+    ResultRetired,
     #[error("{0}")]
     Other(String),
 }
@@ -92,8 +94,13 @@ impl domain::error::ServiceErrorCategory for AnalysisServiceError {
             }
             Self::Unsupported(_) => domain::error::ErrorCategory::Unsupported,
             Self::Cancelled => domain::error::ErrorCategory::Cancelled,
+            Self::ResultRetired => domain::error::ErrorCategory::Validation,
             Self::Other(_) => domain::error::ErrorCategory::Internal,
         }
+    }
+
+    fn code(&self) -> Option<&'static str> {
+        matches!(self, Self::ResultRetired).then_some("ANALYSIS_RESULT_RETIRED")
     }
 
     fn recoverable(&self) -> Option<bool> {

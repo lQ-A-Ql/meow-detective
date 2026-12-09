@@ -25,6 +25,7 @@ macro_rules! paged_summary {
                                 &active.case_root,
                                 &active.meta.id,
                                 &request.source.data_source_id,
+                                &request.source.result,
                                 request.offset,
                                 request.limit,
                             )
@@ -77,6 +78,7 @@ pub fn get_registry_structured_summary(
                         &active.case_root,
                         &active.meta.id,
                         &request.data_source_id,
+                        &request.result,
                     )
                     .map_err(CommandError::from_typed_service_error)
                 })
@@ -104,6 +106,7 @@ pub fn get_evtx_event_summary(
                         &active.case_root,
                         &active.meta.id,
                         &request.page.source.data_source_id,
+                        &request.page.source.result,
                         request.view,
                         request.page.offset,
                         request.page.limit,

@@ -6,6 +6,7 @@ import "meow/analysis/v1/common.proto";
 import "meow/common/v1/attributes.proto";
 import "meow/common/v1/error.proto";
 import "meow/common/v1/identity.proto";
+import "meow/evidence/v1/reference.proto";
 
 message PluginRunRequest {
   meow.common.v1.SourceCaptureRef capture = 1;
@@ -15,6 +16,7 @@ message PluginRunRequest {
 message PluginFamilyRequest {
   string case_id = 1; string data_source_id = 2; string plugin_id = 3;
   string family = 4; uint64 offset = 5; uint32 limit = 6;
+  meow.evidence.v1.ReceiptRef result = 7;
 }
 message PluginModule {
   string plugin_id = 1; string display_name = 2; string plugin_version = 3; string evidence_platform = 4;

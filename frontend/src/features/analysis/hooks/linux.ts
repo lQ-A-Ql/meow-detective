@@ -71,12 +71,14 @@ export function useLinuxArtifactSummary(request: OptionalAnalysisPageRequest = {
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       request.source?.platform ?? null,
+      request.source?.result?.id ?? null,
       limit,
     ],
     queryFn: ({ pageParam }) =>
       getLinuxArtifactSummary({
         caseId: currentCase.data!.id,
         dataSourceId: dataSourceId ?? '',
+        result: request.source?.result,
         offset: pageParam,
         limit,
       }),

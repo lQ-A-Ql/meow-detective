@@ -7,6 +7,7 @@ import { usePluginFamilyEntries } from '@/features/analysis/hooks';
 import type { PluginArtifactEntry, PluginModule } from '@/types/models';
 import { EmptyLine, WarningList } from '../components/panels/helpers';
 import { WeChatWorkspaceContainer } from '@/features/analysis/containers/WeChatWorkspaceContainer';
+import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 const DYNAMIC_ATTR_COLUMN_CAP = 6;
 
@@ -70,19 +71,21 @@ function PluginFamilyAttrsDetail({ entry }: { entry: PluginArtifactEntry }) {
 
 function PluginFamilyTable({
   dataSourceId,
+  result,
   pluginId,
   family,
   expectedCount,
   loadContextKey,
 }: {
   dataSourceId: string;
+  result?: ReceiptRef;
   pluginId: string;
   family: string;
   expectedCount: bigint;
   loadContextKey: string;
 }) {
   const { t } = useTranslation();
-  const query = usePluginFamilyEntries({ dataSourceId, pluginId, family });
+  const query = usePluginFamilyEntries({ dataSourceId, result, pluginId, family });
   const rows = useMemo(() => query.data?.entries ?? [], [query.data]);
   const [selectedRowKey, setSelectedRowKey] = useState<string>();
   const dynamicKeys = useMemo(() => deriveDynamicAttrKeys(rows), [rows]);
@@ -187,13 +190,14 @@ function PluginFamilyTable({
 
 export interface PluginModulePanelProps {
   dataSourceId: string;
+  result?: ReceiptRef;
   module: PluginModule;
   /** Source-context key; combined with pluginId/family to reset table state. */
   loadContextKey?: string;
 }
 
 /** Generic plugin module panel: one dense table per declared family. */
-export function PluginModulePanel({ dataSourceId, module, loadContextKey }: PluginModulePanelProps) {
+export function PluginModulePanel({ dataSourceId, result, module, loadContextKey }: PluginModulePanelProps) {
   const { t } = useTranslation();
   return (
     <div className="space-y-5">
@@ -215,7 +219,7 @@ export function PluginModulePanel({ dataSourceId, module, loadContextKey }: Plug
       </div>
       {module.warnings.length > 0 ? <WarningList warnings={module.warnings} /> : null}
       {module.pluginId === 'meow.plugin.wechat' ? (
-        <WeChatWorkspaceContainer dataSourceId={dataSourceId} />
+        <WeChatWorkspaceContainer dataSourceId={dataSourceId} result={result} />
       ) : module.families.length === 0 ? (
         <EmptyLine text={t('pluginModule.empty.description')} />
       ) : (
@@ -226,6 +230,7 @@ export function PluginModulePanel({ dataSourceId, module, loadContextKey }: Plug
             </div>
             <PluginFamilyTable
               dataSourceId={dataSourceId}
+              result={result}
               pluginId={module.pluginId}
               family={family.family}
               expectedCount={family.count}

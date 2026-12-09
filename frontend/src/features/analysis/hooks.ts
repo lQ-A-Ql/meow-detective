@@ -22,6 +22,10 @@ import { ANALYSIS_QUERY_OPTIONS } from './query-options';
 const EVTX_PAGE_SIZE = 500;
 const PLUGIN_PAGE_SIZE = 200;
 
+function analysisResultKey(source?: AnalysisSource) {
+  return source?.result?.id ?? null;
+}
+
 function caseOverviewQueryKey(caseId: string | null) {
   return ['analysis', 'case-overview', caseId] as const;
 }
@@ -42,8 +46,15 @@ export function useAnalysisSystemInfo(source?: AnalysisSource) {
   const currentCase = useCurrentCase();
   const dataSourceId = source?.id;
   return useQuery({
-    queryKey: ['analysis', 'system-info', currentCase.data?.id ?? null, dataSourceId ?? null, source?.platform ?? null],
-    queryFn: () => getSystemInfo(currentCase.data!.id, dataSourceId ?? ''),
+    queryKey: [
+      'analysis',
+      'system-info',
+      currentCase.data?.id ?? null,
+      dataSourceId ?? null,
+      source?.platform ?? null,
+      analysisResultKey(source),
+    ],
+    queryFn: () => getSystemInfo(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
       currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
     retry: false,
@@ -61,6 +72,7 @@ export function useFileClassificationBoard(source?: AnalysisSource, magicLimit =
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       source?.platform ?? null,
+      analysisResultKey(source),
       magicLimit,
     ],
     queryFn: () => getFileClassificationBoard(currentCase.data!.id, dataSourceId ?? '', magicLimit),
@@ -81,8 +93,9 @@ export function useEvidenceClassificationSummary(source?: AnalysisSource) {
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       source?.platform ?? null,
+      analysisResultKey(source),
     ],
-    queryFn: () => getEvidenceClassificationSummary(currentCase.data!.id, dataSourceId ?? ''),
+    queryFn: () => getEvidenceClassificationSummary(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
       currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
     retry: false,
@@ -102,11 +115,18 @@ export function useRegistryExtractionSummary(request: OptionalAnalysisPageReques
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       request.source?.platform ?? null,
+      analysisResultKey(request.source),
       offset.toString(),
       limit,
     ],
     queryFn: () =>
-      getRegistryExtractionSummary({ caseId: currentCase.data!.id, dataSourceId: dataSourceId ?? '', offset, limit }),
+      getRegistryExtractionSummary({
+        caseId: currentCase.data!.id,
+        dataSourceId: dataSourceId ?? '',
+        offset,
+        limit,
+        result: request.source?.result,
+      }),
     enabled:
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
@@ -127,8 +147,9 @@ export function useRegistryStructuredSummary(source?: AnalysisSource) {
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       source?.platform ?? null,
+      analysisResultKey(source),
     ],
-    queryFn: () => getRegistryStructuredSummary(currentCase.data!.id, dataSourceId ?? ''),
+    queryFn: () => getRegistryStructuredSummary(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
       currentCase.isSuccess && Boolean(currentCase.data) && Boolean(dataSourceId) && source?.platform === 'windows',
     retry: false,
@@ -148,11 +169,18 @@ export function useBrowserHistorySummary(request: OptionalAnalysisPageRequest = 
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       request.source?.platform ?? null,
+      analysisResultKey(request.source),
       offset.toString(),
       limit,
     ],
     queryFn: () =>
-      getBrowserHistorySummary({ caseId: currentCase.data!.id, dataSourceId: dataSourceId ?? '', offset, limit }),
+      getBrowserHistorySummary({
+        caseId: currentCase.data!.id,
+        dataSourceId: dataSourceId ?? '',
+        offset,
+        limit,
+        result: request.source?.result,
+      }),
     enabled:
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
@@ -175,11 +203,18 @@ export function useEmailExtractionSummary(request: OptionalAnalysisPageRequest =
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       request.source?.platform ?? null,
+      analysisResultKey(request.source),
       offset.toString(),
       limit,
     ],
     queryFn: () =>
-      getEmailExtractionSummary({ caseId: currentCase.data!.id, dataSourceId: dataSourceId ?? '', offset, limit }),
+      getEmailExtractionSummary({
+        caseId: currentCase.data!.id,
+        dataSourceId: dataSourceId ?? '',
+        offset,
+        limit,
+        result: request.source?.result,
+      }),
     enabled:
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
@@ -202,6 +237,7 @@ export function useEvtxEventSummary(request: OptionalAnalysisPageRequest & { vie
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       request.source?.platform ?? null,
+      analysisResultKey(request.source),
       view,
       limit,
     ],
@@ -209,6 +245,7 @@ export function useEvtxEventSummary(request: OptionalAnalysisPageRequest & { vie
       getEvtxEventSummary({
         caseId: currentCase.data!.id,
         dataSourceId: dataSourceId ?? '',
+        result: request.source?.result,
         view,
         offset: pageParam,
         limit,
@@ -256,8 +293,9 @@ export function usePluginModules(source?: AnalysisSource) {
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       source?.platform ?? null,
+      analysisResultKey(source),
     ],
-    queryFn: () => listPluginModules(currentCase.data!.id, dataSourceId ?? ''),
+    queryFn: () => listPluginModules(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
       currentCase.isSuccess &&
       Boolean(currentCase.data) &&
@@ -270,6 +308,7 @@ export function usePluginModules(source?: AnalysisSource) {
 
 export function usePluginFamilyEntries(request: {
   dataSourceId?: string;
+  result?: AnalysisSource['result'];
   pluginId?: string;
   family?: string;
   offset?: bigint;
@@ -284,6 +323,7 @@ export function usePluginFamilyEntries(request: {
       'plugin-family-entries',
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
+      request.result?.id ?? null,
       request.pluginId ?? null,
       request.family ?? null,
       limit,
@@ -292,6 +332,7 @@ export function usePluginFamilyEntries(request: {
       getPluginFamilyEntries({
         caseId: currentCase.data!.id,
         dataSourceId: dataSourceId ?? '',
+        result: request.result,
         pluginId: request.pluginId ?? '',
         family: request.family ?? '',
         offset: pageParam,

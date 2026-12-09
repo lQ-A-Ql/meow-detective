@@ -1,6 +1,7 @@
 import { isSourceCapabilityEligible } from '@/features/capability/gating';
 import type { CapabilityMatrix, DataSourceSummary } from '@/types/models';
 import { CapabilityKind } from '@/types/models';
+import type { AnalysisDataSource } from './hooks/types';
 
 const SUPPORTED_PLATFORMS = new Set(['windows', 'linux', 'android']);
 
@@ -13,11 +14,21 @@ const SUPPORTED_PLATFORMS = new Set(['windows', 'linux', 'android']);
 export function selectAnalysisCandidates(
   dataSources: DataSourceSummary[] | undefined,
   matrix: CapabilityMatrix | undefined,
-): DataSourceSummary[] {
-  return (dataSources ?? []).filter((source) => {
-    if (!SUPPORTED_PLATFORMS.has(source.platform)) {
-      return false;
-    }
-    return isSourceCapabilityEligible(matrix, source.id, CapabilityKind.CATALOG);
-  });
+): AnalysisDataSource[] {
+  return (dataSources ?? [])
+    .filter((source) => {
+      if (!SUPPORTED_PLATFORMS.has(source.platform)) {
+        return false;
+      }
+      if (!isSourceCapabilityEligible(matrix, source.id, CapabilityKind.CATALOG)) {
+        return false;
+      }
+      return true;
+    })
+    .map((source) => ({
+      ...source,
+      result: matrix?.sources.find(
+        (row) => row.dataSourceId === source.id && row.capability === CapabilityKind.ARTIFACTS,
+      )?.resultReceipt,
+    }));
 }

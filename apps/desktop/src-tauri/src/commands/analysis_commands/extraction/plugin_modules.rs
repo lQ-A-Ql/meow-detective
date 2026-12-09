@@ -23,6 +23,7 @@ pub fn list_plugin_modules(
                         &active.case_root,
                         &active.meta.id,
                         &request.data_source_id,
+                        &request.result,
                     )
                     .map_err(CommandError::from_typed_service_error)
                 })
@@ -50,6 +51,7 @@ pub fn get_plugin_family_entries(
                         &active.case_root,
                         &active.meta.id,
                         &request.page.source.data_source_id,
+                        &request.page.source.result,
                         &request.plugin_id,
                         &request.family,
                         request.page.offset,

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   useFileClassificationBoard,
@@ -32,11 +33,13 @@ import { selectAnalysisCandidates } from '@/features/analysis/capability-filter'
 import { useDeletedRecoveryModel } from '@/features/recovery/hooks';
 import { subscribeToEvent } from '@/lib/events/subscribers';
 import { isApiErrorDto } from '@/lib/errors';
+import { CAPABILITY_MATRIX_QUERY_KEY } from '@/features/cache-invalidation';
 import { labeledProgress, useAnalysisStore } from '@/stores/analysis-store';
 import type { AnalysisExtractionProgress, EvtxEventView } from '@/types/models';
 
 export function useAnalysisWorkspaceModel() {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const currentCase = useCurrentCase();
   const { data: dataSources } = useDataSources();
   const selectedDataSourceId = useAnalysisStore((state) => state.selectedDataSourceId);
@@ -188,6 +191,28 @@ export function useAnalysisWorkspaceModel() {
     }
     void currentCase.refetch();
   }, [classificationBoard.error, currentCase.refetch]);
+
+  const retiredResult = [
+    systemInfo.error,
+    evidenceSummary.error,
+    registrySummary.error,
+    registryStructured.error,
+    browserSummary.error,
+    emailSummary.error,
+    eventLogSummary.error,
+    linuxSummary.error,
+    pluginModulesQuery.error,
+    classificationBoard.error,
+  ].find((error) => isApiErrorDto(error) && error.code === 'ANALYSIS_RESULT_RETIRED');
+
+  useEffect(() => {
+    if (!retiredResult) {
+      return;
+    }
+    void queryClient.invalidateQueries({
+      queryKey: [...CAPABILITY_MATRIX_QUERY_KEY, currentCase.data?.id ?? null],
+    });
+  }, [currentCase.data?.id, queryClient, retiredResult]);
 
   useEffect(() => {
     if (!readyDataSources.length) {
@@ -373,6 +398,7 @@ export function useAnalysisWorkspaceModel() {
     loading,
     readyDataSources,
     selectedDataSourceId,
+    selectedSourceResult: selectedDataSource?.result,
     selectedPlatform,
     analysisMutationPending,
     labeledExtractionProgress,

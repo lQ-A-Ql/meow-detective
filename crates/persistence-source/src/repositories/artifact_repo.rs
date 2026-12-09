@@ -1,6 +1,8 @@
 use domain::Artifact;
+use persistence_fjall::{ArtifactRecordStore, SourceReadSnapshot};
 use persistence_sqlite::connection::DbResult;
 use rusqlite::Connection;
+use std::{ops::Deref, rc::Rc};
 mod analysis_outputs;
 mod carving;
 mod persistence;
@@ -23,6 +25,23 @@ pub struct ArtifactCursorRow {
 
 pub struct ArtifactRepo<'a> {
     conn: &'a Connection,
+    pin: Option<Rc<crate::runtime::PinnedGeneration>>,
+}
+
+enum SnapshotRef<'a> {
+    Pinned(&'a SourceReadSnapshot),
+    Local(SourceReadSnapshot),
+}
+
+impl Deref for SnapshotRef<'_> {
+    type Target = SourceReadSnapshot;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Pinned(snapshot) => snapshot,
+            Self::Local(snapshot) => snapshot,
+        }
+    }
 }
 
 pub(crate) const MAX_ARTIFACT_QUERY_ROWS: usize = 100_000;
@@ -40,7 +59,17 @@ fn push_bounded<T>(rows: &mut Vec<T>, row: T) -> DbResult<()> {
 
 impl<'a> ArtifactRepo<'a> {
     pub fn new(conn: &'a Connection) -> Self {
-        Self { conn }
+        Self {
+            conn,
+            pin: crate::runtime::pinned_generation(conn),
+        }
+    }
+
+    fn snapshot(&self, repository: &ArtifactRecordStore) -> SnapshotRef<'_> {
+        self.pin.as_ref().map_or_else(
+            || SnapshotRef::Local(repository.read_snapshot()),
+            |pin| SnapshotRef::Pinned(&pin.snapshot),
+        )
     }
 
     pub fn list_by_family(&self, family: Option<&str>) -> DbResult<Vec<Artifact>> {
@@ -111,7 +140,7 @@ impl<'a> ArtifactRepo<'a> {
             })?;
             let repository =
                 persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
-            let snapshot = repository.read_snapshot();
+            let snapshot = self.snapshot(&repository);
             let page = repository
                 .list_by_created_order(
                     &snapshot,
@@ -147,8 +176,9 @@ impl<'a> ArtifactRepo<'a> {
         if let Some(store) = crate::detail::open_store(self.conn)? {
             let repository =
                 persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
+            let snapshot = self.snapshot(&repository);
             return repository
-                .cursor_revision(&repository.read_snapshot())
+                .cursor_revision(&snapshot)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()));
         }
         Err(persistence_sqlite::DbError::System(
@@ -163,7 +193,7 @@ impl<'a> ArtifactRepo<'a> {
             })?;
             let repository =
                 persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
-            let snapshot = repository.read_snapshot();
+            let snapshot = self.snapshot(&repository);
             return family.map_or_else(
                 || {
                     repository
@@ -199,8 +229,9 @@ impl<'a> ArtifactRepo<'a> {
         if let Some(store) = crate::detail::open_store(self.conn)? {
             let repository =
                 persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
+            let snapshot = self.snapshot(&repository);
             return repository
-                .count(&repository.read_snapshot(), None)
+                .count(&snapshot, None)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()));
         }
         Err(persistence_sqlite::DbError::System(
@@ -226,7 +257,7 @@ impl<'a> ArtifactRepo<'a> {
         })?;
         let repository =
             persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
-        let snapshot = repository.read_snapshot();
+        let snapshot = self.snapshot(&repository);
         let counts = repository
             .type_counts(&snapshot, &source_id)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
@@ -245,8 +276,9 @@ impl<'a> ArtifactRepo<'a> {
             })?;
             let repository =
                 persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
+            let snapshot = self.snapshot(&repository);
             return repository
-                .get(&repository.read_snapshot(), &source_id, artifact_id)
+                .get(&snapshot, &source_id, artifact_id)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
                 .map(visiting::decode)
                 .transpose();

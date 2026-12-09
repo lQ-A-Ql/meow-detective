@@ -1,6 +1,7 @@
 pub struct SourceQuery {
     pub case_id: String,
     pub data_source_id: crate::DataSourceId,
+    pub result: crate::evidence_lineage::ReceiptRef,
 }
 
 pub struct PluginRunRequest {

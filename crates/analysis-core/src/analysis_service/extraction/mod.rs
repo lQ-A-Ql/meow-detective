@@ -9,6 +9,7 @@ mod browser_preload;
 mod candidate_order;
 mod candidate_processing;
 mod checkpoint_validation;
+pub(crate) mod confirmed_result;
 pub(crate) mod containerd_images;
 pub(crate) mod email;
 pub(crate) mod evtx;

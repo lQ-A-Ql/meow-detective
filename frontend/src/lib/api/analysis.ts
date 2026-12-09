@@ -9,6 +9,7 @@ import { apiClient } from './client';
 import { protobufValue } from './protobuf';
 import { analysisProjection } from './analysis-projection';
 import { sourceSummary } from './source-codec';
+import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import {
   CaseRequestSchema,
   SourceRequestSchema,
@@ -36,14 +37,15 @@ function page(request: AnalysisExtractionPageRequest) {
     dataSourceId: request.dataSourceId,
     offset: request.offset ?? 0n,
     limit: request.limit ?? 200,
+    result: request.result,
   };
 }
 
-export async function getSystemInfo(caseId: string, dataSourceId: string) {
+export async function getSystemInfo(caseId: string, dataSourceId: string, result: ReceiptRef | undefined) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_SYSTEM_INFO,
     SourceRequestSchema,
-    { caseId, dataSourceId },
+    { caseId, dataSourceId, result },
     System.SystemInfoResponseSchema,
   );
   return analysisProjection(System.SystemInfoSchema, protobufValue(response.result));
@@ -69,11 +71,15 @@ export async function getFileClassificationBoard(caseId: string, dataSourceId: s
   return protobufValue(response.result);
 }
 
-export async function getEvidenceClassificationSummary(caseId: string, dataSourceId: string) {
+export async function getEvidenceClassificationSummary(
+  caseId: string,
+  dataSourceId: string,
+  result: ReceiptRef | undefined,
+) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_EVIDENCE_CLASSIFICATION_SUMMARY,
     SourceRequestSchema,
-    { caseId, dataSourceId },
+    { caseId, dataSourceId, result },
     System.EvidenceClassificationSummaryResponseSchema,
   );
   return analysisProjection(System.EvidenceClassificationSummarySchema, protobufValue(response.result));
@@ -99,11 +105,15 @@ export async function getRegistryExtractionSummary(request: AnalysisExtractionPa
   return analysisProjection(Registry.RegistryExtractionSummarySchema, protobufValue(response.result));
 }
 
-export async function getRegistryStructuredSummary(caseId: string, dataSourceId: string) {
+export async function getRegistryStructuredSummary(
+  caseId: string,
+  dataSourceId: string,
+  result: ReceiptRef | undefined,
+) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_REGISTRY_STRUCTURED_SUMMARY,
     SourceRequestSchema,
-    { caseId, dataSourceId },
+    { caseId, dataSourceId, result },
     Registry.RegistryStructuredSummaryResponseSchema,
   );
   return analysisProjection(Registry.RegistryStructuredSummarySchema, protobufValue(response.result));
@@ -202,11 +212,11 @@ export async function getLinuxEvidenceEvents(caseId: string, importSetId: string
   );
 }
 
-export async function getAndroidDeviceInfo(caseId: string, dataSourceId: string) {
+export async function getAndroidDeviceInfo(caseId: string, dataSourceId: string, result: ReceiptRef | undefined) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_ANDROID_DEVICE_INFO,
     SourceRequestSchema,
-    { caseId, dataSourceId },
+    { caseId, dataSourceId, result },
     System.AndroidDeviceInfoResponseSchema,
   );
   return analysisProjection(System.AndroidDeviceInfoSchema, protobufValue(response.result));
@@ -236,11 +246,11 @@ export async function getCaseOverviewSnapshot(caseId: string) {
   };
 }
 
-export async function listPluginModules(caseId: string, dataSourceId: string) {
+export async function listPluginModules(caseId: string, dataSourceId: string, result: ReceiptRef | undefined) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.LIST_PLUGIN_MODULES,
     SourceRequestSchema,
-    { caseId, dataSourceId },
+    { caseId, dataSourceId, result },
     Plugin.PluginModulesResponseSchema,
   );
   return protobufValue(response.result).items.map((value) => analysisProjection(Plugin.PluginModuleSchema, value));

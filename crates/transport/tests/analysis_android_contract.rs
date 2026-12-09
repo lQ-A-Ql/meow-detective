@@ -37,6 +37,18 @@ fn android_package_request_rejects_an_excessive_page_limit() {
         data_source_id: "source-1".to_string(),
         offset: 0,
         limit: u32::MAX,
+        result: Some(transport::proto::meow::evidence::v1::ReceiptRef {
+            kind: transport::proto::meow::evidence::v1::ReceiptKind::SnapshotAnalysis as i32,
+            generation: Some(transport::proto::meow::evidence::v1::GenerationRef {
+                source_revision: Some(transport::proto::meow::common::v1::SourceRevisionRef {
+                    case_id: "case".into(),
+                    source_id: "source-1".into(),
+                    revision: 1,
+                }),
+                generation: "catalog".into(),
+            }),
+            id: "receipt-1".into(),
+        }),
     };
 
     assert!(transport::analysis::requests::page(request).is_err());

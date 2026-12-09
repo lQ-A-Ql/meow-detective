@@ -57,13 +57,14 @@ pub use request::AnalysisRequest;
 pub use system_info::extract_system_info_for_case;
 mod system_info_boot;
 pub use use_cases::{
-    classify_source_files, get_file_classification_board, get_source_android_device_info,
-    get_source_android_package_summary, get_source_browser_summary, get_source_email_summary,
-    get_source_evidence_summary, get_source_evtx_summary, get_source_linux_summary,
-    get_source_linux_system_config_page, get_source_plugin_family_entries,
-    get_source_plugin_modules, get_source_registry_structured_summary, get_source_registry_summary,
-    get_source_system_info, materialize_source_linux_summary, open_ready_analysis_source,
-    run_bound_analysis, run_bound_android_analysis, AnalysisSource, AnalysisSourceReadRuntime,
+    classify_source_files, current_artifacts_receipt, get_file_classification_board,
+    get_source_android_device_info, get_source_android_package_summary, get_source_browser_summary,
+    get_source_email_summary, get_source_evidence_summary, get_source_evtx_summary,
+    get_source_linux_summary, get_source_linux_system_config_page,
+    get_source_plugin_family_entries, get_source_plugin_modules,
+    get_source_registry_structured_summary, get_source_registry_summary, get_source_system_info,
+    materialize_source_linux_summary, open_ready_analysis_source, run_bound_analysis,
+    run_bound_android_analysis, AnalysisSource, AnalysisSourceReadRuntime,
 };
 
 pub const DEFAULT_SAMPLE_SIZE: u32 = 1000;

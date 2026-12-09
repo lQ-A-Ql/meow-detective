@@ -12,6 +12,8 @@ pub struct SourceRequest {
     pub case_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub data_source_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub result: ::core::option::Option<super::super::evidence::v1::ReceiptRef>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -24,6 +26,8 @@ pub struct SourcePageRequest {
     pub offset: u64,
     #[prost(uint32, tag = "4")]
     pub limit: u32,
+    #[prost(message, optional, tag = "5")]
+    pub result: ::core::option::Option<super::super::evidence::v1::ReceiptRef>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -827,6 +831,8 @@ pub struct EvtxEventRequest {
     pub limit: u32,
     #[prost(enumeration = "EvtxEventView", optional, tag = "5")]
     pub view: ::core::option::Option<i32>,
+    #[prost(message, optional, tag = "6")]
+    pub result: ::core::option::Option<super::super::evidence::v1::ReceiptRef>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2372,6 +2378,8 @@ pub struct PluginFamilyRequest {
     pub offset: u64,
     #[prost(uint32, tag = "6")]
     pub limit: u32,
+    #[prost(message, optional, tag = "7")]
+    pub result: ::core::option::Option<super::super::evidence::v1::ReceiptRef>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

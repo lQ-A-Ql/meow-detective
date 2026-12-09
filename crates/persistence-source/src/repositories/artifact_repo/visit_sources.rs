@@ -22,7 +22,7 @@ impl ArtifactRepo<'_> {
             })?;
             let repository =
                 persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
-            let snapshot = repository.read_snapshot();
+            let snapshot = self.snapshot(&repository);
             let mut source_object_ids = source_object_ids.to_vec();
             source_object_ids.sort_unstable();
             source_object_ids.dedup();

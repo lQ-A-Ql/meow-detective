@@ -5,9 +5,13 @@ use super::{wire, CommandError};
 pub fn source(value: wire::SourceRequest) -> Result<model::SourceQuery, CommandError> {
     required(&value.case_id, "caseId")?;
     required(&value.data_source_id, "dataSourceId")?;
+    let result = value
+        .result
+        .ok_or_else(|| CommandError::invalid_input("analysis result is required"))?;
     Ok(model::SourceQuery {
         case_id: value.case_id,
         data_source_id: domain::DataSourceId(value.data_source_id),
+        result: crate::receipt_reference::from_proto(result)?,
     })
 }
 
@@ -17,6 +21,7 @@ pub fn page(value: wire::SourcePageRequest) -> Result<model::SourcePageQuery, Co
         source: source(wire::SourceRequest {
             case_id: value.case_id,
             data_source_id: value.data_source_id,
+            result: value.result,
         })?,
         offset: value.offset,
         limit: value.limit,
@@ -32,6 +37,7 @@ pub fn plugin(value: wire::PluginFamilyRequest) -> Result<model::PluginFamilyQue
             data_source_id: value.data_source_id,
             offset: value.offset,
             limit: value.limit,
+            result: value.result,
         })?,
         plugin_id: value.plugin_id,
         family: value.family,
@@ -69,6 +75,7 @@ pub fn evtx(value: wire::EvtxEventRequest) -> Result<model::EvtxQuery, CommandEr
             data_source_id: value.data_source_id,
             offset: value.offset,
             limit: value.limit,
+            result: value.result,
         })?,
         view,
     })

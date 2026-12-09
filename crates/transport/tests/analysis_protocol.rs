@@ -1,6 +1,24 @@
 use domain::analysis_query::{AnalysisParseStatusDto, AndroidPackageSummaryDto};
 use prost::Message;
-use transport::{analysis, proto::meow::analysis::v1 as wire};
+use transport::{
+    analysis,
+    proto::meow::{analysis::v1 as wire, common::v1 as common, evidence::v1 as evidence},
+};
+
+fn receipt() -> evidence::ReceiptRef {
+    evidence::ReceiptRef {
+        kind: evidence::ReceiptKind::SnapshotAnalysis as i32,
+        generation: Some(evidence::GenerationRef {
+            source_revision: Some(common::SourceRevisionRef {
+                case_id: "case".into(),
+                source_id: "source".into(),
+                revision: 1,
+            }),
+            generation: "catalog-generation".into(),
+        }),
+        id: "receipt-1".into(),
+    }
+}
 
 #[test]
 fn android_summary_binary_preserves_u64_counts() {
@@ -26,9 +44,16 @@ fn source_query_requires_case_and_source_identity() {
         assert!(analysis::requests::source(wire::SourceRequest {
             case_id: case_id.into(),
             data_source_id: data_source_id.into(),
+            result: Some(receipt()),
         })
         .is_err());
     }
+    assert!(analysis::requests::source(wire::SourceRequest {
+        case_id: "case".into(),
+        data_source_id: "source".into(),
+        result: None,
+    })
+    .is_err());
 }
 
 #[test]
@@ -38,6 +63,7 @@ fn source_page_preserves_offset_and_rejects_excessive_limits() {
         data_source_id: "source".into(),
         offset: u64::MAX,
         limit: 500,
+        result: Some(receipt()),
     })
     .unwrap();
     assert_eq!(page.offset, u64::MAX);
@@ -48,6 +74,7 @@ fn source_page_preserves_offset_and_rejects_excessive_limits() {
             data_source_id: "source".into(),
             offset: 0,
             limit,
+            result: Some(receipt()),
         })
         .is_err());
     }
@@ -61,6 +88,7 @@ fn evtx_view_presence_is_preserved_and_unknown_values_fail() {
         offset: 0,
         limit: 100,
         view: None,
+        result: Some(receipt()),
     };
     assert!(analysis::requests::evtx(request()).unwrap().view.is_none());
     for view in [wire::EvtxEventView::Unspecified as i32, i32::MAX] {

@@ -57,10 +57,9 @@ fn native_source() -> NativeSource {
             rusqlite::params![DATA_SOURCE_ID, CASE_ID],
         )
         .expect("register source");
-    let runtime = persistence_source::runtime::ReadWriteStorageRuntime::open(
-        source_dir.join("source.fjall"),
-    )
-    .expect("open source runtime");
+    let runtime =
+        persistence_source::runtime::ReadWriteStorageRuntime::open(source_dir.join("source.fjall"))
+            .expect("open source runtime");
     let handle = runtime.source();
     let store = handle.source_store().clone();
     persistence_source::fjall::ArtifactRecordStore::from_source_store(store.clone())

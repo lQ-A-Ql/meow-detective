@@ -1,0 +1,124 @@
+use domain::{
+    evidence_lineage::{ReceiptKind, ReceiptRef},
+    CaseId, DataSourceId, DataSourcePlatform,
+};
+use persistence_source::{
+    analysis_results::{read_analysis_result, AnalysisResultError},
+    runtime::{pin_source_generation, SourceGenerationPin, StorageRuntimeError},
+};
+use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
+use persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo;
+use rusqlite::Connection;
+use std::path::Path;
+
+use super::source::open_ready_analysis_source_read_only;
+use crate::analysis_service::{
+    extraction::confirmed_result, validate_analysis_categories, AnalysisServiceError,
+};
+
+pub(crate) struct AnalysisResultRead {
+    pub(crate) connection: Connection,
+    pub(crate) platform: DataSourcePlatform,
+    _pin: SourceGenerationPin,
+}
+
+impl AnalysisResultRead {
+    pub(crate) fn open(
+        case_conn: &Connection,
+        case_root: &Path,
+        case_id: &CaseId,
+        data_source_id: &DataSourceId,
+        receipt: &ReceiptRef,
+        capability: &str,
+    ) -> Result<Self, AnalysisServiceError> {
+        if receipt.kind() != ReceiptKind::SnapshotAnalysis {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis result receipt kind is invalid".into(),
+            ));
+        }
+        let source = receipt.generation().source_revision();
+        if source.case_id != case_id.0 || source.source_id != data_source_id.0 {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis result receipt belongs to another source".into(),
+            ));
+        }
+        let confirmed = StructureReceiptRepo::new(case_conn)
+            .confirmed_snapshot(&case_id.0, receipt.id())
+            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?
+            .ok_or_else(|| {
+                AnalysisServiceError::InvalidInput(
+                    "analysis result receipt is not confirmed".into(),
+                )
+            })?;
+        if ReceiptRef::from_snapshot(&confirmed)
+            .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?
+            != *receipt
+        {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis result receipt identity changed".into(),
+            ));
+        }
+        let result = read_analysis_result(case_root, source, receipt.id()).map_err(|error| {
+            let retired = match &error {
+                AnalysisResultError::Runtime(
+                    StorageRuntimeError::MissingRoot(_) | StorageRuntimeError::InvalidRoot(_),
+                ) => true,
+                AnalysisResultError::Io(error) => error.kind() == std::io::ErrorKind::NotFound,
+                _ => false,
+            };
+            if retired {
+                AnalysisServiceError::ResultRetired
+            } else {
+                AnalysisServiceError::InvalidInput(error.to_string())
+            }
+        })?;
+        let manifest = confirmed_result::parse(&result)
+            .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?;
+        let analysis_source =
+            open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
+        validate_analysis_categories(analysis_source.platform, &[capability])?;
+        let pin = pin_source_generation(
+            &analysis_source.connection,
+            case_root,
+            &data_source_id.0,
+            &manifest.generation,
+        )
+        .map_err(|error| match error {
+            StorageRuntimeError::MissingRoot(_)
+            | StorageRuntimeError::InvalidRoot(_)
+            | StorageRuntimeError::SourceClosing(_) => AnalysisServiceError::ResultRetired,
+            error => AnalysisServiceError::Other(error.to_string()),
+        })?;
+        Ok(Self {
+            connection: analysis_source.connection,
+            platform: analysis_source.platform,
+            _pin: pin,
+        })
+    }
+}
+
+pub fn current_artifacts_receipt(
+    case_conn: &Connection,
+    case_id: &CaseId,
+    data_source_id: &DataSourceId,
+) -> Result<ReceiptRef, AnalysisServiceError> {
+    let row = SourceCapabilityRepo::new(case_conn)
+        .get(&case_id.0, &data_source_id.0, "artifacts")?
+        .filter(|row| matches!(row.state.as_str(), "ready" | "partial") && row.derived == 0)
+        .ok_or(AnalysisServiceError::ResultRetired)?;
+    let receipt_id = row
+        .result_receipt_id
+        .as_deref()
+        .ok_or(AnalysisServiceError::ResultRetired)?;
+    let receipt = StructureReceiptRepo::new(case_conn)
+        .confirmed_snapshot(&case_id.0, receipt_id)
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?
+        .ok_or(AnalysisServiceError::ResultRetired)?;
+    if !row.matches_receipt(&receipt) {
+        return Err(AnalysisServiceError::InvalidInput(
+            "analysis result receipt does not match its capability".into(),
+        ));
+    }
+    ReceiptRef::from_snapshot(&receipt)
+        .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))
+}

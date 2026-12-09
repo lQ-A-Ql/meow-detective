@@ -29,6 +29,7 @@ import type {
 import type { AnalysisTabKey } from '@/features/analysis/types';
 import { DeletedRecoveryPanel } from '@/features/recovery/components/DeletedRecoveryPanel';
 import type { DeletedRecoveryViewModel } from '@/features/recovery/types';
+import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 interface QueryState<T> {
   data?: T;
@@ -67,6 +68,7 @@ export interface WindowsAnalysisViewProps {
   pluginModules?: PluginModule[];
   activePluginId?: string;
   dataSourceId?: string;
+  result?: ReceiptRef;
 }
 
 export function WindowsAnalysisView({
@@ -92,6 +94,7 @@ export function WindowsAnalysisView({
   pluginModules,
   activePluginId,
   dataSourceId,
+  result,
 }: WindowsAnalysisViewProps) {
   const { t } = useTranslation();
   const activePluginModule =
@@ -194,6 +197,7 @@ export function WindowsAnalysisView({
               {dataSourceId ? (
                 <PluginWorkspaceContainer
                   dataSourceId={dataSourceId}
+                  result={result}
                   module={activePluginModule}
                   loadContextKey={dataSourceId}
                 />

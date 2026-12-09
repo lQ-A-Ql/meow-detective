@@ -120,6 +120,9 @@ impl From<AnalysisServiceError> for ArtifactServiceError {
             AnalysisServiceError::InvalidInput(message) => Self::InvalidInput(message),
             AnalysisServiceError::Unsupported(message) => Self::Unsupported(message),
             AnalysisServiceError::Cancelled => Self::Cancelled,
+            AnalysisServiceError::ResultRetired => {
+                Self::InvalidInput("analysis result generation is no longer available".into())
+            }
         }
     }
 }

@@ -4,14 +4,21 @@ import { useRunPluginExtraction } from '@/features/analysis/hooks';
 import { StructureRunStatusView } from '@/features/structure-runs/StructureRunStatusView';
 import { PluginWorkspaceView } from '../components/PluginWorkspaceView';
 import { PluginModulePanel } from './PluginModulePanel';
+import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 interface PluginWorkspaceContainerProps {
   dataSourceId: string;
   module?: PluginModule;
   loadContextKey: string;
+  result?: ReceiptRef;
 }
 
-export function PluginWorkspaceContainer({ dataSourceId, module, loadContextKey }: PluginWorkspaceContainerProps) {
+export function PluginWorkspaceContainer({
+  dataSourceId,
+  module,
+  loadContextKey,
+  result,
+}: PluginWorkspaceContainerProps) {
   const run = useRunPluginExtraction(dataSourceId);
   return (
     <PluginWorkspaceView
@@ -23,7 +30,12 @@ export function PluginWorkspaceContainer({ dataSourceId, module, loadContextKey 
         <StructureRunStatusView model={run.status} expanded={run.expanded} onExpandedChange={run.setExpanded} />
       ) : null}
       {module ? (
-        <PluginModulePanel dataSourceId={dataSourceId} module={module} loadContextKey={loadContextKey} />
+        <PluginModulePanel
+          dataSourceId={dataSourceId}
+          result={result}
+          module={module}
+          loadContextKey={loadContextKey}
+        />
       ) : null}
     </PluginWorkspaceView>
   );

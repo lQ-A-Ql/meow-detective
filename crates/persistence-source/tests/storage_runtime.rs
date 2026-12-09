@@ -1,7 +1,8 @@
 use chrono::Utc;
 use persistence_fjall::TimelineRecord;
 use persistence_fjall::{
-    encode_key, CatalogEntryType, FileEntryRecord, KeyPart, KeyspaceName, PersistMode,
+    clone_verified_generation_with_control, encode_key, ArtifactRecord, ArtifactRecordStore,
+    CatalogEntryType, DatabaseConfig, FileEntryRecord, KeyPart, KeyspaceName, PersistMode,
     ScanDirection, VersionedEnvelope,
 };
 use persistence_source::runtime::{
@@ -59,6 +60,92 @@ fn detail_store_handle_prevents_path_close() {
     assert!(close_source_store_at_path(&path).unwrap().is_none());
     drop(held);
     assert!(close_source_store_at_path(&path).unwrap().is_some());
+}
+
+#[test]
+fn pinned_generation_overrides_the_current_artifact_source() {
+    let root = tempdir().unwrap();
+    let source_id = "pinned-source";
+    let id = domain::DataSourceId(source_id.into());
+    let case = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
+    persistence_sqlite::runner::run_all(&case).unwrap();
+    case.execute("INSERT INTO cases(id,name) VALUES('case','Pinned')", [])
+        .unwrap();
+    case.execute(
+        "INSERT INTO data_sources(
+             id,case_id,name,kind,source_path,schema_version,platform,import_state,
+             source_db_rel_path,index_rel_path,staging_rel_path
+         ) VALUES(
+             ?1,'case','Pinned','raw','evidence.raw',?2,'windows','ready',
+             'sources/' || ?1 || '/source.db',
+             'sources/' || ?1 || '/index',
+             'staging/' || ?1
+         )",
+        rusqlite::params![
+            source_id,
+            persistence_sqlite::migrations::runner::latest_source_version().to_string()
+        ],
+    )
+    .unwrap();
+    prepare_source(root.path(), source_id);
+    let control = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+    let current = persistence_source::control::bound_source_generation_root(&control, &id).unwrap();
+    let name = format!("source.fjall.build.analysis-{}", uuid::Uuid::new_v4());
+    let pinned_path = current.parent().unwrap().join(&name);
+    let current_store = persistence_source::runtime::open_store_for_write(&control)
+        .unwrap()
+        .unwrap();
+    let (target, verified) = clone_verified_generation_with_control(
+        &current_store,
+        &current_store.database().read_snapshot(),
+        source_id,
+        &pinned_path,
+        DatabaseConfig::default(),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    verified
+        .seal(&target, &name, &std::sync::atomic::AtomicBool::new(false))
+        .unwrap();
+    drop(target);
+    let runtime = ReadWriteStorageRuntime::open(&pinned_path).unwrap();
+    let source = runtime.source();
+    ArtifactRecordStore::from_source_store(source.source_store().clone())
+        .upsert(
+            &ArtifactRecord {
+                id: "pinned-artifact".into(),
+                data_source_id: source_id.into(),
+                artifact_type: "BrowserHistory".into(),
+                source_object_id: None,
+                content_sha256: None,
+                attrs: json!({
+                    "title": "pinned",
+                    "summary": "pinned",
+                    "createdAt": "2026-12-09T00:00:00Z",
+                    "attrs": {}
+                }),
+            },
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    drop(runtime);
+    let pin =
+        persistence_source::runtime::pin_source_generation(&control, root.path(), source_id, &name)
+            .unwrap();
+    assert_eq!(
+        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+            .count()
+            .unwrap(),
+        1
+    );
+    drop(pin);
+    assert_eq!(
+        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+            .count()
+            .unwrap(),
+        0
+    );
 }
 
 #[test]

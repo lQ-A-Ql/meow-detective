@@ -161,6 +161,7 @@ export function AnalysisWorkspace({ model }: AnalysisWorkspaceProps) {
               pluginModules={model.pluginModules}
               activePluginId={model.activePluginId}
               dataSourceId={model.selectedDataSourceId}
+              result={model.selectedSourceResult}
             />
           ) : model.selectedPlatform === 'linux' ? (
             <LinuxAnalysisView
@@ -183,6 +184,7 @@ export function AnalysisWorkspace({ model }: AnalysisWorkspaceProps) {
               pluginModules={model.pluginModules}
               activePluginId={model.activePluginId}
               dataSourceId={model.selectedDataSourceId}
+              result={model.selectedSourceResult}
             />
           ) : model.selectedPlatform === 'android' ? (
             <AndroidAnalysisView

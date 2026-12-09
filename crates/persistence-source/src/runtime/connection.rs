@@ -32,6 +32,11 @@ fn open_store_with_policy(
     conn: &Connection,
     create_missing: bool,
 ) -> DbResult<Option<Arc<SourceStore>>> {
+    if !create_missing {
+        if let Some(pin) = super::pinned_generation(conn) {
+            return Ok(Some(Arc::clone(&pin.store)));
+        }
+    }
     let root: Option<String> = match conn.query_row(
         "SELECT value FROM source_meta WHERE key = ?1",
         [FJALL_ROOT_KEY],

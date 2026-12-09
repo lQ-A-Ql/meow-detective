@@ -4,6 +4,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { FileClassificationBoardSchema } from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
+import { ReceiptRefSchema } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import type {
   LinuxArtifactSummary,
   PluginArtifactEntry,
@@ -269,7 +270,23 @@ describe('analysis hooks', () => {
     const { result } = renderHook(() => useAnalysisSystemInfo(windowsSource), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.getSystemInfo).toHaveBeenCalledWith('case-1', 'ds-windows');
+    expect(mocks.getSystemInfo).toHaveBeenCalledWith('case-1', 'ds-windows', undefined);
+  });
+
+  it('passes the published analysis result receipt to source queries', async () => {
+    mocks.useCurrentCase.mockReturnValue({
+      isSuccess: true,
+      data: { id: 'case-1' },
+    });
+    const result = create(ReceiptRefSchema, { id: 'result-1' });
+    const source = { ...windowsSource, result };
+
+    const { result: query } = renderHook(() => useAnalysisSystemInfo(source), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(query.current.isSuccess).toBe(true));
+    expect(mocks.getSystemInfo).toHaveBeenCalledWith('case-1', 'ds-windows', result);
   });
 
   it('passes magic read limit to classification board API', async () => {
@@ -616,7 +633,7 @@ describe('plugin analysis hooks', () => {
     const { result } = renderHook(() => usePluginModules(windowsSource), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.listPluginModules).toHaveBeenCalledWith('case-1', 'ds-windows');
+    expect(mocks.listPluginModules).toHaveBeenCalledWith('case-1', 'ds-windows', undefined);
     expect(result.current.data?.[0]?.pluginId).toBe('plugin-prefetch');
   });
 

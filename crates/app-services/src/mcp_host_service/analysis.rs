@@ -143,11 +143,18 @@ fn execute_summary_tool(
             let request = requests::source(&context.query.case_meta.id.0, arguments)
                 .map_err(request_error)?;
             let source_id = request.data_source_id;
+            let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+                context.query.connection,
+                &context.query.case_meta.id,
+                &source_id,
+            )
+            .map_err(analysis_error)?;
             let result = analysis_core::analysis_service::get_source_registry_structured_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
                 &source_id,
+                &receipt,
             );
             to_value(result)
         }
@@ -165,11 +172,18 @@ fn execute_paged_tool(
             let request =
                 requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.source.data_source_id;
+            let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+                context.query.connection,
+                &context.query.case_meta.id,
+                &source_id,
+            )
+            .map_err(analysis_error)?;
             let result = analysis_core::analysis_service::get_source_registry_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
                 &source_id,
+                &receipt,
                 request.offset,
                 request.limit,
             );
@@ -179,11 +193,18 @@ fn execute_paged_tool(
             let request =
                 requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.source.data_source_id;
+            let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+                context.query.connection,
+                &context.query.case_meta.id,
+                &source_id,
+            )
+            .map_err(analysis_error)?;
             let result = analysis_core::analysis_service::get_source_browser_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
                 &source_id,
+                &receipt,
                 request.offset,
                 request.limit,
             );
@@ -193,11 +214,18 @@ fn execute_paged_tool(
             let request =
                 requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.source.data_source_id;
+            let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+                context.query.connection,
+                &context.query.case_meta.id,
+                &source_id,
+            )
+            .map_err(analysis_error)?;
             let result = analysis_core::analysis_service::get_source_email_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
                 &source_id,
+                &receipt,
                 request.offset,
                 request.limit,
             );
@@ -207,11 +235,18 @@ fn execute_paged_tool(
             let request =
                 requests::evtx(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.page.source.data_source_id;
+            let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+                context.query.connection,
+                &context.query.case_meta.id,
+                &source_id,
+            )
+            .map_err(analysis_error)?;
             let result = analysis_core::analysis_service::get_source_evtx_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
                 &source_id,
+                &receipt,
                 request.view,
                 request.page.offset,
                 request.page.limit,
@@ -222,11 +257,18 @@ fn execute_paged_tool(
             let request =
                 requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
             let source_id = request.source.data_source_id;
+            let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+                context.query.connection,
+                &context.query.case_meta.id,
+                &source_id,
+            )
+            .map_err(analysis_error)?;
             let result = analysis_core::analysis_service::get_source_linux_summary(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
                 &source_id,
+                &receipt,
                 request.offset,
                 request.limit,
             );
@@ -247,6 +289,12 @@ fn linux_system_config(
     let request =
         requests::page(&context.query.case_meta.id.0, arguments).map_err(request_error)?;
     let source_id = request.source.data_source_id;
+    let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+        context.query.connection,
+        &context.query.case_meta.id,
+        &source_id,
+    )
+    .map_err(analysis_error)?;
     let config_kind = match name {
         "forensics.list_linux_services" => "systemdServiceUnit",
         "forensics.list_docker_containers" => "dockerContainer",
@@ -258,6 +306,7 @@ fn linux_system_config(
         context.query.case_root,
         &context.query.case_meta.id,
         &source_id,
+        &receipt,
         config_kind,
         request.offset,
         request.limit,
@@ -302,11 +351,18 @@ fn execute_source_detail_tool(
             let request = requests::plugin(&context.query.case_meta.id.0, arguments)
                 .map_err(request_error)?;
             let source_id = request.page.source.data_source_id;
+            let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+                context.query.connection,
+                &context.query.case_meta.id,
+                &source_id,
+            )
+            .map_err(analysis_error)?;
             let result = analysis_core::analysis_service::get_source_plugin_family_entries(
                 context.query.connection,
                 context.query.case_root,
                 &context.query.case_meta.id,
                 &source_id,
+                &receipt,
                 &request.plugin_id,
                 &request.family,
                 request.page.offset,

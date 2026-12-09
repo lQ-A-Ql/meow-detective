@@ -10,27 +10,33 @@ use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 
-use super::source::open_ready_analysis_source_read_only;
+use super::result_read::AnalysisResultRead;
 use crate::analysis_service::capability::PLUGIN_CAPABILITY_KEY;
 use crate::analysis_service::extraction::{get_plugin_family_entries, list_plugin_modules};
 use crate::analysis_service::{
     get_browser_history_summary, get_email_extraction_summary, get_evtx_event_summary,
     get_linux_artifact_summary, get_linux_system_config_page, get_registry_extraction_summary,
-    get_registry_structured_summary, validate_analysis_categories, AnalysisServiceError,
+    get_registry_structured_summary, AnalysisServiceError,
 };
 use analysis_plugins::plugin_loader::PluginModuleMeta;
+use domain::evidence_lineage::ReceiptRef;
 
 fn open_for_capability(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
     capability: &str,
-) -> Result<super::source::AnalysisSource, AnalysisServiceError> {
-    let source =
-        open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
-    validate_analysis_categories(source.platform, &[capability])?;
-    Ok(source)
+) -> Result<AnalysisResultRead, AnalysisServiceError> {
+    AnalysisResultRead::open(
+        case_conn,
+        case_root,
+        case_id,
+        data_source_id,
+        receipt,
+        capability,
+    )
 }
 
 pub fn get_source_registry_summary(
@@ -38,10 +44,18 @@ pub fn get_source_registry_summary(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
     offset: u64,
     limit: u32,
 ) -> Result<RegistryExtractionSummaryDto, AnalysisServiceError> {
-    let source = open_for_capability(case_conn, case_root, case_id, data_source_id, "Registry")?;
+    let source = open_for_capability(
+        case_conn,
+        case_root,
+        case_id,
+        data_source_id,
+        receipt,
+        "Registry",
+    )?;
     get_registry_extraction_summary(&source.connection, offset, limit)
 }
 
@@ -50,8 +64,16 @@ pub fn get_source_registry_structured_summary(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
 ) -> Result<RegistryStructuredSummaryDto, AnalysisServiceError> {
-    let source = open_for_capability(case_conn, case_root, case_id, data_source_id, "Registry")?;
+    let source = open_for_capability(
+        case_conn,
+        case_root,
+        case_id,
+        data_source_id,
+        receipt,
+        "Registry",
+    )?;
     get_registry_structured_summary(&source.connection)
 }
 
@@ -62,11 +84,18 @@ macro_rules! paged_summary {
             case_root: &Path,
             case_id: &CaseId,
             data_source_id: &DataSourceId,
+            receipt: &ReceiptRef,
             offset: u64,
             limit: u32,
         ) -> Result<$return_type, AnalysisServiceError> {
-            let source =
-                open_for_capability(case_conn, case_root, case_id, data_source_id, $capability)?;
+            let source = open_for_capability(
+                case_conn,
+                case_root,
+                case_id,
+                data_source_id,
+                receipt,
+                $capability,
+            )?;
             $query(&source.connection, offset, limit)
         }
     };
@@ -89,11 +118,19 @@ pub fn get_source_evtx_summary(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
     view: Option<EvtxEventViewDto>,
     offset: u64,
     limit: u32,
 ) -> Result<EvtxEventSummaryDto, AnalysisServiceError> {
-    let source = open_for_capability(case_conn, case_root, case_id, data_source_id, "EventLogs")?;
+    let source = open_for_capability(
+        case_conn,
+        case_root,
+        case_id,
+        data_source_id,
+        receipt,
+        "EventLogs",
+    )?;
     get_evtx_event_summary(&source.connection, view, offset, limit)
 }
 pub fn get_source_linux_summary(
@@ -101,6 +138,7 @@ pub fn get_source_linux_summary(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
     offset: u64,
     limit: u32,
 ) -> Result<LinuxArtifactSummaryDto, AnalysisServiceError> {
@@ -109,6 +147,7 @@ pub fn get_source_linux_summary(
         case_root,
         case_id,
         data_source_id,
+        receipt,
         "LinuxArtifacts",
     )?;
     let _storage = open_linux_storage(case_root, data_source_id)?;
@@ -139,12 +178,14 @@ pub fn materialize_source_linux_summary(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
 ) -> Result<LinuxArtifactSummaryDto, AnalysisServiceError> {
     let source = open_for_capability(
         case_conn,
         case_root,
         case_id,
         data_source_id,
+        receipt,
         "LinuxArtifacts",
     )?;
     let _storage = open_linux_storage(case_root, data_source_id)?;
@@ -164,6 +205,7 @@ pub fn get_source_linux_system_config_page(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
     config_kind: &str,
     offset: u64,
     limit: u32,
@@ -173,6 +215,7 @@ pub fn get_source_linux_system_config_page(
         case_root,
         case_id,
         data_source_id,
+        receipt,
         "LinuxArtifacts",
     )?;
     get_linux_system_config_page(&source.connection, config_kind, offset, limit)
@@ -190,12 +233,14 @@ pub fn get_source_plugin_modules(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
 ) -> Result<Vec<PluginModuleDto>, AnalysisServiceError> {
     let source = open_for_capability(
         case_conn,
         case_root,
         case_id,
         data_source_id,
+        receipt,
         PLUGIN_CAPABILITY_KEY,
     )?;
     let metas = plugin_metas_for_platform(source.platform);
@@ -213,6 +258,7 @@ pub fn get_source_plugin_family_entries(
     case_root: &Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
+    receipt: &ReceiptRef,
     plugin_id: &str,
     family: &str,
     offset: u64,
@@ -223,6 +269,7 @@ pub fn get_source_plugin_family_entries(
         case_root,
         case_id,
         data_source_id,
+        receipt,
         PLUGIN_CAPABILITY_KEY,
     )?;
     let metas = plugin_metas_for_platform(source.platform);

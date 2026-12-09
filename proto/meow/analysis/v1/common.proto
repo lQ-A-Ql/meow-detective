@@ -2,16 +2,20 @@ syntax = "proto3";
 
 package meow.analysis.v1;
 
+import "meow/evidence/v1/reference.proto";
+
 message CaseRequest { string case_id = 1; }
 message SourceRequest {
   string case_id = 1;
   string data_source_id = 2;
+  meow.evidence.v1.ReceiptRef result = 3;
 }
 message SourcePageRequest {
   string case_id = 1;
   string data_source_id = 2;
   uint64 offset = 3;
   uint32 limit = 4;
+  meow.evidence.v1.ReceiptRef result = 5;
 }
 message EvidenceTime {
   string text = 1;

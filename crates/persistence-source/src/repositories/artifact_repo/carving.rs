@@ -8,7 +8,7 @@ impl ArtifactRepo<'_> {
         if crate::detail::source_id(self.conn)?.is_some() {
             let store = crate::detail::require_source_store(self.conn)?;
             let repository = ArtifactRecordStore::from_source_store((*store).clone());
-            let snapshot = repository.read_snapshot();
+            let snapshot = self.snapshot(&repository);
             let needle = query.to_lowercase();
             let mut cursor = None;
             let mut results = Vec::with_capacity(101);

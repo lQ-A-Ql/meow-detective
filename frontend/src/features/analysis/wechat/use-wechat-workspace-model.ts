@@ -11,6 +11,7 @@ import {
   mapWeChatSupplemental,
 } from './mappers';
 import type { WeChatLoadState, WeChatWorkspaceModel, WeChatWorkspaceView } from './types';
+import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 
 const WECHAT_PLUGIN_ID = 'meow.plugin.wechat';
 
@@ -32,42 +33,49 @@ function familyLoadState(query: FamilyQuery): WeChatLoadState {
   };
 }
 
-export function useWeChatWorkspaceModel(dataSourceId: string): WeChatWorkspaceModel {
+export function useWeChatWorkspaceModel(dataSourceId: string, result?: ReceiptRef): WeChatWorkspaceModel {
   const [activeView, setActiveView] = useState<WeChatWorkspaceView>('chats');
   const [search, setSearch] = useState('');
   const [requestedTalker, setRequestedTalker] = useState<string>();
   const contactsQuery = usePluginFamilyEntries({
     dataSourceId,
+    result,
     pluginId: WECHAT_PLUGIN_ID,
     family: 'WeChatContact',
   });
   const sessionsQuery = usePluginFamilyEntries({
     dataSourceId,
+    result,
     pluginId: WECHAT_PLUGIN_ID,
     family: 'WeChatSession',
   });
   const messagesQuery = usePluginFamilyEntries({
     dataSourceId,
+    result,
     pluginId: WECHAT_PLUGIN_ID,
     family: 'WeChatMessage',
   });
   const momentsQuery = usePluginFamilyEntries({
     dataSourceId,
+    result,
     pluginId: WECHAT_PLUGIN_ID,
     family: 'WeChatMoment',
   });
   const favoritesQuery = usePluginFamilyEntries({
     dataSourceId,
+    result,
     pluginId: WECHAT_PLUGIN_ID,
     family: 'WeChatFavorite',
   });
   const mediaQuery = usePluginFamilyEntries({
     dataSourceId,
+    result,
     pluginId: WECHAT_PLUGIN_ID,
     family: 'WeChatMedia',
   });
   const searchRecordsQuery = usePluginFamilyEntries({
     dataSourceId,
+    result,
     pluginId: WECHAT_PLUGIN_ID,
     family: 'WeChatSearchRecord',
   });
