@@ -9,8 +9,8 @@ mod sources;
 
 pub use catalog::{children, jump, metadata, rows, tree, EvidenceContext};
 pub use evidence_access::file_service::{
-    clear_e01_reader_cache_for_case, FileExtractionProgressPhase, FileExtractionProgressUpdate,
-    HexScanOutcome, HexScanProgress,
+    clear_e01_reader_cache_for_case, CaseFileExtractionRequest, FileExtractionDestinationScope,
+    FileExtractionProgressPhase, FileExtractionProgressUpdate, HexScanOutcome, HexScanProgress,
 };
 pub use service::EvidenceService;
 pub use service::FileServiceError;

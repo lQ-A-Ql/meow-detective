@@ -272,7 +272,8 @@ impl ResourcePool {
                 None => Duration::from_millis(50),
             };
             let next = state.current.plus(request);
-            if next.fits(self.limits()) && self.grow_parent(next)? {
+            let limits = self.limits();
+            if next.fits(limits) && self.grow_parent(next)? {
                 state.current = next;
                 state.peak = state.peak.maximum(next);
                 return Ok(ResourcePermit {
@@ -284,7 +285,7 @@ impl ResourcePool {
                 tracing::debug!(
                     request = ?request,
                     current = ?state.current,
-                    limits = ?self.0.limits,
+                    limits = ?limits,
                     caller = %std::panic::Location::caller(),
                     "Evidence resource admission is busy"
                 );

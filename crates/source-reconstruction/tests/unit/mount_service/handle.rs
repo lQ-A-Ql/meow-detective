@@ -1,6 +1,3 @@
-#[path = "registered_case.rs"]
-mod registered_case;
-
 use std::{
     io::Write,
     sync::{Arc, Mutex},
@@ -8,7 +5,8 @@ use std::{
 
 use evidence_core::filesystem::archive::ArchiveFsReader;
 use evidence_mount::MountFileHandle;
-use registered_case::RegisteredCase;
+
+use crate::tests::mount_service::registered_case::RegisteredCase;
 
 use super::{FilesystemRangeHandle, SharedFilesystem, READ_AHEAD_BYTES};
 

@@ -1,8 +1,6 @@
-#[path = "support/mcp_files.rs"]
-mod support;
-
 use std::{io::Write, sync::Arc, time::Duration};
 
+use crate::support::Fixture;
 use analysis_core::registry_browser_service::RegistryBrowserRegistry;
 use app_services::mcp_host_service::{
     close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
@@ -15,7 +13,6 @@ use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
-use support::Fixture;
 
 #[test]
 fn mcp_handle_reads_keep_one_bound_session_across_four_chunks() {
@@ -168,13 +165,11 @@ fn mcp_idle_handle_reports_expired_and_releases_the_session() {
         2,
         1,
     ));
+    let reference = fixture.file_reference("binary.bin");
     let opened = with_context(&fixture, &registry, |context| {
         read_file(
             context,
-            request(
-                McpFileReadTarget::FileRef(fixture.file_reference("binary.bin")),
-                4096,
-            ),
+            request(McpFileReadTarget::FileRef(reference), 4096),
         )
         .unwrap()
     });

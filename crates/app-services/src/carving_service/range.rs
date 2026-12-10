@@ -144,12 +144,14 @@ pub fn export_carved_artifact(
     source_kernel::artifact_storage_service::create_reference(
         conn,
         &store,
-        &case.0,
-        &object.object_id,
-        Some(&artifact.source_revision.source_id),
-        "carving",
-        &artifact.artifact_id,
-        "export",
+        source_kernel::artifact_storage_service::ArtifactReferenceRequest {
+            case_id: &case.0,
+            object_id: &object.object_id,
+            source_id: Some(&artifact.source_revision.source_id),
+            owner_kind: "carving",
+            owner_id: &artifact.artifact_id,
+            role: "export",
+        },
     )?;
     Ok(CarvedExport {
         artifact_id: artifact.artifact_id,

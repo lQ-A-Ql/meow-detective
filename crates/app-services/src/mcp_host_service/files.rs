@@ -258,8 +258,11 @@ pub fn extract_file(
         }
     };
     let mut progress = |_| {};
-    let result = file_service::extract_file_for_case_with_audit(
-        context.bitlocker_runtime,
+    let result = crate::evidence::EvidenceService::new(
+        context.preview_runtime.clone(),
+        context.bitlocker_runtime.clone(),
+    )
+    .extract(
         file_service::CaseFileExtractionRequest {
             case_conn: context.query.connection,
             case_root: context.query.case_root,

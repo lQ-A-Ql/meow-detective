@@ -1,14 +1,11 @@
-use domain::CaseId;
 use evidence_access::file_service::{self, HexScanOutcome};
 
-use super::EvidenceService;
+use super::{EvidenceContext, EvidenceService};
 
 impl EvidenceService {
     pub fn scan(
         &self,
-        connection: &rusqlite::Connection,
-        case_root: &std::path::Path,
-        case_id: &CaseId,
+        context: &EvidenceContext<'_>,
         file_ref: &domain::evidence_lineage::EvidenceRef,
         pattern: &[u8],
         max_matches: usize,
@@ -19,9 +16,9 @@ impl EvidenceService {
             file_service::HexScanSessionRequest {
                 bitlocker_runtime: &self.bitlocker,
                 registry: &self.preview,
-                case_conn: connection,
-                case_root,
-                case_id,
+                case_conn: context.connection,
+                case_root: context.case_root,
+                case_id: context.case_id,
                 file_ref,
             },
             pattern,

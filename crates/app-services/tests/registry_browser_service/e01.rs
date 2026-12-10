@@ -1,8 +1,5 @@
 //! Private, opt-in end-to-end source catalog/session regression.
-#[path = "support/registry_browser_case.rs"]
-mod fixture;
-#[path = "support/registry_hive_entry.rs"]
-mod hive_entry_fixture;
+use super::{fixture, hive_entry_fixture};
 use analysis_core::registry_browser_service::*;
 use artifacts_windows::registry::browser::HiveSnapshot;
 use domain::registry_browser::*;

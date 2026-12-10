@@ -8,7 +8,7 @@ use super::{
 use artifacts_windows::registry::browser::HiveSnapshot;
 use domain::registry_browser::*;
 use persistence_source::repositories::file_repo::FileRepo;
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::sync::Arc;
 
 pub fn open_hive(
     registry: &RegistryBrowserRegistry,
@@ -87,13 +87,10 @@ pub fn open_hive(
     };
     let mut result = register_session(
         &mut state,
-        hive,
-        source,
+        Session::new(hive, source, request.file_ref, read_scope),
         descriptor,
         root,
         diagnostics,
-        request.file_ref,
-        read_scope,
     )?;
     result.recovery = recovery;
     if result.recovery.is_some() {
@@ -176,25 +173,13 @@ fn hive_diagnostics(hive: &HiveSnapshot, logs: bool) -> Vec<RegistryBrowserDiagn
 }
 fn register_session(
     state: &mut super::registry::RegistryState,
-    hive: HiveSnapshot,
-    source: RegistryBrowserSource,
+    mut session: Session,
     descriptor: RegistryHiveDescriptor,
     root: artifacts_windows::registry::browser::BrowserKey,
     diagnostics: Vec<RegistryBrowserDiagnostic>,
-    file_ref: domain::evidence_lineage::EvidenceRef,
-    read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<RegistryHiveSession, RegistryBrowserError> {
-    let mut session = Session {
-        file_ref: file_ref.clone(),
-        read_scope,
-        source: source.clone(),
-        hive,
-        last_used: Instant::now(),
-        keys: HashMap::new(),
-        values: HashMap::new(),
-        cursors: HashMap::new(),
-        metadata_bytes: 0,
-    };
+    let file_ref = session.file_ref.clone();
+    let source = session.source.clone();
     let root_id = session.issue_key(root.clone())?;
     let id = uuid::Uuid::new_v4().to_string();
     state.sessions.insert(id.clone(), session);

@@ -18,6 +18,8 @@ mod native_source_processing;
 mod registered_block_verification;
 #[path = "support/registered_native_mapping.rs"]
 pub mod registered_native_mapping;
+#[path = "support/resource_admission_log.rs"]
+mod resource_admission_log;
 
 #[test]
 fn native_md_ext4_catalog_publishes_and_previews_through_file_identity() {
@@ -35,6 +37,7 @@ fn native_md_members_cross_both_pvs_and_match_the_complete_kernel_oracle() {
 }
 
 fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_member: usize) {
+    resource_admission_log::init();
     let fixtures =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/fixtures/public-small");
     let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-workspaces");

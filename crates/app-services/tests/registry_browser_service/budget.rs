@@ -1,6 +1,6 @@
-#[path = "support/registry_browser_case.rs"]
-mod fixture;
-#[path = "support/registry_budget_hive.rs"]
+use super::fixture;
+
+#[path = "../support/registry_budget_hive.rs"]
 mod hive_fixture;
 
 use analysis_core::registry_browser_service::{

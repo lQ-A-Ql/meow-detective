@@ -1,5 +1,4 @@
-use domain::CaseId;
-use domain::{evidence_lineage::EvidenceRef, file_catalog::FileExtractionResult};
+use domain::file_catalog::FileExtractionResult;
 use evidence_access::file_service;
 
 use super::EvidenceService;
@@ -7,27 +6,10 @@ use super::EvidenceService;
 impl EvidenceService {
     pub fn extract(
         &self,
-        connection: &rusqlite::Connection,
-        case_root: &std::path::Path,
-        case_id: &CaseId,
-        file_ref: &EvidenceRef,
-        destination: &std::path::Path,
-        overwrite: bool,
+        request: file_service::CaseFileExtractionRequest<'_>,
         progress: &mut dyn FnMut(file_service::FileExtractionProgressUpdate),
     ) -> Result<FileExtractionResult, file_service::FileServiceError> {
-        file_service::extract_file_for_case_with_audit(
-            &self.bitlocker,
-            file_service::CaseFileExtractionRequest {
-                case_conn: connection,
-                case_root,
-                case_id,
-                file_ref,
-                destination_path: destination,
-                overwrite,
-                destination_scope: file_service::FileExtractionDestinationScope::External,
-            },
-            progress,
-        )
+        file_service::extract_file_for_case_with_audit(&self.bitlocker, request, progress)
     }
 
     pub fn record_extraction_audit(

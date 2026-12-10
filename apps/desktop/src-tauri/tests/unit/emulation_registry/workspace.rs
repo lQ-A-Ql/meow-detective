@@ -1,7 +1,6 @@
 use super::{encode_hex, EmulationProvenance, ProvenanceGuest, ProvenanceIds, SessionWorkspace};
 
-#[path = "registered_source.rs"]
-mod registered_source;
+use crate::tests::emulation_registered_source as registered_source;
 
 fn workspace() -> tempfile::TempDir {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

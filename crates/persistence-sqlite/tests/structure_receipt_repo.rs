@@ -556,7 +556,7 @@ fn run_scope_pages_pin_the_receipt_and_high_water_across_new_associations() {
             },
         )
         .unwrap();
-    assert_eq!(page.entries, [first.clone()]);
+    assert_eq!(page.entries.as_slice(), std::slice::from_ref(&first));
     let cursor = page.next_cursor.unwrap();
     let third = start_another_run(&conn, &first, "run-c");
     repo.insert(&third, &receipt).unwrap();
@@ -570,7 +570,7 @@ fn run_scope_pages_pin_the_receipt_and_high_water_across_new_associations() {
             },
         )
         .unwrap();
-    assert_eq!(next.entries, [second.clone()]);
+    assert_eq!(next.entries.as_slice(), std::slice::from_ref(&second));
     assert_eq!(next.high_water, page.high_water);
     assert!(next.next_cursor.is_none());
     assert_eq!(

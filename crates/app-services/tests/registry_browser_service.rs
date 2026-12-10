@@ -1,9 +1,17 @@
+#[path = "registry_browser_service/budget.rs"]
+mod budget;
+#[path = "registry_browser_service/e01.rs"]
+mod e01;
 #[path = "support/registry_browser_case.rs"]
 mod fixture;
 #[path = "support/registry_hive_entry.rs"]
 mod hive_entry_fixture;
 #[path = "support/registry_browser_hive.rs"]
 mod hive_fixture;
+#[path = "registry_browser_service/log_e01.rs"]
+mod log_e01;
+#[path = "registry_browser_service/log_service.rs"]
+mod log_service;
 use analysis_core::registry_browser_service::*;
 use domain::registry_browser::*;
 

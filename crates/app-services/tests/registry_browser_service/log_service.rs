@@ -1,8 +1,6 @@
-#[path = "support/registry_browser_case.rs"]
-mod fixture;
-#[path = "support/registry_browser_hive.rs"]
-mod hive_fixture;
-#[path = "support/registry_logs.rs"]
+use super::{fixture, hive_fixture};
+
+#[path = "../support/registry_logs.rs"]
 mod logs;
 use analysis_core::registry_browser_service::*;
 use domain::registry_browser::*;

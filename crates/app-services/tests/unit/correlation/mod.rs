@@ -1,8 +1,7 @@
 use super::*;
 mod cache_revision;
 mod lookup;
-#[path = "../../support/query_identity.rs"]
-mod query_identity;
+use crate::tests::query_identity;
 crate::native_source_test_support!();
 use chrono::Utc;
 use domain::analysis_query::CorrelationCoverageStatusDto;

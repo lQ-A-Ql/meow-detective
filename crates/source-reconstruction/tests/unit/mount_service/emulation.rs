@@ -1,13 +1,8 @@
-#[path = "concurrent_revision.rs"]
-mod concurrent_revision;
-#[path = "registered_case.rs"]
-mod registered_case;
-
 use domain::error::ServiceErrorCategory;
 use evidence_emulation::{CowDisk, CowDiskConfig};
-use registered_case::RegisteredCase;
 
 use crate::mount_service::{EmulationService, MountServiceError};
+use crate::tests::mount_service::{concurrent_revision, registered_case::RegisteredCase};
 
 #[test]
 fn prepared_emulation_retains_capture_and_scoped_reader() {

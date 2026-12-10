@@ -49,7 +49,7 @@ pub fn get_artifact_row_by_id_for_case(
         revision,
         "artifacts",
     )?;
-    let artifact = repo.find_by_id(&local_id)?;
+    let artifact = repo.find_by_id(local_id)?;
     identity.require_current(
         case_conn,
         &storage_generation(&source.connection)?,

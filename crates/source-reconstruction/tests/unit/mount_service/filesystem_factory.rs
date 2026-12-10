@@ -1,13 +1,10 @@
-#[path = "registered_case.rs"]
-mod registered_case;
-
 use std::sync::{Arc, Mutex};
 
 use evidence_mount::MountFileHandle;
 use persistence_source::fjall::{instrumentation::ProcessMeasurement, PartitionRecord};
-use registered_case::RegisteredCase;
 
 use crate::mount_service::handle::FilesystemRangeHandle;
+use crate::tests::mount_service::registered_case::RegisteredCase;
 
 #[test]
 fn raw_filesystem_ranges_validate_the_source_only_at_delivery_boundaries() {

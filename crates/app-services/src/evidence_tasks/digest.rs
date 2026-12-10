@@ -40,9 +40,11 @@ pub fn execute(
         _ => None,
     };
     evidence_access::digest_service::calculate_evidence_digest_with_scope(
-        connection,
-        root,
-        case,
+        evidence_access::digest_service::DigestContext {
+            connection,
+            case_root: root,
+            case_id: case,
+        },
         request.target.scope(),
         request.algorithm,
         evidence_access::digest_service::DigestTarget {

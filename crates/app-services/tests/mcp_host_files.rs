@@ -1,6 +1,9 @@
 #[path = "support/mcp_files.rs"]
 mod support;
 
+#[path = "mcp_host_files/session.rs"]
+mod session;
+
 use app_services::{
     case_service,
     mcp_host_service::{

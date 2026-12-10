@@ -11,8 +11,7 @@ use std::{
 };
 use tracing_subscriber::util::SubscriberInitExt;
 
-#[path = "../../../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
-mod unified_import;
+use crate::tests::unified_import;
 
 #[test]
 #[ignore = "requires FORENSICS_DERIVED_BOOT_E01, FORENSICS_VALIDATE_VM, Dokany and VMware"]

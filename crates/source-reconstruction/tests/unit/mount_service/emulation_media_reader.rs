@@ -1,11 +1,9 @@
-#[path = "registered_case.rs"]
-mod registered_case;
-
 use std::io::Read;
 
 use domain::DataSourceKind;
 use persistence_source::fjall::instrumentation::ProcessMeasurement;
-use registered_case::RegisteredCase;
+
+use crate::tests::mount_service::registered_case::RegisteredCase;
 
 #[test]
 fn raw_and_e01_block_ranges_validate_the_source_only_at_delivery_boundaries() {

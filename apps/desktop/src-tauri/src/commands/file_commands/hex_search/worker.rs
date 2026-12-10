@@ -66,9 +66,11 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
         app_state.bitlocker_runtime().clone(),
     )
     .scan(
-        &connection,
-        &job.case_root,
-        &case_id,
+        &app_services::evidence::EvidenceContext {
+            connection: &connection,
+            case_root: &job.case_root,
+            case_id: &case_id,
+        },
         &job.file_ref,
         &job.pattern,
         job.max_matches,

@@ -2,8 +2,7 @@ use std::path::Path;
 
 use super::find_active_session_with;
 
-#[path = "registered_source.rs"]
-mod registered_source;
+use crate::tests::emulation_registered_source as registered_source;
 
 #[test]
 fn only_running_workspace_for_requested_source_is_selected() {

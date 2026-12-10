@@ -29,7 +29,7 @@ pub struct ImportService;
 
 impl ImportService {
     pub fn new() -> Self {
-        Self::default()
+        Self
     }
 
     pub fn submit(

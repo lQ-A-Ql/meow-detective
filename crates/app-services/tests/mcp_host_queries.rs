@@ -209,12 +209,12 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
             .into_iter()
             .collect(),
     };
-    validate_settings(&mut settings).unwrap();
+    validate_settings(&settings).unwrap();
     assert_eq!(settings.disabled_tools.len(), 1);
     settings
         .disabled_tools
         .insert("forensics.arbitrary_execute".into());
-    assert!(validate_settings(&mut settings).is_err());
+    assert!(validate_settings(&settings).is_err());
 }
 
 #[test]

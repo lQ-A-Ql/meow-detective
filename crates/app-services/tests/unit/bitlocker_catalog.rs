@@ -287,7 +287,7 @@ impl Fixture {
     }
 
     fn queued(&self, request: &StructureRequest) -> RunOwner {
-        let submission = StructureSubmission::from_registered(&request).unwrap();
+        let submission = StructureSubmission::from_registered(request).unwrap();
         structure_runtime::structure_run_service::submit_structure_run(
             &self.connection,
             &self.case,

@@ -33,10 +33,9 @@ impl SourceFiles {
                 .min_by_key(|(entry, _)| {
                     (
                         entry.deleted,
-                        infrastructure::paths::evidence_relative_path(&entry.path)
+                        !infrastructure::paths::evidence_relative_path(&entry.path)
                             .trim_start_matches('/')
-                            .to_ascii_lowercase()
-                            != suffix.replace('\\', "/").to_ascii_lowercase(),
+                            .eq_ignore_ascii_case(&suffix.replace('\\', "/")),
                         entry.path.len(),
                         entry.id.0.clone(),
                     )
