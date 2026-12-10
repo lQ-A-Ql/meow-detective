@@ -1,0 +1,32 @@
+[test-groups.source-memory]
+max-threads = 6
+
+[[profile.default.overrides]]
+filter = '''
+    (package(=app-services) & (
+        binary(=btrfs_collection_import_native)
+        | binary(=btrfs_large_namespace_native)
+        | binary(=lvm_collection_import_native)
+        | binary(=mdraid_materialization_native)
+        | binary(=storage_combinations_native)
+        | binary(=structure_import_evidence_set)
+        | binary(=linux_identity_pipeline)
+        | binary(=post_import_lifecycle)
+        | binary(=post_ready_analysis_warnings)
+    ))
+    | (package(=structure-runtime) & (
+        test(=tests::structure_runtime_derived_native::native_cross_pv_md_deep_verify_runs_from_fixed_derived_version_without_physical_manifest)
+        | test(=tests::structure_runtime_derived_native::native_multi_pv_lv_range_read_runs_from_fixed_derived_version_and_releases_reports)
+        | test(=tests::structure_runtime_derived_native::native_multi_pv_lv_deep_verify_counts_every_physical_ancestor_once)
+        | test(=tests::structure_runtime_goal_requirements::automatic_btrfs_members_analyze_the_actual_derived_namespace)
+        | test(structure_runtime_window::)
+    ))
+    | (package(=forensics-desktop) & test(=commands::import::tests::shared_plan::collection_replay_rejects_changed_members_and_honors_cancellation))
+'''
+threads-required = 6
+test-group = 'source-memory'
+
+[[profile.default.overrides]]
+filter = 'package(=app-services) & binary(=file_search_performance)'
+threads-required = 2
+test-group = 'source-memory'
