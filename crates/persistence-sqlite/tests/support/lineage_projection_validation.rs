@@ -356,3 +356,149 @@ fn projection_dependency_validation_rejects_receipt_substitution_and_same_transa
     drop(authority);
     transaction.commit().unwrap();
 }
+
+#[test]
+fn projection_dependency_validation_rechecks_completed_assertions_after_required_output_links_change(
+) {
+    for kind in ["file", "artifact"] {
+        let fixture = Fixture::new();
+        let projection = ProjectionFixture::new(&fixture, &format!("required-{kind}-links"));
+        let transaction = begin(&fixture.connection);
+        let repository = EvidenceLineageRepo::new(&transaction);
+        let generation = projection
+            .link
+            .verification()
+            .receipt()
+            .generation()
+            .clone();
+        let output = match kind {
+            "file" => {
+                EvidenceRef::file(generation, domain::FileEntryId("source-a.raw".into())).unwrap()
+            }
+            "artifact" => {
+                EvidenceRef::artifact(generation, domain::ArtifactId("source-metadata".into()))
+                    .unwrap()
+            }
+            _ => unreachable!(),
+        };
+        let original = fact(
+            "original-output-input",
+            output.clone(),
+            vec![EvidenceRef::source_revision(fixture.parent.clone()).unwrap()],
+            Confidence::Candidate,
+        );
+        repository
+            .publish_in_transaction(
+                &transaction,
+                &publication(
+                    &original,
+                    LineageRelationKind::ContentDependency,
+                    HeadExpectation::Absent,
+                ),
+            )
+            .unwrap();
+        let mut authority = repository
+            .projection_execution_authority(&transaction, &projection.claim, 101)
+            .unwrap();
+        let completed = fact(
+            "completed-output-consumer",
+            EvidenceRef::source_revision(fixture.source.clone()).unwrap(),
+            vec![EvidenceRef::assertion(original.identity().clone()).unwrap()],
+            Confidence::Candidate,
+        );
+        projection
+            .publish(&transaction, &completed, &mut authority)
+            .unwrap();
+        let completed_ref = EvidenceRef::assertion(completed.identity().clone()).unwrap();
+        let completed_link = projection.link(&completed);
+        assert_eq!(
+            repository
+                .execution_link("case-a", completed_link.id())
+                .unwrap(),
+            Some(completed_link.clone()),
+        );
+        let foreign = SourceRevisionRepo::new(&transaction)
+            .current("case-a", "alternate-a")
+            .unwrap()
+            .0;
+        let additional = fact(
+            "additional-required-output-input",
+            output,
+            vec![EvidenceRef::source_revision(foreign.clone()).unwrap()],
+            Confidence::Candidate,
+        );
+        repository
+            .publish_in_transaction(
+                &transaction,
+                &publication(
+                    &additional,
+                    LineageRelationKind::RequiredInput,
+                    HeadExpectation::Absent,
+                ),
+            )
+            .unwrap();
+        assert!(repository
+            .availability(&completed_ref)
+            .unwrap()
+            .is_available());
+        SourceRevisionRepo::new(&transaction)
+            .bind(
+                "case-a",
+                "alternate-a",
+                &content(b"changed additional required output input"),
+                true,
+            )
+            .unwrap();
+        let available = repository.availability(&completed_ref).unwrap();
+        assert_eq!(available.gaps().len(), 1);
+        assert_eq!(
+            available.gaps()[0].subject(),
+            &EvidenceRef::source_revision(foreign).unwrap(),
+        );
+        assert_eq!(
+            available.gaps()[0].reason(),
+            UnavailableReason::RevisionChanged,
+        );
+        let before = [
+            count(&transaction, "provenance_assertion_versions"),
+            count(&transaction, "evidence_support_links"),
+            count(&transaction, "execution_evidence_links"),
+            count(&transaction, "forensic_ledger"),
+        ];
+        let next = fact(
+            "consumer-after-required-output-change",
+            EvidenceRef::source_revision(fixture.source.clone()).unwrap(),
+            vec![completed_ref],
+            Confidence::Candidate,
+        );
+        assert!(matches!(
+            projection.publish(&transaction, &next, &mut authority),
+            Err(LineageRepoError::StaleRevision),
+        ));
+        assert!(matches!(
+            projection.publish(&transaction, &completed, &mut authority),
+            Err(LineageRepoError::StaleRevision),
+        ));
+        assert!(repository
+            .version("case-a", next.identity().version_id())
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            [
+                count(&transaction, "provenance_assertion_versions"),
+                count(&transaction, "evidence_support_links"),
+                count(&transaction, "execution_evidence_links"),
+                count(&transaction, "forensic_ledger"),
+            ],
+            before,
+        );
+        assert_eq!(
+            repository
+                .execution_link("case-a", completed_link.id())
+                .unwrap(),
+            Some(completed_link),
+        );
+        drop(authority);
+        transaction.commit().unwrap();
+    }
+}
