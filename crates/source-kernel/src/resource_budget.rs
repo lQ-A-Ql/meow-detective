@@ -273,7 +273,7 @@ impl ResourcePool {
             };
             let next = state.current.plus(request);
             let limits = self.limits();
-            if next.fits(limits) && self.grow_parent(next)? {
+            if next.fits_growth(state.current, limits) && self.grow_parent(next)? {
                 state.current = next;
                 state.peak = state.peak.maximum(next);
                 return Ok(ResourcePermit {
