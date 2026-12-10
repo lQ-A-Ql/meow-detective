@@ -95,3 +95,72 @@ fn absent_source_close_blocks_concurrent_creation_and_leaves_siblings_accessible
         open_shared_source_store(source.join("source.fjall"), DatabaseConfig::default()).unwrap();
     assert!(reopened.database().path().exists());
 }
+
+#[test]
+fn final_snapshot_shutdown_and_concurrent_shared_reopen_preserve_every_committed_record() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/shared-source-reopen");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let root = tempfile::tempdir_in(workspace).unwrap();
+    let path = root.path().join("source.fjall");
+    let mut store = open_shared_source_store(&path, DatabaseConfig::default()).unwrap();
+    for sequence in 0u64..64 {
+        store
+            .write_raw(
+                KeyspaceName::Meta,
+                sequence.to_be_bytes().to_vec(),
+                sequence.to_le_bytes().to_vec(),
+                PersistMode::SyncAll,
+            )
+            .unwrap();
+        let snapshot = store.database().read_snapshot();
+        drop(store);
+        let barrier = std::sync::Barrier::new(2);
+        store = std::thread::scope(|scope| {
+            let barrier = &barrier;
+            let shutdown = scope.spawn(move || {
+                barrier.wait();
+                assert_eq!(
+                    snapshot
+                        .get(KeyspaceName::Meta, &sequence.to_be_bytes())
+                        .unwrap(),
+                    Some(sequence.to_le_bytes().to_vec())
+                );
+                drop(snapshot);
+            });
+            barrier.wait();
+            let reopened = open_shared_source_store(&path, DatabaseConfig::default()).unwrap();
+            shutdown.join().unwrap();
+            reopened
+        });
+        let snapshot = store.database().read_snapshot();
+        for committed in 0u64..=sequence {
+            assert_eq!(
+                snapshot
+                    .get(KeyspaceName::Meta, &committed.to_be_bytes())
+                    .unwrap(),
+                Some(committed.to_le_bytes().to_vec())
+            );
+        }
+    }
+    drop(store);
+    let closed = close_shared_source_stores_under(root.path())
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        open_shared_source_store(&path, DatabaseConfig::default()),
+        Err(FjallStorageError::StorageLocked { .. })
+    ));
+    drop(closed);
+    let reopened = open_shared_source_store(&path, DatabaseConfig::default()).unwrap();
+    assert_eq!(
+        reopened
+            .read_raw(
+                &reopened.database().read_snapshot(),
+                KeyspaceName::Meta,
+                &63u64.to_be_bytes(),
+            )
+            .unwrap(),
+        Some(63u64.to_le_bytes().to_vec())
+    );
+}

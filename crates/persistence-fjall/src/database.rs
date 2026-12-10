@@ -15,12 +15,14 @@ use std::{
         Arc, Mutex, RwLock,
     },
 };
+mod close;
 mod memory_metrics;
 mod native_write;
 mod read_view;
 mod transaction;
 mod write_session;
 mod write_stream;
+pub(crate) use close::{DatabaseCloseGuard, DatabaseCloseSignal};
 pub use memory_metrics::{DatabaseMemoryMetrics, KeyspaceMemoryMetrics};
 pub use read_view::SourceReadHandle;
 pub(crate) use read_view::TransactionReadView;
@@ -83,6 +85,7 @@ pub(crate) struct DatabaseState {
     session_failed: AtomicBool,
     pub(crate) catalog: Option<Arc<crate::SourceStore>>,
     pub(crate) verified_catalog: Mutex<Option<(u64, String)>>,
+    pub(crate) close: DatabaseCloseGuard,
 }
 
 impl SourceDatabase {
@@ -126,6 +129,7 @@ impl SourceDatabase {
                 session_failed: AtomicBool::new(false),
                 catalog,
                 verified_catalog: Mutex::new(None),
+                close: DatabaseCloseGuard::default(),
             }),
         })
     }
