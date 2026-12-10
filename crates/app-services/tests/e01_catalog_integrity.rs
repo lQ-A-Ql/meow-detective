@@ -41,6 +41,8 @@ use volume_bitlocker::{MetadataFingerprint, Passphrase, PersistedKeyBlob};
 
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "support/bound_analysis_baseline.rs"]
+mod bound_analysis_baseline;
 #[path = "support/e01_catalog_integrity/extraction_benchmark.rs"]
 mod extraction_benchmark;
 

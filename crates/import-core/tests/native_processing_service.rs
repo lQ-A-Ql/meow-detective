@@ -1,6 +1,12 @@
 #[path = "support/native_processing_fixture.rs"]
 mod fixture;
 
+#[path = "support/native_processing_controls.rs"]
+mod controls;
+
+#[path = "native_processing_service/catalog_generation_update.rs"]
+mod catalog_generation_update;
+
 #[path = "support/native_processing_progress.rs"]
 mod progress;
 
@@ -121,7 +127,7 @@ fn linux_artifacts_persist_real_system_and_command_parser_records_without_search
     assert_eq!(manifest.record_count, records.len() as u64);
     assert_eq!(
         manifest.producer_policy,
-        analysis_core::analysis_service::analysis_extraction_policy_identity()
+        result.manifest.plugin_policy.as_deref().unwrap()
     );
     assert_eq!(manifest.records_sha256.len(), 64);
     let output = serde_json::to_string(&records).unwrap();
@@ -285,7 +291,7 @@ fn cross_case_and_foreign_database_roots_are_rejected_before_processing() {
         Err(NativeProcessingError::SourceScope)
     ));
     let mut request = fixture.request(NativeProcessingKind::Graph);
-    request.case_root = fixture.root.path();
+    request.case_root = fixture.case_root.parent().unwrap();
     assert!(execute_native_processing(request).is_err());
     fixture.assert_no_phase_records();
 }

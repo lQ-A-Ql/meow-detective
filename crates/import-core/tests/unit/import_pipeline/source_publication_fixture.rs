@@ -94,7 +94,7 @@ pub(super) fn publish_catalog(
         counts: CatalogCounts {
             files: 0,
             directories: 0,
-            total_bytes: 0,
+            total_bytes: publication.logical_size,
             warnings: 0,
             skipped: 0,
             failed: 0,
@@ -108,17 +108,11 @@ pub(super) fn publish_catalog(
         attempt_id: publication.job_id.0.clone(),
         batch_receipt: publication.digest.clone(),
     };
-    let handoff_json = serde_json::to_string(&handoff).unwrap();
     super::publish_catalog_projection(
         &context,
         &publication.source,
-        publication.logical_size,
-        &publication.digest,
-        &publication.acquisition,
         Some(reference),
         &handoff,
-        &handoff_json,
-        &infrastructure::hashing::sha256_bytes(handoff_json.as_bytes()),
         &|connection| {
             SourceRevisionRepo::new(connection)
                 .require_current(reference)

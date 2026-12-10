@@ -13,11 +13,11 @@ use import_core::{
         NativeProcessingRequest, NativeProcessingResult,
     },
 };
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::repositories::job_repo::JobRepo;
 
 pub struct Fixture {
     pub conn: rusqlite::Connection,
-    pub root: tempfile::TempDir,
+    _root: tempfile::TempDir,
     pub case_root: PathBuf,
     pub evidence: PathBuf,
     pub case_id: CaseId,
@@ -44,7 +44,7 @@ impl Fixture {
         )
         .unwrap();
         Self {
-            root,
+            _root: root,
             case_root,
             evidence,
             conn,
@@ -144,15 +144,6 @@ impl Fixture {
         }
     }
 
-    pub fn set_platform(&self, platform: DataSourcePlatform) {
-        self.conn
-            .execute(
-                "UPDATE data_sources SET platform=?2 WHERE id=?1",
-                rusqlite::params![self.source().id.0, platform.as_storage_str()],
-            )
-            .unwrap();
-    }
-
     pub fn source_connection(&self) -> rusqlite::Connection {
         persistence_source::control::open_registered_source_db_read_only(
             &self.conn,
@@ -160,27 +151,5 @@ impl Fixture {
             &self.source().id,
         )
         .unwrap()
-    }
-
-    pub fn assert_no_phase_records(&self) {
-        let phase = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&self.conn);
-        use persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase;
-        for kind in [
-            ProcessingPhase::Graph,
-            ProcessingPhase::Platform,
-            ProcessingPhase::Artifacts,
-            ProcessingPhase::Search,
-            ProcessingPhase::Timeline,
-        ] {
-            assert!(phase.find(&self.source().id, kind).unwrap().is_none());
-        }
-        assert_eq!(
-            DataSourceRepo::new(&self.conn)
-                .find_storage(&self.source().id)
-                .unwrap()
-                .unwrap()
-                .import_state,
-            "ready"
-        );
     }
 }

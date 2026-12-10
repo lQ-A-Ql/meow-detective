@@ -37,22 +37,25 @@ struct PreparedImportPublication {
 pub(crate) fn publish_catalog_projection(
     ctx: &ImportJobContext<'_>,
     source: &domain::DataSource,
-    logical_size: u64,
-    digest: &str,
-    acquisition: &AcquisitionId,
     expected: Option<&SourceRevisionRef>,
     handoff: &crate::native_catalog_service::CatalogHandoff,
-    handoff_json: &str,
-    handoff_sha256: &str,
     validate_observation: &dyn Fn(&Connection) -> Result<(), CatalogBuildError>,
 ) -> Result<(), CatalogBuildError> {
+    let acquisition = AcquisitionId(handoff.acquisition_id.clone());
+    let handoff_json = serde_json::to_string(handoff).map_err(CatalogBuildError::ResultEncoding)?;
+    let handoff_sha256 = infrastructure::hashing::sha256_bytes(handoff_json.as_bytes());
     let prepared = PreparedImportPublication {
         case_id: ctx.case_id.clone(),
         source_id: source.id.clone(),
         job_id: ctx.job_id.clone(),
-        catalog_content: prepare_catalog_content(ctx, source, logical_size, acquisition)?,
-        observations: prepare_observations(ctx, source, digest, acquisition)?,
-        digest: digest.into(),
+        catalog_content: prepare_catalog_content(
+            ctx,
+            source,
+            handoff.counts.total_bytes,
+            &acquisition,
+        )?,
+        observations: prepare_observations(ctx, source, &handoff.batch_receipt, &acquisition)?,
+        digest: handoff.batch_receipt.clone(),
     };
     let state = match ctx.content_kind {
         super::context::ImportContentKind::Filesystem => "ready",
@@ -68,8 +71,8 @@ pub(crate) fn publish_catalog_projection(
             deadline_unix_ms: ctx.options.deadline_unix_ms,
             validate_observation,
             handoff,
-            handoff_json,
-            handoff_sha256,
+            handoff_json: &handoff_json,
+            handoff_sha256: &handoff_sha256,
         },
     )
 }

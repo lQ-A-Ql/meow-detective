@@ -9,10 +9,14 @@ use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "support/bound_analysis_baseline.rs"]
+mod bound_analysis_baseline;
 #[path = "support/confirmed_analysis.rs"]
 mod confirmed_analysis;
 #[path = "support/analysis_baseline_case.rs"]
 mod fixture;
+#[path = "support/analysis_generation_inventory.rs"]
+mod generation_inventory;
 
 use bound_analysis::PreparedAnalysis;
 use fixture::AnalysisCase;
@@ -90,7 +94,11 @@ fn equal_case_and_source_ids_do_not_share_a_baseline_between_workspaces() {
         &second.source_id,
     )
     .unwrap();
-    assert_eq!(prepared_first.capture, prepared_second.capture);
+    let first_binding =
+        source_kernel::source_runtime::read_scope::binding_for_scope(&prepared_first.scope);
+    let second_binding =
+        source_kernel::source_runtime::read_scope::binding_for_scope(&prepared_second.scope);
+    assert_eq!(first_binding.capture(), second_binding.capture());
     let before = first.generations();
     let baseline = prepared_first.baseline().unwrap();
     assert_rejected(&second, &baseline);

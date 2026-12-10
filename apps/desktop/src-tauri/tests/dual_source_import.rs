@@ -24,6 +24,8 @@ use tempfile::TempDir;
 
 #[path = "../../../../crates/app-services/tests/support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "../../../../crates/app-services/tests/support/bound_analysis_baseline.rs"]
+mod bound_analysis_baseline;
 #[path = "../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
 mod unified_import;
 

@@ -7,14 +7,12 @@ use persistence_source::fjall::{
 };
 use std::sync::atomic::AtomicBool;
 
-#[path = "support/native_processing_fixture.rs"]
-#[allow(dead_code)]
-mod fixture;
+use super::fixture;
 
 fn imported() -> fixture::Fixture {
     let mut fixture = fixture::Fixture::new();
     fixture.write("documents/evidence.txt", b"Collected directory evidence\n");
-    fixture.import(DataSourcePlatform::Unknown);
+    fixture.import(DataSourcePlatform::Linux);
     fixture
 }
 

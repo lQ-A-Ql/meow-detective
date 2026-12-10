@@ -246,10 +246,12 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })
         .unwrap();
-    write_report(
-        &output.join("timeline-build.json"),
-        &serde_json::to_value(&timeline_build).unwrap(),
-    );
+    let timeline_json = transport::proto_json::to_value(
+        "meow.timeline.projection.v1.TimelineProjectionStatus",
+        &transport::timeline::projection(timeline_build),
+    )
+    .unwrap();
+    write_report(&output.join("timeline-build.json"), &timeline_json);
     let queries = active
         .with_conn(|connection| {
             Ok(query_checks::run(
@@ -284,7 +286,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         "schemaVersion":1, "status":status, "caseRoot":active.case_root, "sourceId":source_id.0,
         "platform":platform.as_storage_str(), "import":summary, "analysis":analysis,
         "queries":queries, "inputMetadataUnchanged":before == after,
-        "timelineBuild":timeline_build,
+        "timelineBuild":timeline_json,
         "observationLimits":["Input metadata equality does not replace a full evidence digest", "RSS is a sampled observation"]
     });
     let report_path = output.join("acceptance.json");
@@ -458,6 +460,13 @@ impl NativeProcessingProgress for ProgressSink {
         done: u64,
         total: Option<u64>,
     ) {
+        let work = match work {
+            domain::import::TimelineWork::TimelineIdentity => "timelineIdentity",
+            domain::import::TimelineWork::TimelineWorkspace => "timelineWorkspace",
+            domain::import::TimelineWork::TimelineEvents => "timelineEvents",
+            domain::import::TimelineWork::TimelineGraphPrepare => "timelineGraphPrepare",
+            domain::import::TimelineWork::TimelineGraph => "timelineGraph",
+        };
         self.emit(json!({
             "phase":"timeline", "caseId":case_id, "sourceId":source_id,
             "work":work, "completed":done, "total":total,

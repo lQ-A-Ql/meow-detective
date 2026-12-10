@@ -69,9 +69,12 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
     )
     .unwrap();
     let bound_generation = staged.name.clone();
-    let transaction = control.unchecked_transaction().unwrap();
-    staged.bind(&transaction).unwrap();
+    let transaction =
+        rusqlite::Transaction::new_unchecked(&control, rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+    let publication = staged.bind(&transaction).unwrap();
     transaction.commit().unwrap();
+    drop(publication);
     staged.commit();
     drop(control);
     let unchanged = fixture
@@ -146,6 +149,72 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
             .unwrap(),
         revision
     );
+}
+
+#[test]
+fn timeline_rebuild_requires_the_current_generation_completion_marker() {
+    let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    fixture.write("report.txt", b"actual timeline replacement evidence\n");
+    fixture.publish();
+    let first = fixture
+        .run(
+            NativeProcessingKind::Timeline,
+            ImportAnalysisMode::MetadataOnly,
+        )
+        .unwrap();
+    assert!(first.counts.timeline_records > 0);
+    let control = fixture.source_connection();
+    let markers = [FILE_PROJECTION_KEY, GRAPH_PROJECTION_KEY].map(|key| {
+        TimelineProjectionRepo::new(&control)
+            .status(key)
+            .unwrap()
+            .unwrap()
+    });
+    let artifacts = fixture
+        .run(
+            NativeProcessingKind::Artifacts,
+            ImportAnalysisMode::MetadataOnly,
+        )
+        .unwrap();
+    assert_eq!(artifacts.counts.timeline_records, 0);
+    assert_eq!(
+        [FILE_PROJECTION_KEY, GRAPH_PROJECTION_KEY].map(|key| TimelineProjectionRepo::new(
+            &control
+        )
+        .status(key)
+        .unwrap()
+        .unwrap()),
+        markers
+    );
+    let native = persistence_source::runtime::open_source_read_only(
+        &fixture.case_root,
+        &fixture.source.id.0,
+    )
+    .unwrap();
+    assert!(native
+        .timeline_projection_state(&native.snapshot(), &fixture.source.id.0)
+        .unwrap()
+        .is_none());
+    drop(native);
+    let rebuilt = fixture
+        .run(
+            NativeProcessingKind::Timeline,
+            ImportAnalysisMode::MetadataOnly,
+        )
+        .unwrap();
+    assert_eq!(rebuilt.details["alreadyProjected"], false);
+    assert_eq!(
+        rebuilt.counts.timeline_records,
+        first.counts.timeline_records
+    );
+    let native = persistence_source::runtime::open_source_read_only(
+        &fixture.case_root,
+        &fixture.source.id.0,
+    )
+    .unwrap();
+    native
+        .require_timeline_projection_complete(&native.snapshot(), &fixture.source.id.0)
+        .unwrap();
 }
 
 #[test]

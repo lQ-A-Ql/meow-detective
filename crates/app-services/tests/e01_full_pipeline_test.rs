@@ -350,8 +350,51 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 stats.file_count, stats.dir_count, stats.total_size
             );
 
-            // Verify tree
-            let tree = file_service::get_file_tree_real(&source_conn)
+            let content = evidence_access::source_runtime::content::capture(
+                &source.source_path,
+                &source.kind,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let revision =
+                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                    conn,
+                )
+                .bind(
+                    &case_id.0,
+                    &ds_id.0,
+                    &domain::structure::SourceRevisionContent::observed(
+                        domain::structure::AcquisitionId("e01-ntfs-catalog".into()),
+                        content.logical_size,
+                        Some(content.metadata_identity()),
+                    ),
+                    true,
+                )?;
+            evidence_access::source_runtime::content::persist_registered_content(
+                &source_conn,
+                &revision,
+                &content,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            source_generation::seal(&source_conn, &ds_id);
+            DataSourceRepo::new(conn).update_import_state(&ds_id, "ready", None)?;
+            let scope = source_kernel::source_runtime::read_scope::SourceReadScope::acquire(
+                &active.case_root,
+                &revision,
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let generation = scope
+                .generation_ref()
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let native =
+                persistence_source::runtime::open_source_read_only(&active.case_root, &ds_id.0)
+                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            assert_eq!(
+                generation,
+                source_kernel::source_runtime::read_scope::catalog_generation(&revision, &native)
+                    .unwrap()
+            );
+            let tree = file_service::get_file_tree_real(&source_conn, &generation)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(!tree.is_empty());
             assert_eq!(tree.len(), 1, "MFT tree should have one anchored root");
@@ -362,8 +405,9 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 .find(|node| node.id == root_id)
                 .unwrap_or(&tree[0]);
             assert_eq!(root.id, root_id);
-            let children = file_service::get_file_children_lazy(&source_conn, &root.id, 0, 500)
-                .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
+            let children =
+                file_service::get_file_children_lazy(&source_conn, &root.id, 0, 500, &generation)
+                    .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert!(!children.children.is_empty());
             for expected in [
                 "Program Files",

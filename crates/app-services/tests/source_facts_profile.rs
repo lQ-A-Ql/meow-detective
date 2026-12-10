@@ -58,11 +58,25 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
     assert_eq!(
         post_import_service::enqueue_case_pending(&runtime, &active.meta.id, &active.case_root,)
             .unwrap(),
-        2
+        0
     );
-    for (_, result) in runtime.tasks.wait_all(Duration::from_secs(30)) {
+    assert!(matches!(
+        post_import_service::retry_capability(
+            &runtime,
+            &active.meta.id,
+            &active.case_root,
+            &source_id.0,
+            post_import_service::ExecutableCapability::Artifacts,
+        )
+        .unwrap(),
+        post_import_service::RetryOutcome::Accepted
+    ));
+    let completed = runtime.tasks.wait_all(Duration::from_secs(30));
+    assert!(!completed.is_empty());
+    for (_, result) in completed {
         result.unwrap();
     }
+    assert_eq!(runtime.tasks.task_count_for_case(&active.meta.id.0), 0);
     active
         .with_conn(|connection| {
             let source = source_db::open_registered_source_db_read_only(

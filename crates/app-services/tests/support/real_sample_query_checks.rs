@@ -17,8 +17,8 @@ use domain::{
 };
 use domain::{CaseId, DataSourceId, FileEntryId};
 use evidence_access::file_service::{
-    get_file_rows_for_case as file_rows, get_file_tree_for_case as file_roots,
-    read_file_range_for_source_case as file_range,
+    get_file_metadata_for_case, get_file_rows_for_case as file_rows,
+    get_file_tree_for_case as file_roots,
 };
 use persistence_source::fjall::{
     instrumentation::ProcessMeasurement, CatalogEntryType, ScanDirection,
@@ -396,6 +396,10 @@ fn header(
     source: &DataSourceId,
     measurements: &mut Vec<Value>,
 ) -> Value {
+    let evidence = app_services::evidence::EvidenceService::new(
+        std::sync::Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
+        std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
+    );
     let handle = persistence_source::runtime::open_source_read_only(root, &source.0).unwrap();
     let snapshot = handle.snapshot();
     if handle.catalog_file_count(&snapshot, &source.0).unwrap() == 0 {
@@ -432,17 +436,35 @@ fn header(
             .encode()
             .0;
             tried += 1;
-            let request = FileRangeRequest {
-                handle_id: format!("file:{global}"),
-                offset: 0,
-                length: record.size.unwrap().min(4096) as u32,
-            };
-            match measured("fileHeaderRead", measurements, || file_range(connection, root, case, &request)) {
-                Ok(first) => {
-                    let bytes = first.raw_bytes;
+            let reference = get_file_metadata_for_case(connection, root, case, &global)
+                .unwrap()
+                .evidence_ref;
+            let result = measured("fileOpen", measurements, || {
+                evidence.open(connection, root, case, &reference, None)
+            })
+            .and_then(|opened| {
+                let request = FileRangeRequest {
+                    handle_id: opened.info.handle_id,
+                    offset: 0,
+                    length: record.size.unwrap().min(4096) as u32,
+                };
+                let result = (|| {
+                    let first = measured("fileHeaderRead", measurements, || {
+                        evidence.read(case, &request)
+                    })?;
+                    let bytes = first.range.raw_bytes;
                     assert_eq!(bytes.len(), request.length as usize);
-                    let repeated = measured("fileHeaderRepeat", measurements, || file_range(connection, root, case, &request).unwrap());
-                    assert_eq!(repeated.raw_bytes, bytes);
+                    let repeated = measured("fileHeaderRepeat", measurements, || {
+                        evidence.read(case, &request)
+                    })?;
+                    assert_eq!(repeated.range.raw_bytes, bytes);
+                    Ok(bytes)
+                })();
+                evidence.close(case, &request.handle_id).unwrap();
+                result
+            });
+            match result {
+                Ok(bytes) => {
                     return json!({"status": "verified", "fileId": global, "bytes": bytes.len(),
                         "sha256": hex::encode(Sha256::digest(&bytes)), "candidatesTried": tried,
                         "catalogRecordsScanned": scanned,

@@ -51,13 +51,16 @@ impl StructureOperation for ProcessingOperation {
             operation_id: format!("process-{}", self.kind.as_str()),
             stage: StructureStage::InvestigationAnalysis,
             input_kind: CapabilityKind::Namespace,
-            input_role: if self.kind == NativeProcessingKind::Timeline
-                && self.selection == NativeProcessingSelection::All
-            {
-                "native-processing-timeline-input".into()
-            } else {
-                "native-catalog-namespace".into()
-            },
+            input_role: match (self.selection, self.kind) {
+                (NativeProcessingSelection::All, NativeProcessingKind::Timeline) => {
+                    "native-processing-timeline-input"
+                }
+                (NativeProcessingSelection::All, NativeProcessingKind::Search) => {
+                    "native-processing-search-input"
+                }
+                _ => "native-catalog-namespace",
+            }
+            .into(),
         }
     }
 

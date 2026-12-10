@@ -8,7 +8,7 @@ use sha2::Digest;
 
 use crate::{
     import_analysis::{content_budget_for_mode, search_policy::mime_hint_for_entry},
-    search_metadata_projection::{input_revision, publish_generation, MetadataProjection},
+    search_metadata_projection::{input_revision, MetadataProjection},
 };
 
 use super::{
@@ -67,20 +67,15 @@ pub(super) fn execute(
         ));
     }
     let generation = index.generation().to_owned();
-    let schema_version = index.schema_version();
     drop(index);
     input.publication.validate()?;
     input.scope.validate_full()?;
+    projection
+        .validate(&input.source_id, &input_revision(&control)?)
+        .map_err(|_| NativeProcessingError::GenerationChanged)?;
     check_cancel(&request.cancel)?;
     workspace.publish()?;
-    publish_generation(
-        &control,
-        &input.scope,
-        &index_path,
-        projection.revision(),
-        &generation,
-        schema_version,
-    )?;
+    input.scope.validate_full()?;
     Ok(serde_json::json!({
         "indexedCount": quota.indexed, "skippedCount": quota.skipped,
         "readCount": quota.files, "admittedBytes": quota.bytes, "generation": generation,

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use analysis_core::analysis_service::{AnalysisBaseline, AnalysisInput, AnalysisServiceError};
+use analysis_core::analysis_service::{AnalysisInput, AnalysisServiceError};
 use domain::{structure::SourceCaptureRef, CaseId, DataSourceId, DataSourcePlatform};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -8,13 +8,12 @@ use persistence_sqlite::repositories::{
 use source_kernel::source_runtime::{read_scope::SourceReadScope, SourcePublicationLease};
 
 pub struct PreparedAnalysis<'case> {
-    case: &'case rusqlite::Connection,
-    root: &'case Path,
+    pub(super) case: &'case rusqlite::Connection,
+    pub(super) root: &'case Path,
     source: rusqlite::Connection,
-    scope: SourceReadScope,
+    pub(super) scope: SourceReadScope,
     publication: SourcePublicationLease,
     platform: DataSourcePlatform,
-    pub capture: SourceCaptureRef,
 }
 
 impl<'case> PreparedAnalysis<'case> {
@@ -54,7 +53,6 @@ impl<'case> PreparedAnalysis<'case> {
             scope,
             publication,
             platform,
-            capture,
         })
     }
 
@@ -66,15 +64,6 @@ impl<'case> PreparedAnalysis<'case> {
             self.scope.clone(),
             self.publication.clone(),
             self.platform,
-        )
-    }
-
-    pub fn baseline(&self) -> Result<AnalysisBaseline, AnalysisServiceError> {
-        AnalysisBaseline::resolve(
-            self.case,
-            self.root,
-            &self.scope,
-            &std::sync::atomic::AtomicBool::new(false),
         )
     }
 }

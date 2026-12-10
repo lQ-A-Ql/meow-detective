@@ -109,6 +109,39 @@ impl ServiceErrorCategory for NativeCatalogError {
             _ => None,
         }
     }
+
+    fn user_message(&self) -> Option<&'static str> {
+        if let Some(resource) = ResourceError::find(self) {
+            return resource.user_message();
+        }
+        match self {
+            Self::Database(error) => error.user_message(),
+            Self::Published(error) => error.user_message(),
+            _ => None,
+        }
+    }
+
+    fn recoverable(&self) -> Option<bool> {
+        if let Some(resource) = ResourceError::find(self) {
+            return resource.recoverable();
+        }
+        match self {
+            Self::Database(error) => error.recoverable(),
+            Self::Published(error) => error.recoverable(),
+            _ => None,
+        }
+    }
+
+    fn suggestion(&self) -> Option<&'static str> {
+        if let Some(resource) = ResourceError::find(self) {
+            return resource.suggestion();
+        }
+        match self {
+            Self::Database(error) => error.suggestion(),
+            Self::Published(error) => error.suggestion(),
+            _ => None,
+        }
+    }
 }
 
 impl NativeCatalogError {

@@ -19,9 +19,9 @@ pub(in crate::analysis_service::extraction) fn begin_streaming_from_baseline(
     let source = baseline.store().clone();
     let attempt = format!("analysis-{}", Uuid::new_v4());
     let layout = SourceCaseLayout::from_published_store(&source, source_id, &attempt)?;
-    let mut staged = StagedGeneration::create(&layout, &source)?;
-    staged.parent_generation =
-        persistence_source::control::generation::generation_name(connection)?;
+    let (metadata, published) =
+        super::metadata::capture_current(connection, baseline.read_scope(), cancel)?;
+    let staged = StagedGeneration::create(&layout, metadata)?;
     let (store, verified_clone) =
         persistence_source::fjall::clone_verified_generation_with_control(
             &source,
@@ -33,6 +33,7 @@ pub(in crate::analysis_service::extraction) fn begin_streaming_from_baseline(
             progress,
         )
         .map_err(clone_error)?;
+    super::metadata::merge_snapshot(baseline.read_scope(), &store, &published, cancel)?;
     if baseline.reference().is_none() {
         super::baseline_cleanup::clear_unconfirmed(&store, cancel)?;
     }
@@ -41,7 +42,12 @@ pub(in crate::analysis_service::extraction) fn begin_streaming_from_baseline(
     }
     Ok(StreamingGeneration {
         store,
-        original: source,
+        original: baseline
+            .confirmed_snapshot()
+            .map(|snapshot| OriginalRecords {
+                store: source,
+                snapshot,
+            }),
         staged,
         source_id: source_id.to_owned(),
         verified_clone,

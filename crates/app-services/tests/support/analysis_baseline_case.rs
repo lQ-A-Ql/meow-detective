@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeSet,
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
 };
@@ -89,17 +88,6 @@ impl AnalysisCase {
             case_id,
             source_id,
         }
-    }
-
-    pub fn generations(&self) -> BTreeSet<String> {
-        std::fs::read_dir(persistence_source::control::paths::source_dir(
-            &self.root,
-            &self.source_id,
-        ))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_str().unwrap().to_owned())
-        .filter(|name| name.starts_with("source.fjall"))
-        .collect()
     }
 }
 

@@ -1,10 +1,5 @@
-#![cfg(windows)]
-
-#[path = "support/analysis_baseline_integrity.rs"]
+#[path = "../support/analysis_baseline_integrity.rs"]
 mod integrity_fixture;
-mod plugin_fixture_util;
-#[path = "support/plugin_runtime.rs"]
-mod plugin_runtime;
 
 use std::{sync::atomic::AtomicBool, time::Duration};
 
@@ -16,7 +11,7 @@ use persistence_sqlite::repositories::{
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
 
-use plugin_runtime::PluginCase;
+use crate::{plugin_fixture_util, plugin_runtime::PluginCase};
 
 fn reject_modified_baseline(mutate: fn(&PluginCase), empty: bool) {
     let mut fixture = integrity_fixture::confirmed_native_case();

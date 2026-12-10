@@ -11,6 +11,8 @@ use tracing_subscriber::prelude::*;
 
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "support/bound_analysis_baseline.rs"]
+mod bound_analysis_baseline;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 

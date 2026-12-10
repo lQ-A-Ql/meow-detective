@@ -142,14 +142,16 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
     };
     if candidates.is_empty() && linux_catalog.is_none() {
         return empty::complete_empty_run(
-            conn,
-            &selected,
+            empty::EmptyRun {
+                conn,
+                selected: &selected,
+                discovery_started,
+                plugin_loads,
+                plugin_rejections,
+                cancel_token,
+                baseline,
+            },
             &mut progress_reporter,
-            discovery_started,
-            plugin_loads,
-            plugin_rejections,
-            cancel_token,
-            baseline,
         );
     }
     register_candidates(&mut progress_reporter, &selected, &candidates);

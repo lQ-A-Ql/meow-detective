@@ -16,6 +16,8 @@ use std::{
 };
 #[path = "bound_analysis.rs"]
 mod bound_analysis;
+#[path = "bound_analysis_baseline.rs"]
+mod bound_analysis_baseline;
 
 pub(super) fn run() {
     let (active, source, platform, output) = open_diagnostic();

@@ -87,9 +87,14 @@ fn stage_unconfirmed_generation(
         &AtomicBool::new(false),
     )
     .unwrap();
-    let transaction = source_connection.unchecked_transaction().unwrap();
-    staged.bind(&transaction).unwrap();
+    let transaction = rusqlite::Transaction::new_unchecked(
+        &source_connection,
+        rusqlite::TransactionBehavior::Immediate,
+    )
+    .unwrap();
+    let publication = staged.bind(&transaction).unwrap();
     transaction.commit().unwrap();
+    drop(publication);
     staged.commit();
 }
 

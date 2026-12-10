@@ -21,6 +21,8 @@ use std::{
 
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "support/bound_analysis_baseline.rs"]
+mod bound_analysis_baseline;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 
@@ -157,7 +159,11 @@ fn run_fresh(build_timeline: bool) {
         std::fs::write(
             output.join("timeline.json"),
             serde_json::to_vec_pretty(&json!({
-                "elapsedMs": timeline_started.elapsed().as_millis(), "status": timeline,
+                "elapsedMs": timeline_started.elapsed().as_millis(),
+                "status": transport::proto_json::to_value(
+                    "meow.timeline.projection.v1.TimelineProjectionStatus",
+                    &transport::timeline::projection(timeline.clone()),
+                ).unwrap(),
             }))
             .unwrap(),
         )
@@ -362,11 +368,35 @@ fn verify_pages(case_root: &Path, report_path: &Path) {
         &registry_projection,
     )
     .unwrap();
+    let roots_json = roots
+        .iter()
+        .cloned()
+        .map(|node| {
+            transport::proto_json::to_value(
+                "meow.evidence.v1.FileTreeNode",
+                &transport::catalog::node(node).unwrap(),
+            )
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let children_json = children_json_value(children.clone());
+    let visible_children_json = children_json_value(visible_children.clone());
+    let rows_json = transport::proto_json::to_value(
+        "meow.evidence.v1.FileRowsPage",
+        &transport::catalog::page(rows.clone()).unwrap(),
+    )
+    .unwrap();
+    let orphan_children_json = orphan_children.clone().map(children_json_value);
+    let hives_json = transport::proto_json::to_value(
+        "meow.registry.browser.v1.HivePage",
+        &transport::registry_browser::hives_value(hives.clone()).unwrap(),
+    )
+    .unwrap();
     let report = json!({
         "caseRoot": case_root, "sourceId": source_id.0,
-        "roots": roots, "children": children, "visibleChildren": visible_children,
-        "rows": rows, "orphanChildren": orphan_children, "registry": registry_json,
-        "hives": hives, "referenceRecord": raw_hidden,
+        "roots": roots_json, "children": children_json, "visibleChildren": visible_children_json,
+        "rows": rows_json, "orphanChildren": orphan_children_json, "registry": registry_json,
+        "hives": hives_json, "referenceRecord": raw_hidden,
         "catalogQueryReads": {
             "tree": {"pointReads": tree_reads.point_reads, "scanEntries": tree_reads.scan_entries},
             "rows": {"pointReads": row_reads.point_reads, "scanEntries": row_reads.scan_entries},
@@ -426,4 +456,12 @@ fn verify_pages(case_root: &Path, report_path: &Path) {
         "Hive discovery scanned the file catalog"
     );
     assert!(raw_hidden.unwrap().hidden);
+}
+
+fn children_json_value(page: domain::file_catalog::FileChildrenPage) -> serde_json::Value {
+    transport::proto_json::to_value(
+        "meow.evidence.v1.FileChildrenPage",
+        &transport::catalog::children_page(page).unwrap(),
+    )
+    .unwrap()
 }

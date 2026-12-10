@@ -82,5 +82,8 @@ fn output_roles(
     {
         roles.insert("native-processing-timeline-input".into());
     }
+    if kind == NativeProcessingKind::Timeline {
+        roles.insert("native-processing-search-input".into());
+    }
     Ok(roles)
 }

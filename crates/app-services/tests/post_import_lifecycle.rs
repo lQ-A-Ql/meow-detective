@@ -34,6 +34,9 @@ mod unified_import_fixture;
 #[path = "post_import_lifecycle/scheduling.rs"]
 mod scheduling;
 
+#[path = "post_import_lifecycle/timeline_state.rs"]
+mod timeline_state;
+
 struct ImportedCase {
     case: source_kernel::active_case::ActiveCase,
     source: DataSourceId,
@@ -260,7 +263,7 @@ fn unified_import_completes_catalog_and_all_requested_processing() {
             .iter()
             .find(|row| row.data_source_id == fixture.source.0 && row.capability == kind)
             .unwrap();
-        assert_eq!(row.state, CapabilityStateDto::Ready);
+        assert_eq!(row.state, CapabilityStateDto::Ready, "{kind:?}");
         if kind != CapabilityKindDto::Catalog {
             assert!(!row.derived);
         }
@@ -325,7 +328,14 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     )
     .unwrap();
     assert!(timeline_events_before > 0);
+    let timeline_before = timeline_state::read(&fixture);
+    assert_eq!(timeline_before.count, timeline_events_before);
+    assert_eq!(
+        timeline_before.marker.as_ref().unwrap().status,
+        persistence_source::fjall::TimelineProjectionState::Complete,
+    );
     let mut timeline_run = None;
+    let mut completed_task_count = 0;
     for kind in [
         post_import_service::ExecutableCapability::Artifacts,
         post_import_service::ExecutableCapability::Timeline,
@@ -344,12 +354,22 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         if kind == post_import_service::ExecutableCapability::Timeline {
             timeline_run = Some(processing_run(&fixture, kind));
         }
+        let completed_tasks = runtime.tasks.wait_all(Duration::from_secs(20));
+        completed_task_count += completed_tasks.len();
+        for (_, result) in completed_tasks {
+            result.unwrap();
+        }
+        if kind == post_import_service::ExecutableCapability::Artifacts {
+            let after_artifacts = timeline_state::read(&fixture);
+            assert_eq!(after_artifacts.count, 0);
+            assert!(after_artifacts.marker.is_none());
+            assert_eq!(
+                state(&fixture, CapabilityKindDto::Search),
+                CapabilityStateDto::Ready,
+            );
+        }
     }
-    let completed_tasks = runtime.tasks.wait_all(Duration::from_secs(20));
-    assert!(completed_tasks.len() >= 2);
-    for (_, result) in completed_tasks {
-        result.unwrap();
-    }
+    assert!(completed_task_count >= 2);
     assert_eq!(
         runtime.tasks.task_count_for_case(&fixture.case.meta.id.0),
         0
@@ -410,14 +430,14 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     assert!(analysis_progress
         .iter()
         .any(|event| event.phase == domain::analysis_query::AnalysisExtractionPhaseDto::Completed));
-    assert!(
+    assert_eq!(
         app_services::timeline_service::count_timeline_events_for_case(
             &fixture.case.connection().unwrap(),
             &fixture.case.case_root,
             &fixture.case.meta.id
         )
-        .unwrap()
-            == timeline_events_before
+        .unwrap(),
+        timeline_events_before
     );
     let capability_progress = events
         .0
@@ -467,12 +487,36 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     }
     let timeline_result = persisted_timeline_result(&fixture, timeline_run.as_ref().unwrap());
     assert_eq!(timeline_result.kind, NativeProcessingKind::Timeline);
-    assert_eq!(timeline_result.details["alreadyProjected"], true);
-    assert_eq!(timeline_result.details["fileActivityInsertedCount"], 0);
+    assert_eq!(timeline_result.details["alreadyProjected"], false);
+    assert_eq!(
+        timeline_result.details["fileActivityInsertedCount"],
+        timeline_events_before,
+    );
     assert_eq!(
         timeline_result.counts.timeline_records,
         timeline_events_before
     );
+    let timeline_after = timeline_state::read(&fixture);
+    assert_eq!(timeline_after.count, timeline_before.count);
+    assert_eq!(timeline_after.sha256, timeline_before.sha256);
+    let records = timeline_result
+        .manifest
+        .record_sets
+        .iter()
+        .find(|records| records.collection == "timeline")
+        .unwrap();
+    assert_eq!(records.record_count, timeline_after.count);
+    assert_eq!(records.records_sha256, timeline_after.sha256);
+    let marker = timeline_after.marker.as_ref().unwrap();
+    assert_eq!(
+        marker.status,
+        persistence_source::fjall::TimelineProjectionState::Complete
+    );
+    assert_eq!(
+        marker.identity,
+        timeline_before.marker.as_ref().unwrap().identity
+    );
+    assert_eq!(marker.inserted_events, timeline_events_before);
 }
 
 #[test]

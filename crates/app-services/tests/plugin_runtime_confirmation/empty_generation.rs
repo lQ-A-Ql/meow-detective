@@ -1,14 +1,8 @@
-#![cfg(windows)]
-
-mod plugin_fixture_util;
-#[path = "support/plugin_runtime.rs"]
-mod plugin_runtime;
-
 use std::{collections::BTreeSet, time::Duration};
 
 use artifacts_core::ArtifactExtractor;
 
-use plugin_runtime::PluginCase;
+use crate::{plugin_fixture_util, plugin_runtime::PluginCase};
 
 fn generations(fixture: &PluginCase) -> BTreeSet<String> {
     std::fs::read_dir(persistence_source::control::paths::source_dir(

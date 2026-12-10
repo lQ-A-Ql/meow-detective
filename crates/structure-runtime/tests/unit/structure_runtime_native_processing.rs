@@ -1,19 +1,14 @@
+use super::{catalog_fixture as fixture, processing as support};
 use crate as structure_runtime;
-#[path = "../support/native_catalog_runtime_execution.rs"]
-mod catalog_execution;
-#[path = "../support/native_catalog_runtime_observed.rs"]
-mod catalog_observed;
-#[path = "../support/native_catalog_runtime_fixture.rs"]
-mod fixture;
-#[path = "../support/native_processing_runtime.rs"]
-mod support;
 
 use domain::structure::{ResourceKind, TargetFailure, VersionSelection};
 use import_core::import_analysis::ImportAnalysisMode;
 use structure_runtime::structure_runtime::{BindingDecision, RuntimeError};
 
-use fixture as catalog_fixture;
 use fixture::Fixture;
+
+#[path = "structure_native_processing_order.rs"]
+mod publication_order;
 
 #[test]
 fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
@@ -519,6 +514,4 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         "{analysis_goals:#?}"
     );
 }
-#[path = "../support/runtime_report_test_ext.rs"]
-pub mod runtime_report_test_ext;
-use runtime_report_test_ext::RuntimeReportTestExt;
+use super::runtime_report_test_ext::RuntimeReportTestExt;

@@ -35,10 +35,11 @@ struct BaselineManifest {
 
 pub struct AnalysisBaseline {
     store: Arc<SourceStore>,
-    snapshot: SourceReadSnapshot,
+    snapshot: Arc<SourceReadSnapshot>,
     sequence: u64,
     _handle: ReadOnlySourceStorageHandle,
     binding: SourceBinding,
+    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     case_root: PathBuf,
     reference: Option<AnalysisResultRef>,
     categories: BTreeSet<String>,
@@ -119,10 +120,11 @@ impl AnalysisBaseline {
         );
         Ok(Self {
             store,
-            snapshot,
+            snapshot: Arc::new(snapshot),
             sequence,
             _handle: handle,
             binding,
+            scope: scope.clone(),
             case_root,
             reference,
             categories,
@@ -152,6 +154,14 @@ impl AnalysisBaseline {
 
     pub(crate) fn snapshot(&self) -> &SourceReadSnapshot {
         &self.snapshot
+    }
+
+    pub(crate) fn confirmed_snapshot(&self) -> Option<Arc<SourceReadSnapshot>> {
+        self.reference.as_ref().map(|_| Arc::clone(&self.snapshot))
+    }
+
+    pub(crate) fn read_scope(&self) -> &source_kernel::source_runtime::read_scope::SourceReadScope {
+        &self.scope
     }
 
     fn reuse_fence(&self) -> Result<RwLockWriteGuard<'_, ()>, AnalysisServiceError> {

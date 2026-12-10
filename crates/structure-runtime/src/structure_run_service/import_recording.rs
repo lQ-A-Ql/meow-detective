@@ -18,6 +18,7 @@ pub(super) fn finish(
     submission: &StructureSubmission,
     job_id: Option<&str>,
     started: Instant,
+    process: Option<source_kernel::runtime_resources::ProcessCounterSnapshot>,
     mut outcome: Result<RunState, StructureRunServiceError>,
 ) -> Result<RunState, StructureRunServiceError> {
     let Some(options) = &submission.import_options else {
@@ -34,7 +35,14 @@ pub(super) fn finish(
             Ok(RunState::Succeeded | RunState::Partial) => ImportBenchmarkState::Completed,
             _ => ImportBenchmarkState::Failed,
         };
-        profiler.record_workflow(started.elapsed(), state);
+        let elapsed = started.elapsed();
+        let usage = process
+            .expect("profiled import workflow retains its initial process counters")
+            .usage_until(
+                source_kernel::runtime_resources::ProcessCounterSnapshot::capture(),
+                elapsed,
+            );
+        profiler.record_workflow(elapsed, state, usage);
         if let Some(error) = profiler.output_error() {
             outcome = Err(error.into());
         }

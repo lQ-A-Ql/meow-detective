@@ -4,6 +4,11 @@ mod plugin_fixture_util;
 #[path = "support/plugin_runtime.rs"]
 mod plugin_runtime;
 
+#[path = "plugin_runtime_confirmation/empty_generation.rs"]
+mod empty_generation;
+#[path = "plugin_runtime_confirmation/integrity.rs"]
+mod integrity;
+
 use std::{
     collections::BTreeSet,
     os::windows::fs::OpenOptionsExt,
@@ -130,7 +135,7 @@ fn actual_fixture_plugin_is_confirmed_with_partial_coverage_and_request_replay()
     let connection = fixture.active.connection().unwrap();
     let activities = StructureRunRepo::new(&connection)
         .list_activities(
-            &record.key(),
+            record.key(),
             &reference.attempt_id,
             RunPageRequest::default(),
         )
@@ -242,8 +247,9 @@ fn plugin_increment_inherits_confirmed_result_and_excludes_visible_unconfirmed_r
     let transaction =
         rusqlite::Transaction::new_unchecked(&control, rusqlite::TransactionBehavior::Immediate)
             .unwrap();
-    staged.bind(&transaction).unwrap();
+    let publication = staged.bind(&transaction).unwrap();
     transaction.commit().unwrap();
+    drop(publication);
     staged.commit();
     assert_eq!(
         ArtifactRepo::new(&control)
@@ -445,7 +451,7 @@ fn cancellation_after_generation_binding_preserves_the_confirmed_receipt() {
     );
     let activities = StructureRunRepo::new(&connection)
         .list_activities(
-            &record.key(),
+            record.key(),
             &reference.attempt_id,
             RunPageRequest::default(),
         )

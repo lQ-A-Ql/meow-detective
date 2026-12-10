@@ -15,14 +15,42 @@ pub fn publish_generation(
     index_generation: &str,
     schema_version: u32,
 ) -> Result<(), crate::import_analysis::ImportAnalysisError> {
+    let database = connection.path().ok_or_else(|| {
+        crate::import_analysis::ImportAnalysisError::Persistence(
+            persistence_sqlite::DbError::System("search source database path is missing".into()),
+        )
+    })?;
+    let writer = persistence_source::control::opening::open_existing_source_database(
+        std::path::Path::new(database),
+    )?;
+    publish_with_writer(
+        &writer,
+        scope,
+        index_path,
+        input_revision,
+        index_generation,
+        schema_version,
+    )
+}
+
+fn publish_with_writer(
+    connection: &rusqlite::Connection,
+    scope: &SourceReadScope,
+    index_path: &std::path::Path,
+    input_revision: &str,
+    index_generation: &str,
+    schema_version: u32,
+) -> Result<(), crate::import_analysis::ImportAnalysisError> {
     use persistence_source::fjall::{
         encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope,
     };
+    let transaction =
+        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
     scope.validate_full()?;
     let source_id = DataSourceId(scope.source().source_id.clone());
     let projection = MetadataProjection::new(scope, input_revision.to_owned())?;
     projection
-        .validate(&source_id, &self::input_revision(connection)?)
+        .validate(&source_id, &self::input_revision(&transaction)?)
         .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
     let marker = SearchProjectionMarker {
         catalog_generation: projection.catalog_generation,
@@ -42,10 +70,11 @@ pub fn publish_generation(
     .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
     let key = encode_key("search", &[KeyPart::Text(source_id.0.clone())])
         .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
-    persistence_source::runtime::open_source_for_build(connection, &source_id)?
+    persistence_source::runtime::open_source_for_build(&transaction, &source_id)?
         .write_envelope(KeyspaceName::Meta, key, &envelope, PersistMode::SyncAll)
         .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
     scope.validate_full()?;
+    transaction.commit()?;
     Ok(())
 }
 
