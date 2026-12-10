@@ -557,6 +557,7 @@ fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
         512
     );
     drop(control);
+    drop(baseline);
     drop(input);
     drop(source_connection);
     drop(runtime);

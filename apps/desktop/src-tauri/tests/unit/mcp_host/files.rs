@@ -218,7 +218,10 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     )
     .await;
     assert_eq!(wrong_source["isError"], true);
-    assert_eq!(wrong_source["structuredContent"]["error"]["category"], "io");
+    assert_eq!(
+        wrong_source["structuredContent"]["error"]["category"],
+        "validation"
+    );
     assert_eq!(state.preview_runtime().stats().unwrap().session_count, 0);
     let extracted_path = temporary.path().join("desktop-extracted.txt");
     let rejected = call(

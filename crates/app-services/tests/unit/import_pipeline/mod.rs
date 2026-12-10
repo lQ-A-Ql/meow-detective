@@ -781,7 +781,9 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
         CapabilityKind, RunState, StructureGoal, StructureGoalFailure, TargetFailure, TargetStatus,
     };
     use persistence_sqlite::repositories::{
-        catalog_publication_repo::CatalogPublicationRepo, structure_run_repo::StructureRunRepo,
+        catalog_publication_repo::CatalogPublicationRepo,
+        storage_control_repo::{StorageControlRepo, StorageOperationState},
+        structure_run_repo::StructureRunRepo,
     };
 
     let tmp = import_workspace();
@@ -840,12 +842,13 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
                 .unwrap();
             assert_eq!(analysis.status, TargetStatus::NeedsEvidence);
             assert!(analysis.evidence_ids.is_empty());
+            let failure = TargetFailure::MissingCapabilities {
+                capabilities: std::collections::BTreeSet::from([CapabilityKind::Namespace]),
+            };
             assert_eq!(
                 analysis.error,
                 Some(StructureGoalFailure::Target {
-                    failure: TargetFailure::MissingCapabilities {
-                        capabilities: std::collections::BTreeSet::from([CapabilityKind::Namespace]),
-                    },
+                    failure: failure.clone(),
                 })
             );
             publish_import_outcome(
@@ -857,6 +860,7 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
             .unwrap();
             let job = JobRepo::new(conn).find_by_id(&job_id)?.unwrap();
             assert_eq!(job.status, "completed");
+            assert_eq!(job.failed_count, 1);
             assert!(job.partial);
             let data_source_id = single_imported_data_source_id(conn, &active.meta.id)?;
             assert!(CatalogPublicationRepo::new(conn)
@@ -866,8 +870,37 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
                 persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
                     .find_storage(&data_source_id)?
                     .expect("captured source storage");
-            assert_eq!(storage.import_state, "frozen");
-            assert!(storage.last_error.is_none());
+            assert_eq!(storage.import_state, "failed");
+            assert_eq!(
+                storage.last_error,
+                Some(
+                    import_core::native_catalog_service::NativeCatalogError::TargetFailure(failure)
+                        .to_string()
+                )
+            );
+            let control = StorageControlRepo::new(conn);
+            let operation = control
+                .find_operation(
+                    &import_core::native_catalog_service::source_import_operation_id(
+                        &data_source_id,
+                        &job_id,
+                    ),
+                )?
+                .unwrap();
+            assert_eq!(operation.state, StorageOperationState::Failed);
+            assert!(operation.expected_batch_digest.is_none());
+            assert!(operation.last_error_code.is_some());
+            assert!(control
+                .list_open_operations(&active.meta.id.0)?
+                .iter()
+                .all(|operation| {
+                    operation.source_id.as_deref() != Some(data_source_id.0.as_str())
+                }));
+            assert!(persistence_source::runtime::open_source_read_only(
+                &active.case_root,
+                &data_source_id.0,
+            )
+            .is_err());
             Ok(())
         })
         .unwrap();

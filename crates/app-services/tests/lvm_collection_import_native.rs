@@ -635,6 +635,12 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .bind(&case.meta.id.0, &input.source_id, &revision_content, true)
             .unwrap();
         let control = source_db::open_source_db(&case.case_root, &parent.id).unwrap();
+        evidence_access::source_runtime::content::persist_registered_content(
+            &control,
+            &replacement_reference,
+            content,
+        )
+        .unwrap();
         let mut generation = analysis_core::analysis_service::stage_source_generation(
             &control,
             &parent.id.0,
@@ -647,12 +653,6 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         )
         .unwrap();
         let publication = generation.bind(&transaction).unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
-            &transaction,
-            &replacement_reference,
-            content,
-        )
-        .unwrap();
         transaction.commit().unwrap();
         drop(publication);
         generation.commit();
