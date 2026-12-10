@@ -40,6 +40,83 @@ fn registered_lvm_eight_deferred_pages_reuse_leaf_sessions_and_fresh_reads_repea
     );
 }
 
+#[test]
+fn cached_lvm_planning_rejects_database_only_parent_revision_changes() {
+    let fixture = Fixture::new();
+    let array = crate::registered_md::lvm_pv_array(&fixture);
+    let cancel = AtomicBool::new(false);
+    let mut plans = evidence_access::lvm::discover_volumes_from_registered_sources(
+        &fixture.conn,
+        fixture.root.path(),
+        &[evidence_access::lvm::RegisteredPvInput {
+            source: array.source.clone(),
+            offset: 0,
+        }],
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(plans.len(), 1);
+    let plan = plans.pop().unwrap();
+    assert!(matches!(
+        plan.sources[0].content,
+        evidence_access::source_runtime::collection_input::CollectionInput::MappedVersion(_)
+    ));
+    let range = domain::structure::ByteRange::new(0, NATIVE_READ_PAGE_BYTES).unwrap();
+    evidence_access::lvm::plan_lvm_range(&plan, range, &cancel).unwrap();
+    let discoveries = evidence_access::lvm::mapping_discovery_count();
+    evidence_access::lvm::plan_lvm_range(&plan, range, &cancel).unwrap();
+    assert_eq!(evidence_access::lvm::mapping_discovery_count(), discoveries);
+    fixture.revise(&array.source);
+    plan.source_snapshot.validate().unwrap();
+    assert!(evidence_access::lvm::plan_lvm_range(&plan, range, &cancel).is_err());
+    assert_eq!(evidence_access::lvm::mapping_discovery_count(), discoveries);
+}
+
+#[test]
+fn cross_pv_lvm_md_eight_deferred_pages_keep_four_reader_budget_and_exact_parent_revisions() {
+    let fixture = Fixture::new();
+    let array = crate::registered_md::cross_pv_lvm_array(&fixture);
+    assert!(matches!(
+        evidence_access::structure_access::plan_registered_md_mapping(
+            &fixture.conn,
+            &array.source,
+            domain::structure::ByteRange::new(0, array.size).unwrap(),
+            &AtomicBool::new(false),
+        ),
+        Err(
+            evidence_access::structure_access::RegisteredMappingError::Resource(
+                source_kernel::resource_budget::ResourceError::Limit {
+                    resource: domain::structure::ResourceKind::ReadOperations,
+                    required: 4097,
+                    limit: 4096,
+                }
+            )
+        )
+    ));
+    let parent = source_kernel::resource_budget::global_pool();
+    let resources = parent
+        .bounded_scope(
+            source_kernel::resource_budget::Resources {
+                readers: 4,
+                ..parent.limits()
+            },
+            None,
+        )
+        .unwrap();
+    let pool = resources.pool();
+    let _scope = pool.enter();
+    verify_session(
+        &fixture,
+        &array.source,
+        &array.parents,
+        array.size,
+        &array.oracle,
+    );
+    let (current, peak) = pool.snapshot();
+    assert_eq!(current.readers, 0);
+    assert!((2..=4).contains(&peak.readers));
+}
+
 fn verify_session(
     fixture: &Fixture,
     source: &SourceRevisionRef,
@@ -59,6 +136,16 @@ fn verify_session(
     )
     .unwrap();
     let selected = access.operation_plan().unwrap();
+    let scope = evidence_access::structure_access::acquire_registered_scope(
+        &fixture.conn,
+        fixture.root.path(),
+        source,
+    )
+    .unwrap();
+    for parent in parents {
+        assert!(scope.dependencies().contains(parent));
+    }
+    drop(scope);
     assert!(matches!(
         selected
             .operations

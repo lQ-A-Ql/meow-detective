@@ -162,7 +162,9 @@ impl LvmPool {
     pub fn metadata_plan(&self) -> super::LvmPoolPlan {
         self.metadata.clone()
     }
+}
 
+impl super::LvmPoolPlan {
     pub fn volume_index(&self, vg_uuid: &str, lv_uuid: &str) -> Result<usize> {
         let normalize = |value: &str| value.replace('-', "").to_ascii_lowercase();
         if vg_uuid.is_empty()
@@ -182,7 +184,9 @@ impl LvmPool {
                 message: "logical volume UUID is absent from the selected version".into(),
             })
     }
+}
 
+impl LvmPool {
     pub fn open_volume_by_uuid(
         &self,
         vg_uuid: &str,

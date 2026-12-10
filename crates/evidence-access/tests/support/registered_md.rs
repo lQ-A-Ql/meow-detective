@@ -33,8 +33,21 @@ pub struct RegisteredArray {
 }
 
 pub fn array(fixture: &Fixture) -> RegisteredArray {
+    let array = direct_array(fixture, "mdraid/raid0-v12");
+    let expected = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/mdraid/oracle.bin");
+    assert!(array.oracle.starts_with(&std::fs::read(expected).unwrap()));
+    array
+}
+
+pub fn lvm_pv_array(fixture: &Fixture) -> RegisteredArray {
+    direct_array(fixture, "storage-combinations/md-lvm-ext4")
+}
+
+fn direct_array(fixture: &Fixture, profile: &str) -> RegisteredArray {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../testdata/fixtures/public-small/mdraid");
+        .join("../../testdata/fixtures/public-small")
+        .join(profile);
     let mut parents = Vec::new();
     let mut paths = Vec::new();
     let mut physical_bytes = 0;
@@ -42,11 +55,7 @@ pub fn array(fixture: &Fixture) -> RegisteredArray {
         let path = fixture.root.path().join(format!("md-member-{index}.raw"));
         std::io::copy(
             &mut flate2::read::GzDecoder::new(
-                File::open(
-                    root.join("raid0-v12")
-                        .join(format!("member-{index}.raw.gz")),
-                )
-                .unwrap(),
+                File::open(root.join(format!("member-{index}.raw.gz"))).unwrap(),
             ),
             &mut File::create(&path).unwrap(),
         )
@@ -77,9 +86,70 @@ pub fn array(fixture: &Fixture) -> RegisteredArray {
     let size = native.logical_size();
     let mut oracle = vec![0; 2 * 1024 * 1024];
     native.read_exact(&mut oracle).unwrap();
-    assert!(oracle.starts_with(&std::fs::read(root.join("oracle.bin")).unwrap()));
     drop(native);
-    let fingerprint = mdraid::mdraid_array_fingerprint(&plan).unwrap();
+    register_array(fixture, &plan, parents, size, physical_bytes, oracle)
+}
+
+pub fn cross_pv_lvm_array(fixture: &Fixture) -> RegisteredArray {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/public-small/lvm-native/mdraid-cross-pv-ext4");
+    let mut parents = Vec::new();
+    let mut paths = Vec::new();
+    let mut physical_bytes = 0;
+    for index in 0..2 {
+        let path = fixture.root.path().join(format!("cross-pv-{index}.raw"));
+        std::io::copy(
+            &mut flate2::read::GzDecoder::new(
+                File::open(root.join(format!("pv-{index}.raw.gz"))).unwrap(),
+            ),
+            &mut File::create(&path).unwrap(),
+        )
+        .unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        physical_bytes += bytes.len() as u64;
+        parents.push(fixture.register(
+            &format!("cross-pv-physical-{index}"),
+            DataSourceKind::Raw,
+            path.clone(),
+            &bytes,
+            &[],
+        ));
+        paths.push(path);
+    }
+    let kind = DataSourceKind::Raw;
+    let members = paths
+        .iter()
+        .map(|path| MdRaidDiscoveryMember {
+            source_path: path,
+            source_kind: &kind,
+        })
+        .collect::<Vec<_>>();
+    let mut plans = mdraid::discover_linux_evidence_set_mdraid(&members).unwrap();
+    assert_eq!(plans.len(), 1);
+    let plan = plans.pop().unwrap();
+    assert!(plan
+        .members
+        .iter()
+        .all(|member| matches!(member.origin, mdraid::MdRaidMemberOrigin::Lvm { .. })));
+    let mut oracle = Vec::new();
+    flate2::read::GzDecoder::new(File::open(root.join("md-readback.raw.gz")).unwrap())
+        .read_to_end(&mut oracle)
+        .unwrap();
+    let size = oracle.len() as u64;
+    assert_eq!(size, 30 * 1024 * 1024);
+    oracle.truncate(2 * 1024 * 1024);
+    register_array(fixture, &plan, parents, size, physical_bytes, oracle)
+}
+
+fn register_array(
+    fixture: &Fixture,
+    plan: &MdRaidArrayPlan,
+    parents: Vec<SourceRevisionRef>,
+    size: u64,
+    physical_bytes: u64,
+    oracle: Vec<u8>,
+) -> RegisteredArray {
+    let fingerprint = mdraid::mdraid_array_fingerprint(plan).unwrap();
     let source = DataSource {
         id: DataSourceId(mdraid::registered_source_id(
             &plan.array_uuid,
@@ -88,7 +158,7 @@ pub fn array(fixture: &Fixture) -> RegisteredArray {
         )),
         name: "Verified native MD array".into(),
         kind: DataSourceKind::MdRaid,
-        source_path: mdraid::write_mdraid_descriptor(fixture.root.path(), &plan).unwrap(),
+        source_path: mdraid::write_mdraid_descriptor(fixture.root.path(), plan).unwrap(),
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
@@ -97,7 +167,7 @@ pub fn array(fixture: &Fixture) -> RegisteredArray {
     DataSourceRepo::new(&fixture.conn)
         .insert_with_storage(&fixture.case_id, &source, &storage)
         .unwrap();
-    let reference = bind_version(fixture, &source, &plan, &parents, &fingerprint, size);
+    let reference = bind_version(fixture, &source, plan, &parents, &fingerprint, size);
     publish_metadata(fixture, &source, &fingerprint);
     RegisteredArray {
         source: reference,

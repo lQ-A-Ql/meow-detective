@@ -91,6 +91,15 @@ impl From<fs_lvm::mdraid::read_plan::MdReadPlanError> for RegisteredMappingError
     }
 }
 
+impl From<crate::mdraid::read_plan::MdRangePlanError> for RegisteredMappingError {
+    fn from(error: crate::mdraid::read_plan::MdRangePlanError) -> Self {
+        match error {
+            crate::mdraid::read_plan::MdRangePlanError::Preparation(error) => error.into(),
+            crate::mdraid::read_plan::MdRangePlanError::Mapping(error) => error.into(),
+        }
+    }
+}
+
 impl RegisteredMappingError {
     pub(super) fn limit(
         resource: domain::structure::ResourceKind,

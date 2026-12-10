@@ -9,7 +9,7 @@ mod reader;
 pub mod recovery;
 mod v090;
 
-pub use reader::{MdRaidReader, RaidMemberGeometry};
+pub use reader::{MdRaidLayout, MdRaidMemberMetadata, MdRaidReader, RaidMemberGeometry};
 
 const MD_SB_MAGIC: u32 = 0xa92b4efc;
 const MD_SB_V1_MIN_BYTES: usize = 256;

@@ -18,6 +18,7 @@ mod identity;
 mod native_version;
 pub(crate) mod persisted_inputs;
 mod prepared;
+pub(crate) mod read_plan;
 
 use crate::source_runtime::collection_input::CollectionInput;
 pub use content::mdraid_reader_content_bytes;

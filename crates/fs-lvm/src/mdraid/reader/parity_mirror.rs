@@ -1,4 +1,4 @@
-use super::{read_member, MdRaidMember};
+use super::{read_member, MdRaidMember, MdRaidMemberMetadata};
 use crate::mdraid::read_plan::{self, MdReadOperation, MdReadPlanError, MdReadStep};
 
 pub(super) struct MirrorState {
@@ -8,7 +8,7 @@ pub(super) struct MirrorState {
 impl MirrorState {
     pub(super) fn map_piece(
         &self,
-        members: &[MdRaidMember],
+        members: &[MdRaidMemberMetadata],
         slots: &[Option<usize>],
         logical: u64,
         length: u64,
@@ -38,11 +38,12 @@ impl MirrorState {
     pub(super) fn read(
         &mut self,
         members: &mut [MdRaidMember],
+        metadata: &[MdRaidMemberMetadata],
         slots: &[Option<usize>],
         logical: u64,
         output: &mut [u8],
     ) -> std::io::Result<usize> {
-        let step = self.map_piece(members, slots, logical, output.len() as u64)?;
+        let step = self.map_piece(metadata, slots, logical, output.len() as u64)?;
         let MdReadOperation::CompareReadableReplicas { copies, .. } = step.operation else {
             unreachable!("RAID1 mapping must select replica comparisons");
         };

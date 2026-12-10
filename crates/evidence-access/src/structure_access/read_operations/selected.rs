@@ -33,7 +33,10 @@ pub(in crate::structure_access) struct PreparedReadPlan {
 
 enum PreparedBody {
     Detailed(Arc<RegisteredBlockMapping>),
-    Deferred(source_kernel::source_runtime::read_scope::SourceReadScope),
+    Deferred {
+        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+        cache: crate::mdraid::read_plan::MdReadPlanCache,
+    },
     Observed,
 }
 
@@ -84,7 +87,10 @@ pub(in crate::structure_access) fn prepare(
         return retained(
             source,
             Arc::new(native::entry(&input, range)?),
-            PreparedBody::Deferred(scope),
+            PreparedBody::Deferred {
+                scope,
+                cache: crate::mdraid::read_plan::MdReadPlanCache::default(),
+            },
         );
     }
     let mapping = Arc::new(plan_registered_block_mapping(
@@ -106,7 +112,7 @@ fn retained(
         PreparedBody::Detailed(mapping) => serde_json::to_vec(mapping.as_ref())
             .map_err(std::io::Error::other)?
             .len(),
-        PreparedBody::Deferred(_) | PreparedBody::Observed => 0,
+        PreparedBody::Deferred { .. } | PreparedBody::Observed => 0,
     };
     let bytes = serialized
         .checked_add(native)
@@ -201,14 +207,17 @@ impl PreparedReadPlan {
                 mapping: mapping.clone(),
                 expansion: None,
             }),
-            PreparedBody::Deferred(scope) => {
+            PreparedBody::Deferred { scope, cache } => {
                 scope.validate_cached()?;
-                let mapping = Arc::new(plan_registered_block_mapping(
-                    connection,
-                    &self.source,
-                    range,
-                    cancel,
-                )?);
+                let mapping = Arc::new(
+                    crate::structure_access::block_mapping::plan_registered_block_mapping_cached(
+                        connection,
+                        &self.source,
+                        range,
+                        cancel,
+                        cache,
+                    )?,
+                );
                 let page = Arc::new(project_mapping(connection, root, &mapping, cancel)?);
                 native::validate_page(selected_root, &page)?;
                 scope.validate_cached()?;
