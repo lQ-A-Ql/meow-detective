@@ -6,7 +6,7 @@ use persistence_fjall::{
 };
 use std::sync::atomic::AtomicBool;
 
-fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
+pub(super) fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     let scratch =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../output/repair-2026-11-13/analysis/tests");
     std::fs::create_dir_all(&scratch).unwrap();
@@ -53,7 +53,7 @@ fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     )
 }
 
-fn old_generation(source: &SourceStore) -> PathBuf {
+pub(super) fn old_generation(source: &SourceStore) -> PathBuf {
     let attempt = format!("analysis-{}", uuid::Uuid::new_v4());
     let path = source
         .database()
@@ -116,6 +116,59 @@ fn persisted_authorization_resumes_after_real_partial_directory_removal() {
         .path()
         .join(SOURCE_GENERATION_SEAL_FILE)
         .exists());
+}
+
+#[test]
+fn prepared_quarantine_allows_source_connections_and_retains_exclusive_target_ownership() {
+    let (_root, directory, source) = fixture();
+    let old = old_generation(&source);
+    let guard = try_begin_generation_gc(&directory).unwrap().unwrap();
+    let intent = retired::stage(
+        &guard,
+        &directory,
+        source.database().path(),
+        &old,
+        &DataSourceId("source".into()),
+        &HashSet::new(),
+    )
+    .unwrap()
+    .unwrap();
+    let quarantine = intent.quarantine(&directory);
+    let intent_path = intent.path.clone();
+    let removal = retired::prepare_removal(
+        &guard,
+        &directory,
+        source.database().path(),
+        intent,
+        &HashSet::new(),
+    )
+    .unwrap()
+    .unwrap();
+    drop(guard);
+    let connection =
+        crate::control::opening::open_source_database_read_only(&directory.join("source.db"))
+            .unwrap();
+    assert_eq!(
+        crate::control::bound_source_generation_root(&connection, &DataSourceId("source".into()))
+            .unwrap()
+            .canonicalize()
+            .unwrap(),
+        source.database().path().canonicalize().unwrap()
+    );
+    assert!(quarantine.is_dir());
+    assert!(crate::runtime::ReadOnlyStorageRuntime::open(&quarantine).is_err());
+    assert!(
+        persistence_fjall::open_shared_source_store(&quarantine, DatabaseConfig::default())
+            .is_err()
+    );
+    removal.remove().unwrap();
+    assert!(!quarantine.exists());
+    assert!(!intent_path.exists());
+    assert!(source.database().path().is_dir());
+    assert_eq!(
+        crate::control::generation::generation_name(&connection).unwrap(),
+        "source.fjall"
+    );
 }
 
 #[test]

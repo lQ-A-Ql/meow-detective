@@ -15,6 +15,25 @@ struct ClosedTarget {
     _shared: persistence_fjall::SharedSourceStoreCloseGuard,
 }
 
+pub(super) struct PreparedRemoval {
+    intent: PendingIntent,
+    quarantine: Option<(PathBuf, ClosedTarget)>,
+}
+
+impl PreparedRemoval {
+    pub(super) fn remove(self) -> DbResult<()> {
+        if let Some((quarantine, _closed)) = &self.quarantine {
+            if !self.intent.matches(quarantine)? {
+                return Err(DbError::System(
+                    "quarantined cleanup directory identity changed".into(),
+                ));
+            }
+            std::fs::remove_dir_all(quarantine)?;
+        }
+        intent::finish(self.intent)
+    }
+}
+
 fn close(path: &Path) -> DbResult<Option<ClosedTarget>> {
     let Some(runtime) = crate::runtime::close_source_store_at_path(path)
         .map_err(|error| DbError::System(error.to_string()))?
@@ -62,38 +81,26 @@ pub(super) fn stage(
     Ok(Some(intent))
 }
 
-pub(super) fn start(
-    guard: &SourceGenerationGcGuard,
-    directory: &Path,
-    current: &Path,
-    original: &Path,
-    source: &DataSourceId,
-    published: &HashSet<PathBuf>,
-) -> DbResult<bool> {
-    let Some(intent) = stage(guard, directory, current, original, source, published)? else {
-        return Ok(false);
-    };
-    resume(guard, directory, current, intent, published)
-}
-
-pub(super) fn resume(
+pub(super) fn prepare_removal(
     _guard: &SourceGenerationGcGuard,
     directory: &Path,
     current: &Path,
     intent: PendingIntent,
     published: &HashSet<PathBuf>,
-) -> DbResult<bool> {
+) -> DbResult<Option<PreparedRemoval>> {
     let original = intent.original(directory);
     let quarantine = intent.quarantine(directory);
     if published.contains(&original) || required_catalog(current, &original)? {
-        return Ok(false);
+        return Ok(None);
     }
     if quarantine.try_exists()? {
-        return remove_quarantine(directory, current, intent);
+        return prepare_quarantine(directory, current, intent);
     }
     if !original.try_exists()? {
-        intent::finish(intent)?;
-        return Ok(true);
+        return Ok(Some(PreparedRemoval {
+            intent,
+            quarantine: None,
+        }));
     }
     if original == current || !intent.matches(&original)? {
         return Err(DbError::System(
@@ -101,10 +108,10 @@ pub(super) fn resume(
         ));
     }
     let Some(_closed) = close(&original)? else {
-        return Ok(false);
+        return Ok(None);
     };
-    let Some(_quarantine) = close(&quarantine)? else {
-        return Ok(false);
+    let Some(closed_quarantine) = close(&quarantine)? else {
+        return Ok(None);
     };
     identity::rename(&original, &quarantine)?;
     if !intent.matches(&quarantine)? {
@@ -112,9 +119,10 @@ pub(super) fn resume(
             "quarantined cleanup directory identity changed".into(),
         ));
     }
-    std::fs::remove_dir_all(&quarantine)?;
-    intent::finish(intent)?;
-    Ok(true)
+    Ok(Some(PreparedRemoval {
+        intent,
+        quarantine: Some((quarantine, closed_quarantine)),
+    }))
 }
 
 fn required_catalog(current: &Path, target: &Path) -> DbResult<bool> {
@@ -123,22 +131,31 @@ fn required_catalog(current: &Path, target: &Path) -> DbResult<bool> {
         .map_err(|error| DbError::System(error.to_string()))
 }
 
-fn remove_quarantine(directory: &Path, current: &Path, intent: PendingIntent) -> DbResult<bool> {
+fn prepare_quarantine(
+    directory: &Path,
+    current: &Path,
+    intent: PendingIntent,
+) -> DbResult<Option<PreparedRemoval>> {
     let quarantine = intent.quarantine(directory);
     if quarantine == current || !intent.matches(&quarantine)? {
         return Err(DbError::System(
             "quarantined cleanup directory identity changed".into(),
         ));
     }
-    let Some(_closed) = close(&quarantine)? else {
-        return Ok(false);
+    let Some(closed) = close(&quarantine)? else {
+        return Ok(None);
     };
     if !intent.matches(&quarantine)? {
         return Err(DbError::System(
             "quarantined cleanup directory identity changed".into(),
         ));
     }
-    std::fs::remove_dir_all(&quarantine)?;
-    intent::finish(intent)?;
-    Ok(true)
+    Ok(Some(PreparedRemoval {
+        intent,
+        quarantine: Some((quarantine, closed)),
+    }))
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/analysis_gc_ownership.rs"]
+mod tests;

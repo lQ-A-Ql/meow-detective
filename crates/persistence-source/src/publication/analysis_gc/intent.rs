@@ -24,6 +24,13 @@ pub(super) struct Intent {
 pub(super) struct PendingIntent {
     pub path: PathBuf,
     pub value: Intent,
+    _ownership: persistence_fjall::SharedSourceStoreCloseGuard,
+}
+
+enum LoadedIntent {
+    Ready(PendingIntent),
+    Busy,
+    Absent,
 }
 
 impl PendingIntent {
@@ -51,6 +58,7 @@ pub(super) fn pending(
     source: &DataSourceId,
 ) -> DbResult<(Vec<PendingIntent>, bool)> {
     let mut intents = Vec::new();
+    let mut busy = false;
     for (index, entry) in std::fs::read_dir(directory)?.enumerate() {
         if index == super::MAX_DIRECTORY_ENTRIES {
             return Ok((intents, true));
@@ -59,34 +67,46 @@ pub(super) fn pending(
         if !is_intent_name(&entry.file_name().to_string_lossy()) {
             continue;
         }
-        if let Some(intent) = load(&entry.path(), source)? {
-            intents.push(intent);
-            if intents.len() == super::MAX_RECLAIMED_GENERATIONS {
-                return Ok((intents, true));
+        match load(&entry.path(), source)? {
+            LoadedIntent::Ready(intent) => {
+                intents.push(intent);
+                if intents.len() == super::MAX_RECLAIMED_GENERATIONS {
+                    return Ok((intents, true));
+                }
             }
+            LoadedIntent::Busy => busy = true,
+            LoadedIntent::Absent => {}
         }
     }
     intents.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok((intents, false))
+    Ok((intents, busy))
 }
 
-pub(super) fn load(path: &Path, source: &DataSourceId) -> DbResult<Option<PendingIntent>> {
+fn load(path: &Path, source: &DataSourceId) -> DbResult<LoadedIntent> {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        return Ok(None);
+        return Ok(LoadedIntent::Absent);
     };
     if !is_intent_name(name) {
-        return Ok(None);
+        return Ok(LoadedIntent::Absent);
+    }
+    let Some(ownership) = persistence_fjall::close_shared_source_stores_under(path)
+        .map_err(|error| DbError::System(error.to_string()))?
+    else {
+        return Ok(LoadedIntent::Busy);
+    };
+    if !path.try_exists()? {
+        return Ok(LoadedIntent::Absent);
     }
     let metadata = std::fs::symlink_metadata(path)?;
     if !metadata.is_file() || identity::linked(&metadata) || metadata.len() > MAX_INTENT_BYTES {
-        return Ok(None);
+        return Ok(LoadedIntent::Absent);
     }
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
         .take(MAX_INTENT_BYTES + 1)
         .read_to_end(&mut bytes)?;
     let Ok(value) = serde_json::from_slice::<Intent>(&bytes) else {
-        return Ok(None);
+        return Ok(LoadedIntent::Absent);
     };
     let uuid = name.trim_start_matches(PREFIX).trim_end_matches(".json");
     let expected = format!("{PREFIX}{uuid}.removing");
@@ -100,11 +120,12 @@ pub(super) fn load(path: &Path, source: &DataSourceId) -> DbResult<Option<Pendin
             .bytes()
             .all(|byte| byte.is_ascii_hexdigit())
     {
-        return Ok(None);
+        return Ok(LoadedIntent::Absent);
     }
-    Ok(Some(PendingIntent {
+    Ok(LoadedIntent::Ready(PendingIntent {
         path: path.to_owned(),
         value,
+        _ownership: ownership,
     }))
 }
 
@@ -122,6 +143,9 @@ pub(super) fn create(
         .map_err(|error| DbError::System(error.to_string()))?;
     let id = uuid::Uuid::new_v4();
     let path = directory.join(format!("{PREFIX}{id}.json"));
+    let ownership = persistence_fjall::close_shared_source_stores_under(&path)
+        .map_err(|error| DbError::System(error.to_string()))?
+        .ok_or_else(|| DbError::System("cleanup intent already has an owner".into()))?;
     let value = Intent {
         version: 1,
         source_id: source.0.clone(),
@@ -140,10 +164,18 @@ pub(super) fn create(
     file.sync_all()?;
     drop(file);
     identity::rename(&temporary, &path)?;
-    Ok(PendingIntent { path, value })
+    Ok(PendingIntent {
+        path,
+        value,
+        _ownership: ownership,
+    })
 }
 
 pub(super) fn finish(intent: PendingIntent) -> DbResult<()> {
     std::fs::remove_file(&intent.path)?;
     identity::sync_parent(&intent.path)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/analysis_gc_intent_loading.rs"]
+mod tests;
