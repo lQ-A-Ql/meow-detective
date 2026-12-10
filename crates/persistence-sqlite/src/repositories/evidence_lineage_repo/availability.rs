@@ -109,7 +109,7 @@ impl EvidenceLineageRepo<'_> {
         }
     }
 
-    fn required_inputs(
+    pub(super) fn required_inputs(
         &self,
         assertion: &EvidenceRef,
         subject: &EvidenceRef,
@@ -137,7 +137,10 @@ impl EvidenceLineageRepo<'_> {
         rows.map(|row| super::storage::decode(&row?)).collect()
     }
 
-    fn output_assertions(&self, reference: &EvidenceRef) -> LineageRepoResult<Vec<EvidenceRef>> {
+    pub(super) fn output_assertions(
+        &self,
+        reference: &EvidenceRef,
+    ) -> LineageRepoResult<Vec<EvidenceRef>> {
         let mut statement = self.conn.prepare(
             "SELECT DISTINCT version.logical_key,version.version_id FROM evidence_support_links AS link
                 INDEXED BY idx_evidence_support_links_required_subject
@@ -161,7 +164,7 @@ impl EvidenceLineageRepo<'_> {
         .collect()
     }
 
-    fn reference_gap(
+    pub(super) fn reference_gap(
         &self,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<Option<UnavailableReason>> {

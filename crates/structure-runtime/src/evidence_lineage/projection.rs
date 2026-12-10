@@ -124,7 +124,7 @@ pub fn drain(
                 super::analysis_links::project(&tx, fact)?;
             }
         } else {
-            let authority = EvidenceLineageRepo::new(&tx).projection_execution_authority(
+            let mut authority = EvidenceLineageRepo::new(&tx).projection_execution_authority(
                 &tx,
                 recovered
                     .claim
@@ -138,7 +138,7 @@ pub fn drain(
                     &recovered.pages.manifest.binding,
                     fact,
                     evidence,
-                    &authority,
+                    &mut authority,
                 )?;
             }
         }

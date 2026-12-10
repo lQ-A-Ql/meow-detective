@@ -39,28 +39,13 @@ impl EvidenceLineageRepo<'_> {
         self.record_execution_body(tx, link, actor_id, Some(evidence), None)
     }
 
-    pub fn record_projection_execution_in_transaction(
+    pub(super) fn record_execution_body(
         &self,
         tx: &Transaction<'_>,
         link: &ExecutionEvidenceLink,
         actor_id: &str,
         evidence: Option<&SnapshotExecutionEvidence>,
-        authority: &ProjectionExecutionAuthority<'_, '_>,
-    ) -> LineageRepoResult<bool> {
-        authority.require_link(tx, link)?;
-        if let Some(evidence) = evidence {
-            evidence.require_complete()?;
-        }
-        self.record_execution_body(tx, link, actor_id, evidence, Some(authority))
-    }
-
-    fn record_execution_body(
-        &self,
-        tx: &Transaction<'_>,
-        link: &ExecutionEvidenceLink,
-        actor_id: &str,
-        evidence: Option<&SnapshotExecutionEvidence>,
-        projection: Option<&ProjectionExecutionAuthority<'_, '_>>,
+        projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
     ) -> LineageRepoResult<bool> {
         self.require_transaction(tx)?;
         storage::atomic(tx, || {

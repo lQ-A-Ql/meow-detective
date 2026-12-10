@@ -2,6 +2,7 @@ use domain::evidence_lineage::EvidenceRef;
 use domain::structure::canonical_identity_digest;
 use rusqlite::{params, Transaction, TransactionBehavior};
 
+use super::projection_validation::ProjectionValidation;
 use super::{
     audit, storage, AssertionPublication, AssertionPublicationResult, EvidenceLineageRepo,
     LineageRepoError, LineageRepoResult,
@@ -24,13 +25,14 @@ impl EvidenceLineageRepo<'_> {
         publication: &AssertionPublication<'_>,
     ) -> LineageRepoResult<AssertionPublicationResult> {
         self.require_transaction(tx)?;
-        storage::atomic(tx, || self.publish_body(tx, publication))
+        storage::atomic(tx, || self.publish_body(tx, publication, None))
     }
 
-    fn publish_body(
+    pub(super) fn publish_body(
         &self,
         tx: &Transaction<'_>,
         publication: &AssertionPublication<'_>,
+        mut validation: Option<&mut ProjectionValidation>,
     ) -> LineageRepoResult<AssertionPublicationResult> {
         let version = publication.version;
         let identity = version.identity();
@@ -49,14 +51,23 @@ impl EvidenceLineageRepo<'_> {
             }
             prior.ledger_sequence
         } else {
-            self.insert_version(tx, publication, &json)?
+            self.insert_version(tx, publication, &json, validation.as_deref_mut())?
         };
+        if !created && validation.is_some() {
+            self.store_publication_reference(
+                &version.definition().subject,
+                validation.as_deref_mut(),
+            )?;
+            for input in &version.definition().fixed_inputs {
+                self.store_publication_reference(input, validation.as_deref_mut())?;
+            }
+        }
         let head_changed = self.advance_head(
             tx,
             identity,
             publication.head,
             publication.actor_id,
-            created,
+            created || validation.is_some(),
         )?;
         let manifest = canonical_identity_digest(
             "evidence-lineage-publication-manifest-v1",
@@ -81,13 +92,15 @@ impl EvidenceLineageRepo<'_> {
         tx: &Transaction<'_>,
         publication: &AssertionPublication<'_>,
         json: &str,
+        mut validation: Option<&mut ProjectionValidation>,
     ) -> LineageRepoResult<u64> {
         let version = publication.version;
         let identity = version.identity();
         let definition = version.definition();
-        let subject_id = self.store_reference(&definition.subject)?;
+        let subject_id =
+            self.store_publication_reference(&definition.subject, validation.as_deref_mut())?;
         for input in &definition.fixed_inputs {
-            self.store_reference(input)?;
+            self.store_publication_reference(input, validation.as_deref_mut())?;
         }
         let links = self.prepare_support_links(version, publication.relation)?;
         self.require_no_dependency_cycle(&links)?;
