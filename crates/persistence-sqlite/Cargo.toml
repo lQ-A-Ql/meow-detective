@@ -19,4 +19,5 @@ hex.workspace = true
 r2d2.workspace = true
 
 [dev-dependencies]
+serde_json = { workspace = true, features = ["preserve_order"] }
 tempfile.workspace = true

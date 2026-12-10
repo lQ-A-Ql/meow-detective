@@ -45,6 +45,8 @@ mod availability_acceptance;
 mod projection_validation;
 #[path = "support/lineage_query_efficiency.rs"]
 mod query_efficiency;
+#[path = "support/lineage_version_replay.rs"]
+mod version_replay;
 use sha2::{Digest, Sha256};
 
 struct Fixture {

@@ -122,6 +122,7 @@ impl AssertionDefinition {
             validation::MAX_FACT_INPUTS,
             "native_versions",
         )?;
+        self.payload.sort_all_objects();
         self.validate()?;
         Ok(self)
     }

@@ -1,6 +1,6 @@
 use domain::evidence_lineage::EvidenceRef;
 use domain::structure::canonical_identity_digest;
-use rusqlite::{params, Transaction, TransactionBehavior};
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::projection_validation::ProjectionValidation;
 use super::{
@@ -43,13 +43,22 @@ impl EvidenceLineageRepo<'_> {
         }
         self.check_head(identity, publication.head)?;
         let json = storage::encode(version)?;
-        let prior = self.version(identity.case_id(), identity.version_id())?;
+        let relation = storage::tag(&publication.relation)?;
+        let prior: Option<(String, String, u64)> = self
+            .conn
+            .query_row(
+                "SELECT version_json,relation_kind,ledger_sequence FROM provenance_assertion_versions
+                 WHERE case_id=?1 AND version_id=?2",
+                params![identity.case_id(), identity.version_id()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
         let created = prior.is_none();
-        let ledger_sequence = if let Some(prior) = prior {
-            if prior.version != *version || prior.relation != publication.relation {
+        let ledger_sequence = if let Some((prior_body, prior_relation, sequence)) = prior {
+            if prior_body != json || prior_relation != relation {
                 return Err(LineageRepoError::Conflict("assertion version"));
             }
-            prior.ledger_sequence
+            sequence
         } else {
             self.insert_version(tx, publication, &json, validation.as_deref_mut())?
         };
