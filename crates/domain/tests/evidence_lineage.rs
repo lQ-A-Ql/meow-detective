@@ -21,6 +21,24 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 
 #[test]
+fn assertion_identity_and_content_digest_preserve_the_canonical_domains() {
+    let version = fact();
+    assert_eq!(
+        version.identity().version_id(),
+        domain::structure::canonical_identity(
+            "evidence-assertion-version-v1",
+            version.definition(),
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        version.content_sha256(),
+        canonical_identity_digest("evidence-assertion-content-v1", version.definition()).unwrap(),
+    );
+    round_trip(&version);
+}
+
+#[test]
 fn references_round_trip_with_existing_typed_identities() {
     let observation = ObservationId("observation-v2-retained-identity".into());
     let object = ObjectVersionId("object-version-v2-retained-identity".into());

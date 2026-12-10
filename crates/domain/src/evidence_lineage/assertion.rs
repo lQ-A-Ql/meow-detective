@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::structure::{canonical_identity, canonical_identity_digest, NativeVersion};
+use crate::structure::{canonical_identity_digest, canonical_identity_pair, NativeVersion};
 
 use super::assertion_identity::ASSERTION_DOMAIN;
 use super::{
@@ -38,6 +38,26 @@ pub struct AssertionDefinition {
 
 impl AssertionDefinition {
     pub fn validate(&self) -> Result<(), EvidenceLineageError> {
+        self.validate_common(false)?;
+        validation::canonical_set(
+            self.fixed_inputs.clone(),
+            validation::MAX_FACT_INPUTS,
+            "fixed_inputs",
+        )?;
+        validation::canonical_set(
+            self.support_groups.clone(),
+            validation::MAX_SUPPORT_GROUPS,
+            "support_groups",
+        )?;
+        validation::canonical_set(
+            self.native_versions.clone(),
+            validation::MAX_FACT_INPUTS,
+            "native_versions",
+        )?;
+        Ok(())
+    }
+
+    fn validate_common(&self, normalized: bool) -> Result<(), EvidenceLineageError> {
         for (value, field) in [
             (self.case_id.as_str(), "case_id"),
             (self.logical_key.as_str(), "logical_key"),
@@ -56,32 +76,21 @@ impl AssertionDefinition {
             input.validate_semantic()?;
             validation::same_case(&self.case_id, input.case_id())?;
         }
-        self.validate_supports()?;
+        self.validate_supports(normalized)?;
         for version in &self.native_versions {
             native_version::validate(version)?;
         }
-        validation::canonical_set(
-            self.fixed_inputs.clone(),
-            validation::MAX_FACT_INPUTS,
-            "fixed_inputs",
-        )?;
-        validation::canonical_set(
-            self.support_groups.clone(),
-            validation::MAX_SUPPORT_GROUPS,
-            "support_groups",
-        )?;
-        validation::canonical_set(
-            self.native_versions.clone(),
-            validation::MAX_FACT_INPUTS,
-            "native_versions",
-        )?;
         canonical_identity_digest("evidence-assertion-payload-v1", &self.payload)?;
         Ok(())
     }
 
-    fn validate_supports(&self) -> Result<(), EvidenceLineageError> {
+    fn validate_supports(&self, normalized: bool) -> Result<(), EvidenceLineageError> {
         for group in &self.support_groups {
-            group.validate()?;
+            if normalized {
+                group.validate_normalized()?;
+            } else {
+                group.validate()?;
+            }
             validation::same_case(&self.case_id, group.case_id())?;
             for member in group.members() {
                 if !self.fixed_inputs.contains(member.evidence()) {
@@ -123,7 +132,7 @@ impl AssertionDefinition {
             "native_versions",
         )?;
         self.payload.sort_all_objects();
-        self.validate()?;
+        self.validate_common(true)?;
         Ok(self)
     }
 }
@@ -139,9 +148,15 @@ pub struct AssertionSemanticVersion {
 impl AssertionSemanticVersion {
     pub fn new(definition: AssertionDefinition) -> Result<Self, EvidenceLineageError> {
         let definition = definition.normalized()?;
-        let content_sha256 =
-            canonical_identity_digest("evidence-assertion-content-v1", &definition)?;
-        let version_id = canonical_identity(ASSERTION_DOMAIN, &definition)?;
+        Self::from_normalized(definition)
+    }
+
+    fn from_normalized(definition: AssertionDefinition) -> Result<Self, EvidenceLineageError> {
+        let (version_id, content_sha256) = canonical_identity_pair(
+            ASSERTION_DOMAIN,
+            "evidence-assertion-content-v1",
+            &definition,
+        )?;
         let identity = AssertionIdentity::new(
             definition.case_id.clone(),
             definition.logical_key.clone(),
@@ -187,7 +202,7 @@ impl TryFrom<VersionRecord> for AssertionSemanticVersion {
     type Error = EvidenceLineageError;
 
     fn try_from(record: VersionRecord) -> Result<Self, Self::Error> {
-        let expected = Self::new(record.definition)?;
+        let expected = Self::from_normalized(record.definition)?;
         if expected.identity != record.identity || expected.content_sha256 != record.content_sha256
         {
             return Err(EvidenceLineageError::IdentityMismatch);
