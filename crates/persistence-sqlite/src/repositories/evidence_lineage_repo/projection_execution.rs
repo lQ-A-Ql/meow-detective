@@ -6,23 +6,32 @@ use domain::{
 };
 use rusqlite::Transaction;
 use serde::Deserialize;
+use std::sync::Arc;
 
 use super::{
-    EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionClaim, ProjectionState,
+    execution_activity::ExecutionActivity, EvidenceLineageRepo, LineageRepoError,
+    LineageRepoResult, ProjectionClaim, ProjectionExecutionCache, ProjectionState,
 };
-use crate::repositories::structure_activity_repo::StructureActivityRepo;
+use crate::repositories::{
+    source_revision_repo::SourceRevisionRepo,
+    structure_activity_repo::StructureActivityRepo,
+    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
+};
 
 pub const NATIVE_EXECUTION_PROJECTION: &str = "native-execution-facts-v1";
 
 pub struct ProjectionExecutionAuthority<'tx, 'connection> {
-    transaction: &'tx Transaction<'connection>,
-    binding: ExecutionBinding,
+    pub(super) transaction: &'tx Transaction<'connection>,
+    pub(super) binding: ExecutionBinding,
+    pub(super) claim: ProjectionClaim,
+    pub(super) receipt: Arc<StoredStructureReceipt>,
+    pub(super) activity: Arc<ExecutionActivity>,
     pub(super) validation: super::projection_validation::ProjectionValidation,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct ExecutionBinding {
+pub(super) struct ExecutionBinding {
     owner: RunOwner,
     work_key: String,
     definition_sha256: String,
@@ -54,6 +63,7 @@ impl EvidenceLineageRepo<'_> {
         transaction: &'tx Transaction<'connection>,
         claim: &ProjectionClaim,
         now_ms: u64,
+        cache: Option<ProjectionExecutionCache<'_>>,
     ) -> LineageRepoResult<ProjectionExecutionAuthority<'tx, 'connection>> {
         self.require_transaction(transaction)?;
         let intent = self
@@ -104,8 +114,8 @@ impl EvidenceLineageRepo<'_> {
         {
             return Err(LineageRepoError::Binding("projection original execution"));
         }
-        self.execution_activity(&root)?;
-        let activity = StructureActivityRepo::new(self.conn)
+        let projection_activity = Arc::new(self.execution_activity(&root)?);
+        let activity_record = StructureActivityRepo::new(self.conn)
             .get(
                 &claim.case_id,
                 &binding
@@ -115,22 +125,54 @@ impl EvidenceLineageRepo<'_> {
                 &binding.work_key,
             )?
             .ok_or(LineageRepoError::NotFound("projection original activity"))?;
-        if activity.definition_sha256 != binding.definition_sha256 {
+        if activity_record.definition_sha256 != binding.definition_sha256 {
             return Err(LineageRepoError::Binding("projection original definition"));
         }
-        super::receipt_validation::resolve(self.conn, &binding.receipt)?;
-        let dependencies = self
-            .native_receipt(&binding.receipt)?
-            .dependency_revisions()
-            .to_vec();
+        let receipt = self.projection_receipt(&binding)?;
+        let dependencies = receipt.dependency_revisions().to_vec();
+        let validation = cache
+            .map(|cache| cache.resume(self.conn, &binding, &intent))
+            .transpose()?
+            .flatten()
+            .unwrap_or_else(|| {
+                super::projection_validation::ProjectionValidation::new(
+                    dependencies,
+                    transaction.total_changes(),
+                )
+            });
         Ok(ProjectionExecutionAuthority {
             transaction,
             binding,
-            validation: super::projection_validation::ProjectionValidation::new(
-                dependencies,
-                transaction.total_changes(),
-            ),
+            claim: claim.clone(),
+            receipt: Arc::new(receipt),
+            activity: projection_activity,
+            validation,
         })
+    }
+
+    fn projection_receipt(
+        &self,
+        binding: &ExecutionBinding,
+    ) -> LineageRepoResult<StoredStructureReceipt> {
+        self.store_receipt(&binding.receipt)?;
+        let receipt = StructureReceiptRepo::new(self.conn)
+            .get_for_run(&binding.owner, binding.receipt.id())?
+            .ok_or(LineageRepoError::Binding(
+                "projection execution native receipt",
+            ))?;
+        let attempt = StructureAttemptRef {
+            attempt_id: binding.owner.attempt_id.clone(),
+            owner: binding.owner.owner_id.clone(),
+        };
+        if receipt.attempt() != &attempt
+            || SourceRevisionRepo::new(self.conn).dependency_revisions(receipt.source_revision())?
+                != receipt.dependency_revisions()
+        {
+            return Err(LineageRepoError::Binding(
+                "projection execution receipt binding",
+            ));
+        }
+        Ok(receipt)
     }
 }
 

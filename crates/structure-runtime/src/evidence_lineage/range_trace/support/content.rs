@@ -12,7 +12,7 @@ use super::super::super::{
     pages::{LineageBinding, PreparedFact},
     LineagePublicationError, LineagePublicationResult,
 };
-use super::super::spool::{Content, Event, Spool};
+use super::super::spool::{Content, Event, PreparationBudget};
 use super::{cache::CachedContent, members};
 use crate::structure_runtime::{
     native_read_trace::{NativeTraceOutcome, VerifiedNativeTracePlan},
@@ -23,11 +23,12 @@ pub(super) fn build(
     activity: &ActivityDefinition,
     receipt: &VerificationReceipt,
     binding: &LineageBinding,
-    spool: &Spool<'_>,
+    budget: &PreparationBudget<'_, '_>,
     event: &Event,
     plan: &VerifiedNativeTracePlan,
     connection: &rusqlite::Connection,
 ) -> LineagePublicationResult<Option<Content>> {
+    let spool = budget.spool();
     let record = &event.record;
     let NativeTraceOutcome::Succeeded { result } = &record.outcome else {
         return Err(LineagePublicationError::Binding);
@@ -53,7 +54,7 @@ pub(super) fn build(
     } else if record.attempt.kind == NativeReadTraceKind::Leaf {
         (vec![leaf(connection, event)?], vec![])
     } else {
-        let Some(children) = members::children(spool, event)? else {
+        let Some(children) = members::children(budget, event)? else {
             return Ok(None);
         };
         let Some(groups) =

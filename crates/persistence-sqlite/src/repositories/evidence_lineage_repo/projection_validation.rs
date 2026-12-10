@@ -12,6 +12,7 @@ const MAX_PENDING_REFERENCES: usize = 16384;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Requirement {
+    Registered,
     Available,
     ReceiptInputs,
 }
@@ -102,6 +103,10 @@ impl ProjectionValidation {
             }
             storage::require_case(repository.conn, reference.case_id())?;
             let children = match requirement {
+                Requirement::Registered => {
+                    repository.require_reference(&reference)?;
+                    vec![]
+                }
                 Requirement::Available => repository.projection_available_inputs(&reference)?,
                 Requirement::ReceiptInputs => {
                     repository.projection_receipt_inputs(&reference, &self.dependencies)?
@@ -209,7 +214,7 @@ impl EvidenceLineageRepo<'_> {
             if reference.assertion_identity().is_some() {
                 validation.require_available(self, reference)?;
             } else {
-                self.require_reference(reference)?;
+                validation.require(self, reference, Requirement::Registered)?;
             }
             validation.require_receipt_inputs(self, reference)?;
             self.store_reference_body(reference)

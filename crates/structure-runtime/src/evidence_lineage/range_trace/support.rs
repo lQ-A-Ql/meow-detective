@@ -25,17 +25,21 @@ pub(super) fn prepare(
     reader: &mut NativeTraceReader,
 ) -> LineagePublicationResult<()> {
     spool.require_complete()?;
+    spool.validate()?;
+    let budget = spool.preparation_budget()?;
     let mut aggregate = aggregate::Aggregate::new(receipt);
     for order in 0..spool.events {
+        if order % 1024 == 0 {
+            spool.validate()?;
+        }
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
-        let _memory = spool.reserve()?;
         let event = spool.event_at(order)?;
         if !matches!(&event.record.outcome, NativeTraceOutcome::Succeeded { .. }) {
             continue;
         }
         let plan = reader.plan_for(&event.record)?;
         if let Some(mut value) = content::build(
-            activity, receipt, prepared, spool, &event, &plan, connection,
+            activity, receipt, prepared, &budget, &event, &plan, connection,
         )? {
             if event.record.attempt.parent_sequence.is_none() {
                 value.aggregate = aggregate.append(activity, prepared, &event, &value.fact)?;
@@ -47,9 +51,12 @@ pub(super) fn prepare(
         }
     }
     aggregate.finish()?;
+    spool.validate()?;
     for order in (0..spool.events).rev() {
+        if order % 1024 == 0 {
+            spool.validate()?;
+        }
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
-        let _memory = spool.reserve()?;
         let event = spool.event_at(order)?;
         if !spool.is_required(event.record.attempt.sequence)? {
             continue;
@@ -84,5 +91,6 @@ pub(super) fn prepare(
             )?;
         }
     }
+    spool.validate()?;
     Ok(())
 }

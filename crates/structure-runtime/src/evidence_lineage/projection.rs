@@ -6,13 +6,15 @@ use std::{
 use domain::structure::StructureResourcePolicy;
 use persistence_source::analysis_results::ReadOnlySourcePageStorage;
 use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, ProjectionClaim, ProjectionProgress, ProjectionState,
+    EvidenceLineageRepo, ProjectionClaim, ProjectionExecutionCache, ProjectionProgress,
+    ProjectionState, SnapshotExecutionEvidence,
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::{
     manifest::{self, LineageCheckpoint},
     page_storage,
+    pages::{LineageManifest, StoredPage},
     publication::publish_fact,
     recovery::RecoveredLineage,
     LineagePublicationError, LineagePublicationResult, PreparedLineage,
@@ -27,6 +29,12 @@ pub struct LineageDrainReport {
     pub page_count: u64,
     pub fact_count: u64,
     pub complete: bool,
+}
+
+struct PageProjection<'a> {
+    manifest: &'a LineageManifest,
+    claim: &'a ProjectionClaim,
+    investigation: bool,
 }
 
 impl PreparedLineage {
@@ -90,6 +98,7 @@ pub fn drain(
         return Ok(report(recovered, checkpoint));
     }
     let mut published = 0u32;
+    let mut validation_cache = None;
     while let Some(cursor) = recovered.next.clone() {
         if page_budget.is_some_and(|limit| published >= limit) {
             break;
@@ -118,38 +127,21 @@ pub fn drain(
         let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
             .map_err(persistence_sqlite::DbError::from)?;
         recovered.pages.native.store()?;
-        if recovered.investigation {
-            for fact in page.facts.iter().rev() {
-                super::topology_projection::project(&tx, fact)?;
-                super::analysis_links::project(&tx, fact)?;
-            }
-        } else {
-            let mut authority = EvidenceLineageRepo::new(&tx).projection_execution_authority(
-                &tx,
-                recovered
+        validation_cache = publish_page(
+            connection,
+            &tx,
+            PageProjection {
+                manifest: &recovered.pages.manifest,
+                claim: recovered
                     .claim
                     .as_ref()
                     .ok_or(LineagePublicationError::Binding)?,
-                now_ms()?,
-            )?;
-            for fact in page.facts.iter().rev() {
-                publish_fact(
-                    &tx,
-                    &recovered.pages.manifest.binding,
-                    fact,
-                    evidence,
-                    &mut authority,
-                )?;
-            }
-        }
-        checkpoint_page(
-            &tx,
-            recovered
-                .claim
-                .as_ref()
-                .ok_or(LineagePublicationError::Binding)?,
+                investigation: recovered.investigation,
+            },
+            &page,
+            evidence,
+            validation_cache.take(),
             &progress,
-            recovered.pages.manifest.page_count,
         )?;
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
         recovered.pages.native.store()?;
@@ -162,6 +154,45 @@ pub fn drain(
         published += 1;
     }
     Ok(report(recovered, checkpoint))
+}
+
+fn publish_page<'connection>(
+    connection: &'connection Connection,
+    tx: &Transaction<'_>,
+    projection: PageProjection<'_>,
+    page: &StoredPage,
+    evidence: Option<&SnapshotExecutionEvidence>,
+    cache: Option<ProjectionExecutionCache<'connection>>,
+    progress: &ProjectionProgress,
+) -> LineagePublicationResult<Option<ProjectionExecutionCache<'connection>>> {
+    let claim = projection.claim;
+    if projection.investigation {
+        for fact in page.facts.iter().rev() {
+            super::topology_projection::project(tx, fact)?;
+            super::analysis_links::project(tx, fact)?;
+        }
+        checkpoint_page(tx, claim, progress, projection.manifest.page_count)?;
+        return Ok(None);
+    }
+    let mut authority =
+        EvidenceLineageRepo::new(tx).projection_execution_authority(tx, claim, now_ms()?, cache)?;
+    for fact in page.facts.iter().rev() {
+        publish_fact(
+            tx,
+            &projection.manifest.binding,
+            fact,
+            evidence,
+            &mut authority,
+        )?;
+    }
+    Ok(Some(authority.complete_page(
+        connection,
+        claim,
+        progress,
+        projection.manifest.page_count,
+        now_ms()?,
+        LEASE_MS,
+    )?))
 }
 
 fn checkpoint_page(

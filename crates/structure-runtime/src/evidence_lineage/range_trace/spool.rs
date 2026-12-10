@@ -51,6 +51,25 @@ pub(super) struct Spool<'a> {
     cancel: &'a AtomicBool,
 }
 
+pub(super) struct PreparationBudget<'spool, 'cancel> {
+    spool: &'spool Spool<'cancel>,
+    _permit: source_kernel::resource_budget::ResourcePermit,
+}
+
+impl PreparationBudget<'_, '_> {
+    pub fn spool(&self) -> &Spool<'_> {
+        self.spool
+    }
+
+    pub fn children(
+        &self,
+        sequence: u64,
+        visit: impl FnMut(Event) -> LineagePublicationResult<()>,
+    ) -> LineagePublicationResult<()> {
+        self.spool.children(sequence, visit)
+    }
+}
+
 impl<'a> Spool<'a> {
     pub fn new(
         root: &Path,
@@ -98,6 +117,7 @@ impl<'a> Spool<'a> {
         page: &VerifiedNativeTracePage,
         locator: &NativeTraceCursor,
     ) -> LineagePublicationResult<()> {
+        self.native.validate()?;
         let _reservation = self.reserve()?;
         let start = self
             .remaining
@@ -122,13 +142,37 @@ impl<'a> Spool<'a> {
                 )?);
             }
             self.native
-                .store()?
+                .validated_store()
                 .source_store()
                 .database()
                 .write_batch(&actions, PersistMode::Buffer)?;
         }
         self.remaining = start;
+        self.native.validate()?;
         Ok(())
+    }
+
+    pub fn validate(&self) -> LineagePublicationResult<()> {
+        self.native.validate()?;
+        Ok(())
+    }
+
+    pub fn preparation_budget(&self) -> LineagePublicationResult<PreparationBudget<'_, 'a>> {
+        let bytes = self
+            .page_bytes
+            .checked_mul(12)
+            .ok_or(LineagePublicationError::Binding)?;
+        let permit = source_kernel::resource_budget::current_pool().acquire(
+            source_kernel::resource_budget::Resources {
+                bytes,
+                ..Default::default()
+            },
+            Some(self.cancel),
+        )?;
+        Ok(PreparationBudget {
+            spool: self,
+            _permit: permit,
+        })
     }
 
     pub fn require_complete(&self) -> LineagePublicationResult<()> {
@@ -156,7 +200,7 @@ impl<'a> Spool<'a> {
     }
 
     pub fn optional_content(&self, sequence: u64) -> LineagePublicationResult<Option<Content>> {
-        let handle = self.native.store()?;
+        let handle = self.native.validated_store();
         handle
             .read_envelope(
                 &handle.snapshot(),
@@ -170,7 +214,7 @@ impl<'a> Spool<'a> {
     pub fn write_content(&self, sequence: u64, content: &Content) -> LineagePublicationResult<()> {
         let action = self.action(CONTENT, &[sequence], content)?;
         self.native
-            .store()?
+            .validated_store()
             .source_store()
             .database()
             .write_batch(&[action], PersistMode::Buffer)?;
@@ -180,7 +224,7 @@ impl<'a> Spool<'a> {
     pub fn require_content(&self, sequence: u64) -> LineagePublicationResult<()> {
         let action = self.action(REQUIRED, &[sequence], &sequence)?;
         self.native
-            .store()?
+            .validated_store()
             .source_store()
             .database()
             .write_batch(&[action], PersistMode::Buffer)?;
@@ -188,7 +232,7 @@ impl<'a> Spool<'a> {
     }
 
     pub fn is_required(&self, sequence: u64) -> LineagePublicationResult<bool> {
-        let handle = self.native.store()?;
+        let handle = self.native.validated_store();
         let record = handle.read_envelope(
             &handle.snapshot(),
             KeyspaceName::Meta,
@@ -208,9 +252,8 @@ impl<'a> Spool<'a> {
         sequence: u64,
         mut visit: impl FnMut(Event) -> LineagePublicationResult<()>,
     ) -> LineagePublicationResult<()> {
-        let _reservation = self.reserve()?;
         let prefix = self.key(CHILD, &[sequence])?;
-        let handle = self.native.store()?;
+        let handle = self.native.validated_store();
         let snapshot = handle.snapshot();
         let mut cursor = None;
         loop {
@@ -261,7 +304,7 @@ impl<'a> Spool<'a> {
             bytes,
         );
         let key = self.key(kind, indices)?;
-        let handle = self.native.store()?;
+        let handle = self.native.validated_store();
         if let Some(prior) = handle.read_envelope(&handle.snapshot(), KeyspaceName::Meta, &key)? {
             if prior != record {
                 return Err(LineagePublicationError::Binding);
@@ -279,7 +322,7 @@ impl<'a> Spool<'a> {
         kind: &str,
         indices: &[u64],
     ) -> LineagePublicationResult<T> {
-        let handle = self.native.store()?;
+        let handle = self.native.validated_store();
         let record = handle
             .read_envelope(
                 &handle.snapshot(),
