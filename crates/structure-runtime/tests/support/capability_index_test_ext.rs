@@ -1,6 +1,7 @@
-use super::frontier::{CapabilityEntry, CapabilityIndex, Frontier, FrontierError};
+use crate::structure_runtime::frontier::{
+    CapabilityEntry, CapabilityIndex, Frontier, FrontierError,
+};
 
-#[allow(dead_code)]
 pub trait CapabilityIndexTestExt {
     fn publish(&mut self, entry: CapabilityEntry) -> Result<bool, FrontierError>;
 

@@ -1,4 +1,4 @@
-use super::structure_runtime;
+use super::runtime_api as structure_runtime;
 use std::{
     collections::BTreeSet,
     fs::File,

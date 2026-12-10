@@ -9,7 +9,20 @@ use super::super::{
     frontier::CapabilityIndex, target_control::DemandPlan, ActivityDag, ExecutableRegistry,
     RuntimeError, RuntimeReport, RuntimeStart,
 };
+use super::report_identity::{ReportActivity, ReportIdentity};
+use super::request_identity::RequestIdentity;
 use super::{outputs, validate_analysis_profiles, AnalysisRegistrationRequirements};
+
+pub(in crate::structure_runtime) struct ReportInputs<'a> {
+    pub start: &'a RuntimeStart<'a>,
+    pub dag: &'a ActivityDag,
+    pub capabilities: &'a CapabilityIndex,
+    pub plan: &'a DemandPlan,
+    pub report: &'a RuntimeReport,
+    pub captures: &'a std::collections::BTreeMap<String, domain::structure::SourceCaptureRef>,
+    pub identity: &'a RequestIdentity<'a>,
+    pub finalizing: bool,
+}
 
 pub(super) struct GoalContext<'a> {
     pub start: &'a RuntimeStart<'a>,
@@ -23,19 +36,25 @@ pub(super) struct GoalContext<'a> {
     pub report: &'a RuntimeReport,
     pub request_consumer_id: String,
     pub captures: &'a std::collections::BTreeMap<String, domain::structure::SourceCaptureRef>,
+    pub identity: ReportIdentity<'a>,
 }
 
 pub(in crate::structure_runtime) fn collect(
-    start: &RuntimeStart<'_>,
-    dag: &ActivityDag,
-    capabilities: &CapabilityIndex,
-    plan: &DemandPlan,
-    report: &RuntimeReport,
-    captures: &std::collections::BTreeMap<String, domain::structure::SourceCaptureRef>,
-    finalizing: bool,
+    inputs: ReportInputs<'_>,
 ) -> Result<Vec<StructureGoalResult>, RuntimeError> {
+    let ReportInputs {
+        start,
+        dag,
+        capabilities,
+        plan,
+        report,
+        captures,
+        identity,
+        finalizing,
+    } = inputs;
     let request = start.request;
     let profiles = validate_analysis_profiles(&request.goals, &request.analysis_profiles)?;
+    let consumers = consumers(request, plan, captures);
     let context = GoalContext {
         start,
         finalizing,
@@ -55,10 +74,10 @@ pub(in crate::structure_runtime) fn collect(
             String::new()
         },
         captures,
+        identity: ReportIdentity::new(identity, dag, plan, report, &consumers)?,
     };
     let mut results = Vec::new();
     let mut bytes = 0u64;
-    let consumers = consumers(&context);
     for &goal in &request.goals {
         if goal == StructureGoal::Analyze {
             for profile in &request.analysis_profiles {
@@ -120,24 +139,27 @@ fn append(
     Ok(())
 }
 
-fn consumers(context: &GoalContext<'_>) -> BTreeSet<String> {
-    if !context.request.targets.is_empty() {
-        return context
-            .plan
+fn consumers(
+    request: &StructureRequest,
+    plan: &DemandPlan,
+    captures: &std::collections::BTreeMap<String, domain::structure::SourceCaptureRef>,
+) -> BTreeSet<String> {
+    if !request.targets.is_empty() {
+        return plan
             .active_targets
-            .union(&context.plan.cancelled_targets)
+            .union(&plan.cancelled_targets)
             .cloned()
             .collect();
     }
     let mut sources = BTreeSet::new();
-    for id in context.captures.keys() {
-        if context.plan.active_targets.contains(id) || context.plan.cancelled_targets.contains(id) {
+    for id in captures.keys() {
+        if plan.active_targets.contains(id) || plan.cancelled_targets.contains(id) {
             sources.insert(id.clone());
         }
     }
     if sources.is_empty() {
-        sources.extend(context.plan.active_targets.iter().cloned());
-        sources.extend(context.plan.cancelled_targets.iter().cloned());
+        sources.extend(plan.active_targets.iter().cloned());
+        sources.extend(plan.cancelled_targets.iter().cloned());
     }
     sources
 }
@@ -167,12 +189,9 @@ fn evaluate(
     if cancelled(context, &mut result) {
         return outputs::finish(result);
     }
-    for activity in &context.report.activities {
-        let definition = context
-            .dag
-            .get(&activity.work_key)
-            .ok_or(RuntimeError::InvalidOutput)?;
-        if !belongs(context, definition, consumer)? || !supports(context, definition, goal)? {
+    for reported in context.identity.activities(consumer) {
+        let activity = reported.record;
+        if !supports(context, reported, goal)? {
             continue;
         }
         outputs::record(
@@ -188,9 +207,7 @@ fn evaluate(
             .native_results
             .get(&activity.work_key)
             .is_some_and(|native| native.source_complete() == Some(false))
-            || context.report.target_results.iter().any(|target| {
-                target.target_id == activity.target_id && target.status != TargetStatus::Verified
-            })
+            || context.identity.incomplete(&activity.target_id)
         {
             outputs::fail(
                 &mut result,
@@ -205,65 +222,31 @@ fn evaluate(
     outputs::finish(result)
 }
 
-fn belongs(
-    context: &GoalContext<'_>,
-    definition: &super::super::ActivityDefinition,
-    consumer: &str,
-) -> Result<bool, RuntimeError> {
-    if definition
-        .subject
-        .identity()
-        .map_err(|_| RuntimeError::InvalidDefinition)?
-        == consumer
-        || context
-            .plan
-            .work_consumers
-            .get(&definition.key()?)
-            .is_some_and(|ids| ids.contains(consumer))
-    {
-        return Ok(true);
-    }
-    let key = definition.key()?;
-    if let Some(native) = context.report.native_results.get(&key) {
-        return Ok(domain::structure::canonical_identity(
-            "source-capture-v1",
-            native.source_capture(),
-        )? == consumer);
-    }
-    super::analysis_consumer(context.request, definition, consumer)
-}
-
 fn supports(
     context: &GoalContext<'_>,
-    definition: &super::super::ActivityDefinition,
+    activity: &ReportActivity<'_>,
     goal: StructureGoal,
 ) -> Result<bool, RuntimeError> {
-    let key = definition.key()?;
-    let identity = definition
-        .subject
-        .identity()
-        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let definition = activity.definition;
+    let key = &activity.record.work_key;
+    let identity = context.identity.subject(key)?;
     let target = definition.subject.target();
     Ok(match goal {
         StructureGoal::Inventory => {
             context
                 .report
                 .native_results
-                .get(&key)
+                .get(key)
                 .is_some_and(|native| {
                     native.source_complete().is_some()
                         || matches!(native, super::super::NativeActivityResult::Observation(_))
                 })
                 || (definition.stage == domain::structure::StructureStage::ReadVerification
-                    && context
-                        .report
-                        .target_results
-                        .iter()
-                        .any(|result| result.target_id == identity))
+                    && context.identity.result(identity).is_some())
                 || context
                     .report
                     .analysis_results
-                    .get(&key)
+                    .get(key)
                     .is_some_and(|result| {
                         result.profile_id == definition.work.adapter_id
                             && matches!(
@@ -280,26 +263,21 @@ fn supports(
                 target,
                 Some(TargetSelector::Namespace { .. } | TargetSelector::File { .. })
             ) && matches!(
-                context.report.native_results.get(&key),
+                context.report.native_results.get(key),
                 Some(super::super::NativeActivityResult::Namespace(_))
             )
         }
         StructureGoal::RangeRead | StructureGoal::DeepVerify => {
             matches!(target, Some(TargetSelector::Block { .. }))
                 && definition.work.operation_id == "complete-block-target"
-                || matches!(context.report.native_results.get(&key), Some(super::super::NativeActivityResult::Namespace(result)) if result.verify_content)
+                || matches!(context.report.native_results.get(key), Some(super::super::NativeActivityResult::Namespace(result)) if result.verify_content)
         }
         _ => false,
     })
 }
 
 fn missing_goal(context: &GoalContext<'_>, result: &mut StructureGoalResult) {
-    if let Some(target) = context
-        .report
-        .target_results
-        .iter()
-        .find(|target| target.target_id == result.consumer_id)
-    {
+    if let Some(target) = context.identity.result(&result.consumer_id) {
         if let Some(failure) = &target.error {
             outputs::fail(
                 result,

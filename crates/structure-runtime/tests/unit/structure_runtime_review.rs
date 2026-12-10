@@ -1,10 +1,6 @@
+use super::runs;
 use crate as structure_runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+use crate::tests::{capability_index_test_ext, fixture};
 
 use std::{
     collections::BTreeSet,
@@ -20,7 +16,7 @@ use persistence_sqlite::repositories::structure_activity_repo::{
 };
 use persistence_sqlite::repositories::structure_run_repo::RunRepoError;
 use structure_runtime::structure_runtime::{
-    frontier::{self, CapabilityEntry, CapabilityIndex},
+    frontier::{CapabilityEntry, CapabilityIndex},
     registered_registry, registered_source_seed, run, source_scope_id, ActivityDefinition,
     BindingContext, BindingDecision, ExecutableRegistry, RuntimeError, RuntimeStart,
 };
@@ -31,14 +27,24 @@ const ATTEMPT: &str = "review-attempt";
 const OWNER: &str = "review-owner";
 
 #[test]
-fn capability_capacity_exhaustion_returns_a_failed_activity_and_target_report() {
+fn range_verification_byte_limit_returns_a_failed_activity_and_target_report() {
     let fixture = Fixture::new();
     let capture = fixture.source("capacity-input", b"real RAW bytes for capacity failure");
     let mut request = fixture.request(vec![capture.clone()]);
     request.resource_policy.active_work_items = 1;
+    request.resource_policy.bytes = 1024 * 1024;
+    request.resource_policy.page_bytes = 64 * 1024;
     request.validate().unwrap();
     let scope = source_scope_id(&request).unwrap();
     let seed = registered_source_seed(&fixture.connection, &capture, &scope).unwrap();
+    request.targets = vec![domain::structure::TargetSelector::Block {
+        view_id: seed.capability.view_id.clone(),
+        range: domain::structure::ByteRange::new(
+            0,
+            b"real RAW bytes for capacity failure".len() as u64,
+        )
+        .unwrap(),
+    }];
     let registry = registered_registry().unwrap();
     let definitions = bound_source_activities(&request, &registry, std::slice::from_ref(&seed));
     assert_eq!(definitions.len(), 1);
@@ -65,20 +71,27 @@ fn capability_capacity_exhaustion_returns_a_failed_activity_and_target_report() 
         vec![seed],
         vec![],
     )
-    .expect("capacity exhaustion must return a report with a typed target failure");
+    .expect("byte admission failure must return its actual activity and target");
     assert_eq!(report.run_id, activity_run_id);
-    assert_eq!(report.activities.len(), 1);
+    assert_eq!(report.activity_count, 1);
+    assert_eq!(report.failed_activity_count, 1);
     assert_eq!(report.target_results.len(), 1);
     assert_eq!(report.pending_bindings, 0);
-    let activity = &report.activities[0];
+    let activity = StructureActivityRepo::new(&fixture.connection)
+        .get(&request.case_id, &report.run_id, &expected_key)
+        .unwrap()
+        .unwrap();
     assert_eq!(activity.work_key, expected_key);
     assert_eq!(activity.target_id, expected_target);
     assert_eq!(activity.state, ActivityState::Failed);
     assert_eq!(activity.output_receipt, None);
     assert!(matches!(
         activity.failure.as_ref(),
-        Some(TargetFailure::ResourceLimit { required, limit, .. })
-            if *required > *limit && *limit == 1
+        Some(TargetFailure::ResourceLimit {
+            resource: domain::structure::ResourceKind::Bytes,
+            required,
+            limit,
+        }) if *required > *limit && *limit == request.resource_policy.bytes
     ));
     let target = &report.target_results[0];
     assert_eq!(target.target_id, expected_target);
@@ -91,7 +104,7 @@ fn capability_capacity_exhaustion_returns_a_failed_activity_and_target_report() 
             .get(&request.case_id, &report.run_id, &expected_key)
             .unwrap()
             .as_ref(),
-        Some(activity)
+        Some(&activity)
     );
     assert_eq!(activity_count(&fixture, &report.run_id), 1);
     assert!(fixture.connection.is_autocommit());

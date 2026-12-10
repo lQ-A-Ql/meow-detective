@@ -1,6 +1,9 @@
 #[path = "support/evidence_lineage_query_fixture.rs"]
 mod fixture;
 
+#[path = "evidence_lineage_query/availability.rs"]
+mod availability;
+
 use std::collections::BTreeSet;
 
 use domain::evidence_lineage::{

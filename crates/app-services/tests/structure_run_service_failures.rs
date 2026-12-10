@@ -36,6 +36,13 @@ fn an_actual_probe_open_failure_is_persisted_as_partial_with_an_independent_rang
     .unwrap();
     let unavailable = fixture.source("probe-unavailable", &source);
     let readable = fixture.source("probe-readable", &source);
+    fixture
+        .connection
+        .execute(
+            "UPDATE data_sources SET platform='linux' WHERE id IN (?1,?2)",
+            [&unavailable.source.source_id, &readable.source.source_id],
+        )
+        .unwrap();
     let mut request = fixture.request(vec![unavailable.clone(), readable.clone()]);
     request.goals.insert(StructureGoal::RangeRead);
     let scope = source_scope_id(&request).unwrap();

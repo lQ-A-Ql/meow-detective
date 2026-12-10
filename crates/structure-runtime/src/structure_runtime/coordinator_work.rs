@@ -21,7 +21,12 @@ impl Coordinator<'_> {
         super::persistence::visit_persisted_activities(&start, |page| {
             for stored in page {
                 if self.dag.node_count() >= self.window_limit() / 2 {
-                    self.drive()?;
+                    if self.states.values().all(|state| state.is_terminal()) {
+                        self.discover_frontier()?;
+                    }
+                    if self.states.values().any(|state| !state.is_terminal()) {
+                        self.drive()?;
+                    }
                     self.retire_completed_window()?;
                 }
                 self.restore_record(stored, &mut Default::default())?;

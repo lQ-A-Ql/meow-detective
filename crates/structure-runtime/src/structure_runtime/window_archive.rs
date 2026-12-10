@@ -102,7 +102,11 @@ fn merge_target(results: &mut Vec<TargetResult>, target: TargetResult) {
         if matches!(
             current.error,
             Some(TargetFailure::MissingCapabilities { .. } | TargetFailure::MissingEvidence { .. })
-        ) {
+        ) || target.error.is_some() && current.error.is_none()
+            || current.error == Some(TargetFailure::RequiredDependencyFailed)
+                && target.error.is_some()
+                && target.error != Some(TargetFailure::RequiredDependencyFailed)
+        {
             *current = target;
         }
     } else {

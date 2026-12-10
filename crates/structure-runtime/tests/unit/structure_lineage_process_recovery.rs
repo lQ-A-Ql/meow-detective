@@ -1,10 +1,5 @@
-use crate as structure_runtime;
-#[path = "../support/native_catalog_runtime_execution.rs"]
-mod catalog_execution;
-#[path = "../support/native_catalog_runtime_fixture.rs"]
-mod catalog_fixture;
-#[path = "../support/native_discovery_fixture.rs"]
-mod discovery;
+use super::catalog_fixture;
+use crate::tests::discovery_fixture as discovery;
 #[path = "../support/lineage_process.rs"]
 mod process;
 

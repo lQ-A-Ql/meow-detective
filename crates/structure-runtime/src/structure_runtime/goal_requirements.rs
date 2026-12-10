@@ -14,6 +14,8 @@ mod producer;
 mod profiles;
 mod publication;
 mod registration;
+mod report_identity;
+mod request_identity;
 mod seeds;
 
 pub use bootstrap::bootstrap_goal_report;
@@ -24,9 +26,10 @@ pub use publication::guard_goal_publication;
 pub use registration::{register_requested_analysis, validate_analysis_registration};
 pub use seeds::requested_layer_analysis_seeds;
 
-pub(in crate::structure_runtime) use completion::collect;
-pub(in crate::structure_runtime) use consumers::{analysis_applies, analysis_consumer};
+pub(in crate::structure_runtime) use completion::{collect, ReportInputs};
+pub(in crate::structure_runtime) use consumers::analysis_applies;
 pub(in crate::structure_runtime) use native_scope::{
     analysis_for_target, selects_native_namespace,
 };
 pub(in crate::structure_runtime) use outputs::failure_status;
+pub(in crate::structure_runtime) use request_identity::RequestIdentity;

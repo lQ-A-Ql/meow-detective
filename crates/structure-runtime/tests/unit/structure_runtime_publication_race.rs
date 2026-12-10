@@ -1,12 +1,6 @@
+use super::runs;
 use crate as structure_runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
-#[path = "../support/structure_layer_fixture.rs"]
-mod layers;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+use crate::tests::{capability_index_test_ext, fixture, layers};
 
 use std::{
     collections::BTreeMap,
@@ -31,19 +25,15 @@ use source_kernel::source_runtime::{
     read_scope::SourceReadScope, verification::VerificationBatch, SourcePublicationLease,
 };
 use structure_runtime::structure_runtime::{
-    frontier::{self, CapabilityIndex},
-    registered_registry, registered_source_seed, run,
-    run_resources::RunResources,
-    source_scope_id,
-    target_control::ActivityConsumers,
+    frontier::CapabilityIndex, registered_registry, registered_source_seed, run,
+    run_resources::RunResources, source_scope_id, target_control::ActivityConsumers,
     ActivityDefinition, ActivityOutput, ActivityProof, BindingContext, BindingDecision,
     ExecutableDescriptor, ExecutableRegistry, ExecutionContext, RuntimeError, RuntimeStart,
     StructureOperation,
 };
 
+use crate::tests::namespace_processing;
 use fixture::Fixture;
-#[path = "../support/namespace_processing.rs"]
-mod namespace_processing;
 use namespace_processing::validate_namespace_for_processing;
 
 const RUN: &str = "publication-race";

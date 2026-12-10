@@ -1,4 +1,4 @@
-use super::structure_runtime;
+use super::runtime_api as structure_runtime;
 use structure_runtime::structure_runtime::{
     native_catalog::{register_native_catalog, NativeCatalogInput},
     ExecutableRegistry,

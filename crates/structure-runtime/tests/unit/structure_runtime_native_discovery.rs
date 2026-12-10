@@ -1,12 +1,7 @@
+use super::catalog_fixture;
 use crate as structure_runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/native_catalog_runtime_fixture.rs"]
-mod catalog_fixture;
-#[path = "../support/native_catalog_runtime_input.rs"]
-mod catalog_input;
-#[path = "../support/native_discovery_fixture.rs"]
-mod fixture;
+use crate::tests::capability_index_test_ext;
+use crate::tests::discovery_fixture as fixture;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -1227,7 +1222,7 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
     let stored = report
         .activities
         .iter()
-        .find_map(|activity| {
+        .find(|activity| {
             let stored = repository
                 .get_activity(
                     &RunKey {
@@ -1241,7 +1236,7 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
                 .unwrap();
             let definition: ActivityDefinition =
                 serde_json::from_value(stored.registration.definition).unwrap();
-            (definition.work.operation_id == "bind-native-members").then_some(activity)
+            definition.work.operation_id == "bind-native-members"
         })
         .unwrap();
     assert_eq!(stored.state, domain::structure::ActivityState::Blocked);
@@ -1422,6 +1417,5 @@ fn assert_native_descriptor_error(error: &std::io::Error, kind: &domain::DataSou
         _ => panic!("real mapped MD/LVM fixture"),
     }
 }
-#[path = "../support/runtime_report_test_ext.rs"]
-pub mod runtime_report_test_ext;
-use runtime_report_test_ext::RuntimeReportTestExt;
+use super::runtime_report_goals_test_ext::RuntimeReportGoalsTestExt;
+use super::runtime_report_test_ext::RuntimeReportTestExt;

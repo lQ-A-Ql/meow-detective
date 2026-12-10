@@ -1,4 +1,4 @@
-use domain::structure::{CapabilityRef, StructureRequest, TargetCoverage, TargetSelector};
+use domain::structure::{CapabilityRef, TargetCoverage, TargetSelector};
 use source_kernel::source_runtime::namespace_snapshot::FILE_NAMESPACE_PROJECTION;
 
 use super::super::{ActivityDefinition, RuntimeError};
@@ -50,47 +50,4 @@ pub(super) fn namespace_matches(target: &TargetSelector, input: &CapabilityRef) 
         && matches!(&query.ordering,
             domain::structure::NamespaceOrdering::Native { ordering_id }
                 if ordering_id == &coverage.ordering_id)
-}
-
-pub(in crate::structure_runtime) fn analysis_consumer(
-    request: &StructureRequest,
-    definition: &ActivityDefinition,
-    consumer: &str,
-) -> Result<bool, RuntimeError> {
-    if let Some(target) = request
-        .targets
-        .iter()
-        .find(|target| target.identity().is_ok_and(|id| id == consumer))
-    {
-        return analysis_applies(definition, target);
-    }
-    if definition
-        .subject
-        .identity()
-        .map_err(|_| RuntimeError::InvalidDefinition)?
-        == consumer
-    {
-        return Ok(true);
-    }
-    if request.targets.is_empty() {
-        let source = if let Some(capture) = definition.subject.source() {
-            Some(capture.source.clone())
-        } else {
-            definition
-                .parameters
-                .get("source")
-                .cloned()
-                .map(serde_json::from_value)
-                .transpose()
-                .map_err(|_| RuntimeError::InvalidDefinition)?
-        };
-        for capture in &request.source_scope {
-            if source.as_ref() == Some(&capture.source)
-                && domain::structure::canonical_identity("source-capture-v1", capture)? == consumer
-            {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
 }

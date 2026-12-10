@@ -30,7 +30,15 @@ pub fn build(
     let member = config.import_set.as_ref().unwrap().clone();
     let members = LinuxImportSetRepo::new(connection);
     members
-        .bind_member_source(&member.import_set_id, member.member_index, &source.id.0)
+        .bind_member_source(
+            &case.0,
+            &domain::structure::StructureImportSetMember {
+                id: member.import_set_id.clone(),
+                index: member.member_index,
+                count: member.member_count,
+            },
+            &source.id.0,
+        )
         .unwrap();
     let result = build_native_catalog(NativeCatalogRequest {
         connection,

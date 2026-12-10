@@ -23,10 +23,15 @@ impl EvidenceLineageRepo<'_> {
         let source = self.range_source(link, activity)?;
         let expected = ByteRangeSet::new(source.target_size, [range])
             .map_err(|_| LineageRepoError::Binding("range selector bounds"))?;
+        let expected_coverage = if source.target_size == 0 {
+            &[][..]
+        } else {
+            expected.ranges()
+        };
         let claim = link.verification();
         if source.source != receipt.source_revision
             || requested.target_size != source.target_size
-            || requested.requested != [range]
+            || requested.requested != expected_coverage
             || receipt.ranges != expected
             || claim.scope().ranges() != Some(&receipt.ranges)
             || !matches!(
@@ -51,8 +56,8 @@ impl EvidenceLineageRepo<'_> {
                 ));
             };
             if coverage.target_size != source.target_size
-                || coverage.requested != [range]
-                || coverage.verified != [range]
+                || coverage.requested != expected_coverage
+                || coverage.verified != expected_coverage
                 || !coverage.native_holes.is_empty()
                 || !coverage.unknown.is_empty()
                 || !coverage.unreadable.is_empty()

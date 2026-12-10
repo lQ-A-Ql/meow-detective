@@ -2,7 +2,7 @@ use std::{
     collections::BTreeSet,
     fs::File,
     io::Read,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
 };
 
@@ -21,6 +21,7 @@ use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };
 use persistence_sqlite::repositories::{
+    catalog_publication_repo::CatalogPublicationRepo,
     datasource_repo::DataSourceRepo,
     job_repo::JobRepo,
     linux_import_set_repo::LinuxImportSetRepo,
@@ -38,11 +39,11 @@ use structure_runtime::{
     },
     structure_run_service::{execute_structure_run, StructureRunExecution},
     structure_runtime::{
-        frontier::CapabilityEntry,
         native_discovery::{
-            DerivedPublicationResult, NativeObservationKind, NativeObservationResult,
+            DerivedPublicationResult, NativeCatalogPublication, NativeObservationKind,
+            NativeObservationResult, NativeStoragePlan,
         },
-        ActivityDefinition, NativeActivityResult,
+        ActivityDefinition, CapabilityEntry, NativeActivityResult,
     },
 };
 
@@ -184,6 +185,16 @@ impl ImportedSet {
                 diagnostics(&case, owner)
             );
         });
+        for source in &options.sources {
+            let member = source.import_set.as_ref().unwrap();
+            assert_eq!(
+                LinuxImportSetRepo::new(&case.connection)
+                    .find_member_source_id(&submission.case_id, &member.id, member.index)
+                    .unwrap()
+                    .as_deref(),
+                Some(source.source_id.as_str())
+            );
+        }
         publish_import_outcome(&case.connection, &case.root, owner, state).unwrap_or_else(
             |error| {
                 panic!(
@@ -351,15 +362,13 @@ impl ImportedSet {
         expected: &[SourceRevisionRef],
     ) {
         let revisions = SourceRevisionRepo::new(&self.case.connection);
-        derived
-            .validate_stored(&self.case.connection, &self.case.root, &self.cancel)
-            .unwrap();
         let reference = &derived.capture.source;
         revisions.require_current(reference).unwrap();
         let (current, content) = revisions
             .current(&reference.case_id, &reference.source_id)
             .unwrap();
         assert_eq!(&current, reference);
+        assert_eq!(content.logical_size, derived.logical_size);
         assert_eq!(content.acquisition_id, derived.capture.acquisition_id);
         assert_eq!(
             content.metadata_identity.as_deref(),
@@ -406,6 +415,68 @@ impl ImportedSet {
                 .receipt
                 .dependency_revisions
                 .contains(&parent.capture.source));
+        }
+        self.assert_derived_publication(derived);
+        derived
+            .validate_stored(&self.case.connection, &self.case.root, &self.cancel)
+            .unwrap_or_else(|error| {
+                panic!(
+                    "derived source {} failed validation: {error:?}; plan: {:#?}",
+                    reference.source_id, derived.plan
+                )
+            });
+    }
+
+    fn assert_derived_publication(&self, derived: &DerivedPublicationResult) {
+        let id = DataSourceId(derived.capture.source.source_id.clone());
+        let publication = CatalogPublicationRepo::new(&self.case.connection)
+            .find(&id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(publication.state, "published");
+        assert_eq!(
+            NativeCatalogPublication::from(publication),
+            derived.publication
+        );
+        let storage = DataSourceRepo::new(&self.case.connection)
+            .find_storage(&id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(storage.platform, derived.platform);
+        let native = persistence_source::runtime::open_source_read_only(&self.case.root, &id.0)
+            .unwrap()
+            .catalog_handle(&id.0)
+            .unwrap();
+        assert_eq!(
+            native
+                .verified_catalog_manifest(&id.0, &self.cancel)
+                .unwrap(),
+            derived.manifest
+        );
+        let path = DataSourceRepo::new(&self.case.connection)
+            .source_path(&id)
+            .unwrap();
+        let descriptor = match &derived.plan.plan {
+            NativeStoragePlan::Md(_) => NativeStoragePlan::Md(
+                evidence_access::mdraid::read_mdraid_descriptor(Path::new(&path)).unwrap(),
+            ),
+            NativeStoragePlan::Lvm(_) => NativeStoragePlan::Lvm(
+                evidence_access::lvm::read_lvm_descriptor(Path::new(&path)).unwrap(),
+            ),
+            NativeStoragePlan::Btrfs(_) => NativeStoragePlan::Btrfs(
+                evidence_access::btrfs_pool::read_descriptor(Path::new(&path)).unwrap(),
+            ),
+        };
+        assert_eq!(descriptor, derived.plan.plan);
+        assert_eq!(
+            derived.plan.fingerprint,
+            derived.plan.plan.fingerprint().unwrap()
+        );
+        let registered_set = LinuxImportSetRepo::new(&self.case.connection)
+            .find_member_by_source(&derived.parents[0].capture.source.source_id)
+            .unwrap();
+        if let Some(member) = registered_set {
+            assert_eq!(Some(member.import_set_id), derived.plan.import_set_id);
         }
     }
 
@@ -639,7 +710,10 @@ fn physical_members(case: &Fixture, plan: &LinuxEvidenceSetImportPlan) -> Vec<So
         .zip(members)
         .map(|(planned, stored)| {
             assert_eq!(stored.member_index, planned.member_index);
-            assert_eq!(PathBuf::from(&stored.source_path), planned.source_path);
+            assert_eq!(
+                PathBuf::from(&stored.source_path),
+                planned.source_path.canonicalize().unwrap()
+            );
             assert_eq!(stored.source_kind, DataSourceKind::Raw.to_string());
             assert_eq!(stored.import_state, "ready_metadata", "{stored:?}");
             assert!(stored.last_error.is_none());

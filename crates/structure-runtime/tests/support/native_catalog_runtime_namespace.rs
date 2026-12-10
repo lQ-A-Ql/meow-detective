@@ -1,4 +1,4 @@
-use super::structure_runtime;
+use super::runtime_api as structure_runtime;
 use domain::structure::TargetSelector;
 use structure_runtime::structure_runtime::{
     native_catalog::{catalog_namespace_target, native_catalog_activity, NativeCatalogInput},

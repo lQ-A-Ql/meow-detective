@@ -76,6 +76,16 @@ pub(super) fn open(
             &storage,
         )?;
     }
+    if let Some(member) = locator
+        .source_options
+        .as_ref()
+        .and_then(|options| options.import_set.as_ref())
+    {
+        persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
+            &transaction,
+        )
+        .bind_member_source(&locator.definition.input.case_id, member, &id.0)?;
+    }
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;

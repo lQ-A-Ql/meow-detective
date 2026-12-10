@@ -103,8 +103,8 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
         )
         .unwrap();
     assert_eq!(
-        serde_json::to_value(read_only).unwrap(),
-        serde_json::to_value(from_case_connection).unwrap()
+        transport::infrastructure_graph::graph(read_only).unwrap(),
+        transport::infrastructure_graph::graph(from_case_connection).unwrap()
     );
     let repo = StructureViewAttemptRepo::new(&fixture.case_conn);
     let mut attempt = repo

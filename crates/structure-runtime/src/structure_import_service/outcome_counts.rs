@@ -3,6 +3,8 @@ use std::{
     path::Path,
 };
 
+mod goals;
+
 use crate::structure_runtime::{
     native_catalog::PublishedCatalogResult, ActivityDefinition, RuntimeError,
 };
@@ -134,6 +136,12 @@ pub(crate) fn collect(
             report.catalog(result.clone())?;
             report.sources.get_mut(&id).unwrap().published = Some(result);
         }
+    }
+    if submission.import_options.is_some() {
+        goals::apply(
+            &mut report,
+            runs.goal_results(&owner.key, &owner.attempt_id)?,
+        )?;
     }
     Ok(report)
 }

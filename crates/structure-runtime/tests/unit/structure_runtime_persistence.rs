@@ -1,5 +1,4 @@
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
+use crate::tests::fixture;
 
 use std::{
     collections::BTreeSet,

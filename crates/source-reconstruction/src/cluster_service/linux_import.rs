@@ -170,6 +170,7 @@ pub fn plan_linux_evidence_set_import(
     if !metadata.is_dir() {
         return Err(ClusterServiceError::InvalidClusterRoot);
     }
+    let root_path = root_path.canonicalize()?;
 
     let (mut candidate_paths, skipped_entries) = collect_evidence_set_image_candidates(&root_path)?;
     candidate_paths.sort_by(|left, right| {

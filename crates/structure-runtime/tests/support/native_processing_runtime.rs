@@ -13,7 +13,7 @@ use structure_runtime::structure_runtime::{
     NativeActivityResult, RuntimeError,
 };
 
-use super::fixture::Fixture;
+use super::catalog_fixture::Fixture;
 
 pub fn request(fixture: &Fixture, capture: &SourceCaptureRef) -> StructureRequest {
     let mut request = fixture.request(vec![capture.clone()]);

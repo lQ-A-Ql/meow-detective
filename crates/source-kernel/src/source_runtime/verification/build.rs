@@ -135,25 +135,28 @@ impl VerificationBatch {
         let Some(plan) = request.selected_plan else {
             return Ok(None);
         };
-        self.trace
-            .as_ref()
-            .map(|factory| {
-                factory.begin(
-                    NativeReadTraceBinding {
-                        source_revision: scope.source().clone(),
-                        dependency_revisions: scope.dependencies().to_vec(),
-                        scope_fingerprint: scope.fingerprint().into(),
-                        generation_identity: scope.generation_identity().into(),
-                        target_fingerprint: request.demand.target_fingerprint.clone(),
-                        ranges: request.demand.ranges.clone(),
-                        attempt: self.attempt.clone(),
-                        selected_plan: NativeReadPlanRef::from_plan(plan)
-                            .map_err(io::Error::other)?,
-                    },
-                    cancel,
-                )
-            })
-            .transpose()
+        let Some(factory) = &self.trace else {
+            return Ok(None);
+        };
+        let selected_plan = NativeReadPlanRef::from_plan(plan).map_err(io::Error::other)?;
+        if request.demand.ranges.covered_bytes() == 0 {
+            return Ok(None);
+        }
+        factory
+            .begin(
+                NativeReadTraceBinding {
+                    source_revision: scope.source().clone(),
+                    dependency_revisions: scope.dependencies().to_vec(),
+                    scope_fingerprint: scope.fingerprint().into(),
+                    generation_identity: scope.generation_identity().into(),
+                    target_fingerprint: request.demand.target_fingerprint.clone(),
+                    ranges: request.demand.ranges.clone(),
+                    attempt: self.attempt.clone(),
+                    selected_plan,
+                },
+                cancel,
+            )
+            .map(Some)
     }
 }
 

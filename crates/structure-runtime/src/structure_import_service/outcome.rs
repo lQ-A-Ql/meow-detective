@@ -236,13 +236,7 @@ fn publish_sets(
                 {
                     return Err(StructureImportError::InputSettings);
                 }
-                if sets
-                    .find_member_source_id(&submission.case_id, &member.id, member.index)?
-                    .is_some_and(|bound| bound != source.source_id)
-                {
-                    return Err(StructureImportError::InputSettings);
-                }
-                sets.bind_member_source(&member.id, member.index, &source.source_id)?;
+                sets.bind_member_source(&submission.case_id, member, &source.source_id)?;
             }
             sets.update_member_state(&member.id, member.index, member_state, error.as_deref())?;
         }

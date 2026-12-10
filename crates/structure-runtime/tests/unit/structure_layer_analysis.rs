@@ -1,17 +1,9 @@
+use super::runs;
 use crate as structure_runtime;
-#[path = "../support/analysis_page_visitor.rs"]
-mod analysis_page_visitor;
-#[path = "../support/analysis_page_results.rs"]
-mod analysis_pages;
-use structure_runtime::structure_runtime as runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
-#[path = "../support/structure_layer_fixture.rs"]
-mod layers;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+use crate::tests::{
+    analysis_page_visitor, analysis_results as analysis_pages, capability_index_test_ext, fixture,
+    layers,
+};
 
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -22,12 +14,8 @@ use persistence_sqlite::repositories::{
     structure_run_repo::{RunActivityRegistration, RunActivityUpdate, StructureRunRepo},
 };
 use structure_runtime::structure_runtime::{
-    analysis_source_seeds,
-    frontier::{self, CapabilityIndex},
-    register_layer_analysis, run,
-    run_resources::RunResources,
-    source_scope_id,
-    target_control::ActivityConsumers,
+    analysis_source_seeds, frontier::CapabilityIndex, register_layer_analysis, run,
+    run_resources::RunResources, source_scope_id, target_control::ActivityConsumers,
     BindingContext, BindingDecision, ExecutableRegistry, LayerAnalysisProfile, RuntimeStart,
 };
 
@@ -600,7 +588,7 @@ fn assert_current_layer_facts_available(fixture: &Fixture) {
                     max_depth: 1,
                     max_nodes: 32,
                     max_edges: 64,
-                    page_size: 64,
+                    page_size: 32,
                     page_bytes: 1024 * 1024,
                     include_execution: false,
                     cursor: None,

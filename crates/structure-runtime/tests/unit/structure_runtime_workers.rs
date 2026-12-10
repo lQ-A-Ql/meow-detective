@@ -1,7 +1,4 @@
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
+use crate::tests::{capability_index_test_ext, fixture};
 #[path = "../support/worker_read_trace.rs"]
 mod read_trace;
 
@@ -29,11 +26,9 @@ use super::{
     WorkerPoolLimits, MAX_COMPLETION_WAIT,
 };
 use crate::structure_runtime::{
-    frontier::{self, CapabilityIndex},
-    registered_registry, registered_source_seed,
-    run_resources::RunResources,
-    source_scope_id, ActivityDefinition, BindingContext, BindingDecision, ExecutableRegistry,
-    RuntimeError,
+    frontier::CapabilityIndex, registered_registry, registered_source_seed,
+    run_resources::RunResources, source_scope_id, ActivityDefinition, BindingContext,
+    BindingDecision, ExecutableRegistry, RuntimeError,
 };
 use fixture::Fixture;
 
@@ -764,4 +759,3 @@ fn dropping_a_pool_discards_completed_messages_and_releases_their_permits() {
         assert_eq!(resources.snapshot().0.handles, 0);
     });
 }
-use crate as structure_runtime;

@@ -129,16 +129,25 @@ fn published(
             page: LineagePageRequest::default(),
         })
         .unwrap();
-    let link = links
+    let assertions = links
         .items
         .iter()
-        .find(|link| link.input.source() == Some(&capture.source))
-        .expect("the successful activity must publish its source support automatically");
-    let assertion = repository
-        .version(&fixture.case_id.0, link.assertion.version_id())
-        .unwrap()
-        .unwrap()
-        .version;
+        .filter(|link| link.input.source() == Some(&capture.source))
+        .map(|link| {
+            repository
+                .version(&fixture.case_id.0, link.assertion.version_id())
+                .unwrap()
+                .unwrap()
+                .version
+        })
+        .filter(|version| version.definition().predicate == "verified-range")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        assertions.len(),
+        1,
+        "the successful activity must publish its verified-range source support"
+    );
+    let assertion = assertions.into_iter().next().unwrap();
     assert_eq!(assertion.definition().subject, subject);
     assert_eq!(assertion.definition().predicate, "verified-range");
     assertion
@@ -210,9 +219,17 @@ fn actual_raw_range_producers_and_completed_targets_automatically_publish_lineag
     assert_eq!(
         fixture
             .connection
-            .query_row("SELECT COUNT(*) FROM execution_evidence_links", [], |row| {
-                row.get::<_, u64>(0)
-            },)
+            .query_row(
+                "SELECT COUNT(*) FROM execution_evidence_links AS link
+                 JOIN lineage_evidence_refs AS subject
+                    ON subject.case_id=link.case_id AND subject.ref_id=link.subject_ref_id
+                 JOIN provenance_assertion_versions AS assertion
+                    ON assertion.case_id=link.case_id
+                    AND assertion.version_id=json_extract(subject.reference_json,'$.identity.versionId')
+                 WHERE json_extract(assertion.version_json,'$.definition.predicate')='verified-range'",
+                [],
+                |row| row.get::<_, u64>(0),
+            )
             .unwrap(),
         4
     );

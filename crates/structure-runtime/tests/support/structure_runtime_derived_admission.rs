@@ -178,7 +178,7 @@ pub fn assert_raw_source_execution() {
         owner: "raw-owner".into(),
     }))
     .unwrap();
-    {
+    let selected = {
         let mut inputs =
             structure_runtime::structure_runtime::frontier::CapabilityIndex::new(8).unwrap();
         inputs.publish(seed.clone()).unwrap();
@@ -241,8 +241,21 @@ pub fn assert_raw_source_execution() {
         assert_eq!(receipt.dependency_revisions, vec![capture.source.clone()]);
         assert_eq!(receipt.attempt.owner, "raw-owner");
         assert_eq!(receipt.attempt.attempt_id, "raw-attempt");
-        assert!(output.read_plan.is_none());
-    }
+        let selected = output.read_plan.as_ref().unwrap();
+        selected.validate().unwrap();
+        let [operation] = selected.operations.as_slice() else {
+            panic!("registered RAW range must contain one physical read");
+        };
+        let domain::structure::ReadOperation::ReadBackingRange { backing, range } =
+            &operation.operation
+        else {
+            panic!("registered RAW range must reference its actual backing");
+        };
+        assert_eq!(backing.capture, capture);
+        assert_eq!(range.start(), 0);
+        assert_eq!(range.length(), bytes.len() as u64);
+        selected.clone()
+    };
     drop(batch);
     let owner = runs::running(
         &fixture.connection,
@@ -271,7 +284,8 @@ pub fn assert_raw_source_execution() {
         .iter()
         .all(|record| record.state == ActivityState::Succeeded));
     assert_eq!(report.target_results[0].status, TargetStatus::Verified);
-    assert!(report.read_plans.is_empty());
+    assert_eq!(report.read_plans.len(), 1);
+    assert_eq!(report.read_plans.values().next(), Some(&selected));
     let path = fixture.root.path().join("independent-raw.raw");
     std::fs::remove_file(&path).unwrap();
     assert!(!path.exists());

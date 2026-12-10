@@ -229,7 +229,7 @@ fn an_unmatched_explicit_target_cannot_be_reported_as_a_successful_run() {
         None,
     )
     .unwrap();
-    assert!(matches!(
+    assert_eq!(
         execute_structure_run(StructureRunExecution {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
@@ -237,16 +237,43 @@ fn an_unmatched_explicit_target_cannot_be_reported_as_a_successful_run() {
             owner: &creation.run.registration.owner,
             cancel: &Arc::new(AtomicBool::new(false)),
             capabilities: &StructureRunCapabilityPort::ordinary(),
-        }),
-        Err(StructureRunServiceError::InvalidRequest)
-    ));
+        })
+        .unwrap(),
+        RunState::Partial
+    );
+    let owner = &creation.run.registration.owner;
+    let targets = StructureRunRepo::new(&fixture.connection)
+        .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
+        .unwrap();
+    assert_eq!(targets.entries.len(), 2);
+    let verified = targets
+        .entries
+        .iter()
+        .find(|target| target.target_id == request.targets[0].identity().unwrap())
+        .unwrap();
+    assert_eq!(verified.status, TargetStatus::Verified);
+    assert!(!verified.evidence_ids.is_empty());
+    let unmatched = targets
+        .entries
+        .iter()
+        .find(|target| target.target_id == request.targets[1].identity().unwrap())
+        .unwrap();
+    assert_eq!(unmatched.status, TargetStatus::NeedsEvidence);
+    assert_eq!(
+        unmatched.error,
+        Some(domain::structure::TargetFailure::MissingCapabilities {
+            capabilities: [domain::structure::CapabilityKind::BlockRange].into(),
+        })
+    );
+    assert!(unmatched.evidence_ids.is_empty());
+    assert!(!unmatched.coverage.has_proven_portion().unwrap());
     assert_eq!(
         StructureRunRepo::new(&fixture.connection)
             .get(creation.run.key())
             .unwrap()
             .unwrap()
             .state,
-        RunState::Queued
+        RunState::Partial
     );
 }
 

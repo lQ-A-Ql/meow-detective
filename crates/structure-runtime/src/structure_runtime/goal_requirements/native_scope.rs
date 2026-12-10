@@ -98,12 +98,7 @@ pub(super) fn consumer_capture(
     if let Some(capture) = context.captures.get(consumer) {
         return Ok(Some(capture.clone()));
     }
-    if let Some(target) = context
-        .request
-        .targets
-        .iter()
-        .find(|target| target.identity().is_ok_and(|id| id == consumer))
-    {
+    if let Some(target) = context.identity.target(consumer) {
         if let Some(capture) = namespace_capture(
             context.request,
             target,

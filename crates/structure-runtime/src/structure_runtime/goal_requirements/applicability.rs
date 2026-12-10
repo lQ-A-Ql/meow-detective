@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{canonical_identity, StructureGoal};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
+};
 
 use super::super::RuntimeError;
 use super::completion::GoalContext;
@@ -27,6 +30,13 @@ pub(super) fn analysis_consumers(
         .map(|result| result.consumer_id.clone())
         .collect::<BTreeSet<_>>();
     for consumer in consumers {
+        if context.finalizing
+            && profile == "native-import"
+            && context.captures.contains_key(consumer)
+            && !published_storage_member(context, consumer)?
+        {
+            applicable.insert(consumer.clone());
+        }
         if profile == "native-import"
             && !super::default_metadata::applicable(context, consumer)?.is_empty()
         {
@@ -60,9 +70,9 @@ pub(super) fn analysis_consumers(
                 }
             }
         } else {
-            for (_, definition) in context.dag.definitions() {
+            for (key, definition) in context.dag.definitions() {
                 if definition.work.adapter_id == profile
-                    && super::matching::analysis_consumer(context, definition, consumer)?
+                    && super::matching::analysis_consumer(context, key, definition, consumer)?
                 {
                     applicable.insert(consumer.clone());
                 }
@@ -70,4 +80,41 @@ pub(super) fn analysis_consumers(
         }
     }
     Ok(applicable)
+}
+
+fn published_storage_member(
+    context: &GoalContext<'_>,
+    consumer: &str,
+) -> Result<bool, RuntimeError> {
+    if !context.capabilities.entries().any(|entry| {
+        entry.capability.target_id == consumer
+            && entry
+                .native_roles
+                .contains(super::super::native_discovery::STORAGE_MEMBER_ROLE)
+    }) {
+        return Ok(false);
+    }
+    let capture = context
+        .captures
+        .get(consumer)
+        .ok_or(RuntimeError::InvalidDefinition)?;
+    let storage = DataSourceRepo::new(context.start.connection)
+        .find_storage(&domain::DataSourceId(capture.source.source_id.clone()))?
+        .ok_or(RuntimeError::InvalidOutput)?;
+    if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
+        return Ok(false);
+    }
+    let revisions = SourceRevisionRepo::new(context.start.connection);
+    revisions
+        .require_current(&capture.source)
+        .map_err(super::super::native_catalog::catalog_database_error)?;
+    let content = revisions
+        .find_revision(&capture.source)?
+        .ok_or(RuntimeError::InvalidOutput)?;
+    if content.acquisition_id != capture.acquisition_id {
+        return Err(RuntimeError::conflicted(
+            domain::structure::ConflictReason::InputChanged,
+        ));
+    }
+    Ok(true)
 }

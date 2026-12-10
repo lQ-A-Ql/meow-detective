@@ -1,7 +1,4 @@
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
+use crate::tests::{capability_index_test_ext, fixture};
 
 use std::{
     collections::BTreeMap,
@@ -17,12 +14,9 @@ use evidence_access::structure_access::{verify_registered_access, RegisteredAcce
 use source_kernel::source_runtime::verification::VerificationBatch;
 
 use crate::structure_runtime::{
-    frontier::{self, CapabilityIndex},
-    registered_registry, registered_source_seed,
-    run_resources::RunResources,
-    source_scope_id,
-    target_control::ActivityConsumers,
-    ActivityProof, BindingContext, BindingDecision, ExecutionContext, RuntimeError,
+    frontier::CapabilityIndex, registered_registry, registered_source_seed,
+    run_resources::RunResources, source_scope_id, target_control::ActivityConsumers, ActivityProof,
+    BindingContext, BindingDecision, ExecutionContext, RuntimeError,
 };
 
 use fixture::Fixture;
@@ -168,4 +162,3 @@ fn a_revoked_published_input_cannot_authorize_a_new_analysis() {
         super::validate(context, &root.source).unwrap();
     });
 }
-use crate as structure_runtime;

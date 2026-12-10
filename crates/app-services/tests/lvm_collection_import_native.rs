@@ -641,8 +641,12 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             &cancel,
         )
         .unwrap();
-        let transaction = control.unchecked_transaction().unwrap();
-        generation.bind(&transaction).unwrap();
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &control,
+            rusqlite::TransactionBehavior::Immediate,
+        )
+        .unwrap();
+        let publication = generation.bind(&transaction).unwrap();
         evidence_access::source_runtime::content::persist_registered_content(
             &transaction,
             &replacement_reference,
@@ -650,6 +654,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         )
         .unwrap();
         transaction.commit().unwrap();
+        drop(publication);
         generation.commit();
         replacement_inputs.push(replacement_reference);
     }

@@ -19,7 +19,7 @@ pub(super) fn get(
     if subject.case_id() != active.meta.id.0 {
         return Err(Error::Unavailable);
     }
-    let binding = binding(active, request, &subject)?;
+    let binding = binding(active, request, subject)?;
     let connection =
         persistence_sqlite::connection::open_existing_case_read_only(&active.db_path())?;
     if !connection.is_autocommit() {
@@ -43,7 +43,7 @@ pub(super) fn get(
         }
         None => Continuation::new(binding, repo.snapshot(subject.case_id())?, subject.clone())?,
     };
-    let mut result = page::read(&repo, request, &subject, &mut state, sizing)?;
+    let mut result = page::read(&repo, request, subject, &mut state, sizing)?;
     tx.commit()?;
     if state.has_more() {
         result.next_cursor = Some(service.cursors.issue(state)?);

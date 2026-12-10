@@ -1,7 +1,5 @@
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+use crate::tests::fixture;
+use crate::tests::runs;
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},

@@ -1,10 +1,6 @@
+use super::runs;
 use crate as structure_runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+use crate::tests::{capability_index_test_ext, fixture};
 
 use std::{
     collections::BTreeSet,
@@ -19,9 +15,8 @@ use domain::structure::{
 };
 use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
 use structure_runtime::structure_runtime::{
-    frontier, registered_registry, registered_source_seed, run, run_resources::RunResources,
-    source_scope_id, target_control::ActivityConsumers, ExecutableRegistry, RuntimeError,
-    RuntimeStart,
+    registered_registry, registered_source_seed, run, run_resources::RunResources, source_scope_id,
+    target_control::ActivityConsumers, ExecutableRegistry, RuntimeError, RuntimeStart,
 };
 
 use fixture::Fixture;

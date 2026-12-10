@@ -1,10 +1,8 @@
 use crate as structure_runtime;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
+use crate::tests::fixture;
 #[path = "../support/target_control_reader.rs"]
 mod reader;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+use super::runs;
 #[path = "../support/target_control_fixture.rs"]
 mod support;
 

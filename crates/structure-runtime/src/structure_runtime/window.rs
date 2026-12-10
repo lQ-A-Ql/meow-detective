@@ -153,7 +153,9 @@ impl Coordinator<'_> {
                 .values()
                 .map(|(_, _, anchor, _)| anchor.clone()),
         );
-        retained.extend(self.target_control.binding_failures.keys().cloned());
+        if self.start.request.targets.is_empty() {
+            retained.extend(self.target_control.binding_failures.keys().cloned());
+        }
         for (_, definition) in self.dag.definitions() {
             retained.extend(definition.work.input_capability_versions.iter().cloned());
         }
@@ -175,26 +177,22 @@ impl Coordinator<'_> {
         for id in retired {
             self.capabilities.remove(&id);
             self.proofs.remove(&id);
+            self.target_control.binding_failures.remove(&id);
         }
     }
 
-    fn archive_window_goals(
-        &mut self,
+    fn collect_window_report(
+        &self,
         keys: &BTreeSet<String>,
         targets: &BTreeSet<String>,
-    ) -> Result<(), RuntimeError> {
-        let mut plan = self.target_control.plan.clone();
-        plan.active_targets
-            .retain(|target| targets.contains(target));
-        plan.cancelled_targets
-            .retain(|target| targets.contains(target));
+    ) -> Result<super::RuntimeReport, RuntimeError> {
         let states = self
             .states
             .iter()
             .filter(|(key, _)| keys.contains(*key))
             .map(|(key, state)| (key.clone(), *state))
             .collect();
-        let report = super::report::collect(super::report::ReportContext {
+        let mut report = super::report::collect(super::report::ReportContext {
             start: &self.start,
             activity_run_id: &self.activity_run_id,
             dag: &self.dag,
@@ -226,15 +224,38 @@ impl Coordinator<'_> {
                 .collect(),
             pending_bindings: self.pending.len(),
         })?;
-        let goals = super::goal_requirements::collect(
-            &self.start,
+        super::report_availability::apply_recorded(
             &self.dag,
-            &self.capabilities,
-            &plan,
-            &report,
-            &self.authorized_captures,
-            false,
+            self.target_control
+                .unavailable
+                .iter()
+                .filter(|(key, _)| keys.contains(*key)),
+            &mut report,
         )?;
+        Ok(report)
+    }
+
+    fn archive_window_goals(
+        &mut self,
+        keys: &BTreeSet<String>,
+        targets: &BTreeSet<String>,
+    ) -> Result<(), RuntimeError> {
+        let mut plan = self.target_control.plan.clone();
+        plan.active_targets
+            .retain(|target| targets.contains(target));
+        plan.cancelled_targets
+            .retain(|target| targets.contains(target));
+        let report = self.collect_window_report(keys, targets)?;
+        let goals = super::goal_requirements::collect(super::goal_requirements::ReportInputs {
+            start: &self.start,
+            dag: &self.dag,
+            capabilities: &self.capabilities,
+            plan: &plan,
+            report: &report,
+            captures: &self.authorized_captures,
+            identity: &self.report_identity,
+            finalizing: false,
+        })?;
         let key = report
             .activities
             .iter()

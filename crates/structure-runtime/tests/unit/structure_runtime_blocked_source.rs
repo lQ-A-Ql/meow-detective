@@ -44,6 +44,10 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
     let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
     let _resource_scope = resources.enter();
     let mut runtime = Coordinator {
+        report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
+            &request,
+        )
+        .unwrap(),
         start: RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),
