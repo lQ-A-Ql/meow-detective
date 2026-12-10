@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use crate::staging::{PartitionEntry, PartitionStatus, StagingManifest};
 use persistence_source::fjall::{FileEntryRecord, ScanDirection};
 use rusqlite::{params, Connection};
@@ -7,7 +5,6 @@ use rusqlite::{params, Connection};
 pub struct NativeSourceFixture {
     pub conn: Connection,
     pub storage: persistence_source::runtime::ReadWriteSourceStorageHandle,
-    pub source_id: String,
 }
 
 impl NativeSourceFixture {
@@ -23,11 +20,7 @@ impl NativeSourceFixture {
         )
         .unwrap();
         let storage = persistence_source::runtime::open_source_for_build(&conn, &id).unwrap();
-        Self {
-            conn,
-            storage,
-            source_id: source_id.to_string(),
-        }
+        Self { conn, storage }
     }
 
     pub fn catalog_records(&self) -> Vec<FileEntryRecord> {

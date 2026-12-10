@@ -99,8 +99,7 @@ pub(crate) fn record_source_failure(
             source_id,
             capability,
             state,
-            Some(&error.to_string()),
-            Some(error.persistence_code()),
+            Some(error),
             None,
         )?;
     }
@@ -175,7 +174,6 @@ pub(super) fn finish_indexes(ctx: &ImportJobContext<'_>) -> Result<(), CatalogBu
             source
                 .database()
                 .persist(persistence_source::fjall::PersistMode::SyncAll)
-                .map_err(persistence_source::fjall::FjallStorageError::from)
                 .map_err(CatalogBuildError::from)
         },
     )?;

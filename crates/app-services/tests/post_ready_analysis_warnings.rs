@@ -4,6 +4,8 @@ use domain::DataSourcePlatform;
 use import_core::application_events::ApplicationEvent;
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "support/bound_analysis_baseline.rs"]
+mod bound_analysis_baseline;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, job_repo::JobRepo,

@@ -69,7 +69,7 @@ impl Coordinator<'_> {
                 if workers.snapshot().outstanding == 0
                     && retained.is_empty()
                     && !waiting_for_resources
-                    && self.frontier.is_empty()
+                    && (self.start.cancel.load(Ordering::Acquire) || self.frontier.is_empty())
                 {
                     break;
                 }
@@ -95,7 +95,7 @@ impl Coordinator<'_> {
         })
     }
 
-    fn discover_frontier(&mut self) -> Result<(), RuntimeError> {
+    pub(super) fn discover_frontier(&mut self) -> Result<(), RuntimeError> {
         for _ in 0..self.frontier.len() {
             let Some(id) = self.frontier.pop() else {
                 break;

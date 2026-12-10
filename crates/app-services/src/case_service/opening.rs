@@ -72,7 +72,7 @@ fn preflight_case_workspace(
     let conn = open_existing(db_path)?;
     ensure_current_schema(&conn)?;
     let stored = load_case_record(&conn, case_id)?;
-    ensure_current_source_schemas(&conn, db_path, case_id)?;
+    ensure_current_source_schemas(&conn, root, case_id)?;
     import_core::native_catalog_service::recover_catalog_handoffs(
         &conn,
         root,
@@ -155,13 +155,8 @@ fn ensure_global_detail_boundary(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn ensure_current_source_schemas(
-    conn: &Connection,
-    case_db_path: &Path,
-    case_id: &CaseId,
-) -> Result<()> {
+fn ensure_current_source_schemas(conn: &Connection, root: &Path, case_id: &CaseId) -> Result<()> {
     let repo = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn);
-    let root = case_db_path.parent().unwrap_or_else(|| Path::new("."));
     let expected = persistence_sqlite::migrations::runner::latest_source_version();
     for source in repo.find_by_case(case_id)? {
         let Some(storage) = repo.find_storage(&source.id)? else {
@@ -177,19 +172,10 @@ fn ensure_current_source_schemas(
             continue;
         }
         if storage.schema_version.as_deref() != Some(expected) {
-            let source_path =
-                persistence_source::control::registered_source_db_path(conn, root, &source.id)?;
-            let source_conn =
-                persistence_source::control::opening::open_existing_source_database(&source_path)?;
-            persistence_sqlite::migrations::runner::migrate_source_if_supported(&source_conn)
-                .map_err(|error| {
-                    CaseServiceError::InvalidCaseDir(format!(
-                        "data source '{}' source DB migration failed: {error}",
-                        source.id.0
-                    ))
-                })?;
-            drop(source_conn);
-            repo.update_schema_version(&source.id, expected)?;
+            return Err(CaseServiceError::InvalidCaseDir(format!(
+                "data source '{}' source DB schema is obsolete; re-import is required",
+                source.id.0
+            )));
         }
         let source_path =
             persistence_source::control::registered_source_db_path(conn, root, &source.id)?;
@@ -208,13 +194,10 @@ fn ensure_current_source_schemas(
 }
 
 fn ensure_current_schema(conn: &Connection) -> Result<()> {
-    runner::migrate_case_if_supported(conn).map_err(|error| {
-        CaseServiceError::InvalidCaseDir(format!("case schema migration failed: {error}"))
-    })?;
     let current = runner::current_version(conn)?;
     if current.as_deref() != Some(runner::latest_version()) {
         return Err(CaseServiceError::InvalidCaseDir(format!(
-            "Case schema is incompatible with this development version (found {}, expected {})",
+            "Case schema is incompatible with this development version (found {}, expected {}); re-import is required",
             current.as_deref().unwrap_or("unversioned"),
             runner::latest_version()
         )));

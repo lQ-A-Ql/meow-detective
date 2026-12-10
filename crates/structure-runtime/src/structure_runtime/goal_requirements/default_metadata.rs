@@ -10,12 +10,7 @@ pub(super) fn has_namespace(
     if super::archived::namespace(context, consumer)?.is_some() {
         return Ok(true);
     }
-    if let Some(target) = context
-        .request
-        .targets
-        .iter()
-        .find(|target| target.identity().is_ok_and(|id| id == consumer))
-    {
+    if let Some(target) = context.identity.target(consumer) {
         return Ok(super::native_scope::namespace_capture(
             context.request,
             target,

@@ -43,7 +43,7 @@ fn open_preview() -> OpenedPreview {
                 reference.source().unwrap(),
             )
             .unwrap()
-            .with_backing_files(&[file.clone()])
+            .with_backing_files(std::slice::from_ref(&file))
             .unwrap();
             let handle = service
                 .open(

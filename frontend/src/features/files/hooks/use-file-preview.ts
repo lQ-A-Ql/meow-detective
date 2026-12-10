@@ -60,7 +60,7 @@ export function useFilePreview({ selectedFile: inputFile, viewerTab, caseId }: U
   const [refreshed, setRefreshed] = useState<{ owner: typeof owner; file: FileEntryRow }>();
   const [refreshError, setRefreshError] = useState<{ owner: typeof owner; error: unknown }>();
   const selectedFile = refreshed?.owner === owner ? refreshed.file : inputFile;
-  const needsPreviewHandle = viewerTab === 'preview' && Boolean(selectedFile?.id);
+  const needsPreviewHandle = (viewerTab === 'preview' || viewerTab === 'text') && Boolean(selectedFile?.id);
   const needsMetadataHandle = viewerTab === 'metadata' && Boolean(selectedFile?.id);
   const handleQuery = useFileHandle(selectedFile?.evidenceRef, needsPreviewHandle || needsMetadataHandle, caseId);
   const fileHandle = handleQuery.data;

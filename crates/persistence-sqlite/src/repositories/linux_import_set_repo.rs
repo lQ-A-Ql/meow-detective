@@ -78,20 +78,30 @@ impl<'a> LinuxImportSetRepo<'a> {
 
     pub fn bind_member_source(
         &self,
-        import_set_id: &str,
-        member_index: u32,
+        case_id: &str,
+        member: &domain::structure::StructureImportSetMember,
         data_source_id: &str,
     ) -> DbResult<()> {
         let affected = self.conn.execute(
             "UPDATE linux_import_set_members
-             SET data_source_id = ?1, import_state = 'importing'
-             WHERE import_set_id = ?2 AND member_index = ?3",
-            params![data_source_id, import_set_id, member_index],
+             SET data_source_id = ?1,
+                 import_state = CASE WHEN data_source_id IS NULL THEN 'importing' ELSE import_state END
+             WHERE import_set_id = ?2 AND member_index = ?3
+               AND (data_source_id IS NULL OR data_source_id = ?1)
+               AND EXISTS(
+                   SELECT 1 FROM linux_import_sets AS import_set
+                   JOIN data_sources AS source ON source.case_id = import_set.case_id
+                   WHERE import_set.id = ?2 AND import_set.case_id = ?4
+                     AND import_set.member_count = ?5 AND source.id = ?1
+                     AND source.source_path = linux_import_set_members.source_path
+                     AND source.kind = linux_import_set_members.source_kind
+               )",
+            params![data_source_id, member.id, member.index, case_id, member.count],
         )?;
         if affected != 1 {
-            return Err(crate::connection::DbError::System(format!(
-                "linux import-set member not found: {import_set_id}/{member_index}"
-            )));
+            return Err(crate::connection::DbError::System(
+                "authorized import-set member differs from its registered source".into(),
+            ));
         }
         Ok(())
     }

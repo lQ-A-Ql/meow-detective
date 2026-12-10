@@ -33,7 +33,7 @@ pub(super) fn output(value: query::StructureReceipt) -> wire::StructureReceipt {
         attempt_id: value.attempt_id,
         receipt: Some(match value.body {
             query::StructureReceiptBody::Range(value) => {
-                Receipt::Range(wire::VerificationReceipt {
+                Receipt::Range(Box::new(wire::VerificationReceipt {
                     id: value.id,
                     source_revision: Some(crate::binding::revision_to_proto(
                         &value.source_revision,
@@ -66,10 +66,10 @@ pub(super) fn output(value: query::StructureReceipt) -> wire::StructureReceipt {
                     .into(),
                     attempt: Some(attempt(&value.attempt)),
                     native_trace: value.native_trace.as_ref().map(trace),
-                })
+                }))
             }
             query::StructureReceiptBody::Snapshot(value) => {
-                Receipt::Snapshot(wire::SnapshotReceipt {
+                Receipt::Snapshot(Box::new(wire::SnapshotReceipt {
                     source_revision: Some(crate::binding::revision_to_proto(
                         &value.source_revision,
                     )),
@@ -87,7 +87,7 @@ pub(super) fn output(value: query::StructureReceipt) -> wire::StructureReceipt {
                     verifier_id: value.verifier_id,
                     policy_version: value.policy_version,
                     id: value.id,
-                })
+                }))
             }
         }),
     }

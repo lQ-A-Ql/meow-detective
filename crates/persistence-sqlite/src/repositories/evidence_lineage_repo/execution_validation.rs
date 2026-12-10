@@ -19,9 +19,15 @@ impl EvidenceLineageRepo<'_> {
         &self,
         link: &ExecutionEvidenceLink,
         evidence: Option<&SnapshotExecutionEvidence>,
-        projection: Option<&ProjectionExecutionAuthority<'_, '_>>,
+        mut projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
     ) -> LineageRepoResult<()> {
-        self.require_reference(link.subject())?;
+        if let Some(authority) = projection.as_deref_mut() {
+            authority
+                .validation
+                .require_available(self, link.subject())?;
+        } else {
+            self.require_reference(link.subject())?;
+        }
         let newly_recorded = self.store_receipt(link.verification().receipt())?;
         let owner = RunOwner {
             key: RunKey {
@@ -54,7 +60,13 @@ impl EvidenceLineageRepo<'_> {
         }
         let activity = self.execution_activity(link)?;
         self.require_claim_receipt(link, &receipt, &activity, evidence)?;
-        self.require_receipt_inputs(link, receipt.dependency_revisions())?;
+        if let Some(authority) = projection {
+            authority
+                .validation
+                .require_receipt_inputs(self, link.subject())?;
+        } else {
+            self.require_receipt_inputs(link, receipt.dependency_revisions())?;
+        }
         Ok(())
     }
 
@@ -196,7 +208,7 @@ impl EvidenceLineageRepo<'_> {
         Ok(())
     }
 
-    fn require_input_source(
+    pub(super) fn require_input_source(
         &self,
         reference: &EvidenceRef,
         dependencies: &[SourceRevisionRef],

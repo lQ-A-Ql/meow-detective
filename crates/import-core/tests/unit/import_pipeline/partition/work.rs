@@ -33,19 +33,16 @@ fn missing_lvm_source_identity_is_rejected() {
 }
 
 #[test]
-fn fat_family_candidate_opens_an_exfat_reader() {
+fn exfat_candidate_opens_an_exfat_reader() {
     let temp = tempfile::TempDir::new().unwrap();
     let source_path = temp.path().join("exfat.raw");
     std::fs::write(&source_path, valid_exfat_image()).unwrap();
-    let candidate = ImageFilesystemCandidate {
-        partition_index: Some(1),
-        partition_name: Some("exfat".to_string()),
-        kind: ImageFilesystemKind::Fat,
-        offset: 0,
-        length: None,
-        source: ImageFilesystemSource::DirectVolume,
-        lvm_identity: None,
-    };
+    let mut reader = evidence_core::RawImageReader::open(&source_path).unwrap();
+    let mut probe =
+        evidence_access::datasource_service::detect_image_filesystem(&mut reader).unwrap();
+    assert_eq!(probe.candidates.len(), 1);
+    let candidate = probe.candidates.remove(0);
+    assert_eq!(candidate.kind, ImageFilesystemKind::Exfat);
 
     let filesystem = super::open_candidate_filesystem(
         &source_path,

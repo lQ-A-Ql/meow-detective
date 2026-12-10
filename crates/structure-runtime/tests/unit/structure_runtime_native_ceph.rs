@@ -1,16 +1,6 @@
+use super::catalog_fixture as fixture;
 use crate as structure_runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/native_catalog_runtime_execution.rs"]
-mod catalog_execution;
-#[path = "../support/native_catalog_runtime_input.rs"]
-mod catalog_input;
-#[path = "../support/native_catalog_runtime_registry.rs"]
-mod catalog_registry;
-#[path = "../support/native_catalog_runtime_fixture.rs"]
-mod fixture;
-
-use fixture as catalog_fixture;
+use crate::tests::capability_index_test_ext;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,7 +9,7 @@ use domain::structure::{
     canonical_identity, RunOwner, SourceCaptureRef, StructureGoal, StructureRequest,
 };
 use structure_runtime::structure_runtime::{
-    frontier::{self, CapabilityIndex},
+    frontier::CapabilityIndex,
     native_catalog::{
         native_catalog_activity, published_source_seed, register_published_catalog,
         NativeCatalogInput,

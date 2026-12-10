@@ -178,14 +178,13 @@ fn actual_bootstrap_and_registered_activities_share_query_with_native_input_resu
     let definition = &input.definition;
     assert_eq!(definition.key().unwrap(), input.work_key);
     assert_eq!(definition.input_subject_id, input.input_subject_id);
-    let StructureBootstrapResult::Frozen { receipt } = persisted_result(&input) else {
-        panic!("actual RAW bootstrap must produce frozen input");
+    let StructureBootstrapResult::Observed { receipt } = persisted_result(&input) else {
+        panic!("actual RAW bootstrap must preserve its observation");
     };
-    assert_eq!(receipt.logical.logical_size, RAW_BYTES.len() as u64);
-    assert_eq!(
-        receipt.logical.logical_sha256,
-        infrastructure::hashing::sha256_bytes(RAW_BYTES)
-    );
+    receipt.validate().unwrap();
+    assert_eq!(receipt.content.logical_size, RAW_BYTES.len() as u64);
+    assert!(receipt.content.logical_sha256.is_none());
+    assert!(receipt.content.container_sha256.is_none());
     let page = service
         .list_activities(
             &active,
@@ -203,7 +202,7 @@ fn actual_bootstrap_and_registered_activities_share_query_with_native_input_resu
     assert_eq!(bootstrap.target_id, input.input_subject_id);
     assert_eq!(
         bootstrap.plan,
-        ActivityPlan::Bootstrap(input.definition.clone())
+        ActivityPlan::Bootstrap(Box::new(input.definition.clone()))
     );
     assert_eq!(bootstrap.result, Some(input.result.clone()));
     assert_eq!(
@@ -217,6 +216,34 @@ fn actual_bootstrap_and_registered_activities_share_query_with_native_input_resu
         .filter(|entry| matches!(entry.plan, ActivityPlan::Standard(_)))
         .count();
     assert_eq!(native_count, 4);
+    let receipts =
+        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
+            &fixture.connection,
+        );
+    let mut verified_new_input = 0;
+    for entry in &page.entries {
+        if !matches!(entry.plan, ActivityPlan::Standard(_)) {
+            continue;
+        }
+        let stored = receipts
+            .get_for_run(&owner, entry.output_receipt.as_deref().unwrap())
+            .unwrap()
+            .unwrap();
+        let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
+            verified,
+        ) = stored
+        else {
+            panic!("registered RAW activities must retain their read receipts");
+        };
+        if verified.source_revision == receipt.capture.source {
+            assert_eq!(
+                verified.output_sha256,
+                infrastructure::hashing::sha256_bytes(RAW_BYTES)
+            );
+            verified_new_input += 1;
+        }
+    }
+    assert_eq!(verified_new_input, 2);
     for text in [
         format!("{:?}", input.definition),
         format!("{:?}", input.result),
@@ -266,12 +293,15 @@ fn unavailable_raw_input_exposes_the_actual_failed_result_and_activity_reason() 
         .unwrap();
     assert!(matches!(
         persisted_result(&readable),
-        StructureBootstrapResult::Frozen { .. }
+        StructureBootstrapResult::Observed { .. }
     ));
     let stats = StructureRunInputRepo::new(&fixture.connection)
         .current_attempt_statistics(&owner)
         .unwrap();
-    assert_eq!((stats.frozen, stats.failed, stats.unrecorded), (1, 1, 0));
+    assert_eq!(
+        (stats.frozen, stats.observed, stats.failed, stats.unrecorded),
+        (0, 1, 1, 0)
+    );
 }
 
 #[test]

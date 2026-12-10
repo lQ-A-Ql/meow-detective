@@ -305,27 +305,53 @@ fn concurrent_connections_cannot_both_claim_a_ticket() {
 }
 
 #[test]
-fn raw_source_cannot_use_the_native_observation_terminal_transition() {
-    let fixture = Fixture::new();
-    let repository = StructureIntakeRepo::new(&fixture.connection);
-    repository.insert_pending(&fixture.ticket()).unwrap();
-    repository
-        .claim(&fixture.input.case_id, &fixture.input.ticket_id, "owner")
-        .unwrap();
-    let capture = fixture.register_source();
-    assert!(matches!(
-        repository.observe(
+fn raw_source_observation_requires_a_metadata_only_revision() {
+    use sha2::{Digest, Sha256};
+
+    for content_verified in [false, true] {
+        let fixture = Fixture::new();
+        let repository = StructureIntakeRepo::new(&fixture.connection);
+        repository.insert_pending(&fixture.ticket()).unwrap();
+        repository
+            .claim(&fixture.input.case_id, &fixture.input.ticket_id, "owner")
+            .unwrap();
+        let mut capture = fixture.register_source();
+        if content_verified {
+            let bytes = std::fs::read(fixture.directory.path().join("input.raw")).unwrap();
+            let revision = SourceRevisionRepo::new(&fixture.connection)
+                .bind(
+                    &fixture.input.case_id,
+                    &fixture.input.source_id,
+                    &SourceRevisionContent::captured(
+                        fixture.input.acquisition_id.clone(),
+                        bytes.len() as u64,
+                        None,
+                        hex::encode(Sha256::digest(&bytes)),
+                    ),
+                    true,
+                )
+                .unwrap();
+            capture =
+                SourceCaptureRef::new(revision, fixture.input.acquisition_id.clone()).unwrap();
+        }
+        let result = repository.observe(
             &fixture.input.case_id,
             &fixture.input.ticket_id,
             "owner",
             &capture,
-        ),
-        Err(StructureIntakeError::SourceMismatch)
-    ));
-    let stored = repository
-        .find(&fixture.input.case_id, &fixture.input.ticket_id)
-        .unwrap()
-        .unwrap();
-    assert_eq!(stored.state, StructureIntakeState::Pending);
-    assert!(stored.capture.is_none());
+        );
+        let stored = repository
+            .find(&fixture.input.case_id, &fixture.input.ticket_id)
+            .unwrap()
+            .unwrap();
+        if content_verified {
+            assert!(matches!(result, Err(StructureIntakeError::SourceMismatch)));
+            assert_eq!(stored.state, StructureIntakeState::Pending);
+            assert!(stored.capture.is_none());
+        } else {
+            result.unwrap();
+            assert_eq!(stored.state, StructureIntakeState::Observed);
+            assert_eq!(stored.capture, Some(capture));
+        }
+    }
 }

@@ -45,7 +45,23 @@ pub(super) struct Parameters {
 
 impl StructureOperation for ProcessingOperation {
     fn descriptor(&self) -> ExecutableDescriptor {
-        self.descriptor_for(self.kind)
+        ExecutableDescriptor {
+            adapter_id: NATIVE_PROCESSING_ADAPTER.into(),
+            adapter_version: NATIVE_PROCESSING_VERSION.into(),
+            operation_id: format!("process-{}", self.kind.as_str()),
+            stage: StructureStage::InvestigationAnalysis,
+            input_kind: CapabilityKind::Namespace,
+            input_role: match (self.selection, self.kind) {
+                (NativeProcessingSelection::All, NativeProcessingKind::Timeline) => {
+                    "native-processing-timeline-input"
+                }
+                (NativeProcessingSelection::All, NativeProcessingKind::Search) => {
+                    "native-processing-search-input"
+                }
+                _ => "native-catalog-namespace",
+            }
+            .into(),
+        }
     }
 
     fn bind(&self, context: &BindingContext<'_>) -> Result<BindingDecision, RuntimeError> {
@@ -61,16 +77,6 @@ impl StructureOperation for ProcessingOperation {
         };
         let settings = self.settings(capture, &context.request.resource_policy)?;
         let platform = self.platform(capture, &context.changed.native_roles)?;
-        let search_dependency = if self.kind == NativeProcessingKind::Timeline
-            && self.selection == NativeProcessingSelection::All
-        {
-            let Some(key) = context.capability_producer(&context.changed.capability.id) else {
-                return Ok(BindingDecision::Deferred);
-            };
-            Some(key.into())
-        } else {
-            None
-        };
         if (matches!(
             self.kind,
             NativeProcessingKind::Artifacts | NativeProcessingKind::Plugins
@@ -96,7 +102,6 @@ impl StructureOperation for ProcessingOperation {
                 )
                 .then(|| self.read_runtime.plugin_policy_identity(platform)),
             },
-            search_dependency,
         )?;
         Ok(BindingDecision::Bound(vec![definition]))
     }
@@ -117,25 +122,6 @@ impl StructureOperation for ProcessingOperation {
     ) -> Result<(), RuntimeError> {
         super::definition::parameters(self, activity, context)?;
         Ok(())
-    }
-}
-
-impl ProcessingOperation {
-    pub(super) fn descriptor_for(&self, kind: NativeProcessingKind) -> ExecutableDescriptor {
-        ExecutableDescriptor {
-            adapter_id: NATIVE_PROCESSING_ADAPTER.into(),
-            adapter_version: NATIVE_PROCESSING_VERSION.into(),
-            operation_id: format!("process-{}", kind.as_str()),
-            stage: StructureStage::InvestigationAnalysis,
-            input_kind: CapabilityKind::Namespace,
-            input_role: if kind == NativeProcessingKind::Timeline
-                && self.selection == NativeProcessingSelection::All
-            {
-                "native-processing-timeline-input".into()
-            } else {
-                "native-catalog-namespace".into()
-            },
-        }
     }
 }
 

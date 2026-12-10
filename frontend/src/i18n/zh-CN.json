@@ -80,6 +80,7 @@
   },
   "common": {
     "retry": "重试",
+    "refresh": "刷新",
     "clipboardUnavailable": "剪贴板不可用或访问被拒绝",
     "close": "关闭",
     "dataSourceKinds": {

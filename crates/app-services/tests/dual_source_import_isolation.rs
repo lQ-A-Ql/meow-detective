@@ -33,7 +33,7 @@ fn run_order_isolation_case(linux_first: bool) {
     write_fixture(
         &linux_path,
         "etc/os-release",
-        b"ID=test-linux\nNAME=Test Linux\n",
+        b"ID=test-linux\nNAME=\"Test Linux\"\n",
     );
 
     let active = app_services::case_service::create_case(

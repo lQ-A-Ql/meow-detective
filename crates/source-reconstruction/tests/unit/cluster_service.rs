@@ -54,7 +54,7 @@ fn evidence_set_plan_preserves_nested_member_order() {
         .map(|member| {
             member
                 .source_path
-                .strip_prefix(tmp.path())
+                .strip_prefix(&plan.root_path)
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/")
@@ -153,11 +153,15 @@ fn evidence_set_manifest_write_is_atomic_and_readable() {
 
 #[test]
 fn evidence_set_manifest_hash_update_rewrites_digest_and_member_status() {
-    let source_root = tempfile::TempDir::new().unwrap();
+    let parent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/encapsulation-implementation/import-set-paths");
+    std::fs::create_dir_all(&parent).unwrap();
+    let source_root = tempfile::tempdir_in(parent).unwrap();
     std::fs::write(source_root.path().join("a.raw"), b"raw").unwrap();
     std::fs::write(source_root.path().join("b.raw"), b"raw").unwrap();
-    let plan = plan_linux_evidence_set_import(source_root.path(), None).unwrap();
-    let case_root = tempfile::TempDir::new().unwrap();
+    let plan = plan_linux_evidence_set_import(source_root.path().join("."), None).unwrap();
+    assert_eq!(plan.root_path, source_root.path().canonicalize().unwrap());
+    let case_root = tempfile::tempdir_in(source_root.path()).unwrap();
     write_linux_evidence_set_manifest(case_root.path(), &plan).unwrap();
 
     let conn = persistence_sqlite::open_in_memory().unwrap();
@@ -176,30 +180,16 @@ fn evidence_set_manifest_hash_update_rewrites_digest_and_member_status() {
     .unwrap();
     let repo =
         persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(&conn);
-    repo.insert(
-        &persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRecord {
+    register_linux_evidence_set_import(&conn, &domain::CaseId("case-manifest".into()), &plan)
+        .unwrap();
+    repo.bind_member_source(
+        "case-manifest",
+        &domain::structure::StructureImportSetMember {
             id: plan.import_set_id.clone(),
-            case_id: "case-manifest".to_string(),
-            name: plan.import_set_name.clone(),
-            root_path: plan.root_path.display().to_string(),
-            import_state: "ready".to_string(),
-            member_count: 2,
-            ready_count: 2,
-            failed_count: 0,
-            last_error: None,
+            index: member.member_index,
+            count: plan.members.len() as u32,
         },
-    )
-    .unwrap();
-    repo.insert_member(
-        &persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetMemberRecord {
-            import_set_id: plan.import_set_id.clone(),
-            member_index: member.member_index,
-            source_path: member.source_path.display().to_string(),
-            source_kind: "raw".to_string(),
-            data_source_id: Some("source-manifest".to_string()),
-            import_state: "ready".to_string(),
-            last_error: None,
-        },
+        "source-manifest",
     )
     .unwrap();
 
@@ -220,6 +210,11 @@ fn evidence_set_manifest_hash_update_rewrites_digest_and_member_status() {
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     );
     assert!(manifest["manifestDigest"].as_str().is_some());
+    assert_eq!(
+        manifest["members"][0]["sourcePath"].as_str(),
+        Some(member.source_path.to_str().unwrap())
+    );
+    validate_linux_evidence_set_manifest(case_root.path(), &plan.import_set_id).unwrap();
 }
 
 #[test]

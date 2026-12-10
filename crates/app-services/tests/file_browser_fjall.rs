@@ -11,6 +11,8 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
+#[path = "support/query_identity.rs"]
+mod query_identity;
 
 fn record(
     id: &str,
@@ -158,15 +160,18 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     let source = DataSource {
         id: DataSourceId("browser-source".to_owned()),
         name: "Browser source".to_owned(),
-        kind: DataSourceKind::E01,
-        source_path: temporary.path().join("browser-source.E01"),
+        kind: DataSourceKind::LogicalDirectory,
+        source_path: temporary.path().join("evidence"),
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
+    std::fs::create_dir_all(&source.source_path).unwrap();
     case.with_conn(|connection| {
         let mut storage = DataSourceStorage::source_db(&source.id.0, Some("linux"), None);
         storage.import_state = "ready".to_owned();
-        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)
+        DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
+        query_identity::register(connection, &case.meta.id, &source.id)?;
+        Ok(())
     })
     .unwrap();
     let source_conn = source_db::open_source_db(&case.case_root, &source.id).unwrap();

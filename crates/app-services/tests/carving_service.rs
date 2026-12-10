@@ -86,7 +86,6 @@ fn execute(
         &case.active.meta.id,
         &request,
         &plan.input,
-        zip,
         cancelled,
         &|_, _| {},
     )
@@ -525,7 +524,6 @@ fn prepared_carving_rejects_another_source_before_writing_artifacts() {
                 &case.active.meta.id,
                 &request(connection, &case, "source-b"),
                 &plan.input,
-                false,
                 &AtomicBool::new(false),
                 &|_, _| {},
             )

@@ -1,18 +1,9 @@
-#[path = "../support/analysis_page_visitor.rs"]
-mod analysis_page_visitor;
-#[path = "../support/analysis_page_results.rs"]
-mod analysis_results;
-#[path = "../support/namespace_processing.rs"]
-mod namespace_processing;
-use crate::structure_runtime as runtime;
+use crate::tests::{
+    analysis_page_visitor, analysis_results, fixture, layers, namespace_processing,
+};
 #[path = "structure_runtime_blocked_source.rs"]
 mod blocked_source;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
-#[path = "../support/structure_layer_fixture.rs"]
-mod layers;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+use crate::tests::runs;
 
 use std::{
     collections::BTreeMap,
@@ -114,6 +105,10 @@ fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_nati
     )
     .unwrap();
     let mut runtime = Coordinator {
+        report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
+            &request,
+        )
+        .unwrap(),
         authorized_captures: request
             .source_scope
             .iter()
@@ -312,6 +307,10 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
     let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
     let _resource_scope = resources.enter();
     let mut runtime = Coordinator {
+        report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
+            &request,
+        )
+        .unwrap(),
         start: RuntimeStart {
             connection: &fixture.connection,
             case_root: fixture.root.path(),

@@ -68,6 +68,15 @@ pub struct ArtifactReference {
     pub role: String,
 }
 
+pub struct ArtifactReferenceRequest<'a> {
+    pub case_id: &'a str,
+    pub object_id: &'a str,
+    pub source_id: Option<&'a str>,
+    pub owner_kind: &'a str,
+    pub owner_id: &'a str,
+    pub role: &'a str,
+}
+
 pub fn write_object(
     connection: &Connection,
     store: &ArtifactStore,
@@ -130,13 +139,16 @@ fn register_stored_object(
 pub fn create_reference(
     connection: &Connection,
     store: &ArtifactStore,
-    case_id: &str,
-    object_id: &str,
-    source_id: Option<&str>,
-    owner_kind: &str,
-    owner_id: &str,
-    role: &str,
+    request: ArtifactReferenceRequest<'_>,
 ) -> Result<ArtifactReference, ArtifactStorageServiceError> {
+    let ArtifactReferenceRequest {
+        case_id,
+        object_id,
+        source_id,
+        owner_kind,
+        owner_id,
+        role,
+    } = request;
     validate_text("case_id", case_id)?;
     validate_text("object_id", object_id)?;
     validate_text("owner_kind", owner_kind)?;

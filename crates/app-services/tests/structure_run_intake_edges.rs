@@ -1,5 +1,7 @@
-#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
-mod structure_runtime_fixture;
+#[path = "../../structure-runtime/tests/support/structure_case_fixture.rs"]
+mod fixture;
+#[path = "../../structure-runtime/tests/support/structure_runtime_request.rs"]
+mod runtime_request;
 
 use std::{
     path::PathBuf,
@@ -26,7 +28,7 @@ use structure_runtime::structure_run_service::{
     STRUCTURE_RUN_POLICY,
 };
 
-use structure_runtime_fixture::Fixture;
+use fixture::Fixture;
 
 struct IntakeRun {
     fixture: Fixture,
@@ -245,6 +247,33 @@ fn zero_length_raw_and_nonempty_raw_complete_in_the_same_run_with_actual_receipt
         .entries
         .iter()
         .all(|result| result.status == TargetStatus::Verified && !result.evidence_ids.is_empty()));
+    let receipts =
+        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
+            &run.fixture.connection,
+        );
+    for target in targets.entries {
+        let stored = receipts
+            .get_for_run(&run.owner, target.evidence_ids.first().unwrap())
+            .unwrap()
+            .unwrap();
+        let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
+            verified,
+        ) = stored
+        else {
+            panic!("an actual RAW target must retain a range receipt");
+        };
+        if verified.source_revision == receipt.capture.source {
+            assert_eq!(verified.bytes_verified, 0);
+            assert_eq!(
+                verified.output_sha256,
+                infrastructure::hashing::sha256_bytes(b"")
+            );
+            assert!(verified.native_trace.is_none());
+        } else {
+            assert!(verified.bytes_verified > 0);
+            assert!(verified.native_trace.is_some());
+        }
+    }
 }
 
 #[test]

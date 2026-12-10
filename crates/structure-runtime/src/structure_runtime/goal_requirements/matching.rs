@@ -10,12 +10,7 @@ pub(super) fn namespace_scope(
     context: &GoalContext<'_>,
     consumer: &str,
 ) -> Result<Option<bool>, RuntimeError> {
-    let Some(target) = context
-        .request
-        .targets
-        .iter()
-        .find(|target| target.identity().is_ok_and(|id| id == consumer))
-    else {
+    let Some(target) = context.identity.target(consumer) else {
         return Ok(None);
     };
     if !matches!(target, TargetSelector::Namespace { .. }) {
@@ -44,11 +39,7 @@ pub(super) fn platform(
     context: &GoalContext<'_>,
     consumer: &str,
 ) -> Result<Option<DataSourcePlatform>, RuntimeError> {
-    let target = context
-        .request
-        .targets
-        .iter()
-        .find(|target| target.identity().is_ok_and(|id| id == consumer));
+    let target = context.identity.target(consumer);
     let mut platforms = std::collections::BTreeSet::new();
     let archived = super::archived::namespace(context, consumer)?;
     for entry in context.capabilities.entries().chain(archived.iter()) {
@@ -128,15 +119,11 @@ pub(super) fn missing_profile(
 
 pub(super) fn analysis_consumer(
     context: &GoalContext<'_>,
+    work_key: &str,
     definition: &super::super::ActivityDefinition,
     consumer: &str,
 ) -> Result<bool, RuntimeError> {
-    if let Some(target) = context
-        .request
-        .targets
-        .iter()
-        .find(|target| target.identity().is_ok_and(|id| id == consumer))
-    {
+    if let Some(target) = context.identity.target(consumer) {
         return super::native_scope::analysis_for_target(
             context.request,
             definition,
@@ -145,7 +132,7 @@ pub(super) fn analysis_consumer(
             context.captures,
         );
     }
-    if super::analysis_consumer(context.request, definition, consumer)? {
+    if context.identity.analysis_consumer(work_key, consumer)? {
         return Ok(true);
     }
     if !context.request.targets.is_empty() {
@@ -154,10 +141,8 @@ pub(super) fn analysis_consumer(
     let Some(capture) = context.captures.get(consumer) else {
         return Ok(false);
     };
-    let Some(source) = definition.parameters.get("source") else {
+    let Some(source) = context.identity.parameter_source(work_key)? else {
         return Ok(false);
     };
-    let source: domain::structure::SourceRevisionRef =
-        serde_json::from_value(source.clone()).map_err(|_| RuntimeError::InvalidDefinition)?;
-    Ok(source == capture.source)
+    Ok(source == &capture.source)
 }

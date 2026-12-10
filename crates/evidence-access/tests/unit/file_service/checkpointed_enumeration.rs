@@ -92,7 +92,7 @@ fn cancellation_keeps_only_committed_catalog_batches() {
         Err(error) => error,
     };
 
-    assert!(error.to_string().contains("cancelled"));
+    assert!(matches!(error, persistence_sqlite::DbError::ReadCancelled));
     assert_eq!(
         catalog_row_count(&fixture.connection, &data_source_id),
         CATALOG_COMMIT_BATCH_ROWS as u64 + 1
@@ -129,7 +129,7 @@ fn batches_catalog_rows_across_directory_boundaries() {
         Ok(_) => panic!("the second batch should observe cancellation"),
         Err(error) => error,
     };
-    assert!(error.to_string().contains("cancelled"));
+    assert!(matches!(error, persistence_sqlite::DbError::ReadCancelled));
     assert_eq!(
         catalog_row_count(&fixture.connection, &data_source_id),
         CATALOG_COMMIT_BATCH_ROWS as u64 + 1

@@ -9,8 +9,7 @@ use super::{
     prepared_kind, record_physical_mount_audit, MountServiceError, PreparedPhysicalImageKind,
 };
 
-#[path = "registered_case.rs"]
-mod registered_case;
+use crate::tests::mount_service::registered_case;
 
 #[test]
 fn physical_mount_kind_accepts_only_e01_and_raw_images() {

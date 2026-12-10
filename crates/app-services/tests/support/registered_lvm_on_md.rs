@@ -1,13 +1,19 @@
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 
 use domain::{
-    structure::{ByteRange, SourceRevisionRef},
+    structure::{
+        ByteRange, NativeReadContinuation, NativeReadPlanExpansion, NativeReadPlanRef,
+        ReadOperation, ReadOperationNode, SourceRevisionRef,
+    },
     CaseId, DataSourceId,
 };
 use evidence_access::file_service;
 use evidence_access::{
     lvm::{discover_volumes_from_registered_sources, RegisteredPvInput},
-    structure_access::{plan_registered_block_mapping, NativeBlockMapping},
+    structure_access::{
+        expand_registered_read_operations, plan_registered_block_mapping,
+        plan_registered_read_operations, NativeBlockMapping, NATIVE_OPERATION_PAGE_BYTES,
+    },
 };
 use persistence_source::control as source_db;
 use persistence_source::repositories::file_repo::FileRepo;
@@ -61,30 +67,22 @@ pub fn verify_registered_lvm_on_md(
             .unwrap(),
         vec![md.clone()]
     );
-    let operations = evidence_access::structure_access::plan_registered_read_operations(
-        connection,
-        root,
-        &reference,
-        ByteRange::new(0, 2 * 1024 * 1024).unwrap(),
-        &cancel,
-    )
-    .unwrap();
-    operations.validate().unwrap();
-    assert!(operations.operations.iter().any(|node| matches!(
-        node.operation,
-        domain::structure::ReadOperation::Interleave { .. }
-    )));
-    assert!(operations.operations.iter().any(|node| matches!(
-        node.operation,
-        domain::structure::ReadOperation::MapExtents { .. }
-    )));
+    let requested = ByteRange::new(0, 2 * 1024 * 1024).unwrap();
+    let operations = expanded_operations(connection, root, &reference, requested);
+    assert!(operations
+        .iter()
+        .any(|node| matches!(node.operation, ReadOperation::Interleave { .. })));
+    assert!(operations
+        .iter()
+        .any(|node| matches!(node.operation, ReadOperation::MapExtents { .. })));
     let backing_sources = operations
-        .operations
         .iter()
         .filter_map(|node| match &node.operation {
-            domain::structure::ReadOperation::ReadBackingRange { backing, .. } => {
-                Some(backing.capture.source.source_id.clone())
-            }
+            ReadOperation::ReadBackingRange { backing, .. } => Some((
+                backing.capture.source.case_id.clone(),
+                backing.capture.source.source_id.clone(),
+                backing.capture.source.revision,
+            )),
             _ => None,
         })
         .collect::<BTreeSet<_>>();
@@ -92,22 +90,23 @@ pub fn verify_registered_lvm_on_md(
         backing_sources,
         physical
             .iter()
-            .map(|source| source.source_id.clone())
+            .map(|source| (
+                source.case_id.clone(),
+                source.source_id.clone(),
+                source.revision,
+            ))
             .collect()
     );
-    let mapping = plan_registered_block_mapping(
-        connection,
-        &reference,
-        ByteRange::new(0, 2 * 1024 * 1024).unwrap(),
-        &cancel,
-    )
-    .unwrap();
+    let mapping =
+        plan_registered_block_mapping(connection, &reference, requested, &cancel).unwrap();
     let root_node = mapping
         .nodes
         .iter()
         .find(|node| node.id == mapping.root_id)
         .unwrap();
-    assert!(matches!(root_node.mapping, NativeBlockMapping::Lvm(_)));
+    let NativeBlockMapping::Lvm(lvm_mapping) = &root_node.mapping else {
+        panic!("registered LVM source must retain its native mapping");
+    };
     assert_eq!(root_node.source, reference);
     let md_nodes = mapping
         .nodes
@@ -116,6 +115,32 @@ pub fn verify_registered_lvm_on_md(
         .collect::<Vec<_>>();
     assert_eq!(md_nodes.len(), 1);
     assert_eq!(md_nodes[0].source, md);
+    let NativeBlockMapping::Md(md_mapping) = &md_nodes[0].mapping else {
+        unreachable!();
+    };
+    for operation in &operations {
+        match &operation.operation {
+            ReadOperation::MapExtents { mapping, .. } => match mapping.adapter_id.as_str() {
+                "fs-lvm" => {
+                    assert_eq!(mapping.mapping_sha256, lvm_mapping.mapping_sha256);
+                    assert_eq!(mapping.view_id, lvm_mapping.view_id);
+                }
+                "fs-lvm/member" => {
+                    assert_eq!(mapping.mapping_sha256, md_mapping.mapping_sha256);
+                    assert!(md_mapping
+                        .members
+                        .iter()
+                        .any(|member| member.layer_view_id == mapping.view_id));
+                }
+                adapter => panic!("unexpected extent mapping adapter {adapter}"),
+            },
+            ReadOperation::Interleave { mapping, .. } => {
+                assert_eq!(mapping.mapping_sha256, md_mapping.mapping_sha256);
+                assert_eq!(mapping.view_id, md_mapping.view_id);
+            }
+            _ => {}
+        }
+    }
     let leaves = mapping
         .nodes
         .iter()
@@ -123,17 +148,15 @@ pub fn verify_registered_lvm_on_md(
             NativeBlockMapping::Backing { source, .. } => (source.source_kind
                 == domain::DataSourceKind::Raw
                 || source.source_kind == domain::DataSourceKind::E01)
-                .then_some(source.source.source_id.clone()),
+                .then_some((
+                    source.source.case_id.clone(),
+                    source.source.source_id.clone(),
+                    source.source.revision,
+                )),
             _ => None,
         })
         .collect::<BTreeSet<_>>();
-    assert_eq!(
-        leaves,
-        physical
-            .iter()
-            .map(|source| source.source_id.clone())
-            .collect()
-    );
+    assert_eq!(leaves, backing_sources);
     for node in &mapping.nodes {
         for dependency in &node.dependencies {
             let child = mapping
@@ -197,4 +220,61 @@ pub fn verify_registered_lvm_on_md(
         })
         .sum::<u64>();
     assert_eq!(stats.verified_bytes, ancestor_bytes + plan.logical_size);
+}
+
+fn expanded_operations(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    source: &SourceRevisionRef,
+    requested: ByteRange,
+) -> Vec<ReadOperationNode> {
+    let cancel = AtomicBool::new(false);
+    let selected =
+        plan_registered_read_operations(connection, root, source, requested, &cancel).unwrap();
+    selected.validate().unwrap();
+    let [entry] = selected.operations.as_slice() else {
+        panic!("large registered range must have one native entry");
+    };
+    let ReadOperation::NativeRange {
+        capture,
+        range,
+        page_bytes,
+        ..
+    } = &entry.operation
+    else {
+        panic!("large registered range must expose native continuation");
+    };
+    assert_eq!(&capture.source, source);
+    assert_eq!(*range, requested);
+    assert_eq!(*page_bytes, NATIVE_OPERATION_PAGE_BYTES);
+    let reference = NativeReadPlanRef::from_plan(&selected).unwrap();
+    let mut continuation = Some(NativeReadContinuation {
+        selected: reference.clone(),
+        entry_operation_id: entry.id.clone(),
+        next_start: requested.start(),
+    });
+    let mut position = requested.start();
+    let mut operations = Vec::new();
+    while let Some(cursor) = continuation {
+        assert_eq!(cursor.next_start, position);
+        let length = (requested.end() - position).min(NATIVE_OPERATION_PAGE_BYTES);
+        let page = expand_registered_read_operations(
+            connection, root, &selected, &cursor, length, &cancel,
+        )
+        .unwrap();
+        let output_range = ByteRange::new(position, length).unwrap();
+        NativeReadPlanExpansion {
+            selected: reference.clone(),
+            entry_operation_id: entry.id.clone(),
+            output_range,
+            continuation: page.continuation.clone(),
+        }
+        .validate(&selected, &page.plan)
+        .unwrap();
+        position = output_range.end();
+        operations.extend(page.plan.operations);
+        continuation = page.continuation;
+    }
+    assert_eq!(position, requested.end());
+    operations
 }

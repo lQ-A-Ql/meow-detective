@@ -9,6 +9,7 @@ mod plan;
 mod read_plan;
 mod reader;
 mod registered_discovery;
+mod validated_mapping;
 
 pub use candidate::LvmPoolRequestCache;
 pub use descriptor::{lvm_descriptor_path, read_lvm_descriptor, write_lvm_descriptor};

@@ -13,15 +13,18 @@ use std::time::Instant;
 
 /// Complete a run without candidates or pending outputs.
 pub(super) fn complete_empty_run(
-    conn: &Connection,
-    selected: &[AnalysisCapability],
+    request: EmptyRun<'_>,
     progress_reporter: &mut ExtractionProgressReporter<'_>,
-    discovery_started: Instant,
-    plugin_loads: Vec<PluginLoadRecord>,
-    plugin_rejections: Vec<PluginRejection>,
-    cancel_token: &AtomicBool,
-    baseline: Option<&super::super::AnalysisBaseline>,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+    let EmptyRun {
+        conn,
+        selected,
+        discovery_started,
+        plugin_loads,
+        plugin_rejections,
+        cancel_token,
+        baseline,
+    } = request;
     progress_reporter.emit_preparing();
     progress_reporter.begin_extraction();
     progress_reporter.begin_persisting();
@@ -67,4 +70,14 @@ pub(super) fn complete_empty_run(
         plugin_rejections,
         plugin_extract_failures: Vec::new(),
     })
+}
+
+pub(super) struct EmptyRun<'run> {
+    pub conn: &'run Connection,
+    pub selected: &'run [AnalysisCapability],
+    pub discovery_started: Instant,
+    pub plugin_loads: Vec<PluginLoadRecord>,
+    pub plugin_rejections: Vec<PluginRejection>,
+    pub cancel_token: &'run AtomicBool,
+    pub baseline: Option<&'run super::super::AnalysisBaseline>,
 }

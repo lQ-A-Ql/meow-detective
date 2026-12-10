@@ -17,6 +17,7 @@ pub const NATIVE_EXECUTION_PROJECTION: &str = "native-execution-facts-v1";
 pub struct ProjectionExecutionAuthority<'tx, 'connection> {
     transaction: &'tx Transaction<'connection>,
     binding: ExecutionBinding,
+    pub(super) validation: super::projection_validation::ProjectionValidation,
 }
 
 #[derive(Deserialize)]
@@ -117,14 +118,33 @@ impl EvidenceLineageRepo<'_> {
         if activity.definition_sha256 != binding.definition_sha256 {
             return Err(LineageRepoError::Binding("projection original definition"));
         }
+        super::receipt_validation::resolve(self.conn, &binding.receipt)?;
+        let dependencies = self
+            .native_receipt(&binding.receipt)?
+            .dependency_revisions()
+            .to_vec();
         Ok(ProjectionExecutionAuthority {
             transaction,
             binding,
+            validation: super::projection_validation::ProjectionValidation::new(
+                dependencies,
+                transaction.total_changes(),
+            ),
         })
     }
 }
 
 impl ProjectionExecutionAuthority<'_, '_> {
+    pub(super) fn refresh_validation(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_>,
+    ) -> LineageRepoResult<()> {
+        if self.validation.refresh(self.transaction.total_changes()) {
+            super::receipt_validation::resolve(repository.conn, &self.binding.receipt)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn require_link(
         &self,
         transaction: &Transaction<'_>,

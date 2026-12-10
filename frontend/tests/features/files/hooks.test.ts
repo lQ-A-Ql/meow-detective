@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HexViewer } from '@/components/viewers/HexViewer';
-import type { FileChildrenPage, ViewerRangeResponse } from '@/types/models';
+import type { FileChildrenPage, MediaUrl, ViewerRangeResponse } from '@/types/models';
 import { create } from '@bufbuild/protobuf';
 import { FileRangeSchema } from '@/gen/proto/meow/viewer/v1/viewer_pb';
 import { SourceRevisionRefSchema } from '@/gen/proto/meow/common/v1/identity_pb';
@@ -70,10 +70,11 @@ import {
   useTextPreview,
 } from '@/features/files/hooks';
 
-function createWrapper() {
-  const queryClient = new QueryClient({
+function createWrapper(
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  }),
+) {
   return function Wrapper({ children }: { children: React.ReactNode }) {
     return createElement(QueryClientProvider, { client: queryClient }, children);
   };
@@ -171,27 +172,39 @@ describe('files hooks', () => {
   });
 
   describe('useImportDataSource', () => {
-    it('passes the typed request object unchanged to the real API boundary', async () => {
-      mocks.importDataSource.mockResolvedValue('job-import-1');
+    it('binds the typed import request to the current case', async () => {
+      mocks.importDataSource.mockResolvedValue({
+        caseId: 'case-import',
+        runId: 'run-import-1',
+        attemptId: 'attempt-import-1',
+        state: 'queued',
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, staleTime: Infinity },
+          mutations: { retry: false },
+        },
+      });
+      queryClient.setQueryData(['case', 'current'], { id: 'case-import', name: 'Import' });
       const request = {
         clientRequestKey: 'import-hook-request',
         sourcePath: 'D:/evidence/linux.E01',
         platform: 'linux' as const,
       };
       const { result } = renderHook(() => useImportDataSource(), {
-        wrapper: createWrapper(),
+        wrapper: createWrapper(queryClient),
       });
 
       await act(async () => {
         await result.current.mutateAsync(request);
       });
 
-      expect(mocks.importDataSource).toHaveBeenCalledWith(request);
+      expect(mocks.importDataSource).toHaveBeenCalledWith({ ...request, caseId: 'case-import' });
     });
   });
 
   describe('useMediaUrl', () => {
-    it('is disabled when no fileId is provided', () => {
+    it('is disabled when no session handle is provided', () => {
       const { result } = renderHook(() => useMediaUrl(), {
         wrapper: createWrapper(),
       });
@@ -203,102 +216,127 @@ describe('files hooks', () => {
     it('returns protocol mode directly without reading range', async () => {
       mocks.getMediaUrl.mockResolvedValue({
         url: 'evidence-media://handle/abc123',
-        mode: 'protocol',
         handleId: 'abc123',
         mimeType: 'video/mp4',
+        size: 1024n,
         canReadRanges: true,
       });
 
-      const { result, unmount } = renderHook(() => useMediaUrl('file-1'), {
+      const fileRef = fileReferenceMessage('media-1');
+      const { result, unmount } = renderHook(() => useMediaUrl('abc123', true, 'case-a', fileRef), {
         wrapper: createWrapper(),
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
       expect(result.current.data?.previewMode).toBe('protocol');
       expect(result.current.data?.url).toBe('evidence-media://handle/abc123');
+      expect(mocks.getMediaUrl).toHaveBeenCalledWith('abc123');
       expect(mocks.readFileRange).not.toHaveBeenCalled();
       unmount();
       await waitFor(() => expect(mocks.closeFileHandle).toHaveBeenCalledWith('abc123'));
     });
 
-    it('returns inline URL when getMediaUrl provides a direct url', async () => {
+    it('preserves exact media lengths above the JavaScript integer range', async () => {
+      const size = 9_007_199_254_740_993n;
       mocks.getMediaUrl.mockResolvedValue({
-        url: 'data:audio/mp3;base64,abc',
-        mode: 'inline',
+        url: 'evidence-media://handle/h1',
         handleId: 'h1',
         mimeType: 'audio/mp3',
-        canReadRanges: false,
-      });
-
-      const { result } = renderHook(() => useMediaUrl('file-2'), {
-        wrapper: createWrapper(),
-      });
-
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(result.current.data?.previewMode).toBe('inline');
-    });
-
-    it('falls back to range reading when no url and handle has canReadRanges', async () => {
-      mocks.getMediaUrl.mockResolvedValue({
-        url: null,
-        mode: 'rangeFallback',
-        handleId: 'h2',
-        mimeType: 'video/mp4',
+        size,
         canReadRanges: true,
       });
-      mocks.readFileRange.mockResolvedValue({
-        data: new TextEncoder().encode('test'),
-      });
 
-      const { result } = renderHook(() => useMediaUrl('file-3'), {
+      const { result } = renderHook(() => useMediaUrl('h1'), {
         wrapper: createWrapper(),
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(mocks.readFileRange).toHaveBeenCalledWith({
-        handleId: 'h2',
-        offset: 0n,
-        length: 1024 * 1024,
-      });
-      expect(result.current.data?.previewMode).toBe('rangeFallback');
-      expect(result.current.data?.previewBytes).toBe(4);
+      expect(result.current.data?.previewMode).toBe('protocol');
+      expect(result.current.data?.size).toBe(size);
+      expect(mocks.readFileRange).not.toHaveBeenCalled();
     });
 
-    it('returns rangeFallback with 0 bytes when the range is empty', async () => {
+    it('releases the previous media session when the evidence reference changes', async () => {
       mocks.getMediaUrl.mockResolvedValue({
-        url: null,
+        url: 'evidence-media://handle/h2',
+        handleId: 'h2',
+        mimeType: 'video/mp4',
+        size: 4n,
+        canReadRanges: true,
+      });
+      mocks.getMediaUrl.mockResolvedValueOnce({
+        url: 'evidence-media://handle/h1',
+        handleId: 'h1',
+        mimeType: 'video/mp4',
+        size: 4n,
+        canReadRanges: true,
+      });
+      const { result, rerender, unmount } = renderHook(
+        ({ handleId, fileRef }) => useMediaUrl(handleId, true, 'case-a', fileRef),
+        {
+          initialProps: { handleId: 'h1', fileRef: fileReferenceMessage('media-1') },
+          wrapper: createWrapper(),
+        },
+      );
+      await waitFor(() => expect(result.current.data?.handleId).toBe('h1'));
+      rerender({ handleId: 'h2', fileRef: fileReferenceMessage('media-2') });
+      await waitFor(() => expect(result.current.data?.handleId).toBe('h2'));
+      await waitFor(() => expect(mocks.closeFileHandle).toHaveBeenCalledWith('h1'));
+      expect(mocks.closeFileHandle).not.toHaveBeenCalledWith('h2');
+      expect(mocks.readFileRange).not.toHaveBeenCalled();
+      unmount();
+      await waitFor(() => expect(mocks.closeFileHandle).toHaveBeenCalledWith('h2'));
+    });
+
+    it('preserves an empty media session without fetching evidence ranges', async () => {
+      mocks.getMediaUrl.mockResolvedValue({
+        url: 'evidence-media://handle/h3',
         handleId: 'h3',
         mimeType: 'video/mp4',
+        size: 0n,
         canReadRanges: true,
       });
-      mocks.readFileRange.mockResolvedValue({
-        data: new Uint8Array(),
-      });
 
-      const { result } = renderHook(() => useMediaUrl('file-4'), {
+      const { result } = renderHook(() => useMediaUrl('h3'), {
         wrapper: createWrapper(),
       });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(result.current.data?.previewMode).toBe('rangeFallback');
-      expect(result.current.data?.previewBytes).toBe(0);
+      expect(result.current.data?.previewMode).toBe('protocol');
+      expect(result.current.data?.size).toBe(0n);
+      expect(mocks.readFileRange).not.toHaveBeenCalled();
     });
 
-    it('closes the media handle when fallback range loading fails', async () => {
-      mocks.getMediaUrl.mockResolvedValue({
-        url: null,
-        handleId: 'h-failed',
+    it('closes a media session that resolves after its owner is released', async () => {
+      const pending = deferred<MediaUrl>();
+      mocks.getMediaUrl.mockReturnValue(pending.promise);
+      const { unmount } = renderHook(() => useMediaUrl('h-late'), {
+        wrapper: createWrapper(),
+      });
+      await waitFor(() => expect(mocks.getMediaUrl).toHaveBeenCalledWith('h-late'));
+      unmount();
+      pending.resolve({
+        url: 'evidence-media://handle/h-late',
+        handleId: 'h-late',
         mimeType: 'video/mp4',
+        size: 4n,
         canReadRanges: true,
       });
-      mocks.readFileRange.mockRejectedValue(new Error('range failed'));
+      await waitFor(() => expect(mocks.closeFileHandle).toHaveBeenCalledWith('h-late'));
+    });
 
-      const { result } = renderHook(() => useMediaUrl('file-failed'), {
+    it('surfaces media session errors without opening another reader', async () => {
+      const failure = new Error('media session expired');
+      mocks.getMediaUrl.mockRejectedValue(failure);
+
+      const { result } = renderHook(() => useMediaUrl('h-failed'), {
         wrapper: createWrapper(),
       });
 
       await waitFor(() => expect(result.current.isError).toBe(true));
-      expect(mocks.closeFileHandle).toHaveBeenCalledWith('h-failed');
+      expect(result.current.error).toBe(failure);
+      expect(mocks.openFileHandle).not.toHaveBeenCalled();
+      expect(mocks.readFileRange).not.toHaveBeenCalled();
     });
   });
 

@@ -13,8 +13,8 @@ use persistence_sqlite::repositories::{
 use serde::Serialize;
 
 use super::{
-    plan_registered_lvm_mapping, plan_registered_md_mapping, BoundMappingSource, LvmMappedSpan,
-    LvmMappedTarget, RegisteredLvmMapping, RegisteredMappingError, RegisteredMdMapping,
+    plan_registered_lvm_mapping, BoundMappingSource, LvmMappedSpan, LvmMappedTarget,
+    RegisteredLvmMapping, RegisteredMappingError, RegisteredMdMapping,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -69,12 +69,29 @@ pub fn plan_registered_block_mapping(
     requested: ByteRange,
     cancel: &AtomicBool,
 ) -> Result<RegisteredBlockMapping, RegisteredMappingError> {
+    plan_registered_block_mapping_cached(
+        connection,
+        source,
+        requested,
+        cancel,
+        &crate::mdraid::read_plan::MdReadPlanCache::default(),
+    )
+}
+
+pub(super) fn plan_registered_block_mapping_cached(
+    connection: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    requested: ByteRange,
+    cancel: &AtomicBool,
+    cache: &crate::mdraid::read_plan::MdReadPlanCache,
+) -> Result<RegisteredBlockMapping, RegisteredMappingError> {
     let mut builder = Builder {
         connection,
         cancel,
         nodes: BTreeMap::new(),
         active: BTreeSet::new(),
         used_units: 0,
+        cache,
     };
     let root_id = builder.expand(source, requested)?;
     Ok(RegisteredBlockMapping {
@@ -89,6 +106,7 @@ struct Builder<'a> {
     nodes: BTreeMap<String, BlockMappingNode>,
     active: BTreeSet<(String, String, u64)>,
     used_units: usize,
+    cache: &'a crate::mdraid::read_plan::MdReadPlanCache,
 }
 
 impl Builder<'_> {
@@ -188,12 +206,15 @@ impl Builder<'_> {
             return Err(RegisteredMappingError::MissingInput);
         }
         match sources.source_kind(&id)? {
-            DataSourceKind::MdRaid => Ok(NativeBlockMapping::Md(plan_registered_md_mapping(
-                self.connection,
-                source,
-                requested,
-                self.cancel,
-            )?)),
+            DataSourceKind::MdRaid => Ok(NativeBlockMapping::Md(
+                super::md_mapping::plan_registered_md_mapping_cached(
+                    self.connection,
+                    source,
+                    requested,
+                    self.cancel,
+                    self.cache,
+                )?,
+            )),
             DataSourceKind::LvmLogicalVolume => Ok(NativeBlockMapping::Lvm(
                 plan_registered_lvm_mapping(self.connection, source, requested, self.cancel)?,
             )),

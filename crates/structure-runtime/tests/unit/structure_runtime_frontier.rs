@@ -1,6 +1,5 @@
 use crate as structure_runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
+use crate::tests::capability_index_test_ext;
 
 use std::collections::BTreeSet;
 
@@ -9,7 +8,7 @@ use domain::structure::{
     ByteCoverage, ByteRange, CapabilityIntegrity, CapabilityKind, CapabilityRef, TargetCoverage,
 };
 use structure_runtime::structure_runtime::frontier::{
-    self, BindingPrerequisite, CapabilityEntry, CapabilityIndex, Frontier, FrontierError,
+    BindingPrerequisite, CapabilityEntry, CapabilityIndex, Frontier, FrontierError,
     FrontierResource, PendingBindings,
 };
 

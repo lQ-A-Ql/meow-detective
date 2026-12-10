@@ -151,7 +151,6 @@ fn dispatch(
             &ctx.case,
             request,
             &ctx.plan.input,
-            false,
             cancel,
             progress,
         )
@@ -162,7 +161,6 @@ fn dispatch(
             &ctx.case,
             request,
             &ctx.plan.input,
-            true,
             cancel,
             progress,
         )

@@ -37,6 +37,12 @@ pub struct DigestTarget<'a> {
     pub partition_index: Option<u32>,
 }
 #[derive(Clone, Copy)]
+pub struct DigestContext<'a> {
+    pub connection: &'a Connection,
+    pub case_root: &'a Path,
+    pub case_id: &'a CaseId,
+}
+#[derive(Clone, Copy)]
 pub struct DigestExecution<'a> {
     pub cancelled: &'a AtomicBool,
     pub progress: &'a (dyn Fn(u64, u64) + Sync),
@@ -126,14 +132,21 @@ pub fn calculate_evidence_digest_with_cancel(
     execution: DigestExecution<'_>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     calculate_with_scope(
-        case_conn, case_root, case_id, scope, algorithm, target, execution, None,
+        DigestContext {
+            connection: case_conn,
+            case_root,
+            case_id,
+        },
+        scope,
+        algorithm,
+        target,
+        execution,
+        None,
     )
 }
 
 pub fn calculate_evidence_digest_with_scope(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
+    context: DigestContext<'_>,
     scope: DigestScope,
     algorithm: DigestAlgorithm,
     target: DigestTarget<'_>,
@@ -141,9 +154,7 @@ pub fn calculate_evidence_digest_with_scope(
     read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     calculate_with_scope(
-        case_conn,
-        case_root,
-        case_id,
+        context,
         scope,
         algorithm,
         target,
@@ -153,15 +164,18 @@ pub fn calculate_evidence_digest_with_scope(
 }
 
 fn calculate_with_scope(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
+    context: DigestContext<'_>,
     scope: DigestScope,
     algorithm: DigestAlgorithm,
     target: DigestTarget<'_>,
     execution: DigestExecution<'_>,
     read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
+    let DigestContext {
+        connection: case_conn,
+        case_root,
+        case_id,
+    } = context;
     if let Some(scope) = read_scope {
         scope
             .validate_full()
@@ -185,9 +199,7 @@ fn calculate_with_scope(
             None
         };
     let read_scope = read_scope.or(owned_scope.as_ref());
-    let result = executor::execute_scope(
-        case_conn, case_root, case_id, scope, algorithm, &target, execution, read_scope,
-    );
+    let result = executor::execute_scope(context, scope, algorithm, &target, execution, read_scope);
     if execution.cancelled.load(Ordering::Acquire) {
         return Err(DigestServiceError::Hash(EvidenceHashError::Cancelled));
     }

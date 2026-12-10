@@ -83,7 +83,7 @@ pub enum McpHostServiceError {
     #[error("读取内容索引状态失败")]
     ContentIndex(#[source] crate::content_index_service::ContentIndexError),
     #[error("读取证据任务失败")]
-    EvidenceTask(#[source] crate::evidence_tasks::EvidenceTaskError),
+    EvidenceTask(#[source] Box<crate::evidence_tasks::EvidenceTaskError>),
     #[error("读取案件概览失败")]
     Overview,
     #[error("读取关联分析失败")]

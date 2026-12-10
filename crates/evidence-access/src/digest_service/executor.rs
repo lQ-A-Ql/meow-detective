@@ -1,4 +1,4 @@
-use super::{DigestExecution, DigestServiceError, DigestTarget};
+use super::{DigestContext, DigestExecution, DigestServiceError, DigestTarget};
 use crate::file_service::{self, SourceReadContext};
 use crate::hash_service::{EvidenceHashError, HashService};
 use domain::evidence_task::{DigestAlgorithm, DigestScope, DigestStatus, EvidenceDigest};
@@ -8,15 +8,15 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) fn execute_scope(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
+    context: DigestContext<'_>,
     scope: DigestScope,
     algorithm: DigestAlgorithm,
     target: &DigestTarget<'_>,
     execution: DigestExecution<'_>,
     read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
+    let case_conn = context.connection;
+    let case_id = context.case_id;
     let algorithm = map_algorithm(algorithm);
     match scope {
         DigestScope::ContainerFile => digest_container_file(
@@ -35,9 +35,7 @@ pub(super) fn execute_scope(
         ),
         DigestScope::File => {
             let file_id = target.file_id.ok_or(DigestServiceError::InvalidInput)?;
-            digest_file(
-                case_conn, case_root, case_id, file_id, algorithm, execution, read_scope,
-            )
+            digest_file(context, file_id, algorithm, execution, read_scope)
         }
         DigestScope::LogicalDisk => digest_logical_disk(
             case_conn,
@@ -47,9 +45,7 @@ pub(super) fn execute_scope(
             execution,
         ),
         DigestScope::Partition => digest_partition(
-            case_conn,
-            case_root,
-            case_id,
+            context,
             target.data_source_id,
             target.partition_index,
             algorithm,
@@ -174,15 +170,18 @@ fn digest_logical_disk(
 }
 
 fn digest_partition(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
+    context: DigestContext<'_>,
     data_source_id: Option<&str>,
     partition_index: Option<u32>,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
     read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
+    let DigestContext {
+        connection: case_conn,
+        case_root,
+        case_id,
+    } = context;
     let source_id = data_source_id.ok_or(DigestServiceError::InvalidInput)?;
     let index = partition_index.ok_or(DigestServiceError::InvalidInput)? as usize;
     let source = super::load_source(case_conn, case_id, Some(source_id))?;
@@ -284,14 +283,17 @@ fn digest_derived(
 }
 
 fn digest_file(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
+    context: DigestContext<'_>,
     file_id: &str,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
     read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
+    let DigestContext {
+        connection: case_conn,
+        case_root,
+        case_id,
+    } = context;
     let (global_id, source_conn) =
         file_service::open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let scope = read_scope.ok_or(DigestServiceError::InvalidInput)?.clone();

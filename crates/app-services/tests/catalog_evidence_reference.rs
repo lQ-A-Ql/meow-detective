@@ -1,7 +1,10 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
-use app_services::evidence::EvidenceService;
+use app_services::evidence::{
+    CaseFileExtractionRequest, EvidenceService, FileExtractionDestinationScope,
+};
+use domain::error::ServiceErrorCategory;
 use domain::{
     evidence_io::FileRangeRequest, evidence_lineage::EvidenceRef, DataSourceId, DataSourceKind,
 };
@@ -73,12 +76,15 @@ fn catalog_reference_opens_and_extracts_the_browsed_file() {
     let destination = case.temp.path().join("export.txt");
     let extracted = service
         .extract(
-            &connection,
-            &case.active.case_root,
-            &case.active.meta.id,
-            reference,
-            &destination,
-            false,
+            CaseFileExtractionRequest {
+                case_conn: &connection,
+                case_root: &case.active.case_root,
+                case_id: &case.active.meta.id,
+                file_ref: reference,
+                destination_path: &destination,
+                overwrite: false,
+                destination_scope: FileExtractionDestinationScope::External,
+            },
             &mut |_| {},
         )
         .unwrap();
@@ -153,12 +159,15 @@ fn identical_local_ids_in_two_sources_read_and_extract_their_own_real_bytes() {
         let destination = case.temp.path().join(format!("{source_id}-export.txt"));
         let extracted = service
             .extract(
-                &connection,
-                &case.active.case_root,
-                &case.active.meta.id,
-                reference,
-                &destination,
-                false,
+                CaseFileExtractionRequest {
+                    case_conn: &connection,
+                    case_root: &case.active.case_root,
+                    case_id: &case.active.meta.id,
+                    file_ref: reference,
+                    destination_path: &destination,
+                    overwrite: false,
+                    destination_scope: FileExtractionDestinationScope::External,
+                },
                 &mut |_| {},
             )
             .unwrap();
@@ -221,16 +230,19 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
     let rejected = case.temp.path().join("rejected.txt");
     let error = service
         .extract(
-            &connection,
-            &case.active.case_root,
-            &case.active.meta.id,
-            &old,
-            &rejected,
-            false,
+            CaseFileExtractionRequest {
+                case_conn: &connection,
+                case_root: &case.active.case_root,
+                case_id: &case.active.meta.id,
+                file_ref: &old,
+                destination_path: &rejected,
+                overwrite: false,
+                destination_scope: FileExtractionDestinationScope::External,
+            },
             &mut |_| {},
         )
         .unwrap_err();
-    assert_eq!(error.code, "EVIDENCE_BINDING_CHANGED");
+    assert_eq!(error.code(), Some("EVIDENCE_BINDING_CHANGED"));
     assert!(!rejected.exists());
     let current = case.file_reference(&connection, "ds:source:42");
     assert_eq!(current.source(), Some(&replaced));
@@ -265,12 +277,15 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
     let destination = case.temp.path().join("current.txt");
     let extracted = service
         .extract(
-            &connection,
-            &case.active.case_root,
-            &case.active.meta.id,
-            &current,
-            &destination,
-            false,
+            CaseFileExtractionRequest {
+                case_conn: &connection,
+                case_root: &case.active.case_root,
+                case_id: &case.active.meta.id,
+                file_ref: &current,
+                destination_path: &destination,
+                overwrite: false,
+                destination_scope: FileExtractionDestinationScope::External,
+            },
             &mut |_| {},
         )
         .unwrap();
@@ -327,16 +342,19 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
     let destination = case.temp.path().join("rejected.txt");
     let error = service
         .extract(
-            &connection,
-            &case.active.case_root,
-            &case.active.meta.id,
-            &old,
-            &destination,
-            false,
+            CaseFileExtractionRequest {
+                case_conn: &connection,
+                case_root: &case.active.case_root,
+                case_id: &case.active.meta.id,
+                file_ref: &old,
+                destination_path: &destination,
+                overwrite: false,
+                destination_scope: FileExtractionDestinationScope::External,
+            },
             &mut |_| {},
         )
         .unwrap_err();
-    assert_eq!(error.code, "EVIDENCE_BINDING_CHANGED");
+    assert_eq!(error.code(), Some("EVIDENCE_BINDING_CHANGED"));
     assert!(!destination.exists());
     let opened = service
         .open(

@@ -8,6 +8,11 @@ use std::{collections::BTreeSet, path::Path};
 
 use super::{emulation_media::EmulationMediaPlan, MountServiceError};
 
+struct InspectedMedia {
+    media: Vec<EmulationMediaDto>,
+    bindings: Vec<(domain::structure::SourceBinding, u64)>,
+}
+
 pub(super) fn inspect(
     conn: &rusqlite::Connection,
     root: &Path,
@@ -28,7 +33,10 @@ pub(super) fn inspect(
     );
     let mut facts = super::emulation::linux_preflight(&context, &ready, &repo, source)?;
     let mut inventory = super::emulation_boot_inventory::BootInventory::default();
-    let (mut media, bindings) = inspect_media(conn, root, case, plan, &mut inventory)?;
+    let InspectedMedia {
+        mut media,
+        bindings,
+    } = inspect_media(conn, root, case, plan, &mut inventory)?;
     facts.media = bindings;
     // The selected LV may hold /boot inside its own filesystem.
     inventory.inspect_filesystems(|| {
@@ -103,13 +111,7 @@ fn inspect_media(
     case: &CaseId,
     plan: &EmulationMediaPlan,
     inventory: &mut super::emulation_boot_inventory::BootInventory,
-) -> Result<
-    (
-        Vec<EmulationMediaDto>,
-        Vec<(domain::structure::SourceBinding, u64)>,
-    ),
-    MountServiceError,
-> {
+) -> Result<InspectedMedia, MountServiceError> {
     let mut media = Vec::with_capacity(plan.media.len());
     let mut bindings = Vec::with_capacity(plan.media.len());
     for medium in &plan.media {
@@ -141,7 +143,7 @@ fn inspect_media(
                 .push((item.id.0.clone(), firmware));
         }
     }
-    Ok((media, bindings))
+    Ok(InspectedMedia { media, bindings })
 }
 
 fn media_guest_profile(

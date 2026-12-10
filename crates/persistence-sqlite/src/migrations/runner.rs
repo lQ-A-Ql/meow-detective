@@ -283,37 +283,6 @@ pub fn source_version_is_at_least(actual: &str, minimum: &str) -> bool {
 pub const MIGRATION_COUNT: usize = MIGRATIONS.len();
 pub use super::run_case::{current_version, latest_source_version, latest_version, run_all};
 
-pub fn migrate_case_if_supported(conn: &Connection) -> DbResult<bool> {
-    migrate_if_supported(conn, MIGRATIONS)
-}
-
-pub fn migrate_source_if_supported(conn: &Connection) -> DbResult<bool> {
-    migrate_if_supported(conn, SOURCE_MIGRATIONS)
-}
-
-fn migrate_if_supported(conn: &Connection, migrations: &[(&str, &str)]) -> DbResult<bool> {
-    let current = super::version::current_version(conn, MIGRATIONS, SOURCE_MIGRATIONS)?;
-    let latest = migrations
-        .last()
-        .map(|(name, _)| *name)
-        .ok_or_else(|| DbError::Migration("migration registry is empty".into()))?;
-    if current.as_deref() == Some(latest) {
-        return Ok(false);
-    }
-    let Some(current) = current else {
-        return Err(DbError::Migration(
-            "database has no recorded schema version".into(),
-        ));
-    };
-    if !migrations.iter().any(|(name, _)| *name == current) {
-        return Err(DbError::Migration(format!(
-            "database schema version '{current}' is not supported"
-        )));
-    }
-    run_migrations(conn, migrations)?;
-    Ok(true)
-}
-
 pub fn run_source_all(conn: &Connection) -> DbResult<u32> {
     let has_sqlite_details: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table'

@@ -17,6 +17,25 @@ pub(super) struct Session {
     pub metadata_bytes: usize,
 }
 impl Session {
+    pub(super) fn new(
+        hive: HiveSnapshot,
+        source: RegistryBrowserSource,
+        file_ref: domain::evidence_lineage::EvidenceRef,
+        read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    ) -> Self {
+        Self {
+            file_ref,
+            read_scope,
+            source,
+            hive,
+            last_used: Instant::now(),
+            keys: HashMap::new(),
+            values: HashMap::new(),
+            cursors: HashMap::new(),
+            metadata_bytes: 0,
+        }
+    }
+
     pub(super) fn issue_value(
         &mut self,
         key: u32,

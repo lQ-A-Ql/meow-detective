@@ -2,7 +2,14 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
+use syn::{parse::Parser, punctuated::Punctuated, visit::Visit, Token};
+
 pub(crate) mod source_fixture;
+
+#[path = "emulation_registry/registered_source.rs"]
+pub(crate) mod emulation_registered_source;
+#[path = "../../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
+pub(crate) mod unified_import;
 
 #[cfg(windows)]
 #[link(name = "windows-test-manifest", kind = "static")]
@@ -42,69 +49,90 @@ fn read_commands_dir(dir: &Path, names: &mut HashSet<String>) {
 }
 
 fn collect_from_source(text: &str, names: &mut HashSet<String>) {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i].trim();
-        if line.starts_with("#[tauri::command") {
-            i += 1;
-            while i < lines.len() {
-                let fn_line = lines[i].trim();
-                if fn_line.is_empty() || fn_line.starts_with("//") {
-                    i += 1;
-                    continue;
-                }
-                if let Some(rest) = fn_line.strip_prefix("pub async fn ") {
-                    let name = rest
-                        .split('(')
-                        .next()
-                        .unwrap()
-                        .split_whitespace()
-                        .next()
-                        .unwrap();
-                    names.insert(name.to_string());
-                    break;
-                }
-                if let Some(rest) = fn_line.strip_prefix("pub fn ") {
-                    let name = rest
-                        .split('(')
-                        .next()
-                        .unwrap()
-                        .split_whitespace()
-                        .next()
-                        .unwrap();
-                    names.insert(name.to_string());
-                    break;
-                }
-                i += 1;
+    struct Commands<'names>(&'names mut HashSet<String>);
+
+    impl<'ast> Visit<'ast> for Commands<'_> {
+        fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
+            if function.attrs.iter().any(|attribute| {
+                attribute
+                    .path()
+                    .segments
+                    .iter()
+                    .map(|segment| segment.ident.to_string())
+                    .eq(["tauri", "command"])
+            }) {
+                self.0.insert(function.sig.ident.to_string());
             }
+            syn::visit::visit_item_fn(self, function);
         }
-        i += 1;
+
+        fn visit_macro(&mut self, invocation: &'ast syn::Macro) {
+            if invocation.path.is_ident("paged_summary") {
+                let arguments = Punctuated::<syn::Ident, Token![,]>::parse_terminated
+                    .parse2(invocation.tokens.clone())
+                    .expect("paged summary command arguments");
+                assert_eq!(arguments.len(), 3);
+                self.0.insert(arguments.first().unwrap().to_string());
+            }
+            syn::visit::visit_macro(self, invocation);
+        }
     }
+
+    Commands(names).visit_file(&syn::parse_file(text).expect("command Rust syntax"));
 }
 
 fn collect_registered_command_names() -> HashSet<String> {
-    let lib = fs::read_to_string("src/command_handler.rs").expect("desktop command handler");
-    let marker = "tauri::generate_handler![";
-    let start = lib.find(marker).expect("generate_handler macro") + marker.len();
-    let end = lib[start..].find(']').expect("closing bracket") + start;
-    let block = &lib[start..end];
-    let cleaned: String = block
-        .lines()
-        .map(|line| {
-            let mut s = line.to_string();
-            if let Some(idx) = s.find("//") {
-                s.truncate(idx);
+    #[derive(Default)]
+    struct Handler {
+        names: HashSet<String>,
+        count: usize,
+    }
+
+    impl<'ast> Visit<'ast> for Handler {
+        fn visit_macro(&mut self, invocation: &'ast syn::Macro) {
+            if invocation
+                .path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .eq(["tauri", "generate_handler"])
+            {
+                self.count += 1;
+                let paths = Punctuated::<syn::Path, Token![,]>::parse_terminated
+                    .parse2(invocation.tokens.clone())
+                    .expect("registered command paths");
+                self.names.extend(
+                    paths
+                        .into_iter()
+                        .map(|path| path.segments.last().unwrap().ident.to_string()),
+                );
             }
-            s
-        })
-        .collect();
-    let mut names = HashSet::new();
-    for token in cleaned.split(',') {
-        let token = token.trim();
-        if !token.is_empty() && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            names.insert(token.to_string());
+            syn::visit::visit_macro(self, invocation);
+        }
+
+        fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+            if item.mac.path.is_ident("macro_rules")
+                && item
+                    .ident
+                    .as_ref()
+                    .is_some_and(|name| name == "desktop_command_handler")
+            {
+                let arms = item
+                    .mac
+                    .parse_body_with(Punctuated::<syn::Arm, Token![;]>::parse_terminated)
+                    .expect("desktop command handler expansion");
+                assert_eq!(arms.len(), 1);
+                let arm = arms.first().unwrap();
+                assert!(matches!(&arm.pat, syn::Pat::Tuple(pattern) if pattern.elems.is_empty()));
+                syn::visit::visit_expr(self, &arm.body);
+            }
+            syn::visit::visit_item_macro(self, item);
         }
     }
-    names
+
+    let source = fs::read_to_string("src/command_handler.rs").expect("desktop command handler");
+    let mut handler = Handler::default();
+    handler.visit_file(&syn::parse_file(&source).expect("handler Rust syntax"));
+    assert_eq!(handler.count, 1);
+    handler.names
 }

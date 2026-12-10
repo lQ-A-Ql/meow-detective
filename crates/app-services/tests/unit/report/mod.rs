@@ -11,8 +11,7 @@ use std::sync::Arc;
 mod confirmed;
 mod lineage;
 mod process;
-#[path = "../../support/unified_import_fixture.rs"]
-mod unified_import_fixture;
+use crate::tests::unified_import_fixture;
 
 fn imported_case() -> (tempfile::TempDir, source_kernel::active_case::ActiveCase) {
     imported_case_with_sources(1)

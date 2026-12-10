@@ -9,6 +9,7 @@ use crate::{
 };
 use std::{path::Path, sync::Arc};
 
+mod analysis_fence;
 mod clone;
 mod shared;
 pub use clone::SourceCloneProgress;

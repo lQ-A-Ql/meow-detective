@@ -148,6 +148,7 @@ impl EvidenceLineageRepo<'_> {
             }
             let mut statement = self.conn.prepare(
                 "SELECT DISTINCT input_ref_id FROM evidence_support_links
+                    INDEXED BY idx_evidence_support_links_required_subject
                  WHERE case_id=?1 AND subject_ref_id=?2 AND required=1 LIMIT 16385",
             )?;
             let rows = statement.query_map(params![subject.case_id(), id], |row| {

@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use domain::evidence_lineage::{
-    AvailabilityCheck, AvailabilityGap, EvidenceAvailability, EvidenceKind, EvidenceRef,
-    UnavailableReason,
+    AssertionIdentity, AvailabilityCheck, AvailabilityGap, EvidenceAvailability, EvidenceKind,
+    EvidenceRef, UnavailableReason,
 };
 use rusqlite::{params, OptionalExtension};
 
@@ -109,7 +109,7 @@ impl EvidenceLineageRepo<'_> {
         }
     }
 
-    fn required_inputs(
+    pub(super) fn required_inputs(
         &self,
         assertion: &EvidenceRef,
         subject: &EvidenceRef,
@@ -119,10 +119,11 @@ impl EvidenceLineageRepo<'_> {
             .ok_or(LineageRepoError::Invalid("assertion reference"))?;
         let mut statement = self.conn.prepare(
             "SELECT reference.reference_json FROM evidence_support_links AS link
-             JOIN lineage_evidence_refs AS reference ON reference.case_id=link.case_id
-                AND reference.ref_id=link.input_ref_id
+                INDEXED BY idx_evidence_support_links_required_assertion
+             CROSS JOIN lineage_evidence_refs AS reference
              WHERE link.case_id=?1 AND link.assertion_version_id=?2
                 AND link.subject_ref_id=?3 AND link.required=1
+                AND reference.case_id=link.case_id AND reference.ref_id=link.input_ref_id
              ORDER BY link.ledger_sequence,link.link_id LIMIT 4097",
         )?;
         let rows = statement.query_map(
@@ -136,26 +137,34 @@ impl EvidenceLineageRepo<'_> {
         rows.map(|row| super::storage::decode(&row?)).collect()
     }
 
-    fn output_assertions(&self, reference: &EvidenceRef) -> LineageRepoResult<Vec<EvidenceRef>> {
+    pub(super) fn output_assertions(
+        &self,
+        reference: &EvidenceRef,
+    ) -> LineageRepoResult<Vec<EvidenceRef>> {
         let mut statement = self.conn.prepare(
-            "SELECT DISTINCT version.version_json FROM evidence_support_links AS link
-             JOIN provenance_assertion_versions AS version
-                ON version.case_id=link.case_id AND version.version_id=link.assertion_version_id
-             WHERE link.case_id=?1 AND link.subject_ref_id=?2 AND link.required=1 LIMIT 4097",
+            "SELECT DISTINCT version.logical_key,version.version_id FROM evidence_support_links AS link
+                INDEXED BY idx_evidence_support_links_required_subject
+             CROSS JOIN provenance_assertion_versions AS version
+             WHERE link.case_id=?1 AND link.subject_ref_id=?2 AND link.required=1
+                AND version.case_id=link.case_id AND version.version_id=link.assertion_version_id
+             LIMIT 4097",
         )?;
         let rows = statement.query_map(
             params![reference.case_id(), reference.canonical_id()?],
-            |row| row.get::<_, String>(0),
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )?;
         rows.map(|row| {
-            let version: domain::evidence_lineage::AssertionSemanticVersion =
-                super::storage::decode(&row?)?;
-            Ok(EvidenceRef::assertion(version.identity().clone())?)
+            let (logical_key, version_id) = row?;
+            Ok(EvidenceRef::assertion(AssertionIdentity::new(
+                reference.case_id(),
+                logical_key,
+                version_id,
+            )?)?)
         })
         .collect()
     }
 
-    fn reference_gap(
+    pub(super) fn reference_gap(
         &self,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<Option<UnavailableReason>> {

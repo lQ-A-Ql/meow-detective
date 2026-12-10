@@ -5,29 +5,31 @@ use transport::proto::meow::{jobs::v1 as jobs_wire, mcp::v1 as wire};
 #[tokio::test]
 async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding() {
     let (state, endpoint, temporary) = server().await;
-    let active =
-        app_services::case_service::create_case(temporary.path(), "Report recovery", None).unwrap();
-    let case_root = active.case_root.clone();
-    let connection = active.connection().unwrap();
     let input = wire::StartReportExportRequest {
         template_id: "report-summary".into(),
         format: "json".into(),
         idempotency_key: Some("pending-report".into()),
     };
-    let admitted = app_services::mcp_host_service::task_submission::report(
-        app_services::mcp_host_service::task_submission::TaskSubmission {
-            connection: &connection,
-            root: &case_root,
-            case_id: &active.meta.id,
-            session_id: &active.session_id,
-            principal_id: "http",
-            idempotency_key: input.idempotency_key.as_deref(),
-        },
-        domain::report::ReportFormat::Json,
-    )
-    .unwrap();
-    drop(connection);
-    drop(active);
+    let (case_root, admitted) = {
+        let active =
+            app_services::case_service::create_case(temporary.path(), "Report recovery", None)
+                .unwrap();
+        let case_root = active.case_root.clone();
+        let connection = active.connection().unwrap();
+        let admitted = app_services::mcp_host_service::task_submission::report(
+            app_services::mcp_host_service::task_submission::TaskSubmission {
+                connection: &connection,
+                root: &case_root,
+                case_id: &active.meta.id,
+                session_id: &active.session_id,
+                principal_id: "http",
+                idempotency_key: input.idempotency_key.as_deref(),
+            },
+            domain::report::ReportFormat::Json,
+        )
+        .unwrap();
+        (case_root, admitted)
+    };
     let reopened = app_services::case_service::open_case(&case_root).unwrap();
     app_services::job_service::recover_interrupted_jobs(&reopened.connection().unwrap()).unwrap();
     state.set_test_case(Some(reopened));

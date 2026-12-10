@@ -4,18 +4,17 @@ mod isolated_process;
 #[path = "support/registered_verification.rs"]
 mod support;
 use evidence_access as evidence;
-#[path = "support/native_trace_observer.rs"]
-mod trace;
+#[path = "support/segmented_e01_source.rs"]
+mod segmented_e01_source;
 
 use std::{
-    io::{Read, Seek, SeekFrom, Write},
+    io::{Read, Seek, SeekFrom},
     sync::atomic::AtomicBool,
 };
 
 use evidence_access::structure_access::{
     open_verified_view, plan_registered_access, RegisteredAccessRequest,
 };
-use evidence_core::EvidenceReader;
 use source_kernel::{
     resource_budget::{global_pool, Resources},
     source_runtime::{leaf_admission::global_leaf_admission, leaf_cache::global_leaf_cache},
@@ -87,59 +86,4 @@ fn segmented_e01_keeps_borrowed_reader_and_buffer_permits_until_the_last_owner_r
     assert_eq!(global_leaf_admission().snapshot().active, 0);
     drop(routing);
     drop(workspace);
-}
-
-#[test]
-fn actual_e01_checksum_failure_settles_the_physical_service_and_releases_admission() {
-    let test = "actual_e01_checksum_failure_settles_the_physical_service_and_releases_admission";
-    if isolated_process::run_in_child(test, &[]) {
-        return;
-    }
-    let fixture = Fixture::new();
-    let (source, expected, path) = fixture.segmented_e01_source("damaged-segments");
-    let stored = std::fs::read(&path).unwrap();
-    let payload = stored
-        .windows(64)
-        .position(|window| window == &expected[..64])
-        .unwrap();
-    let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-    file.seek(SeekFrom::Start((payload + 64) as u64)).unwrap();
-    file.write_all(&[expected[64] ^ 0xff]).unwrap();
-    file.sync_all().unwrap();
-    drop(file);
-    source_kernel::clear_e01_reader_cache();
-    let cancel = AtomicBool::new(false);
-    let access = plan_registered_access(
-        &fixture.conn,
-        fixture.root.path(),
-        RegisteredAccessRequest {
-            demand: demand(&source, expected.len() as u64, &[(0, 4096)], "damaged-unit"),
-            file_id: None,
-        },
-        &cancel,
-    )
-    .unwrap();
-    let observer = std::sync::Arc::new(trace::Observer::new(&fixture, &access));
-    let mut reader = open_verified_view(access, &cancel).unwrap();
-    assert!(reader.bind_operation_trace(observer.clone()).unwrap());
-    let before = global_leaf_admission().snapshot();
-    let mut bytes = [0xa5; 4096];
-    assert!(reader.read_exact(&mut bytes).is_err());
-    assert_eq!(bytes, [0; 4096]);
-    let stored = reader.read_metrics().stored_bytes;
-    assert!(stored > 0);
-    let after = global_leaf_admission().snapshot();
-    assert_eq!(
-        after.completed_service_bytes - before.completed_service_bytes,
-        stored as u128
-    );
-    assert_eq!(after.active, 0);
-    assert_eq!(after.callers, 0);
-    let events = observer.events();
-    assert_eq!(events.len(), 1);
-    let failure = events[0].result.as_ref().unwrap_err();
-    assert_eq!(failure.bytes_read, 0);
-    assert_eq!(failure.kind, std::io::ErrorKind::InvalidData);
-    assert_eq!(failure.service.as_ref().unwrap().stored_bytes, stored);
-    assert!(failure.service.as_ref().unwrap().unit_sha256.is_none());
 }

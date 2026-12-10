@@ -4,6 +4,8 @@ pub enum TimelineProjectionError {
     Db(#[from] persistence_sqlite::DbError),
     #[error("source storage error: {0}")]
     Storage(#[from] persistence_source::fjall::FjallStorageError),
+    #[error("source runtime storage error: {0}")]
+    RuntimeStorage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error("invalid input: {0}")]
     InvalidInput(String),
     #[error("timeline projection cancelled")]
@@ -33,7 +35,9 @@ impl From<rusqlite::Error> for TimelineProjectionError {
 impl domain::error::ServiceErrorCategory for TimelineProjectionError {
     fn category(&self) -> domain::error::ErrorCategory {
         match self {
-            Self::Db(_) | Self::Storage(_) => domain::error::ErrorCategory::Io,
+            Self::Db(_) | Self::Storage(_) | Self::RuntimeStorage(_) => {
+                domain::error::ErrorCategory::Io
+            }
             Self::InvalidInput(_) | Self::WorkspaceLimit { .. } => {
                 domain::error::ErrorCategory::Validation
             }

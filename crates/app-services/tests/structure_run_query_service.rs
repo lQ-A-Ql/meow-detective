@@ -1,6 +1,9 @@
 #[path = "support/structure_run_query_fixture.rs"]
 mod fixture;
 
+#[path = "structure_run_query_service/protobuf.rs"]
+mod protobuf;
+
 use domain::error::ServiceErrorCategory;
 use domain::{
     structure::{

@@ -111,6 +111,7 @@ pub(crate) fn run_validated(
         start.request,
         start.submission,
     )?;
+    let report_identity = super::goal_requirements::RequestIdentity::new(start.request)?;
     let mut runtime = Coordinator {
         authorized_captures: start
             .request
@@ -140,6 +141,7 @@ pub(crate) fn run_validated(
         native_results: BTreeMap::new(),
         read_plans: BTreeMap::new(),
         target_control,
+        report_identity,
         resources,
     };
     runtime.target_control.window.seeds = seeds
@@ -203,6 +205,7 @@ pub(super) struct Coordinator<'a> {
     pub(super) authorized_captures: BTreeMap<String, SourceCaptureRef>,
     pub(super) read_plans: BTreeMap<String, domain::structure::ReadOperationPlan>,
     pub(super) target_control: super::target_control::RuntimeTargetControl,
+    pub(super) report_identity: super::goal_requirements::RequestIdentity<'a>,
     pub(super) resources: Arc<super::run_resources::RunResources>,
 }
 
@@ -394,40 +397,25 @@ impl Coordinator<'_> {
             .activity_stages
             .retain(|key, _| self.states.contains_key(key));
         super::window_archive::restore(&self.start, &self.capabilities, &mut report)?;
-        for (key, failure) in &self.target_control.unavailable {
-            if let Some(result) = self
-                .dag
-                .get(key)
-                .ok_or(RuntimeError::InvalidDefinition)?
-                .failure_result(failure.clone())?
-            {
-                match report
-                    .target_results
-                    .iter_mut()
-                    .find(|prior| prior.target_id == result.target_id)
-                {
-                    Some(prior)
-                        if *failure == TargetFailure::RequiredDependencyFailed
-                            && prior.error.is_some() => {}
-                    Some(prior) => *prior = result,
-                    None => report.target_results.push(result),
-                }
-            }
-            report
-                .unavailable_activities
-                .insert(key.clone(), failure.clone());
-        }
+        super::report_availability::apply_recorded(
+            &self.dag,
+            &self.target_control.unavailable,
+            &mut report,
+        )?;
+        super::report_availability::refresh_archived(&self.start, &mut report)?;
         plan.retain_target_results(&mut report.target_results);
         report.target_results.extend(cancelled);
-        report.goal_results = super::goal_requirements::collect(
-            &self.start,
-            &self.dag,
-            &self.capabilities,
-            &plan,
-            &report,
-            &self.authorized_captures,
-            true,
-        )?;
+        report.goal_results =
+            super::goal_requirements::collect(super::goal_requirements::ReportInputs {
+                start: &self.start,
+                dag: &self.dag,
+                capabilities: &self.capabilities,
+                plan: &plan,
+                report: &report,
+                captures: &self.authorized_captures,
+                identity: &self.report_identity,
+                finalizing: true,
+            })?;
         for failure in binding_failures {
             report.goal_results.retain(|result| {
                 !(result.consumer_id == failure.consumer_id

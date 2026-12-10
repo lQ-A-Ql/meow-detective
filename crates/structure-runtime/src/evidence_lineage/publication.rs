@@ -72,13 +72,7 @@ pub fn stage_in_transaction(
         coverage: manifest.verification.coverage.clone(),
         record: None,
     };
-    record_execution(
-        transaction,
-        binding,
-        &fact,
-        prepared.snapshot.as_ref(),
-        None,
-    )?;
+    record_execution(transaction, binding, &fact, prepared.snapshot.as_ref())?;
     Ok(checkpoint)
 }
 
@@ -87,12 +81,13 @@ pub(super) fn publish_fact(
     binding: &LineageBinding,
     fact: &PreparedFact,
     evidence: Option<&SnapshotExecutionEvidence>,
-    authority: &ProjectionExecutionAuthority<'_, '_>,
+    authority: &mut ProjectionExecutionAuthority<'_, '_>,
 ) -> LineagePublicationResult<()> {
     let repository = EvidenceLineageRepo::new(transaction);
     let identity = fact.version.identity();
     let head = repository.head(identity.case_id(), identity.logical_key())?;
-    repository.publish_in_transaction(
+    let link = execution_link(binding, fact)?;
+    repository.publish_projection_execution_in_transaction(
         transaction,
         &AssertionPublication {
             version: &fact.version,
@@ -103,8 +98,11 @@ pub(super) fn publish_fact(
             actor_id: "system",
             projections: &[],
         },
+        &link,
+        evidence,
+        authority,
     )?;
-    record_execution(transaction, binding, fact, evidence, Some(authority))
+    Ok(())
 }
 
 fn record_execution(
@@ -112,19 +110,10 @@ fn record_execution(
     binding: &LineageBinding,
     fact: &PreparedFact,
     evidence: Option<&SnapshotExecutionEvidence>,
-    authority: Option<&ProjectionExecutionAuthority<'_, '_>>,
 ) -> LineagePublicationResult<()> {
     let link = execution_link(binding, fact)?;
     let repository = EvidenceLineageRepo::new(transaction);
-    if let Some(authority) = authority {
-        repository.record_projection_execution_in_transaction(
-            transaction,
-            &link,
-            "system",
-            evidence,
-            authority,
-        )?;
-    } else if let Some(evidence) = evidence {
+    if let Some(evidence) = evidence {
         repository.record_snapshot_execution_in_transaction(
             transaction,
             &link,

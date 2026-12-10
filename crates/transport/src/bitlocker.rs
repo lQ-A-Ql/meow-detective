@@ -73,7 +73,7 @@ pub fn volume_response(result: Result<BitLockerVolumeStatus, CommandError>) -> V
     use wire::volume_response::Result;
     wire::VolumeResponse {
         result: Some(match result.and_then(volume) {
-            Ok(value) => Result::Value(value),
+            Ok(value) => Result::Value(Box::new(value)),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }
@@ -94,7 +94,7 @@ pub fn catalog_response(result: Result<BitLockerCatalogImport, CommandError>) ->
     });
     wire::CatalogImportResponse {
         result: Some(match result {
-            Ok(value) => Result::Value(value),
+            Ok(value) => Result::Value(Box::new(value)),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }

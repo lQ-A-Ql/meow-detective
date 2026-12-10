@@ -26,17 +26,27 @@ impl Format {
     }
 }
 
+pub(crate) struct CarvingInput<'input> {
+    pub range: super::access::CarvingRange<'input>,
+    pub format: Format,
+    pub read_scope: &'input source_kernel::source_runtime::read_scope::SourceReadScope,
+    pub input_fingerprint: &'input str,
+}
+
 pub(crate) fn execute(
     conn: &Connection,
     root: &Path,
     case: &CaseId,
-    range: super::access::CarvingRange<'_>,
-    format: Format,
-    read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
-    input_fingerprint: &str,
+    input: CarvingInput<'_>,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<CarvingSummary, CarvingError> {
+    let CarvingInput {
+        range,
+        format,
+        read_scope,
+        input_fingerprint,
+    } = input;
     read_scope.validate_full()?;
     let (factory, scope) = super::access::prepare(conn, case, range, input_fingerprint)?;
     let _permit = source_kernel::resource_budget::global_pool().acquire(
@@ -177,41 +187,25 @@ fn consume(
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
         }
         if batch.len() == 128 {
-            flush(
-                context.conn,
-                context.root,
-                context.case,
-                context.source,
-                context.source_revision,
-                &mut batch,
-                summary,
-                context.cancel,
-            )?;
+            flush(&context, &mut batch, summary)?;
         }
     }
-    flush(
+    flush(&context, &mut batch, summary)
+}
+fn flush(
+    context: &ConsumerContext<'_>,
+    batch: &mut Vec<CarveCandidate>,
+    summary: &mut CarvingSummary,
+) -> Result<(), CarvingError> {
+    let artifacts = super::persistence::persist(
         context.conn,
         context.root,
         context.case,
         context.source,
         context.source_revision,
-        &mut batch,
-        summary,
+        batch,
         context.cancel,
-    )
-}
-fn flush(
-    conn: &Connection,
-    root: &Path,
-    case: &CaseId,
-    source: &DataSourceId,
-    source_revision: &domain::structure::SourceRevisionRef,
-    batch: &mut Vec<CarveCandidate>,
-    summary: &mut CarvingSummary,
-    cancel: &AtomicBool,
-) -> Result<(), CarvingError> {
-    let artifacts =
-        super::persistence::persist(conn, root, case, source, source_revision, batch, cancel)?;
+    )?;
     for artifact in artifacts {
         if summary.artifacts.len() < 128 {
             summary.artifacts.push(artifact);

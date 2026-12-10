@@ -13,7 +13,7 @@ use fs_lvm::mdraid::{
         MdHelperRole, MdReadLeaf, MdReadOperation, MdReadPlan, MdReadPlanError, MdReadStep,
         MdRecoveryAlgorithm, MAX_MD_READ_PLAN_INPUTS, MAX_MD_READ_PLAN_STEPS, MD_READ_PLAN_VERSION,
     },
-    MdRaidError, MdRaidMember, MdRaidReader, MdRaidSuperblock,
+    MdRaidError, MdRaidLayout, MdRaidMember, MdRaidMemberMetadata, MdRaidReader, MdRaidSuperblock,
 };
 
 struct ReadEvent {
@@ -260,6 +260,77 @@ fn check_range(
         assert_eq!(event.bytes, bytes[offset..offset + event.bytes.len()]);
     }
     plan
+}
+
+#[test]
+fn native_geometry_plans_match_readers_after_member_handles_are_released() {
+    for (profile, count) in [
+        ("linear-v12", 2),
+        ("raid0-v12", 2),
+        ("raid1-v10", 2),
+        ("raid5-v11", 3),
+        ("raid5-v090", 3),
+        ("raid6-v12", 4),
+        ("raid10-v12", 4),
+    ] {
+        let mut array = native(profile, count, &[]);
+        array.reader.seek(SeekFrom::Start(917)).unwrap();
+        let metadata = array
+            .members
+            .values()
+            .map(|(path, metadata)| MdRaidMemberMetadata {
+                superblock: metadata.clone(),
+                reader_size: path.metadata().unwrap().len(),
+            })
+            .collect();
+        let layout = MdRaidLayout::new(metadata).unwrap();
+        let ranges = [(0, 256 * 1024), (256 * 1024, 256 * 1024), (4095, 8197)];
+        let expected = ranges
+            .iter()
+            .map(|&(offset, length)| array.reader.plan_range(offset, length).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(array.reader.stream_position().unwrap(), 917);
+        assert!(array.events.lock().unwrap().is_empty());
+        drop(array.reader);
+        for ((offset, length), expected) in ranges.into_iter().zip(expected) {
+            assert_eq!(layout.plan_range(offset, length).unwrap(), expected);
+        }
+        assert!(array.events.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn native_geometry_admission_checks_member_sizes_and_event_versions_without_readers() {
+    let array = native("raid0-v12", 2, &[]);
+    let metadata = |changed_event: bool, short_member: bool| {
+        array
+            .members
+            .iter()
+            .map(|(slot, (path, metadata))| {
+                let mut superblock = metadata.clone();
+                if changed_event && *slot == 1 {
+                    superblock.events += 1;
+                }
+                MdRaidMemberMetadata {
+                    reader_size: if short_member && *slot == 1 {
+                        metadata.data_offset_sectors * 512
+                    } else {
+                        path.metadata().unwrap().len()
+                    },
+                    superblock,
+                }
+            })
+            .collect()
+    };
+    assert!(matches!(
+        MdRaidLayout::new(metadata(true, false)),
+        Err(MdRaidError::MetadataConflict(_))
+    ));
+    assert!(matches!(
+        MdRaidLayout::new(metadata(false, true)),
+        Err(MdRaidError::InvalidDataRange)
+    ));
+    assert!(array.events.lock().unwrap().is_empty());
 }
 
 #[test]

@@ -67,7 +67,10 @@ fn write_boot_checksum(data: &mut [u8], region: usize, sector_size: usize) {
             checksum = checksum.rotate_right(1).wrapping_add(u32::from(*byte));
         }
     }
-    for value in data[region + 11 * sector_size..region + 12 * sector_size].chunks_exact_mut(4) {
+    for value in data[region + 11 * sector_size..region + 12 * sector_size]
+        .as_chunks_mut::<4>()
+        .0
+    {
         value.copy_from_slice(&checksum.to_le_bytes());
     }
 }

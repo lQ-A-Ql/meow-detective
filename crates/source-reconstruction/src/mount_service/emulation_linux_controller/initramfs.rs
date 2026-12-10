@@ -122,8 +122,5 @@ pub(super) fn is_kernel_module_entry(path: &[u8], module: &[u8]) -> bool {
         .split_at_checked(module.len())
         .unwrap_or((&[], &[]));
     stem == module
-        && (suffix.is_empty()
-            || [b".gz".as_slice(), b".xz", b".zst", b".lz4"]
-                .iter()
-                .any(|expected| suffix == *expected))
+        && (suffix.is_empty() || [b".gz".as_slice(), b".xz", b".zst", b".lz4"].contains(&suffix))
 }

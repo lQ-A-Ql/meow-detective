@@ -23,10 +23,10 @@ pub(super) fn verified_snapshot(
 ) -> Result<(SourceReadSnapshot, u64), AnalysisServiceError> {
     ensure_not_cancelled(cancel)?;
     let sequence = store
-        .catalog_update_sequence()
+        .analysis_update_sequence()
         .map_err(super::native_output::clone_error)?;
     let fence = store
-        .catalog_update_fence(sequence)
+        .analysis_update_fence(sequence)
         .map_err(super::native_output::clone_error)?;
     let snapshot = store.database().read_snapshot();
     drop(fence);

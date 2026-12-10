@@ -31,6 +31,8 @@ use namespace_processing::validate_namespace_for_processing;
 mod native_member_catalog;
 #[path = "support/native_source_processing.rs"]
 mod native_source_processing;
+#[path = "support/resource_admission_log.rs"]
+mod resource_admission_log;
 
 fn query(rows: u32) -> NamespaceQuery {
     NamespaceQuery {
@@ -48,6 +50,7 @@ fn query(rows: u32) -> NamespaceQuery {
 
 #[test]
 fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracle() {
+    resource_admission_log::init();
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/btrfs-large-pool");
     let parent =

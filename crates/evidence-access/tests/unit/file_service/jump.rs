@@ -8,8 +8,8 @@ fn jump_preserves_missing_parent_cycles_and_depth_limits() {
     let connection = &fixture.connection;
     let mut directory = sort_entry("directory", EntryType::Directory, false, false, false, None);
     directory.parent_id = Some(FileEntryId("absent".into()));
-    let repo = FileRepo::new(&connection);
-    repo.insert_batch(&[directory.clone()]).unwrap();
+    let repo = FileRepo::new(connection);
+    repo.insert_batch(std::slice::from_ref(&directory)).unwrap();
     fixture.seal();
     let generation = fixture.catalog_generation();
     let request = FileJumpRequest {
@@ -19,12 +19,12 @@ fn jump_preserves_missing_parent_cycles_and_depth_limits() {
         sort_key: Default::default(),
         sort_direction: Default::default(),
     };
-    let context = get_file_jump_context(&connection, &request, &generation).unwrap();
+    let context = get_file_jump_context(connection, &request, &generation).unwrap();
     assert!(!context.ancestors_complete);
     assert_eq!(context.row_offset, 0);
 
     directory.parent_id = Some(directory.id.clone());
-    repo.insert_batch(&[directory.clone()]).unwrap();
+    repo.insert_batch(std::slice::from_ref(&directory)).unwrap();
     fixture.seal();
     let generation = fixture.catalog_generation();
     let request = FileJumpRequest {
@@ -32,19 +32,19 @@ fn jump_preserves_missing_parent_cycles_and_depth_limits() {
         ..request
     };
     assert!(
-        !get_file_jump_context(&connection, &request, &generation)
+        !get_file_jump_context(connection, &request, &generation)
             .unwrap()
             .ancestors_complete
     );
 
     let mut child = sort_entry("child", EntryType::File, false, false, false, None);
     child.parent_id = Some(FileEntryId("missing-directory".into()));
-    repo.insert_batch(&[child.clone()]).unwrap();
+    repo.insert_batch(std::slice::from_ref(&child)).unwrap();
     fixture.seal();
     let generation = fixture.catalog_generation();
     assert!(matches!(
         get_file_jump_context(
-            &connection,
+            connection,
             &FileJumpRequest {
                 file_ref: EvidenceRef::file(generation.clone(), child.id).unwrap(),
                 ..request.clone()

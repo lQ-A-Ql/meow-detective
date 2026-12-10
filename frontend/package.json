@@ -78,11 +78,6 @@
     "vite": "6.4.4",
     "vitest": "4.1.11"
   },
-  "pnpm": {
-    "overrides": {
-      "@tauri-apps/api": "$@tauri-apps/api"
-    }
-  },
   "peerDependencies": {
     "react": "18.3.1",
     "react-dom": "18.3.1"

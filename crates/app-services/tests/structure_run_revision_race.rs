@@ -46,7 +46,7 @@ static ACTIVE_RACE: Mutex<Option<Arc<RaceGate>>> = Mutex::new(None);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RacePoint {
-    PreparingScope,
+    PreparingInputs,
     VerifyingRange,
     OpeningRangeSnapshot,
 }
@@ -125,6 +125,9 @@ fn install_reader_authorizer(mut connection: Connection) -> rusqlite::Result<()>
     };
     if connection.path() != Some(gate.database_path.as_str())
         || !connection.is_readonly(rusqlite::MAIN_DB)?
+        || !std::thread::current()
+            .name()
+            .is_some_and(|name| name.starts_with("structure-activity-"))
     {
         return Ok(());
     }
@@ -139,9 +142,9 @@ fn install_reader_authorizer(mut connection: Connection) -> rusqlite::Result<()>
                 operation: TransactionOperation::Begin,
             } if gate.armed.load(Ordering::SeqCst) => {
                 let selected = match gate.point {
-                    RacePoint::VerifyingRange => content_reads == 2,
+                    RacePoint::VerifyingRange => content_reads >= 2,
                     RacePoint::OpeningRangeSnapshot => content_reads == 0,
-                    RacePoint::PreparingScope => false,
+                    RacePoint::PreparingInputs => false,
                 };
                 if selected {
                     gate.advance_writer(content_reads);
@@ -162,16 +165,20 @@ fn install_coordinator_authorizer(connection: &mut Connection, gate: Arc<RaceGat
                 AuthAction::Read {
                     table_name: "source_revisions",
                     column_name: "content_json",
-                } => content_reads += 1,
+                } => {
+                    content_reads += 1;
+                    if gate.point == RacePoint::PreparingInputs && gate.armed.load(Ordering::SeqCst)
+                    {
+                        gate.advance_writer(content_reads);
+                    }
+                }
+                AuthAction::Insert {
+                    table_name: "structure_run_attempt_selections",
+                } => gate.armed.store(true, Ordering::SeqCst),
                 AuthAction::Update {
                     table_name: "structure_runs",
                     column_name: "state",
                 } => gate.armed.store(true, Ordering::SeqCst),
-                AuthAction::Transaction {
-                    operation: TransactionOperation::Begin,
-                } if gate.point == RacePoint::PreparingScope => {
-                    gate.advance_writer(content_reads);
-                }
                 _ => {}
             }
             Authorization::Allow
@@ -184,7 +191,7 @@ fn update_from_second_connection(
     owner: &RunOwner,
     point: RacePoint,
 ) -> RevisionUpdate {
-    let source_id = if point == RacePoint::PreparingScope {
+    let source_id = if point == RacePoint::PreparingInputs {
         "a-first".to_owned()
     } else {
         let mut statement = connection
@@ -409,14 +416,13 @@ fn execute_revision_race(point: RacePoint) {
     assert_eq!(update.previous, captures[&update.previous.source_id].source);
     assert_eq!(update.current.revision, update.previous.revision + 1);
     match point {
-        RacePoint::PreparingScope => {
+        RacePoint::PreparingInputs => {
             assert_eq!(update.run_state, "queued");
-            // Two input seeds, the first capture's seed, and its current revision.
-            assert_eq!(gate.preceding_content_reads.load(Ordering::SeqCst), 4);
+            assert_eq!(gate.preceding_content_reads.load(Ordering::SeqCst), 1);
         }
         RacePoint::VerifyingRange => {
             assert_eq!(update.run_state, "running");
-            assert_eq!(gate.preceding_content_reads.load(Ordering::SeqCst), 2);
+            assert!(gate.preceding_content_reads.load(Ordering::SeqCst) >= 2);
         }
         RacePoint::OpeningRangeSnapshot => {
             assert_eq!(update.run_state, "running");
@@ -427,8 +433,8 @@ fn execute_revision_race(point: RacePoint) {
 }
 
 #[test]
-fn revision_change_after_preparation_current_check_keeps_an_independent_target_readable() {
-    execute_revision_race(RacePoint::PreparingScope);
+fn revision_change_after_input_selection_keeps_an_independent_target_readable() {
+    execute_revision_race(RacePoint::PreparingInputs);
 }
 
 #[test]

@@ -50,7 +50,6 @@ pub(crate) struct SourceBindingQueries<'a> {
     pub owner: &'a RunOwner,
     pub cancel: &'a std::sync::atomic::AtomicBool,
     pub target_ids: &'a std::collections::BTreeSet<String>,
-    pub capability_producers: &'a BTreeMap<String, String>,
 }
 
 impl BindingContext<'_> {
@@ -59,15 +58,6 @@ impl BindingContext<'_> {
         prerequisite: &BindingPrerequisite,
     ) -> Result<Vec<&CapabilityEntry>, super::FrontierError> {
         self.capabilities.matching(prerequisite)
-    }
-
-    pub(in crate::structure_runtime) fn capability_producer(
-        &self,
-        capability_id: &str,
-    ) -> Option<&str> {
-        self.source_queries
-            .and_then(|queries| queries.capability_producers.get(capability_id))
-            .map(String::as_str)
     }
 
     pub fn match_analysis_inputs(

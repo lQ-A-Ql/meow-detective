@@ -32,10 +32,11 @@ struct BaselineManifest {
 
 pub struct AnalysisBaseline {
     store: Arc<SourceStore>,
-    snapshot: SourceReadSnapshot,
+    snapshot: Arc<SourceReadSnapshot>,
     sequence: u64,
     _handle: ReadOnlySourceStorageHandle,
     binding: SourceBinding,
+    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     case_root: PathBuf,
     reference: Option<AnalysisResultRef>,
     categories: BTreeSet<String>,
@@ -95,9 +96,9 @@ impl AnalysisBaseline {
                 "analysis baseline manifest changed".into(),
             ));
         }
-        if serde_json::json!({"immutable": manifest.immutable_data_digest}).to_string()
-            != scope.generation_identity()
-        {
+        let expected_identity =
+            serde_json::json!({"immutable": manifest.immutable_data_digest}).to_string();
+        if expected_identity != scope.generation_identity() {
             return Err(AnalysisServiceError::InvalidInput(
                 "analysis baseline catalog changed".into(),
             ));
@@ -150,10 +151,11 @@ impl AnalysisBaseline {
         );
         Ok(Self {
             store,
-            snapshot,
+            snapshot: Arc::new(snapshot),
             sequence,
             _handle: handle,
             binding,
+            scope: scope.clone(),
             case_root,
             reference,
             categories,
@@ -185,9 +187,17 @@ impl AnalysisBaseline {
         &self.snapshot
     }
 
+    pub(crate) fn confirmed_snapshot(&self) -> Option<Arc<SourceReadSnapshot>> {
+        self.reference.as_ref().map(|_| Arc::clone(&self.snapshot))
+    }
+
+    pub(crate) fn read_scope(&self) -> &source_kernel::source_runtime::read_scope::SourceReadScope {
+        &self.scope
+    }
+
     fn reuse_fence(&self) -> Result<RwLockWriteGuard<'_, ()>, AnalysisServiceError> {
         self.store
-            .catalog_update_fence(self.sequence)
+            .analysis_update_fence(self.sequence)
             .map_err(|error| match error {
                 FjallStorageError::WriteConflict => AnalysisServiceError::InvalidInput(
                     "analysis baseline records changed after validation".into(),

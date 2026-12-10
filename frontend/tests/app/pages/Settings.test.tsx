@@ -44,8 +44,8 @@ describe('Settings page', () => {
         importAnalysisMode: 'budgetedContent',
         hexChunkBytes: 32768,
         maxViewerRangeLength: 1048576,
-        maxInlineImagePreviewBytes: 5242880,
-        maxInlineMediaPreviewBytes: 20971520,
+        maxInlineImagePreviewBytes: 5242880n,
+        maxInlineMediaPreviewBytes: 20971520n,
       },
       error: null,
       isLoading: false,
@@ -91,8 +91,8 @@ describe('Settings page', () => {
         importAnalysisMode: 'budgetedContent',
         hexChunkBytes: 32768,
         maxViewerRangeLength: 1048576,
-        maxInlineImagePreviewBytes: 5242880,
-        maxInlineMediaPreviewBytes: 20971520,
+        maxInlineImagePreviewBytes: 5242880n,
+        maxInlineMediaPreviewBytes: 20971520n,
       });
     });
     expect(await screen.findByText('设置已保存。')).toBeTruthy();

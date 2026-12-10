@@ -1,7 +1,6 @@
 use super::*;
 
-#[path = "registered_case.rs"]
-mod registered_case;
+use crate::tests::mount_service::registered_case;
 
 fn install() -> EmulationInstallDto {
     super::super::emulation_linux::linux_install_skeleton(2)

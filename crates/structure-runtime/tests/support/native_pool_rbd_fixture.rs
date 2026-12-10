@@ -10,7 +10,7 @@ use domain::{
 };
 use structure_runtime::structure_runtime::native_catalog::NativeCatalogInput;
 
-use super::{catalog_fixture::Fixture, discovery_fixture};
+use crate::{catalog_fixture::Fixture, discovery_fixture};
 
 pub fn inputs(fixture: &Fixture) -> Vec<NativeCatalogInput> {
     (0..3)
@@ -139,7 +139,9 @@ pub fn verify_cached_versions(fixture: &Fixture, capture: &SourceCaptureRef, exp
     )
     .unwrap();
     let offsets = expected
-        .chunks_exact(4096)
+        .as_chunks::<4096>()
+        .0
+        .iter()
         .enumerate()
         .filter(|(_, bytes)| bytes.iter().any(|byte| *byte != 0))
         .take(140)

@@ -177,7 +177,7 @@ impl MappedCollectionInput {
         Ok(())
     }
 
-    pub(super) fn case_root(&self) -> Result<&Path, ContentError> {
+    pub(crate) fn case_root(&self) -> Result<&Path, ContentError> {
         let path = Path::new(&self.source_path);
         let directory = path.parent().ok_or(ContentError::InvalidIdentity)?;
         let derived = directory.parent().ok_or(ContentError::InvalidIdentity)?;

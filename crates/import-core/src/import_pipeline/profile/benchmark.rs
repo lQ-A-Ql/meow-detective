@@ -95,7 +95,13 @@ impl ImportProfiler {
         self.output_error().map_or(Ok(()), Err)
     }
 
-    pub fn record_workflow(&self, elapsed: Duration, state: State) {
+    pub fn record_workflow(
+        &self,
+        elapsed: Duration,
+        state: State,
+        process_usage: ImportBenchmarkProcessUsage,
+    ) {
+        self.record_process_usage(process_usage);
         self.record(
             None,
             Phase::Workflow,
@@ -133,7 +139,7 @@ impl ImportProfiler {
         }
     }
 
-    pub(crate) fn record_process_usage(&self, usage: ImportBenchmarkProcessUsage) {
+    fn record_process_usage(&self, usage: ImportBenchmarkProcessUsage) {
         let mut state = self
             .process_usage
             .lock()

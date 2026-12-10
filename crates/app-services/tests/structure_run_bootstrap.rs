@@ -1,5 +1,7 @@
-#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
-mod structure_runtime_fixture;
+#[path = "../../structure-runtime/tests/support/structure_case_fixture.rs"]
+mod fixture;
+#[path = "../../structure-runtime/tests/support/structure_runtime_request.rs"]
+mod runtime_request;
 
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -19,7 +21,7 @@ use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,
 };
 
-use structure_runtime_fixture::Fixture;
+use fixture::Fixture;
 
 fn submission(fixture: &Fixture, count: usize) -> StructureSubmission {
     let options = fixture.request(vec![]);
@@ -30,7 +32,7 @@ fn submission(fixture: &Fixture, count: usize) -> StructureSubmission {
                 intake: StructureIntakeRef {
                     case_id: fixture.case_id.0.clone(),
                     ticket_id: format!("ticket-{index}"),
-                    source_id: format!("frozen-source-{index}"),
+                    source_id: format!("observed-source-{index}"),
                     acquisition_id: AcquisitionId::new(format!("acquisition-{index}")).unwrap(),
                 },
             })
@@ -67,7 +69,7 @@ fn prepare(
 }
 
 #[test]
-fn a_new_raw_input_freezes_and_reads_through_one_persistent_run() {
+fn a_new_raw_input_is_observed_and_reads_through_one_persistent_run() {
     let fixture = Fixture::new();
     let mut submission = submission(&fixture, 1);
     submission.resource_policy.cpu = 1;
@@ -106,14 +108,17 @@ fn a_new_raw_input_freezes_and_reads_through_one_persistent_run() {
         .find(owner, "ticket-0")
         .unwrap()
         .unwrap();
-    let domain::structure::StructureBootstrapResult::Frozen { receipt } = input.result else {
-        panic!("actual RAW input did not freeze");
+    let domain::structure::StructureBootstrapResult::Observed { receipt } = input.result else {
+        panic!("actual RAW input did not preserve its observation");
     };
+    receipt.validate().unwrap();
     assert_eq!(receipt.capture.source.revision, 1);
     assert_eq!(
-        receipt.logical.logical_sha256,
-        infrastructure::hashing::sha256_bytes(b"actual newly authorized input bytes")
+        receipt.content.logical_size,
+        b"actual newly authorized input bytes".len() as u64
     );
+    assert!(receipt.content.logical_sha256.is_none());
+    assert!(receipt.content.container_sha256.is_none());
     let activities = StructureRunRepo::new(&fixture.connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap();
@@ -122,6 +127,29 @@ fn a_new_raw_input_freezes_and_reads_through_one_persistent_run() {
         .entries
         .iter()
         .all(|entry| entry.registration.activity.state == ActivityState::Succeeded));
+    let targets = StructureRunRepo::new(&fixture.connection)
+        .list_targets(&owner.key, &owner.attempt_id, RunPageRequest::default())
+        .unwrap();
+    assert_eq!(targets.entries.len(), 1);
+    let target = &targets.entries[0];
+    assert_eq!(target.status, TargetStatus::Verified);
+    let verified =
+        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
+            &fixture.connection,
+        )
+        .get_for_run(owner, target.evidence_ids.first().unwrap())
+        .unwrap()
+        .unwrap();
+    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
+        verified,
+    ) = verified
+    else {
+        panic!("the actual RAW range must retain a read receipt");
+    };
+    assert_eq!(
+        verified.output_sha256,
+        infrastructure::hashing::sha256_bytes(b"actual newly authorized input bytes")
+    );
 }
 
 #[test]
@@ -305,7 +333,7 @@ fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_
         assert_eq!(activity.failure.as_ref(), Some(&expected));
         assert!(activity.output_receipt.is_none());
         assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
-        let source = domain::DataSourceId("frozen-source-0".into());
+        let source = domain::DataSourceId("observed-source-0".into());
         assert!(
             !persistence_source::control::source_db_path(fixture.root.path(), &source).exists()
         );

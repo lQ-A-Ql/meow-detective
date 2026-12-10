@@ -24,6 +24,9 @@ use persistence_sqlite::{
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::json;
 
+#[path = "support/structure_run_query_efficiency.rs"]
+mod query_efficiency;
+
 fn setup() -> Connection {
     let conn = open_in_memory().unwrap();
     runner::run_all(&conn).unwrap();

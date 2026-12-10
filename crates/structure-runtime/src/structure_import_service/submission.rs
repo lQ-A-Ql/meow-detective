@@ -3,10 +3,12 @@ use persistence_sqlite::repositories::{
     structure_lifecycle_repo::StructureLifecycleRepo,
     structure_run_repo::{RunCreation, StructureRunRepo},
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
-use crate::structure_intake_service::{prepare_structure_intake, PrepareStructureIntake};
+use crate::structure_intake_service::{
+    prepare_structure_intake_in_transaction, PrepareStructureIntake, StructureIntakeServiceError,
+};
 
 use super::{preparation, StructureImportError, StructureImportRequest, StructureImportResult};
 
@@ -25,14 +27,39 @@ fn submit_with_evidence_task(
     request: StructureImportRequest<'_>,
     evidence_task_id: Option<&str>,
 ) -> StructureImportResult {
-    let client_key = format!("source-import:{}", request.client_request_key);
-    if request.connection.is_autocommit() {
-        super::recovery::recover_pending_manifests(
-            request.connection,
-            request.case_root,
-            &request.case_id.0,
-        )?;
+    if !request.connection.is_autocommit() {
+        return Err(StructureIntakeServiceError::ActiveTransaction.into());
     }
+    let connection = request.connection;
+    let root = request.case_root;
+    let case_id = request.case_id;
+    super::recovery::recover_pending_manifests(connection, root, &case_id.0)?;
+    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
+        .map_err(persistence_sqlite::DbError::from)?;
+    let creation = submit_in_transaction(&transaction, request, evidence_task_id)?;
+    transaction
+        .commit()
+        .map_err(persistence_sqlite::DbError::from)?;
+    super::recovery::recover_pending_manifests(connection, root, &case_id.0)?;
+    Ok(creation)
+}
+
+pub(super) fn submit_structure_import_in_transaction(
+    transaction: &Transaction<'_>,
+    request: StructureImportRequest<'_>,
+) -> StructureImportResult {
+    submit_in_transaction(transaction, request, None)
+}
+
+fn submit_in_transaction(
+    transaction: &Transaction<'_>,
+    request: StructureImportRequest<'_>,
+    evidence_task_id: Option<&str>,
+) -> StructureImportResult {
+    if !std::ptr::eq(request.connection, &**transaction) {
+        return Err(StructureImportError::InputSettings);
+    }
+    let client_key = format!("source-import:{}", request.client_request_key);
     if let Some(existing) = resume_existing(&request, &client_key)? {
         if let Some(task_id) = evidence_task_id {
             StructureLifecycleRepo::new(request.connection)
@@ -54,14 +81,8 @@ fn submit_with_evidence_task(
         })
         .transpose()?;
 
-    let transaction = request
-        .connection
-        .is_autocommit()
-        .then(|| Transaction::new_unchecked(request.connection, TransactionBehavior::Immediate))
-        .transpose()
-        .map_err(persistence_sqlite::DbError::from)?;
-    let connection = request.connection;
-    authorize_inputs(&request, &submission, connection)?;
+    let connection = &**transaction;
+    authorize_inputs(&request, &submission, transaction)?;
     if let Some(plan) = request.evidence_set {
         source_reconstruction::cluster_service::register_linux_evidence_set_import(
             connection,
@@ -97,16 +118,6 @@ fn submit_with_evidence_task(
             "linux-evidence-set-manifest-v2",
             std::str::from_utf8(payload).map_err(|_| StructureImportError::InputSettings)?,
             &digest(payload),
-        )?;
-    }
-    if let Some(transaction) = transaction {
-        transaction
-            .commit()
-            .map_err(persistence_sqlite::DbError::from)?;
-        super::recovery::recover_pending_manifests(
-            connection,
-            request.case_root,
-            &request.case_id.0,
         )?;
     }
     Ok(creation)
@@ -145,18 +156,21 @@ fn resume_existing(
 fn authorize_inputs(
     request: &StructureImportRequest<'_>,
     submission: &StructureSubmission,
-    connection: &Connection,
+    transaction: &Transaction<'_>,
 ) -> Result<(), StructureImportError> {
     for (input, config) in submission.inputs.iter().zip(&request.sources) {
         if let StructureInputRef::Intake { intake } = input {
-            prepare_structure_intake(PrepareStructureIntake {
-                connection,
-                active_case_id: request.case_id,
-                submission,
-                input: intake,
-                source_kind: preparation::bootstrap_kind(&config.kind)?,
-                source_path: &config.source_path,
-            })?;
+            prepare_structure_intake_in_transaction(
+                transaction,
+                PrepareStructureIntake {
+                    connection: transaction,
+                    active_case_id: request.case_id,
+                    submission,
+                    input: intake,
+                    source_kind: preparation::bootstrap_kind(&config.kind)?,
+                    source_path: &config.source_path,
+                },
+            )?;
         }
     }
     Ok(())

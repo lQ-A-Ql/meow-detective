@@ -17,7 +17,7 @@ pub fn session(result: Result<model::RegistryHiveSession, CommandError>) -> Vec<
     use wire::open_hive_response::Result;
     wire::OpenHiveResponse {
         result: Some(match result.and_then(super::types::session) {
-            Ok(value) => Result::Value(value),
+            Ok(value) => Result::Value(Box::new(value)),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }

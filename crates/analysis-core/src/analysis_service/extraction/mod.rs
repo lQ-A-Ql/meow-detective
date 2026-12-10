@@ -37,7 +37,9 @@ pub(crate) mod windows_native;
 pub use self::analysis_baseline::AnalysisBaseline;
 pub use self::evtx::extract_evtx_candidate;
 pub use self::linux::extract_linux_candidate;
-pub use self::native_output::StagedGeneration as StagedSourceGeneration;
+pub use self::native_output::{
+    GenerationPublicationGuard, StagedGeneration as StagedSourceGeneration,
+};
 pub(crate) use self::progress::{ExtractionProgressUpdate, PERSISTING_DETAIL};
 pub(crate) use self::reader::{encrypted_candidate_warning, CandidateReadResult, CandidateSource};
 pub use self::registry::extract_registry_candidate;

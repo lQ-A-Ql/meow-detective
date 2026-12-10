@@ -1,10 +1,6 @@
+use super::runs;
 use crate as structure_runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+use crate::tests::{capability_index_test_ext, fixture};
 
 use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
@@ -20,7 +16,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 use structure_runtime::structure_runtime::{
-    frontier::{self, CapabilityIndex},
+    frontier::CapabilityIndex,
     native_discovery::{native_source_seed, register_native_discovery},
     registered_registry, run, source_scope_id, BindingContext, BindingDecision, RuntimeStart,
 };

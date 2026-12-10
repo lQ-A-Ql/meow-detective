@@ -65,6 +65,11 @@ pub fn resolve_catalog_file_reference(
         .generation()
         .ok_or_else(|| FileServiceError::invalid_input("file generation is missing"))?;
     let source = generation.source_revision();
+    crate::source_db::resolve_ready_source_platform(
+        case_conn,
+        case_id,
+        &DataSourceId(source.source_id.clone()),
+    )?;
     let current =
         persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
             .current(&case_id.0, &source.source_id)?

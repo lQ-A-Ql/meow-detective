@@ -64,10 +64,10 @@ pub(super) fn persist(
         &artifacts,
         &[],
     )?;
-    let transaction = conn
-        .unchecked_transaction()
-        .map_err(persistence_sqlite::DbError::from)?;
-    staged.bind(&transaction)?;
+    let transaction =
+        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+            .map_err(persistence_sqlite::DbError::from)?;
+    let publication = staged.bind(&transaction)?;
     persist_artifact_fingerprints(&transaction, case, source, &artifacts)?;
     GraphRepo::new(&transaction).insert_nodes_in_transaction(&nodes)?;
     if !nodes.is_empty() {
@@ -79,6 +79,7 @@ pub(super) fn persist(
     transaction
         .commit()
         .map_err(persistence_sqlite::DbError::from)?;
+    drop(publication);
     staged.commit();
     Ok(output)
 }

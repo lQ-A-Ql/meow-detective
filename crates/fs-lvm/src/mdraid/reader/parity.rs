@@ -1,10 +1,11 @@
-use super::{read_member, MdRaidMember};
+use super::{read_member, MdRaidMember, MdRaidMemberMetadata};
 use crate::mdraid::read_plan::{
     self, MdHelperRole, MdParityParameters, MdReadHelper, MdReadOperation, MdReadPlanError,
     MdReadStep, MdRecoveryAlgorithm, MdRecoveryPlan, MD_READ_PLAN_VERSION,
 };
 use crate::mdraid::recovery::{NativeRecoveryBranch, NativeRecoverySelection};
 
+mod member_read;
 mod reconstruct;
 
 pub(in crate::mdraid) fn recovery_slot_role(
@@ -140,7 +141,7 @@ impl ParityState {
 
     pub(super) fn plan_piece(
         &self,
-        members: &[MdRaidMember],
+        members: &[MdRaidMemberMetadata],
         slots: &[Option<usize>],
         logical: u64,
         length: u64,
@@ -248,6 +249,7 @@ impl ParityState {
     pub(super) fn read(
         &mut self,
         members: &mut [MdRaidMember],
+        metadata: &[MdRaidMemberMetadata],
         slots: &[Option<usize>],
         mut logical: u64,
         output: &mut [u8],
@@ -257,7 +259,7 @@ impl ParityState {
             let piece = self.map_piece(logical, (output.len() - total) as u64)?;
             let count = piece.length as usize;
             let destination = &mut output[total..total + count];
-            if !self.read_or_rebuild(members, slots, &piece, destination)? {
+            if !self.read_or_rebuild(members, metadata, slots, &piece, destination)? {
                 return Err(std::io::Error::other("RAID parity reconstruction failed"));
             }
             logical += count as u64;
@@ -269,6 +271,7 @@ impl ParityState {
     fn read_or_rebuild(
         &self,
         members: &mut [MdRaidMember],
+        metadata: &[MdRaidMemberMetadata],
         slots: &[Option<usize>],
         piece: &ParityPiece,
         output: &mut [u8],
@@ -276,6 +279,7 @@ impl ParityState {
         if self
             .read_column(
                 members,
+                metadata,
                 slots,
                 piece.relative_offset,
                 piece.placement.column,
@@ -295,8 +299,15 @@ impl ParityState {
         }
         let columns = (0..self.raid_disks)
             .map(|column| {
-                self.read_column_buffer(members, slots, piece.relative_offset, column, output.len())
-                    .ok()
+                self.read_column_buffer(
+                    members,
+                    metadata,
+                    slots,
+                    piece.relative_offset,
+                    column,
+                    output.len(),
+                )
+                .ok()
             })
             .collect::<Vec<_>>();
         reconstruct::rebuild(
@@ -310,31 +321,6 @@ impl ParityState {
             output,
         )
         .map(|selection| selection.is_some())
-    }
-
-    fn read_column_buffer(
-        &self,
-        members: &mut [MdRaidMember],
-        slots: &[Option<usize>],
-        relative_offset: u64,
-        column: usize,
-        count: usize,
-    ) -> std::io::Result<Vec<u8>> {
-        let mut output = vec![0u8; count];
-        self.read_column(members, slots, relative_offset, column, &mut output)?;
-        Ok(output)
-    }
-
-    fn read_column(
-        &self,
-        members: &mut [MdRaidMember],
-        slots: &[Option<usize>],
-        relative_offset: u64,
-        column: usize,
-        output: &mut [u8],
-    ) -> std::io::Result<()> {
-        let input = read_plan::leaf(members, slots, column, relative_offset, output.len() as u64)?;
-        read_member(members, slots, column, input.source_offset, output)
     }
 }
 

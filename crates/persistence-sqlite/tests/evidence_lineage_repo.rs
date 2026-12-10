@@ -41,6 +41,12 @@ use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::json;
 #[path = "support/lineage_availability.rs"]
 mod availability_acceptance;
+#[path = "support/lineage_projection_validation.rs"]
+mod projection_validation;
+#[path = "support/lineage_query_efficiency.rs"]
+mod query_efficiency;
+#[path = "support/lineage_version_replay.rs"]
+mod version_replay;
 use sha2::{Digest, Sha256};
 
 struct Fixture {

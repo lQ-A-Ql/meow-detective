@@ -81,4 +81,5 @@ ceph-reconstruction.workspace = true
 flate2.workspace = true
 hex.workspace = true
 sha2.workspace = true
+syn.workspace = true
 reqwest = { workspace = true, features = ["json"] }

@@ -1,3 +1,7 @@
+#[path = "structure_import_outcome/admission.rs"]
+mod admission;
+#[path = "structure_import_outcome/completion.rs"]
+mod completion;
 #[path = "support/structure_import_outcome_fixture.rs"]
 mod fixture;
 #[path = "support/structure_import_outcome_retry.rs"]

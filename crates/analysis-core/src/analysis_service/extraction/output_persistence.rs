@@ -15,8 +15,9 @@ pub(super) fn commit_analysis_control(
     let diagnostic_scans = std::mem::take(&mut state.diagnostic_scans);
     let complete_scans = std::mem::take(&mut state.complete_scans);
     let linux_catalog = state.linux_catalog.take();
-    let transaction = conn.unchecked_transaction()?;
-    native_generation.bind(&transaction)?;
+    let transaction =
+        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let publication = native_generation.bind(&transaction)?;
     let checkpoints_written = AnalysisScanRepo::new(&transaction)
         .insert_all_checkpoint_batch_in_transaction(
             &clean_scans,
@@ -35,6 +36,7 @@ pub(super) fn commit_analysis_control(
         }
     }
     transaction.commit()?;
+    drop(publication);
     native_generation.commit();
     Ok(())
 }

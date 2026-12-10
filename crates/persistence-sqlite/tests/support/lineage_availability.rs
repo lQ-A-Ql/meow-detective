@@ -288,3 +288,70 @@ fn missing_and_misbound_receipts_have_distinct_current_availability_reasons() {
         assert_eq!(availability.gaps()[0].reason(), reason);
     }
 }
+
+#[test]
+fn output_assertions_are_validated_before_required_input_availability_is_reported() {
+    let fixture = Fixture::new();
+    let owner = running(&fixture.connection, "output-availability");
+    let (receipt, _) = metadata_receipt(
+        &fixture,
+        &owner,
+        ActivitySubject::Source {
+            capture: SourceCaptureRef::new(fixture.source.clone(), content(b"x").acquisition_id)
+                .unwrap(),
+        },
+    );
+    let receipt_ref = ReceiptRef::from_snapshot(&receipt).unwrap();
+    fixture.repo().record_receipt(&receipt_ref).unwrap();
+    let subject = EvidenceRef::finding(receipt_ref.generation().clone(), "actual-output").unwrap();
+    let version = fact(
+        "output-dependency",
+        subject.clone(),
+        vec![EvidenceRef::source_revision(fixture.parent.clone()).unwrap()],
+        Confidence::Candidate,
+    );
+    fixture.publish(&version);
+    assert!(fixture
+        .repo()
+        .availability(&subject)
+        .unwrap()
+        .is_available());
+    SourceRevisionRepo::new(&fixture.connection)
+        .bind(
+            "case-a",
+            "parent-a",
+            &content(b"changed required input"),
+            true,
+        )
+        .unwrap();
+    let availability = fixture.repo().availability(&subject).unwrap();
+    assert_eq!(availability.gaps().len(), 1);
+    assert_eq!(
+        availability.gaps()[0].subject(),
+        &EvidenceRef::source_revision(fixture.parent.clone()).unwrap()
+    );
+    assert_eq!(
+        availability.gaps()[0].reason(),
+        UnavailableReason::RevisionChanged
+    );
+    fixture
+        .connection
+        .execute_batch(
+            "DROP TRIGGER provenance_assertion_versions_no_update;
+             PRAGMA ignore_check_constraints=ON;",
+        )
+        .unwrap();
+    assert_eq!(
+        fixture
+            .connection
+            .execute(
+                "UPDATE provenance_assertion_versions
+                 SET version_json=json_set(version_json,'$.definition.payload.observation','changed')
+                 WHERE case_id=?1 AND version_id=?2",
+                params![version.identity().case_id(), version.identity().version_id()],
+            )
+            .unwrap(),
+        1
+    );
+    assert!(fixture.repo().availability(&subject).is_err());
+}

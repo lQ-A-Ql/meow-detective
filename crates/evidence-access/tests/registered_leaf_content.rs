@@ -21,7 +21,8 @@ use source_kernel::source_runtime::{
     leaf_admission::global_leaf_admission, leaf_cache::global_leaf_cache,
     verification::VerificationBatch,
 };
-use support::{bytes, demand, Fixture};
+use support::registered_source::bytes;
+use support::{demand, Fixture};
 
 fn request(
     source: &domain::structure::SourceRevisionRef,

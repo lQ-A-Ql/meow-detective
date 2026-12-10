@@ -22,7 +22,7 @@ pub(crate) fn response(result: Result<BoundFilePreview<StegReport>, CommandError
                 );
                 Ok(response)
             }) {
-                Ok(value) => Result::Value(value),
+                Ok(value) => Result::Value(Box::new(value)),
                 Err(error) => Result::Error(transport::rpc::error(error)),
             },
         ),

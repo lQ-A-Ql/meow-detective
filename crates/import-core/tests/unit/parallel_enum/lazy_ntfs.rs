@@ -38,7 +38,7 @@ fn lazy_planning_does_not_open_the_evidence_and_preserves_the_candidate() {
         1,
         "NTFS",
         "ntfs",
-        &[plan.clone()],
+        std::slice::from_ref(&plan),
         None,
     )
     .unwrap();

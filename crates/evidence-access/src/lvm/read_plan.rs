@@ -23,12 +23,14 @@ pub fn plan_lvm_range(
     range: ByteRange,
     cancel: &AtomicBool,
 ) -> Result<LvmRangePlan, LvmRangePlanError> {
-    let (pool, index) = super::reader::validated_pool(plan, cancel)?;
+    let (metadata, index) = super::validated_mapping::volume(plan, cancel, None)?;
     let native = plan_pool_range(
-        &pool,
+        &metadata,
         index,
         NativeLvRange::new(range.start(), range.length())?,
+        cancel,
     )?;
+    metadata.validate().map_err(LvmPlanError::from)?;
     Ok(LvmRangePlan {
         native,
         sources: plan
@@ -49,12 +51,14 @@ pub(crate) fn plan_lvm_identity_range(
     requested: ByteRange,
     cancel: &AtomicBool,
 ) -> Result<LvmRangePlan, LvmRangePlanError> {
-    let (pool, index) = super::reader::validated_identity_pool(identity, contents, cancel)?;
+    let (metadata, index) = super::validated_mapping::identity(identity, contents, cancel, None)?;
     let native = plan_pool_range(
-        &pool,
+        &metadata,
         index,
         NativeLvRange::new(requested.start(), requested.length())?,
+        cancel,
     )?;
+    metadata.validate().map_err(LvmPlanError::from)?;
     let sources = identity
         .pv_sources
         .iter()
@@ -68,15 +72,19 @@ pub(crate) fn plan_lvm_identity_range(
 }
 
 fn plan_pool_range(
-    pool: &fs_lvm::LvmPool,
+    metadata: &std::sync::Arc<super::mapping_cache::Mapping>,
     index: usize,
     requested: NativeLvRange,
-) -> Result<NativeLvReadPlan, NativeLvReadPlanError> {
-    match pool.plan_volume_read(index, requested) {
+    cancel: &AtomicBool,
+) -> Result<NativeLvReadPlan, LvmRangePlanError> {
+    match metadata.plan_volume_read(index, requested) {
         Err(NativeLvReadPlanError::MetadataReadRequired { demand }) => {
-            pool.continue_thin_volume_read(&demand, NativeLvReadPlanLimits::STANDARD)
+            let pool = metadata
+                .reopen(cancel, None, None)
+                .map_err(LvmPlanError::from)?;
+            Ok(pool.continue_thin_volume_read(&demand, NativeLvReadPlanLimits::STANDARD)?)
         }
-        result => result,
+        result => Ok(result?),
     }
 }
 

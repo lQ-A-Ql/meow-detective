@@ -1,7 +1,7 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
-use app_services::evidence::EvidenceService;
+use app_services::evidence::{EvidenceContext, EvidenceService};
 
 #[test]
 fn search_scans_the_supplied_file_reference_and_closes_its_session() {
@@ -26,9 +26,11 @@ fn search_scans_the_supplied_file_reference_and_closes_its_session() {
             let reference = case.file_reference(connection, "ds:source:file");
             let result = service
                 .scan(
-                    connection,
-                    &case.active.case_root,
-                    &case.active.meta.id,
+                    &EvidenceContext {
+                        connection,
+                        case_root: &case.active.case_root,
+                        case_id: &case.active.meta.id,
+                    },
                     &reference,
                     b"needle",
                     10,
@@ -76,9 +78,11 @@ fn search_rejects_another_catalog_generation_before_creating_a_session() {
             .unwrap();
             assert!(service
                 .scan(
-                    connection,
-                    &case.active.case_root,
-                    &case.active.meta.id,
+                    &EvidenceContext {
+                        connection,
+                        case_root: &case.active.case_root,
+                        case_id: &case.active.meta.id,
+                    },
                     &stale,
                     b"needle",
                     10,

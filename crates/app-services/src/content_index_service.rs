@@ -43,7 +43,7 @@ pub fn build(
     let current =
         persistence_source::control::registered_source_index_dir(connection, root, &source_id)?;
     let expected = FileRepo::new(&source.connection).count_by_data_source(&source_id)?;
-    let key = manifest::fingerprint(&source_id.0, &revision);
+    let key = manifest::fingerprint(&source_id.0, revision);
     let next = current.with_extension(format!("content-{}", &key[..32]));
     let repository = ContentIndexRepo::new(connection);
     let publication = Publication {
@@ -52,21 +52,15 @@ pub fn build(
         case,
         source: &source_id,
         scope,
-        revision: &revision,
+        revision,
         search_revision: import_core::search_metadata_projection::input_revision(
             &source.connection,
         )?,
         current: &current,
         key: &key,
     };
-    let prepared = workspace::prepare(
-        &repository,
-        &source_id,
-        &revision,
-        &current,
-        &next,
-        expected,
-    )?;
+    let prepared =
+        workspace::prepare(&repository, &source_id, revision, &current, &next, expected)?;
     build_prepared(
         prepared,
         &source.connection,

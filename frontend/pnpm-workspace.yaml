@@ -5,6 +5,5 @@ allowBuilds:
   '@tailwindcss/oxide': true
   esbuild: true
 
-pnpm:
-  overrides:
-    vite: 6.4.2
+overrides:
+  '@tauri-apps/api': '$@tauri-apps/api'

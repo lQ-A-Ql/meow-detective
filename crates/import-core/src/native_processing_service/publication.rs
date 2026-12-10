@@ -60,7 +60,6 @@ pub fn publish_processing_capability(
             "partial"
         },
         None,
-        None,
         Some(receipt),
     )?;
     let repository = SourceCapabilityRepo::new(transaction);

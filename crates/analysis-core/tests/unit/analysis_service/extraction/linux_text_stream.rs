@@ -78,9 +78,14 @@ fn file_backed_plain_and_gzip_logs_publish_every_line_after_ten_thousand() {
         );
         generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
         let mut staged = generation.seal(&cancel, |_, _| {}).unwrap();
-        let transaction = source.connection.unchecked_transaction().unwrap();
-        staged.bind(&transaction).unwrap();
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &source.connection,
+            rusqlite::TransactionBehavior::Immediate,
+        )
+        .unwrap();
+        let publication = staged.bind(&transaction).unwrap();
         transaction.commit().unwrap();
+        drop(publication);
         staged.commit();
         assert_eq!(
             persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source.connection)

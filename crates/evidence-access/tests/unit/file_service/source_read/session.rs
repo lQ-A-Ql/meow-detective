@@ -1,12 +1,9 @@
 use super::*;
-use crate as evidence;
 use domain::DataSourceKind;
 use source_kernel::resource_budget::Resources;
 use std::io::Read;
 
-#[allow(dead_code)]
-#[path = "../../../support/registered_verification.rs"]
-mod fixture;
+use crate::tests::registered_source as fixture;
 
 fn scope(
     fixture: &fixture::Fixture,
@@ -39,7 +36,6 @@ fn configured_sessions_retain_the_original_scope_and_release_connection_permits(
                 cpu: 2,
                 catalogs: 2,
                 io_domains: 2,
-                ..Default::default()
             },
             None,
         )

@@ -5,7 +5,10 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use domain::structure::{ByteRange, ReadDemand, ReadOperationNode, ReadOperationPlan};
+use domain::structure::{
+    BackingVersionRef, ByteRange, ReadDemand, ReadOperationNode, ReadOperationPlan,
+    SourceRevisionRef,
+};
 use evidence_core::{EvidenceReader, ReaderInfo};
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
@@ -31,8 +34,15 @@ pub(super) struct OperationReader {
     scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     page_permit: Option<source_kernel::resource_budget::ResourcePermit>,
     page_trace: Option<(String, u64)>,
+    readers: BTreeMap<String, LeafReader>,
     fresh: bool,
     trace: trace::Trace,
+}
+
+struct LeafReader {
+    backing: BackingVersionRef,
+    reader: Box<dyn EvidenceReader>,
+    _store: Arc<persistence_source::fjall::SourceStore>,
 }
 
 impl OperationReader {
@@ -66,6 +76,7 @@ impl OperationReader {
             scope,
             page_permit: None,
             page_trace: None,
+            readers: BTreeMap::new(),
             fresh: false,
             trace: trace::Trace::new(demand.priority),
         })
@@ -149,7 +160,8 @@ impl OperationReader {
                 .collect(),
             buffers: BTreeMap::new(),
             buffer_sequences: BTreeMap::new(),
-            readers: BTreeMap::new(),
+            readers: &mut self.readers,
+            dependencies: self.scope.dependencies(),
             used_bytes: 0,
             max_bytes: 32 * 1024 * 1024,
             depth: 0,
@@ -293,6 +305,9 @@ impl EvidenceReader for OperationReader {
         self.page.clear();
         self.page_permit = None;
         self.page_trace = None;
+        for opened in self.readers.values_mut() {
+            opened.reader.configure_fresh_read();
+        }
     }
 }
 
@@ -304,13 +319,8 @@ struct Executor<'a> {
     nodes: BTreeMap<&'a str, &'a ReadOperationNode>,
     buffers: BTreeMap<(String, ByteRange), std::sync::Arc<Vec<u8>>>,
     buffer_sequences: BTreeMap<(String, ByteRange), u64>,
-    readers: BTreeMap<
-        String,
-        (
-            domain::structure::BackingVersionRef,
-            Box<dyn EvidenceReader>,
-        ),
-    >,
+    readers: &'a mut BTreeMap<String, LeafReader>,
+    dependencies: &'a [SourceRevisionRef],
     used_bytes: usize,
     max_bytes: usize,
     depth: usize,

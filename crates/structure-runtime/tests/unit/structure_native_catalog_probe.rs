@@ -1,12 +1,7 @@
+use super::catalog_fixture;
 use crate as structure_runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/native_catalog_runtime_fixture.rs"]
-mod catalog_fixture;
-#[path = "../support/native_catalog_runtime_state.rs"]
-mod catalog_state;
-#[path = "../support/native_discovery_fixture.rs"]
-mod fixture;
+use crate::tests::capability_index_test_ext;
+use crate::tests::discovery_fixture as fixture;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -18,7 +13,7 @@ use evidence_access::datasource_service::{
 };
 use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
 use structure_runtime::structure_runtime::{
-    frontier::{self, CapabilityEntry, CapabilityIndex},
+    frontier::{CapabilityEntry, CapabilityIndex},
     native_catalog::{register_native_catalog, NativeCatalogInput},
     native_discovery::{
         native_source_seed, register_native_discovery, BLUESTORE_CANDIDATE_ROLE,
@@ -100,10 +95,25 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
         serde_json::from_value(observation.probe["nativeProbe"].clone()).unwrap();
     assert!(probe.candidates.is_empty());
     assert!(probe.is_exclusively_bluestore_probe());
+    let activity = report
+        .activities
+        .iter()
+        .find(|activity| &activity.work_key == key)
+        .unwrap();
+    let receipt_id = activity.output_receipt.as_deref().unwrap();
     let checkpoint = StructureRunRepo::new(&fixture.connection)
-        .latest_checkpoint(&owner.key, &owner.attempt_id, key)
+        .get_checkpoint(&owner.key, &owner.attempt_id, key, receipt_id)
         .unwrap()
         .unwrap();
+    let stored = persistence_source::analysis_results::read_analysis_result_with_scope(
+        fixture.root.path(),
+        &capture.source,
+        receipt_id,
+        persistence_source::analysis_results::AnalysisResultScope::VerifiedPhysical,
+    )
+    .unwrap();
+    assert_eq!(stored.receipt.id, checkpoint.checkpoint_id);
+    assert_eq!(stored.output, serde_json::to_value(observation).unwrap());
     let entries: Vec<CapabilityEntry> =
         serde_json::from_value(checkpoint.payload["capabilities"].clone()).unwrap();
     let candidate = entries
@@ -152,13 +162,44 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
         source_queries: None,
     }).unwrap(), BindingDecision::Bound(activities) if !activities.is_empty())));
     assert_eq!(fixture.state(&observation.capture), "frozen");
-    assert!(!fixture
-        .root
-        .path()
-        .join("sources")
-        .join(&observation.capture.source.source_id)
-        .join("source.fjall")
-        .exists());
+    let source_id = domain::DataSourceId(observation.capture.source.source_id.clone());
+    assert!(
+        persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo::new(
+            &fixture.connection,
+        )
+        .find(&source_id)
+        .unwrap()
+        .is_none()
+    );
+    let control = persistence_source::control::open_registered_source_db_read_only(
+        &fixture.connection,
+        fixture.root.path(),
+        &source_id,
+    )
+    .unwrap();
+    let binding =
+        persistence_source::repositories::physical_content_repo::read_physical_content_binding(
+            &control,
+            &observation.capture.source,
+        )
+        .unwrap();
+    assert_eq!(binding.source, observation.capture.source);
+    assert_eq!(
+        binding.logical_size,
+        ceph_wire::BDEV_LABEL_BLOCK_SIZE as u64
+    );
+    assert_eq!(
+        persistence_source::repositories::file_repo::FileRepo::new(&control)
+            .count_by_data_source(&source_id)
+            .unwrap(),
+        0
+    );
+    assert!(
+        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&control)
+            .read("native-catalog:publication-result:v1")
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

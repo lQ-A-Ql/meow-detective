@@ -1,16 +1,16 @@
 use crate as structure_runtime;
 #[path = "../support/structure_runtime_derived_admission.rs"]
 mod admission;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/core_runtime_fixture.rs"]
-mod fixture;
+use crate::tests::{capability_index_test_ext, fixture};
 #[path = "../support/structure_runtime_derived_identity.rs"]
 mod identity;
 #[path = "../support/structure_runtime_derived_fixture.rs"]
 mod native;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+#[path = "../support/structure_runtime_derived_parents.rs"]
+mod parents;
+#[path = "../support/resource_admission_log.rs"]
+mod resource_admission_log;
+use super::runs;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -30,7 +30,7 @@ use persistence_sqlite::repositories::{
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::verification::VerificationBatch;
 use structure_runtime::structure_runtime::{
-    frontier::{self, CapabilityEntry, CapabilityIndex},
+    frontier::{CapabilityEntry, CapabilityIndex},
     registered_registry, registered_source_seed, run,
     run_resources::RunResources,
     source_scope_id,
@@ -210,6 +210,7 @@ fn activity(request: &StructureRequest, seed: &CapabilityEntry) -> ActivityDefin
 }
 
 fn verify_native(native: &NativeDerived, goal: StructureGoal) {
+    resource_admission_log::init();
     let (mut request, seed) = request(native, goal);
     request.targets = (0..native.size)
         .step_by(4 * 1024 * 1024)
@@ -1059,6 +1060,4 @@ fn a_real_directory_source_has_no_registered_derived_block_capability() {
         }))
     ));
 }
-#[path = "../support/runtime_report_test_ext.rs"]
-pub mod runtime_report_test_ext;
-use runtime_report_test_ext::RuntimeReportTestExt;
+use super::runtime_report_test_ext::RuntimeReportTestExt;

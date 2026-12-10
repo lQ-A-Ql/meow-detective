@@ -1,12 +1,5 @@
+use super::{catalog_fixture as fixture, processing as support};
 use crate as structure_runtime;
-#[path = "../support/native_catalog_runtime_execution.rs"]
-mod catalog_execution;
-#[path = "../support/native_catalog_runtime_observed.rs"]
-mod catalog_observed;
-#[path = "../support/native_catalog_runtime_fixture.rs"]
-mod fixture;
-#[path = "../support/native_processing_runtime.rs"]
-mod support;
 
 use domain::structure::{
     CapabilityIntegrity, CapabilityKind, CapabilityRef, ResourceKind, TargetFailure,
@@ -15,8 +8,10 @@ use domain::structure::{
 use import_core::import_analysis::ImportAnalysisMode;
 use structure_runtime::structure_runtime::{BindingDecision, RuntimeError};
 
-use fixture as catalog_fixture;
 use fixture::Fixture;
+
+#[path = "structure_native_processing_order.rs"]
+mod publication_order;
 
 #[test]
 fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
@@ -48,12 +43,8 @@ fn unified_processing_orders_generation_writers_before_search_and_timeline() {
     let request = support::request(&fixture, &input.capture);
     let entry = support::seed(&fixture, &request, &input.capture);
     let registry = support::registry(ImportAnalysisMode::MetadataOnly, Some(1));
-    let artifacts = support::bound(&registry, "artifacts", &request, &entry, &input.capture);
-    let search = support::bound(&registry, "search", &request, &entry, &input.capture);
-    assert_eq!(
-        search.dependencies,
-        std::collections::BTreeSet::from([artifacts.key().unwrap()])
-    );
+    support::bound(&registry, "artifacts", &request, &entry, &input.capture);
+    support::bound(&registry, "search", &request, &entry, &input.capture);
     let mut search_capability = entry.clone();
     search_capability
         .native_roles
@@ -74,10 +65,6 @@ fn unified_processing_orders_generation_writers_before_search_and_timeline() {
     )
     .unwrap();
     let owner = fixture.running(&request, "generation-writer-order");
-    let producers = std::collections::BTreeMap::from([(
-        search_capability.capability.id.clone(),
-        search.key().unwrap(),
-    )]);
     let timeline = support::bound_with_published(
         &fixture,
         &registry,
@@ -85,12 +72,8 @@ fn unified_processing_orders_generation_writers_before_search_and_timeline() {
         &request,
         &search_capability,
         &owner,
-        &producers,
     );
-    assert_eq!(
-        timeline.dependencies,
-        std::collections::BTreeSet::from([search.key().unwrap()])
-    );
+    assert!(timeline.dependencies.is_empty());
 }
 
 #[test]
@@ -586,6 +569,4 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         "{analysis_goals:#?}"
     );
 }
-#[path = "../support/runtime_report_test_ext.rs"]
-pub mod runtime_report_test_ext;
-use runtime_report_test_ext::RuntimeReportTestExt;
+use super::runtime_report_test_ext::RuntimeReportTestExt;

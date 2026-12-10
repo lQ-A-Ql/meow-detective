@@ -15,8 +15,7 @@ use std::{
 mod family_facets;
 #[path = "artifact_service/identity.rs"]
 mod identity;
-#[path = "../support/query_identity.rs"]
-mod query_identity;
+use crate::tests::query_identity;
 #[path = "../support/query_identity_change.rs"]
 mod query_identity_change;
 

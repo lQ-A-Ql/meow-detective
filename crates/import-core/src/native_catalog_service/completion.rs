@@ -76,18 +76,11 @@ fn complete(
         attempt_id: ctx.job_id.0.clone(),
         batch_receipt: catalog.projection_digest.clone(),
     };
-    let handoff_json =
-        serde_json::to_string(&handoff).map_err(NativeCatalogError::ResultEncoding)?;
     source_publication::publish_catalog_projection(
         ctx,
         source,
-        catalog.stats.total_size,
-        &catalog.projection_digest,
-        &input.acquisition,
         input.expected.as_ref().map(|capture| &capture.source),
         &handoff,
-        &handoff_json,
-        &infrastructure::hashing::sha256_bytes(handoff_json.as_bytes()),
         &|connection| {
             ctx.check_active()?;
             if let Some(validate) = validate_publication {

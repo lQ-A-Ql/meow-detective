@@ -94,10 +94,10 @@ fn reused_profiler_does_not_publish_a_single_process_window_for_multiple_workflo
         source_kernel::runtime_resources::ProcessCounterSnapshot::default(),
         Duration::from_secs(1),
     );
-    profiler.record_process_usage(usage.clone());
+    profiler.record_workflow(Duration::from_secs(1), State::Completed, usage.clone());
     assert!(profiler.report().process_usage.is_some());
-    profiler.record_process_usage(usage.clone());
-    profiler.record_process_usage(usage);
+    profiler.record_workflow(Duration::from_secs(1), State::Completed, usage.clone());
+    profiler.record_workflow(Duration::from_secs(1), State::Completed, usage);
     assert!(profiler.report().process_usage.is_none());
 }
 

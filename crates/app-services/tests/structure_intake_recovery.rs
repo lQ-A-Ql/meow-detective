@@ -1,5 +1,7 @@
-#[path = "../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
-mod structure_runtime_fixture;
+#[path = "../../structure-runtime/tests/support/structure_case_fixture.rs"]
+mod fixture;
+#[path = "../../structure-runtime/tests/support/structure_runtime_request.rs"]
+mod runtime_request;
 
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -26,7 +28,7 @@ use structure_runtime::structure_run_service::{
     STRUCTURE_RUN_POLICY,
 };
 
-use structure_runtime_fixture::Fixture;
+use fixture::Fixture;
 
 struct Recovery {
     fixture: Fixture,
@@ -208,18 +210,22 @@ fn interrupted_real_scan_retries_with_a_new_owner_and_independent_input_complete
             .find(&intake.case_id, &intake.ticket_id)
             .unwrap()
             .unwrap();
-        assert_eq!(stored.state, StructureIntakeState::Frozen);
+        assert_eq!(stored.state, StructureIntakeState::Observed);
         assert_eq!(stored.owner_id.as_deref(), Some(next.owner_id.as_str()));
         let record = StructureRunInputRepo::new(&recovery.fixture.connection)
             .find(&next, &intake.ticket_id)
             .unwrap()
             .unwrap();
         assert_eq!(record.intake_owner_id, next.owner_id);
-        let StructureBootstrapResult::Frozen { receipt } = record.result else {
+        let StructureBootstrapResult::Observed { receipt } = record.result else {
             unreachable!()
         };
+        receipt.validate().unwrap();
         assert_eq!(receipt.owner_id, next.owner_id);
         assert!(receipt.capture.source.revision > 0);
+        assert_eq!(receipt.content.acquisition_id, intake.acquisition_id);
+        assert!(receipt.content.logical_sha256.is_none());
+        assert!(receipt.content.container_sha256.is_none());
     }
 }
 
@@ -260,15 +266,31 @@ fn recovery_cas_revokes_old_source_leases_and_new_scan_uses_actual_authorization
     ));
     let captured = recovery.scan(&next, 0);
     let result = freeze_structure_intake(execution, captured).unwrap();
-    let StructureBootstrapResult::Frozen { receipt } = result else {
+    let StructureBootstrapResult::Observed { receipt } = result else {
         unreachable!()
     };
-    assert_eq!(
-        receipt.logical.logical_sha256,
-        infrastructure::hashing::sha256_bytes(
-            &std::fs::read(recovery.fixture.root.path().join("source-0.raw")).unwrap(),
+    receipt.validate().unwrap();
+    let (content, content_permit) =
+        evidence_access::source_runtime::content::load_registered_content(
+            &recovery.fixture.connection,
+            recovery.fixture.root.path(),
+            &receipt.capture.source,
         )
+        .unwrap();
+    content.validate_snapshot(&cancel).unwrap();
+    assert_eq!(
+        receipt.content.metadata_identity.as_deref(),
+        Some(content.metadata_identity().as_str())
     );
+    assert!(receipt.content.logical_sha256.is_none());
+    assert!(receipt.content.container_sha256.is_none());
+    assert_eq!(
+        receipt.content.logical_size,
+        std::fs::metadata(recovery.fixture.root.path().join("source-0.raw"))
+            .unwrap()
+            .len()
+    );
+    drop(content_permit);
     let control = persistence_source::control::open_registered_source_db_read_only(
         &recovery.fixture.connection,
         recovery.fixture.root.path(),
@@ -288,7 +310,7 @@ fn recovery_cas_revokes_old_source_leases_and_new_scan_uses_actual_authorization
 }
 
 #[test]
-fn changed_input_after_recovery_is_reported_and_an_independent_ticket_still_freezes() {
+fn changed_input_after_recovery_is_reported_and_an_independent_ticket_is_observed() {
     let recovery = Recovery::new();
     drop(recovery.scan(&recovery.owner, 0));
     let next = recovery.retry();
@@ -320,8 +342,13 @@ fn changed_input_after_recovery_is_reported_and_an_independent_ticket_still_free
     ));
     start(&recovery.fixture, &next, &recovery.definitions[1]);
     let independent = execute_structure_intake(recovery.execution(&next, 1, &cancel)).unwrap();
-    assert!(matches!(
-        independent,
-        StructureBootstrapResult::Frozen { .. }
-    ));
+    let StructureBootstrapResult::Observed { receipt } = independent else {
+        panic!("the independent ticket must retain its observation");
+    };
+    receipt.validate().unwrap();
+    assert_eq!(
+        receipt.capture.source.source_id,
+        recovery.definitions[1].bootstrap.input.source_id
+    );
+    assert_eq!(receipt.owner_id, next.owner_id);
 }

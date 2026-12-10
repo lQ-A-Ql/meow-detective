@@ -23,7 +23,7 @@ static CACHE: LazyLock<moka::sync::Cache<String, Arc<Mapping>>> = LazyLock::new(
         .build()
 });
 
-struct Mapping {
+pub(crate) struct Mapping {
     metadata: fs_lvm::LvmPoolPlan,
     snapshot: SourceSnapshot,
     inputs: Vec<(u64, String, CollectionInput)>,
@@ -33,6 +33,61 @@ struct Mapping {
         source_kernel::resource_budget::ResourcePermit,
         source_kernel::resource_budget::ResourcePermit,
     ),
+}
+
+impl Deref for Mapping {
+    type Target = fs_lvm::LvmPoolPlan;
+
+    fn deref(&self) -> &Self::Target {
+        &self.metadata
+    }
+}
+
+impl Mapping {
+    pub(crate) fn validate(&self) -> io::Result<()> {
+        self.snapshot.validate()?;
+        let mut connections = std::collections::BTreeMap::new();
+        for (_, _, input) in &self.inputs {
+            if let CollectionInput::MappedVersion(input) = input {
+                let root = input.case_root().map_err(io::Error::other)?;
+                let connection = match connections.entry(root) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
+                        persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))
+                            .map_err(io::Error::other)?,
+                    ),
+                };
+                input
+                    .validate_stored(connection, root)
+                    .map_err(io::Error::other)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn reopen(
+        self: &Arc<Self>,
+        cancel: &AtomicBool,
+        scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+        verified_opener: Option<&VerifiedInputOpener<'_>>,
+    ) -> io::Result<Arc<SharedLvmPool>> {
+        check_cancel(cancel)?;
+        self.validate()?;
+        let permit = reserve(self.reader_bytes, Some(cancel))?;
+        let pool = self
+            .metadata
+            .reopen(
+                open_inputs(&self.inputs, cancel, scope, verified_opener)?,
+                self.inputs.iter().map(|(offset, ..)| *offset).collect(),
+            )
+            .map_err(io::Error::other)?;
+        self.validate()?;
+        Ok(Arc::new(SharedLvmPool {
+            pool,
+            mapping: self.clone(),
+            _permit: permit,
+        }))
+    }
 }
 
 pub struct SharedLvmPool {
@@ -113,6 +168,36 @@ pub(crate) fn open(
     scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
     verified_inputs: Option<VerifiedInputs<'_>>,
 ) -> io::Result<Arc<SharedLvmPool>> {
+    let mapping = prepare(
+        sources,
+        content,
+        cancel,
+        scope.clone(),
+        verified_inputs.as_ref(),
+    )?;
+    mapping.reopen(
+        cancel,
+        scope,
+        verified_inputs.as_ref().map(|prepared| prepared.open),
+    )
+}
+
+pub(crate) fn metadata(
+    sources: &[LvmPhysicalVolumeSource],
+    content: impl Fn(&LvmPhysicalVolumeSource) -> io::Result<CollectionInput>,
+    cancel: &AtomicBool,
+    scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+) -> io::Result<Arc<Mapping>> {
+    prepare(sources, content, cancel, scope, None)
+}
+
+fn prepare(
+    sources: &[LvmPhysicalVolumeSource],
+    content: impl Fn(&LvmPhysicalVolumeSource) -> io::Result<CollectionInput>,
+    cancel: &AtomicBool,
+    scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
+    verified_inputs: Option<&VerifiedInputs<'_>>,
+) -> io::Result<Arc<Mapping>> {
     let mut inputs = sources
         .iter()
         .map(|source| {
@@ -127,7 +212,7 @@ pub(crate) fn open(
     crate::source_runtime::composite_resources::require_inputs(
         inputs.iter().map(|(_, _, input)| input),
         scope.as_ref(),
-        verified_inputs.as_ref().map(|prepared| prepared.handles),
+        verified_inputs.map(|prepared| prepared.handles),
     )?;
     let discovery = inputs
         .iter()
@@ -138,12 +223,12 @@ pub(crate) fn open(
             )
         })
         .collect::<Vec<_>>();
-    let snapshot = match &verified_inputs {
+    let snapshot = match verified_inputs {
         Some(prepared) => prepared.snapshot.clone(),
         None => SourceSnapshot::capture_images(&discovery)?,
     };
     snapshot.validate()?;
-    let verified_opener = verified_inputs.as_ref().map(|prepared| prepared.open);
+    let verified_opener = verified_inputs.map(|prepared| prepared.open);
     let payload =
         serde_json::to_vec(&(&inputs, &snapshot, "lvm-mapping-v1")).map_err(io::Error::other)?;
     let key = hex::encode(Sha256::digest(&payload));
@@ -188,20 +273,8 @@ pub(crate) fn open(
         })
         .map_err(cached_open_error)?;
     check_cancel(cancel)?;
-    mapping.snapshot.validate()?;
-    let permit = reserve(mapping.reader_bytes, Some(cancel))?;
-    let pool = mapping
-        .metadata
-        .reopen(
-            open_inputs(&mapping.inputs, cancel, scope, verified_opener)?,
-            mapping.inputs.iter().map(|(offset, ..)| *offset).collect(),
-        )
-        .map_err(io::Error::other)?;
-    Ok(Arc::new(SharedLvmPool {
-        pool,
-        mapping,
-        _permit: permit,
-    }))
+    mapping.validate()?;
+    Ok(mapping)
 }
 fn cached_open_error(error: Arc<io::Error>) -> io::Error {
     match source_kernel::resource_budget::ResourceError::find(error.as_ref()) {

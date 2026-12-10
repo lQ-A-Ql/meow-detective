@@ -81,8 +81,9 @@ pub(super) fn materialize(
     let meta = TimelineProjectionRepo::new(conn);
     meta.ensure_meta_table()?;
     let started = Instant::now();
-    let file_done = meta.is_done(FILE_PROJECTION_KEY, identity)?;
-    let graph_done = meta.is_done(GRAPH_PROJECTION_KEY, identity)?;
+    let current_complete = completed_input(&store, &source, identity)?;
+    let file_done = current_complete && meta.is_done(FILE_PROJECTION_KEY, identity)?;
+    let graph_done = current_complete && meta.is_done(GRAPH_PROJECTION_KEY, identity)?;
     if file_done && graph_done {
         return Ok(TimelineProjectionStats {
             already_projected: true,
@@ -102,11 +103,12 @@ pub(super) fn materialize(
     );
     drop(store);
     let mut generation = super::progress::prepare_generation(conn, &source, cancel, progress)?;
-    let transaction = conn.unchecked_transaction()?;
-    generation
+    let store = open_prepared_generation(conn, &source, &generation.name)?;
+    let transaction =
+        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let publication = generation
         .bind(&transaction)
         .map_err(|error| TimelineProjectionError::Other(error.to_string()))?;
-    let store = persistence_source::runtime::require_source_store(&transaction)?;
     let timeline = TimelineRecordStore::from_source_store((*store).clone());
     let meta = TimelineProjectionRepo::new(&transaction);
     let mut timings = TimelineWriteTimings::default();
@@ -151,6 +153,7 @@ pub(super) fn materialize(
     ensure_active(cancel)?;
     let commit_started = Instant::now();
     transaction.commit()?;
+    drop(publication);
     timings.graph_commit += commit_started.elapsed();
     generation.commit();
     projection_stats(
@@ -161,6 +164,46 @@ pub(super) fn materialize(
         events_elapsed_ms,
         graph_started.elapsed().as_millis(),
         policy,
+    )
+}
+
+fn open_prepared_generation(
+    conn: &Connection,
+    source: &str,
+    generation: &str,
+) -> Result<std::sync::Arc<persistence_source::fjall::SourceStore>, TimelineProjectionError> {
+    let root = persistence_source::control::bound_source_generation_root(
+        conn,
+        &domain::DataSourceId(source.into()),
+    )?
+    .with_file_name(generation);
+    Ok(persistence_source::runtime::open_source_store_at_path(
+        root,
+    )?)
+}
+
+fn completed_input(
+    store: &persistence_source::fjall::SourceStore,
+    source: &str,
+    identity: &str,
+) -> Result<bool, TimelineProjectionError> {
+    let key = persistence_source::fjall::timeline_projection_state_key(source)?;
+    let snapshot = store.database().read_snapshot();
+    let Some(envelope) = store.read_envelope(
+        &snapshot,
+        persistence_source::fjall::KeyspaceName::Meta,
+        &key,
+    )?
+    else {
+        return Ok(false);
+    };
+    Ok(
+        persistence_source::fjall::decode_timeline_projection_state(&envelope)?.is_some_and(
+            |marker| {
+                marker.status == persistence_source::fjall::TimelineProjectionState::Complete
+                    && marker.identity == identity
+            },
+        ),
     )
 }
 

@@ -1,9 +1,4 @@
-#[path = "concurrent_revision.rs"]
-mod concurrent_revision;
-#[path = "registered_case.rs"]
-mod registered_case;
-
-use registered_case::RegisteredCase;
+use crate::tests::mount_service::{concurrent_revision, registered_case::RegisteredCase};
 
 use super::MountService;
 

@@ -85,57 +85,8 @@ fn validated_pool_scoped(
     scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
 ) -> Result<(Arc<super::mapping_cache::SharedLvmPool>, usize), LvmPlanError> {
     check_cancel(cancel)?;
-    plan.validate()?;
-    plan.source_snapshot.validate()?;
-    let sources = plan
-        .sources
-        .iter()
-        .map(
-            |source| crate::datasource_service::LvmPhysicalVolumeSource {
-                source_path: source.source_path.clone(),
-                source_kind: Some(source.source_kind.clone()),
-                pv_uuid: source.pv_uuid.clone(),
-                offset: source.offset,
-                pv_name: None,
-            },
-        )
-        .collect::<Vec<_>>();
-    let pool = super::mapping_cache::open(
-        &sources,
-        |source| {
-            plan.sources
-                .iter()
-                .find(|known| {
-                    known.source_path == source.source_path && known.offset == source.offset
-                })
-                .map(|known| known.content.clone())
-                .ok_or_else(|| std::io::Error::other("LVM physical source is missing"))
-        },
-        cancel,
-        scope,
-        None,
-    )?;
-    let volume_group = pool.volume_group();
-    if crate::datasource_service::normalize_lvm_uuid_for_match(&volume_group.id)
-        != crate::datasource_service::normalize_lvm_uuid_for_match(&plan.vg_uuid)
-        || volume_group.seqno != plan.vg_seqno
-    {
-        return Err(LvmPlanError::SourceContentChanged);
-    }
-    let index = volume_group
-        .logical_volumes
-        .iter()
-        .position(|volume| {
-            crate::datasource_service::normalize_lvm_uuid_for_match(&volume.uuid)
-                == crate::datasource_service::normalize_lvm_uuid_for_match(&plan.lv_uuid)
-        })
-        .ok_or(LvmPlanError::SourceContentChanged)?;
-    let volume = &volume_group.logical_volumes[index];
-    if volume.size_bytes != plan.logical_size
-        || super::plan::segment_digest(volume_group, volume)? != plan.segment_sha256
-    {
-        return Err(LvmPlanError::SourceContentChanged);
-    }
+    let (metadata, index) = super::validated_mapping::volume(plan, cancel, scope.clone())?;
+    let pool = metadata.reopen(cancel, scope, None)?;
     check_cancel(cancel)?;
     Ok((pool, index))
 }
@@ -157,14 +108,6 @@ pub(crate) fn open_lvm_identity_reader(
     Ok(pool.open_volume(index)?)
 }
 
-pub(super) fn validated_identity_pool(
-    identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
-    contents: &[crate::source_runtime::collection_input::CollectionInput],
-    cancel: &AtomicBool,
-) -> Result<(Arc<super::mapping_cache::SharedLvmPool>, usize), LvmPlanError> {
-    validated_identity_pool_scoped(identity, contents, cancel, None)
-}
-
 fn validated_identity_pool_scoped(
     identity: &crate::datasource_service::LvmLogicalVolumeIdentity,
     contents: &[crate::source_runtime::collection_input::CollectionInput],
@@ -172,23 +115,9 @@ fn validated_identity_pool_scoped(
     scope: Option<Arc<dyn evidence_core::reader::ReaderAllocationScope>>,
 ) -> Result<(Arc<super::mapping_cache::SharedLvmPool>, usize), LvmPlanError> {
     check_cancel(cancel)?;
-    let pool = super::mapping_cache::open(
-        &identity.pv_sources,
-        |source| {
-            contents
-                .iter()
-                .find(|content| {
-                    content.source_path() == source.source_path
-                        && source.source_kind.as_ref() == Some(content.source_kind())
-                })
-                .cloned()
-                .ok_or_else(|| std::io::Error::other("LVM source content is absent"))
-        },
-        cancel,
-        scope,
-        None,
-    )?;
-    let index = pool.volume_index(&identity.vg_uuid, &identity.lv_uuid)?;
+    let (metadata, index) =
+        super::validated_mapping::identity(identity, contents, cancel, scope.clone())?;
+    let pool = metadata.reopen(cancel, scope, None)?;
     check_cancel(cancel)?;
     Ok((pool, index))
 }

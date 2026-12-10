@@ -1,24 +1,9 @@
+use super::catalog_fixture as fixture;
 use crate as structure_runtime;
-#[path = "../support/analysis_page_results.rs"]
-mod analysis_results;
-#[path = "../support/native_catalog_runtime_execution.rs"]
-mod catalog_execution;
-#[path = "../support/native_catalog_runtime_input.rs"]
-mod catalog_input;
-#[path = "../support/native_catalog_runtime_observed.rs"]
-mod catalog_observed;
-#[path = "../support/native_discovery_fixture.rs"]
-mod discovery;
-#[path = "../support/native_catalog_runtime_fixture.rs"]
-mod fixture;
+use crate::tests::{analysis_results, discovery_fixture as discovery, fixture as raw_fixture};
 #[path = "../support/partial_analysis_lineage.rs"]
 mod partial_lineage;
-#[path = "../support/core_runtime_fixture.rs"]
-mod raw_fixture;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
-#[path = "../support/native_processing_runtime.rs"]
-mod support;
+use super::{processing as support, runs};
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -39,7 +24,6 @@ use structure_runtime::structure_runtime::{
     RuntimeReport, RuntimeStart,
 };
 
-use fixture as catalog_fixture;
 use fixture::Fixture;
 
 fn registry(request: &StructureRequest, register_processing: bool) -> ExecutableRegistry {
@@ -464,7 +448,7 @@ fn a_requested_layer_profile_reuses_real_seed_and_kubernetes_parser_output() {
         &fixture.connection,
         fixture.root.path(),
         &request,
-        &[capture.clone()],
+        std::slice::from_ref(&capture),
     )
     .unwrap();
     let mut registry = ExecutableRegistry::new(16).unwrap();
@@ -1245,8 +1229,6 @@ fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default
         TargetStatus::Verified
     );
 }
-#[path = "../support/runtime_report_test_ext.rs"]
-pub mod runtime_report_test_ext;
-use runtime_report_test_ext::RuntimeReportTestExt;
-#[path = "../support/namespace_processing.rs"]
-mod namespace_processing;
+use super::runtime_report_goals_test_ext::RuntimeReportGoalsTestExt;
+use super::runtime_report_test_ext::RuntimeReportTestExt;
+use crate::tests::namespace_processing;

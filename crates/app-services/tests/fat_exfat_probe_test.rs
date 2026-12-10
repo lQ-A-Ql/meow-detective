@@ -1,5 +1,5 @@
 use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
-use evidence_core::{EvidenceReader, FileSystemReader};
+use evidence_core::EvidenceReader;
 use image_e01::E01Reader;
 use std::path::PathBuf;
 

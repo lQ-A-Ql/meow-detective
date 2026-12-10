@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{MdRaidMember, MdRaidMetadataVersion, MdRaidReader, SECTOR_SIZE};
+use super::{MdRaidLayout, MdRaidMemberMetadata, MdRaidMetadataVersion, MdRaidReader, SECTOR_SIZE};
 
 pub const MD_READ_PLAN_VERSION: u32 = 1;
 pub const MAX_MD_READ_PLAN_STEPS: usize = 4096;
@@ -140,6 +140,12 @@ impl From<MdReadPlanError> for std::io::Error {
 }
 
 impl MdRaidReader {
+    pub fn plan_range(&self, logical: u64, length: u64) -> Result<MdReadPlan, MdReadPlanError> {
+        self.layout.plan_range(logical, length)
+    }
+}
+
+impl MdRaidLayout {
     /// Plans admitted metadata without reading members or changing the reader position.
     pub fn plan_range(&self, logical: u64, length: u64) -> Result<MdReadPlan, MdReadPlanError> {
         let end = logical
@@ -200,7 +206,7 @@ impl MdRaidReader {
 }
 
 pub(super) fn leaf(
-    members: &[MdRaidMember],
+    members: &[MdRaidMemberMetadata],
     slots: &[Option<usize>],
     slot: usize,
     relative_offset: u64,
@@ -231,7 +237,7 @@ pub(super) fn leaf(
         || relative_offset
             .checked_add(length)
             .is_none_or(|end| end > size)
-        || end > member.reader.info().size
+        || end > member.reader_size
     {
         return Err(MdReadPlanError::InvalidRange);
     }

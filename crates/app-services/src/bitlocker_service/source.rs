@@ -25,7 +25,7 @@ impl BitLockerSource {
     }
 
     pub fn partition_index(&self) -> u32 {
-        self.partition.partition_index as u32
+        self.partition.partition_index
     }
 
     pub fn revision(&self) -> &domain::structure::SourceRevisionRef {

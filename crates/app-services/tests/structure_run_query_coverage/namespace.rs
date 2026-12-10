@@ -5,10 +5,7 @@ use domain::evidence_lineage::LineageEntry;
 use domain::evidence_lineage::{LineageDirection, LineageReadRequest};
 use domain::{
     evidence_lineage::EvidenceRef,
-    structure::{
-        NamespacePageEnd, RunState, StructureInputRef, StructureSubmission, TargetCoverage,
-        TargetStatus,
-    },
+    structure::{RunState, StructureInputRef, StructureSubmission, TargetCoverage, TargetStatus},
     DataSourceKind, DataSourcePlatform,
 };
 use import_core::{
@@ -87,10 +84,14 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
     assert!(!stored.evidence_ids.is_empty());
     assert_eq!(target.result, stored);
     assert!(target.result.coverage.is_complete().unwrap());
-    let NamespacePageEnd::Eof { witness_sha256 } = &coverage.pages.last().unwrap().end else {
-        panic!("actual verified namespace EOF");
-    };
+    let manifest = coverage.manifest.as_ref().unwrap();
+    let witness_sha256 = manifest.eof_witness_sha256.as_ref().unwrap();
     assert!(!witness_sha256.is_empty());
+    assert!(manifest.page_count > 0);
+    assert_eq!(
+        manifest.verified_objects,
+        coverage.verified_objects().unwrap()
+    );
     let published = published(&fixture, &run);
     assert_eq!(
         coverage.context.version.native_value,
@@ -109,7 +110,10 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
         .collect::<Vec<_>>();
     assert!(!sources.is_empty());
     for source in sources {
-        assert_eq!(source.source_lineage_subjects, [reference.clone()]);
+        assert_eq!(
+            source.source_lineage_subjects.as_slice(),
+            std::slice::from_ref(&reference)
+        );
         for target in &source.lineage_subjects {
             assert_eq!(
                 target.kind(),

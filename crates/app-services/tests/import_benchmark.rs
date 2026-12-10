@@ -548,18 +548,12 @@ fn verify_report(report: &ImportBenchmarkReport, record_count: u64) {
     );
     for phase in [
         Phase::Probe,
-        Phase::Attach,
         Phase::SourceDatabaseOpen,
         Phase::SourceMetadataInitialize,
-        Phase::RuntimePrepare,
         Phase::WorkspaceAdmission,
         Phase::Catalog,
-        Phase::Finalize,
-        Phase::OutcomePersistence,
+        Phase::CatalogProjection,
         Phase::PostReady,
-        Phase::Cleanup,
-        Phase::Graph,
-        Phase::Analysis,
         Phase::MftReadParseWall,
         Phase::MftWriterWall,
         Phase::MftPathCompute,
@@ -577,17 +571,12 @@ fn verify_report(report: &ImportBenchmarkReport, record_count: u64) {
         );
     }
     let root_phases = [
-        Phase::Attach,
         Phase::SourceDatabaseOpen,
         Phase::SourceMetadataInitialize,
-        Phase::RuntimePrepare,
         Phase::WorkspaceAdmission,
         Phase::Catalog,
-        Phase::Analysis,
-        Phase::Finalize,
-        Phase::OutcomePersistence,
+        Phase::CatalogProjection,
         Phase::PostReady,
-        Phase::Cleanup,
     ];
     let covered: u64 = report
         .samples
@@ -922,7 +911,7 @@ fn parallel_raw_and_e01_keep_the_serial_catalog_graph_and_timeline() {
 }
 
 #[test]
-fn cancellation_before_enumeration_keeps_native_source_control_without_runtime_open() {
+fn cancellation_before_enumeration_does_not_register_or_open_a_source() {
     let temporary = workspace();
     let image = temporary.path().join("cancel.raw");
     std::fs::write(&image, fixture::image(96)).unwrap();
@@ -955,30 +944,21 @@ fn cancellation_before_enumeration_keeps_native_source_control_without_runtime_o
                 },
             )
             .is_err());
-            let (source_id, state): (String, String) =
-                conn.query_row("SELECT id, import_state FROM data_sources", [], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })?;
-            assert_eq!(state, "failed");
-            let source = source_db::open_registered_source_db_read_only(
-                conn,
-                &active.case_root,
-                &DataSourceId(source_id),
-            )?;
-            let detail_tables: i64 = source.query_row(
-                "SELECT COUNT(*) FROM sqlite_schema
-             WHERE type = 'table'
-               AND name IN ('file_entries', 'artifacts', 'timeline_events')",
+            let (sources, revisions, operations): (u64, u64, u64) = conn.query_row(
+                "SELECT (SELECT COUNT(*) FROM data_sources),
+                        (SELECT COUNT(*) FROM source_revisions),
+                        (SELECT COUNT(*) FROM storage_operations)",
                 [],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )?;
-            assert_eq!(detail_tables, 0);
-            let generation: String = source.query_row(
-                "SELECT value FROM source_meta WHERE key = 'fjall_root'",
-                [],
-                |row| row.get(0),
-            )?;
-            assert!(generation == "source.fjall" || generation.starts_with("source.fjall.build."));
+            assert_eq!((sources, revisions, operations), (0, 0, 0));
+            let state: String =
+                conn.query_row("SELECT state FROM structure_runs", [], |row| row.get(0))?;
+            assert_eq!(state, "cancelled");
+            assert_eq!(
+                JobRepo::new(conn).find_by_id(&job)?.unwrap().status,
+                "cancelled"
+            );
             assert!(!profiler
                 .report()
                 .samples

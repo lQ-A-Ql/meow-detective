@@ -51,7 +51,7 @@ fn dictionary_registry_preserves_the_original_scope_and_rejects_a_replaced_revis
             )?;
             let scope = SourceReadScope::acquire_physical(&active.case_root, &original)
                 .unwrap()
-                .with_backing_files(&[image.clone()])
+                .with_backing_files(std::slice::from_ref(&image))
                 .unwrap();
             let registry = BitLockerDictionaryAttackRegistry::default();
             let task = registry
@@ -114,7 +114,7 @@ fn dictionary_registry_preserves_the_original_scope_and_rejects_a_replaced_revis
             );
             let current = SourceReadScope::acquire_physical(&active.case_root, &replacement)
                 .unwrap()
-                .with_backing_files(&[image.clone()])
+                .with_backing_files(std::slice::from_ref(&image))
                 .unwrap();
             let next = registry
                 .admit(

@@ -122,9 +122,9 @@ pub(crate) fn launch(
             &result,
         )
         .map_err(CommandError::from_typed_service_error)?;
-        return Err(CommandError::from_typed_service_error(
-            result.expect_err("registration failure has no successful result"),
-        ));
+        return result
+            .map(|_| task)
+            .map_err(CommandError::from_typed_service_error);
     }
     Ok(task)
 }

@@ -45,7 +45,7 @@ pub use extraction::{
 };
 pub use extraction::{
     stage_native_records, stage_source_generation, stage_source_generation_with_progress,
-    StagedSourceGeneration,
+    GenerationPublicationGuard, StagedSourceGeneration,
 };
 pub use file_classification::build_file_classification_board;
 pub use input::AnalysisInput;

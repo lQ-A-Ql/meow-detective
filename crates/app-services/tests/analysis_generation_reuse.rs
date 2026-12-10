@@ -15,6 +15,8 @@ use structure_run_capabilities::StructureRunCapabilityPort;
 mod baseline_case;
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "support/bound_analysis_baseline.rs"]
+mod bound_analysis_baseline;
 #[path = "support/confirmed_analysis.rs"]
 mod confirmed_analysis;
 #[path = "support/managed_capabilities.rs"]

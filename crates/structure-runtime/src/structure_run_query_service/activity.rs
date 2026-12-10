@@ -49,14 +49,14 @@ fn standard(value: RunActivity) -> Result<StructureActivity> {
         state: record.state,
         dependencies: value.registration.dependencies.into_iter().collect(),
         input_capability_ids: record.input_capability_ids.into_iter().collect(),
-        plan: ActivityPlan::Standard(StandardActivityPlan {
+        plan: ActivityPlan::Standard(Box::new(StandardActivityPlan {
             work: definition.work,
             stage: definition.stage,
             subject: definition.subject,
             scope_id: definition.scope_id,
             required_capabilities: definition.required_capabilities,
             requested_coverage: definition.requested_coverage,
-        }),
+        })),
         output_receipt: record.output_receipt,
         result: None,
         error: record.failure,

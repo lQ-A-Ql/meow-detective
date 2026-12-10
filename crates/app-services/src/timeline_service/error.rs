@@ -162,6 +162,7 @@ impl From<import_core::timeline_projection::TimelineProjectionError> for Timelin
             TimelineProjectionError::WorkspaceLimit { .. } => Self::InvalidInput(error.to_string()),
             TimelineProjectionError::Db(error) => Self::Db(error),
             TimelineProjectionError::Storage(error) => Self::Storage(error),
+            TimelineProjectionError::RuntimeStorage(error) => error.into(),
             TimelineProjectionError::Other(message) => Self::Other(message),
         }
     }

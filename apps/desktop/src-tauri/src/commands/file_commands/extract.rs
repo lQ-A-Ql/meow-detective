@@ -1,4 +1,7 @@
-use app_services::evidence::{EvidenceService, FileExtractionProgressUpdate};
+use app_services::evidence::{
+    CaseFileExtractionRequest, EvidenceService, FileExtractionDestinationScope,
+    FileExtractionProgressUpdate,
+};
 use tauri::{
     ipc::{Request, Response},
     AppHandle, State,
@@ -69,12 +72,15 @@ fn run_extraction(
             app_state.bitlocker_runtime().clone(),
         )
         .extract(
-            &connection,
-            &active.case_root,
-            &active.meta.id,
-            &request.file_ref,
-            &request.destination_path,
-            request.overwrite,
+            CaseFileExtractionRequest {
+                case_conn: &connection,
+                case_root: &active.case_root,
+                case_id: &active.meta.id,
+                file_ref: &request.file_ref,
+                destination_path: &request.destination_path,
+                overwrite: request.overwrite,
+                destination_scope: FileExtractionDestinationScope::External,
+            },
             &mut report_progress,
         )
         .map_err(CommandError::from_typed_service_error)

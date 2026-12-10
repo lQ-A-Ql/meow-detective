@@ -42,6 +42,10 @@ impl StreamingGeneration {
         cancel: &AtomicBool,
         restore: bool,
     ) -> Result<u64, AnalysisServiceError> {
+        let Some(original) = &self.original else {
+            ensure_not_cancelled(cancel)?;
+            return Ok(0);
+        };
         let index = ReplacementIndex::new(replacements);
         let mut count = 0;
         for object in replacements
@@ -49,8 +53,8 @@ impl StreamingGeneration {
             .map(|replacement| replacement.source_object_id.as_str())
             .collect::<BTreeSet<_>>()
         {
-            count += self.original_artifacts(object, &index, cancel, restore)?;
-            count += self.original_events(object, &index, cancel, restore)?;
+            count += self.original_artifacts(original, object, &index, cancel, restore)?;
+            count += self.original_events(original, object, &index, cancel, restore)?;
         }
         ensure_not_cancelled(cancel)?;
         Ok(count)
@@ -58,21 +62,22 @@ impl StreamingGeneration {
 
     fn original_artifacts(
         &self,
+        original: &super::OriginalRecords,
         object: &str,
         index: &ReplacementIndex<'_>,
         cancel: &AtomicBool,
         restore: bool,
     ) -> Result<u64, AnalysisServiceError> {
-        let original = ArtifactRecordStore::from_source_store(self.original.clone());
+        let snapshot = &*original.snapshot;
+        let original = ArtifactRecordStore::from_source_store(original.store.clone());
         let target = ArtifactRecordStore::from_source_store(self.store.clone());
-        let snapshot = original.read_snapshot();
         let mut cursor = None;
         let mut count = 0;
         loop {
             ensure_not_cancelled(cancel)?;
             let page = original
                 .list_by_source_object(
-                    &snapshot,
+                    snapshot,
                     &self.source_id,
                     object,
                     cursor.as_deref(),
@@ -121,21 +126,22 @@ impl StreamingGeneration {
 
     fn original_events(
         &self,
+        original: &super::OriginalRecords,
         object: &str,
         index: &ReplacementIndex<'_>,
         cancel: &AtomicBool,
         restore: bool,
     ) -> Result<u64, AnalysisServiceError> {
-        let original = TimelineRecordStore::from_source_store(self.original.clone());
+        let snapshot = &*original.snapshot;
+        let original = TimelineRecordStore::from_source_store(original.store.clone());
         let target = TimelineRecordStore::from_source_store(self.store.clone());
-        let snapshot = original.read_snapshot();
         let mut cursor = None;
         let mut count = 0;
         loop {
             ensure_not_cancelled(cancel)?;
             let page = original
                 .list_by_source_object(
-                    &snapshot,
+                    snapshot,
                     &self.source_id,
                     object,
                     cursor.as_deref(),

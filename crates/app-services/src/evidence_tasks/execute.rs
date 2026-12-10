@@ -12,14 +12,23 @@ pub fn execute_carving(
     case: &CaseId,
     request: &model::CarvingRequest,
     input: &PreparedTaskInput,
-    zip: bool,
     cancel: &AtomicBool,
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<model::CarvingSummary, EvidenceTaskError> {
-    let task = if zip {
-        EvidenceTaskRequest::CarveZip(request.clone())
-    } else {
-        EvidenceTaskRequest::CarvePng(request.clone())
+    let (task, format) = match input.request() {
+        EvidenceTaskRequest::CarveZip(_) => (
+            EvidenceTaskRequest::CarveZip(request.clone()),
+            crate::carving_service::run::Format::Zip,
+        ),
+        EvidenceTaskRequest::CarvePng(_) => (
+            EvidenceTaskRequest::CarvePng(request.clone()),
+            crate::carving_service::run::Format::Png,
+        ),
+        _ => {
+            return Err(EvidenceTaskError::InvalidState(
+                "prepared task does not select a carving format",
+            ))
+        }
     };
     input.validate(connection, root, case, &task)?;
     let range = crate::carving_service::access::CarvingRange {
@@ -39,14 +48,12 @@ pub fn execute_carving(
         connection,
         root,
         case,
-        range,
-        if zip {
-            crate::carving_service::run::Format::Zip
-        } else {
-            crate::carving_service::run::Format::Png
+        crate::carving_service::run::CarvingInput {
+            range,
+            format,
+            read_scope: input.scope(),
+            input_fingerprint,
         },
-        input.scope(),
-        input_fingerprint,
         cancel,
         progress,
     )?;

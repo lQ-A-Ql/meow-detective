@@ -16,7 +16,7 @@ use crate::analysis_service::extraction::ExtractionOutcome;
 use crate::analysis_service::tests::runner_support::{
     run_analysis_extraction, run_analysis_extraction_with_cancel,
     run_analysis_extraction_with_plugin_loader, run_analysis_extraction_with_reader_limits,
-    run_analysis_extraction_with_source,
+    run_analysis_extraction_with_source, ExtractionTestInput,
 };
 use chrono::Utc;
 use domain::{
@@ -739,10 +739,12 @@ fn empty_plugin_run_preserves_native_linux_catalog_metadata() {
     let path = connection._root.path().join("input");
     std::fs::write(&path, b"input").unwrap();
     run_analysis_extraction_with_plugin_loader(
-        &connection,
-        "case-1",
-        DataSourcePlatform::Linux,
-        &["PluginArtifacts"],
+        ExtractionTestInput {
+            connection: &connection,
+            case_id: "case-1",
+            platform: DataSourcePlatform::Linux,
+            categories: &["PluginArtifacts"],
+        },
         &AtomicBool::new(false),
         &mut updates,
         |_, _| {
@@ -1525,10 +1527,12 @@ fn plugin_capability_stays_zero_overhead_without_loaded_plugins() {
     let mut ignore_progress = |_update: super::ExtractionProgressUpdate| {};
 
     let execution = run_analysis_extraction_with_plugin_loader(
-        &connection,
-        "case-1",
-        DataSourcePlatform::Windows,
-        &[],
+        ExtractionTestInput {
+            connection: &connection,
+            case_id: "case-1",
+            platform: DataSourcePlatform::Windows,
+            categories: &[],
+        },
         &cancel,
         &mut ignore_progress,
         |_, _| Ok::<CandidateSource, FileServiceError>(CandidateSource::Bytes(vec![0u8; 16])),
@@ -1558,10 +1562,12 @@ fn plugin_loader_is_never_invoked_when_capability_not_selected() {
     let mut ignore_progress = |_update: super::ExtractionProgressUpdate| {};
 
     let execution = run_analysis_extraction_with_plugin_loader(
-        &connection,
-        "case-1",
-        DataSourcePlatform::Windows,
-        &["Registry"],
+        ExtractionTestInput {
+            connection: &connection,
+            case_id: "case-1",
+            platform: DataSourcePlatform::Windows,
+            categories: &["Registry"],
+        },
         &cancel,
         &mut ignore_progress,
         |_, _| Ok::<CandidateSource, FileServiceError>(CandidateSource::Bytes(vec![0u8; 16])),
@@ -1582,10 +1588,12 @@ fn empty_candidate_run_skips_streamed_output_generation() {
     let mut collect_progress = |update: super::ExtractionProgressUpdate| updates.push(update);
 
     let execution = run_analysis_extraction_with_plugin_loader(
-        connection,
-        "case-1",
-        DataSourcePlatform::Windows,
-        &["EventLogs"],
+        ExtractionTestInput {
+            connection,
+            case_id: "case-1",
+            platform: DataSourcePlatform::Windows,
+            categories: &["EventLogs"],
+        },
         &cancel,
         &mut collect_progress,
         |_, _| Ok::<CandidateSource, FileServiceError>(CandidateSource::Bytes(Vec::new())),
@@ -1654,10 +1662,12 @@ fn copy_progress_cancellation_stops_the_real_extraction_run() {
         }
     };
     let result = run_analysis_extraction_with_plugin_loader(
-        &fixture,
-        "case-1",
-        DataSourcePlatform::Windows,
-        &["EventLogs"],
+        ExtractionTestInput {
+            connection: &fixture,
+            case_id: "case-1",
+            platform: DataSourcePlatform::Windows,
+            categories: &["EventLogs"],
+        },
         &cancel,
         &mut progress,
         |_, _| -> CandidateReadResult {

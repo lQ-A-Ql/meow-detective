@@ -616,11 +616,12 @@ fn register_source(
     let source = DataSource {
         id: DataSourceId(id.to_string()),
         name: id.to_string(),
-        kind: DataSourceKind::E01,
-        source_path: active.case_root.join(format!("{id}.E01")),
+        kind: DataSourceKind::LogicalDirectory,
+        source_path: active.case_root.join(format!("{id}-evidence")),
         imported_at: chrono::Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
+    std::fs::create_dir_all(&source.source_path)?;
     let mut storage = DataSourceStorage::source_db(id, Some(platform), None);
     storage.import_state = import_state.to_string();
     DataSourceRepo::new(case_conn).insert_with_storage(&active.meta.id, &source, &storage)?;

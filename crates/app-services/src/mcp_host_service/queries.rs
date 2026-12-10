@@ -60,7 +60,7 @@ pub fn execute_tool(
             )
             .map_err(|error| match error {
                 crate::evidence_tasks::EvidenceTaskError::NotFound => McpHostServiceError::NotFound,
-                error => McpHostServiceError::EvidenceTask(error),
+                error => McpHostServiceError::EvidenceTask(Box::new(error)),
             })?;
             let message = transport::evidence_tasks::task_to_proto(task)
                 .map_err(|error| McpHostServiceError::Invalid(error.message))?;

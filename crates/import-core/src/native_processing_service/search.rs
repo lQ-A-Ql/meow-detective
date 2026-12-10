@@ -1,6 +1,3 @@
-use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
-
-use domain::{CaseId, DataSourceId, DataSourcePlatform};
 use persistence_source::control as source_db;
 
 use crate::import_analysis::{run_search_index_phase, SearchIndexPhaseOptions};
@@ -13,53 +10,46 @@ pub(super) fn execute(
     request: &NativeProcessingRequest<'_>,
     input: &ProcessingInput,
 ) -> Result<WorkOutput, NativeProcessingError> {
-    let mut output = project(
-        request.case_conn,
-        request.case_root,
-        &input.case_id,
-        &input.source_id,
-        &input.scope,
-        input.platform,
-        &request.cancel,
-        Some(input.publication.clone()),
-    )?;
+    let mut output = project(request, input)?;
     if request.analysis_mode.allows_content() {
         let content = super::search_content::execute(request, input)?;
-        output.details["generation"] = content["generation"].clone();
         output.details["content"] = content;
     }
     Ok(output)
 }
 
-pub(crate) fn project(
-    case_conn: &rusqlite::Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    source_id: &DataSourceId,
-    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
-    platform: DataSourcePlatform,
-    cancel: &Arc<AtomicBool>,
-    publication: Option<source_kernel::source_runtime::SourcePublicationLease>,
+fn project(
+    request: &NativeProcessingRequest<'_>,
+    input: &ProcessingInput,
 ) -> Result<WorkOutput, NativeProcessingError> {
-    if persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(case_conn)
-        .case_id(source_id)?
-        != *case_id
+    if persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(request.case_conn)
+        .case_id(&input.source_id)?
+        != input.case_id
     {
         return Err(NativeProcessingError::SourceScope);
     }
     let stats = run_search_index_phase(SearchIndexPhaseOptions {
-        scope: scope.clone(),
-        publication_lease: publication,
-        case_root: case_root.to_owned(),
-        db_path: source_db::registered_source_db_path(case_conn, case_root, source_id)?,
-        data_source_id: source_id.clone(),
-        platform,
-        index_dir: source_db::registered_source_index_dir(case_conn, case_root, source_id)?,
-        cancel_token: cancel.clone(),
+        scope: input.scope.clone(),
+        publication_lease: Some(input.publication.clone()),
+        case_root: request.case_root.to_owned(),
+        db_path: source_db::registered_source_db_path(
+            request.case_conn,
+            request.case_root,
+            &input.source_id,
+        )?,
+        data_source_id: input.source_id.clone(),
+        platform: input.platform,
+        index_dir: source_db::registered_source_index_dir(
+            request.case_conn,
+            request.case_root,
+            &input.source_id,
+        )?,
+        cancel_token: request.cancel.clone(),
     })?;
-    let native = persistence_source::runtime::open_source_read_only(case_root, &source_id.0)?;
+    let native =
+        persistence_source::runtime::open_source_read_only(request.case_root, &input.source_id.0)?;
     let marker = native
-        .search_projection_marker(&native.snapshot(), &source_id.0)?
+        .search_projection_marker(&native.snapshot(), &input.source_id.0)?
         .ok_or(NativeProcessingError::OutputUnavailable(
             "search projection marker",
         ))?;

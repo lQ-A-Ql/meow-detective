@@ -1,8 +1,6 @@
 use std::sync::atomic::AtomicBool;
 
-use persistence_source::fjall::{
-    encode_key, KeyspaceName, PersistMode, ScanBounds, SourceStore, WriteAction,
-};
+use persistence_source::fjall::{KeyspaceName, PersistMode, ScanBounds, SourceStore, WriteAction};
 
 use crate::analysis_service::AnalysisServiceError;
 
@@ -10,21 +8,6 @@ pub(super) fn clear_unconfirmed(
     store: &SourceStore,
     cancel: &AtomicBool,
 ) -> Result<(), AnalysisServiceError> {
-    let metadata = [
-        "artifact.revision",
-        "artifact.count",
-        "artifact.type-count",
-        "artifact.type-count-schema",
-        "timeline.count",
-        "timeline.count-schema",
-        "timeline.meta",
-        "timeline_projection_state",
-        "report-summary",
-    ]
-    .into_iter()
-    .map(|family| encode_key(family, &[]))
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(super::clone_error)?;
     for keyspace in [
         KeyspaceName::ArtifactRecords,
         KeyspaceName::ArtifactIndexes,
@@ -43,17 +26,17 @@ pub(super) fn clear_unconfirmed(
                 break;
             }
             cursor = page.last().map(|entry| entry.key.clone());
-            let actions = page
-                .into_iter()
-                .filter(|entry| {
-                    keyspace != KeyspaceName::Meta
-                        || metadata.iter().any(|prefix| entry.key.starts_with(prefix))
-                })
-                .map(|entry| WriteAction::Delete {
-                    keyspace,
-                    key: entry.key,
-                })
-                .collect::<Vec<_>>();
+            let mut actions = Vec::new();
+            for entry in page {
+                if keyspace != KeyspaceName::Meta
+                    || super::metadata::kind(&entry.key)? == super::metadata::MetadataKind::Analysis
+                {
+                    actions.push(WriteAction::Delete {
+                        keyspace,
+                        key: entry.key,
+                    });
+                }
+            }
             if !actions.is_empty() {
                 store
                     .database()

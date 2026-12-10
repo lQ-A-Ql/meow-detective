@@ -1,6 +1,9 @@
 use super::{MetadataProjection, SearchProjectionMarker};
 use domain::{DataSourceId, FileEntry};
 
+#[path = "search_metadata_publication.rs"]
+mod publication;
+
 fn projection() -> (
     crate::tests::support::native_processing::Fixture,
     MetadataProjection,

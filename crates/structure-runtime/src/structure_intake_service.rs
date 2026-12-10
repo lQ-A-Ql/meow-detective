@@ -23,6 +23,7 @@ use domain::{
 };
 use persistence_sqlite::repositories::structure_intake_repo::StructureIntakeError;
 
+pub(crate) use authorization::prepare_structure_intake_in_transaction;
 pub use authorization::{load_structure_intake_definition, prepare_structure_intake};
 pub use execution::{execute_structure_intake, freeze_structure_intake, scan_structure_intake};
 pub use observation::{

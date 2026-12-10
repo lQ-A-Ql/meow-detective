@@ -6,6 +6,8 @@ use persistence_sqlite::repositories::source_capability_repo::{
 };
 use rusqlite::Connection;
 
+use super::error::CatalogBuildError;
+
 pub(crate) const READY: &str = "ready";
 
 /// Write (or upsert) a task-confirmed capability row for one source.
@@ -18,8 +20,7 @@ pub(crate) fn mark_capability(
     source_id: &domain::DataSourceId,
     capability: &str,
     state: &str,
-    detail: Option<&str>,
-    error_code: Option<&str>,
+    failure: Option<&CatalogBuildError>,
     receipt: Option<&domain::structure::SnapshotAnalysisReceipt>,
 ) -> Result<(), ProcessingPublicationError> {
     let repo = SourceCapabilityRepo::new(conn);
@@ -46,8 +47,8 @@ pub(crate) fn mark_capability(
         progress_done: 0,
         progress_total: None,
         phase: None,
-        detail: detail.map(str::to_string),
-        error_code: error_code.map(str::to_string),
+        detail: failure.map(ToString::to_string),
+        error_code: failure.map(|error| error.persistence_code().to_string()),
         derived: 0,
         result_source_revision: receipt
             .map(|receipt| {

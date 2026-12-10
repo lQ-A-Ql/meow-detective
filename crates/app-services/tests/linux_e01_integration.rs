@@ -47,6 +47,8 @@ use std::time::{Duration, Instant};
 
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
+#[path = "support/bound_analysis_baseline.rs"]
+mod bound_analysis_baseline;
 #[path = "support/catalog_reference.rs"]
 mod catalog_reference;
 #[path = "support/source_generation.rs"]
@@ -1481,7 +1483,6 @@ fn enumerate_registered_fixture(
         warnings: probe.warnings.clone(),
         diagnostics: Vec::new(),
     };
-    let placeholders = HashMap::new();
     for candidate in probe.candidates.iter().filter(|candidate| {
         !matches!(
             candidate.kind,

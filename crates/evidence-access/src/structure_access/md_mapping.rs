@@ -42,6 +42,22 @@ pub fn plan_registered_md_mapping(
     requested: ByteRange,
     cancel: &AtomicBool,
 ) -> Result<RegisteredMdMapping, RegisteredMappingError> {
+    plan_registered_md_mapping_cached(
+        connection,
+        source,
+        requested,
+        cancel,
+        &crate::mdraid::read_plan::MdReadPlanCache::default(),
+    )
+}
+
+pub(super) fn plan_registered_md_mapping_cached(
+    connection: &rusqlite::Connection,
+    source: &SourceRevisionRef,
+    requested: ByteRange,
+    cancel: &AtomicBool,
+    cache: &crate::mdraid::read_plan::MdReadPlanCache,
+) -> Result<RegisteredMdMapping, RegisteredMappingError> {
     source_kernel::source_runtime::range_view::check_active(cancel, None)?;
     SourceRevisionRepo::new(connection).require_current(source)?;
     let id = domain::DataSourceId(source.source_id.clone());
@@ -56,10 +72,7 @@ pub fn plan_registered_md_mapping(
     if crate::mdraid::mdraid_array_fingerprint(&plan)? != version.mapping_sha256 {
         return Err(RegisteredMappingError::Changed);
     }
-    let native = {
-        let reader = crate::mdraid::open_mdraid_reader(&plan, cancel)?;
-        reader.plan_range(requested.start(), requested.length())?
-    };
+    let native = crate::mdraid::read_plan::plan_range(&plan, requested, cancel, cache)?;
     let leaves = collect_leaves(&native)?;
     let physical = plan
         .source_content

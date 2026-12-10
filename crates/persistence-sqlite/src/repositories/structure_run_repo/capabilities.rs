@@ -60,10 +60,11 @@ impl StructureRunRepo<'_> {
         let conflicted: bool = self.conn.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM json_each(?4,'$.capabilities') AS entry
-                JOIN structure_run_capabilities AS prior ON prior.case_id=?1
+                CROSS JOIN structure_run_capabilities AS prior
+                WHERE prior.case_id=?1
                     AND prior.run_id=?2 AND prior.attempt_id=?3
                     AND prior.capability_id=json_extract(entry.value,'$.capability.id')
-                WHERE prior.capability_json<>json(entry.value)
+                    AND prior.capability_json<>json(entry.value)
              )",
             params![owner.key.case_id, owner.key.run_id, owner.attempt_id, json],
             |row| row.get(0),
@@ -86,17 +87,12 @@ impl StructureRunRepo<'_> {
             "INSERT OR IGNORE INTO structure_run_capability_roles
                 (case_id,run_id,attempt_id,scope_id,kind,native_role,capability_id)
              SELECT ?1,?2,?3,capability.scope_id,capability.kind,role.value,capability.capability_id
-             FROM structure_run_capabilities AS capability,
-                json_each(capability.capability_json,'$.nativeRoles') AS role
+             FROM json_each(?4,'$.capabilities') AS entry
+             CROSS JOIN structure_run_capabilities AS capability
+             CROSS JOIN json_each(capability.capability_json,'$.nativeRoles') AS role
              WHERE capability.case_id=?1 AND capability.run_id=?2 AND capability.attempt_id=?3
-                AND capability.work_key=?4 AND capability.checkpoint_id=?5",
-            params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                work_key,
-                checkpoint_id
-            ],
+                AND capability.capability_id=json_extract(entry.value,'$.capability.id')",
+            params![owner.key.case_id, owner.key.run_id, owner.attempt_id, json],
         )?;
         Ok(())
     }

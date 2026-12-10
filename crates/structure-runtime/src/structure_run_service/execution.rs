@@ -36,14 +36,21 @@ pub(crate) fn execute_validated_run(
         execution.connection,
     )
     .record_attempt_selection(owner, &selection.selection)?;
+    let profiler = submission
+        .import_options
+        .as_ref()
+        .and_then(|_| execution.capabilities.import_profiler());
+    let process =
+        profiler.map(|_| source_kernel::runtime_resources::ProcessCounterSnapshot::capture());
+    let started = std::time::Instant::now();
     if execution.cancel.load(Ordering::Acquire) {
-        let started = std::time::Instant::now();
         repository.transition(owner, RunState::Queued, RunState::Cancelled)?;
         return super::import_recording::finish(
             &execution,
             submission,
             run.record.registration.job_id.as_deref(),
             started,
+            process,
             Ok(RunState::Cancelled),
         );
     }
@@ -66,7 +73,6 @@ pub(crate) fn execute_validated_run(
         None
     };
     repository.transition(owner, RunState::Queued, RunState::Running)?;
-    let started = std::time::Instant::now();
     let outcome = match content {
         Some(content) => super::content::execute(&execution, content, run, Arc::clone(&resources)),
         None => execute_submission(&execution, run, &selection, Arc::clone(&resources)),
@@ -77,6 +83,7 @@ pub(crate) fn execute_validated_run(
         submission,
         run.record.registration.job_id.as_deref(),
         started,
+        process,
         outcome,
     )
 }

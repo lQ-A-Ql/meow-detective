@@ -3,6 +3,8 @@ mod fixture;
 
 #[path = "structure_import_service/acceptance.rs"]
 mod acceptance;
+#[path = "structure_import_service/transactions.rs"]
+mod transactions;
 
 use std::{
     cell::Cell,

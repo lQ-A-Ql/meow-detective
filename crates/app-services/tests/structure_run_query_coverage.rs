@@ -64,7 +64,7 @@ fn active_case(fixture: &Fixture) -> ActiveCase {
 
 fn query(fixture: &Fixture, owner: &RunOwner) -> RunPage<StructureTarget> {
     let active = active_case(fixture);
-    let result = StructureRunQueryService::new()
+    StructureRunQueryService::new()
         .list_targets(
             &active,
             &RunPageRequest {
@@ -76,8 +76,7 @@ fn query(fixture: &Fixture, owner: &RunOwner) -> RunPage<StructureTarget> {
             },
             transport::structure_runs::target_sizing(),
         )
-        .unwrap();
-    result
+        .unwrap()
 }
 
 #[test]
@@ -186,7 +185,11 @@ fn sqlite_query_projects_every_incomplete_space_without_creating_success_or_evid
         unreachable!()
     };
     assert_eq!(namespace.verified_objects().unwrap(), 0);
-    assert!(namespace.pages.is_empty() && !namespace.has_verified_eof());
+    assert!(namespace.pages.is_empty());
+    assert!(namespace
+        .manifest
+        .as_ref()
+        .is_none_or(|manifest| manifest.eof_witness_sha256.is_none()));
     let TargetCoverage::Runtime(runtime) = &page.entries[4].result.coverage else {
         unreachable!()
     };

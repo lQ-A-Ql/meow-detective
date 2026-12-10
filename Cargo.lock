@@ -2487,6 +2487,7 @@ dependencies = [
  "source-kernel",
  "source-reconstruction",
  "structure-runtime",
+ "syn 2.0.118",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

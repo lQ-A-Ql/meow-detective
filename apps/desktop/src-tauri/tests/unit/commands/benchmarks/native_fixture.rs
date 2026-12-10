@@ -9,8 +9,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-#[path = "../../../../../../../crates/app-services/tests/support/unified_import_fixture.rs"]
-mod unified_import;
+use crate::tests::unified_import;
 
 pub(super) struct NativeFixture {
     pub active: ActiveCase,

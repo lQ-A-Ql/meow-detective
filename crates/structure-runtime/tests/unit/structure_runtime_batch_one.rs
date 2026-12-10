@@ -1,18 +1,9 @@
+use super::catalog_fixture;
 use crate as structure_runtime;
-#[path = "../support/native_catalog_runtime_fixture.rs"]
-mod catalog_fixture;
-#[path = "../support/native_catalog_runtime_input.rs"]
-mod catalog_input;
-#[path = "../support/native_catalog_runtime_observed.rs"]
-mod catalog_observed;
-#[path = "../support/native_catalog_runtime_state.rs"]
-mod catalog_state;
 #[path = "../support/native_catalog_writer.rs"]
 mod catalog_writer;
-#[path = "../support/core_runtime_fixture.rs"]
-mod raw_fixture;
-#[path = "../support/structure_runtime_run.rs"]
-mod runs;
+use super::runs;
+use crate::tests::fixture as raw_fixture;
 
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},

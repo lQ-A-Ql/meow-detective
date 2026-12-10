@@ -89,11 +89,10 @@ fn adjacent(
             assertion = Some(identity);
         }
     }
-    let relations = request.relations.iter().copied().collect::<Vec<_>>();
     let page = repo.adjacent(&AdjacencyQuery {
         subject: &subject,
         direction,
-        relations: &relations,
+        relations: &request.relations,
         snapshot: &state.snapshot,
         page: LineagePageRequest {
             limit: 1,

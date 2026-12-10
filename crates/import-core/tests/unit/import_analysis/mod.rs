@@ -486,6 +486,28 @@ fn content_search_preserves_catalog_metadata_and_publishes_its_exact_index() {
     assert_eq!(marker.catalog_generation, generation);
     assert_eq!(marker.generation, index.generation());
     assert_eq!(result.details["generation"], index.generation());
+    let content = content_index(&fixture);
+    assert_ne!(content.generation(), index.generation());
+    assert_eq!(
+        result.details["content"]["generation"],
+        content.generation()
+    );
+    assert_eq!(
+        content.document_count().unwrap(),
+        result.counts.indexed_documents
+    );
+    assert_eq!(
+        content
+            .file_query_session(&search::FileSearchOptions {
+                query: "searchable".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .rank_after(None, 10)
+            .unwrap()
+            .total_count,
+        1
+    );
     assert_eq!(
         index
             .file_query_session(&search::FileSearchOptions {
@@ -503,6 +525,11 @@ fn content_search_preserves_catalog_metadata_and_publishes_its_exact_index() {
 #[test]
 fn an_unregistered_rbd_revision_is_rejected_before_any_host_reader_is_used() {
     let fixture = Fixture::directory(DataSourcePlatform::Windows);
+    fixture.publish();
+    let request = fixture.request(
+        NativeProcessingKind::Search,
+        ImportAnalysisMode::BudgetedContent,
+    );
     fixture
         .connection
         .execute(
@@ -510,20 +537,20 @@ fn an_unregistered_rbd_revision_is_rejected_before_any_host_reader_is_used() {
             [&fixture.source.id.0],
         )
         .unwrap();
+    let error = execute_native_processing(request).unwrap_err();
     assert!(
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &fixture.connection,
-        )
-        .current(&fixture.case_id.0, &fixture.source.id.0)
-        .is_err()
+        error
+            .to_string()
+            .contains("derived source has no public object version"),
+        "{error}"
     );
-    assert!(matches!(
-        fixture.run(
-            NativeProcessingKind::Search,
-            ImportAnalysisMode::BudgetedContent
-        ),
-        Err(NativeProcessingError::CatalogUnavailable),
-    ));
+    assert!(!persistence_source::control::registered_source_index_dir(
+        &fixture.connection,
+        &fixture.case_root,
+        &fixture.source.id,
+    )
+    .unwrap()
+    .exists());
 }
 
 #[test]
@@ -816,7 +843,13 @@ fn analysis_text_indexing_raw_exfat_uses_bytes_only_reader() {
         .with_context(|context| context.read_file_header_by_id(&file.id, 1536))
         .unwrap();
     assert_eq!(bytes, [b'A'; 1536]);
-    assert_eq!(content_index(&fixture).document_count().unwrap(), 1);
+    let entries = persistence_source::repositories::file_repo::FileRepo::new(&source)
+        .find_by_data_source(&fixture.source.id)
+        .unwrap();
+    assert_eq!(
+        content_index(&fixture).document_count().unwrap(),
+        entries.len() as u64
+    );
 }
 
 #[test]
@@ -950,6 +983,10 @@ fn native_startup_failure_preserves_the_source_registration_error() {
     let fixture = Fixture::directory(DataSourcePlatform::Windows);
     fixture.write("evidence.txt", b"registered source bytes");
     fixture.publish();
+    let request = fixture.request(
+        NativeProcessingKind::Search,
+        ImportAnalysisMode::BudgetedContent,
+    );
     fixture
         .connection
         .execute(
@@ -957,12 +994,7 @@ fn native_startup_failure_preserves_the_source_registration_error() {
             [&fixture.source.id.0],
         )
         .unwrap();
-    let error = fixture
-        .run(
-            NativeProcessingKind::Search,
-            ImportAnalysisMode::BudgetedContent,
-        )
-        .unwrap_err();
+    let error = execute_native_processing(request).unwrap_err();
     assert!(
         error
             .to_string()

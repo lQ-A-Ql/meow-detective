@@ -34,7 +34,12 @@ pub(super) fn evaluate(
             .ok_or(RuntimeError::InvalidOutput)?;
         if definition.work.adapter_id != adapter
             || definition.work.operation_id != operation
-            || !matching::analysis_consumer(context, definition, &result.consumer_id)?
+            || !matching::analysis_consumer(
+                context,
+                &activity.work_key,
+                definition,
+                &result.consumer_id,
+            )?
         {
             continue;
         }

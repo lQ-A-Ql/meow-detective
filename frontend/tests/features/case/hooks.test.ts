@@ -150,6 +150,8 @@ describe('case hooks', () => {
   it('invalidates the overview after a data source is renamed', async () => {
     mocks.renameDataSource.mockResolvedValue(undefined);
     const queryClient = createQueryClient();
+    queryClient.setQueryData(['case', 'current'], { id: 'case-1', name: 'Case 1' });
+    mocks.getCurrentCase.mockResolvedValue({ id: 'case-1', name: 'Case 1' });
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
     const { result } = renderHook(() => useRenameDataSource(), {
       wrapper: createWrapper(queryClient),
@@ -157,6 +159,7 @@ describe('case hooks', () => {
 
     await result.current.mutateAsync({ dataSourceId: 'ds-1', name: 'Renamed' });
 
+    expect(mocks.renameDataSource).toHaveBeenCalledWith('case-1', 'ds-1', 'Renamed');
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: ['analysis', 'case-overview'],
     });
@@ -183,6 +186,8 @@ describe('case hooks', () => {
   it('invalidates all analysis projections after a data source is deleted', async () => {
     mocks.deleteDataSource.mockResolvedValue(undefined);
     const queryClient = createQueryClient();
+    queryClient.setQueryData(['case', 'current'], { id: 'case-1', name: 'Case 1' });
+    mocks.getCurrentCase.mockResolvedValue({ id: 'case-1', name: 'Case 1' });
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
     const { result } = renderHook(() => useDeleteDataSource(), {
       wrapper: createWrapper(queryClient),
@@ -190,6 +195,7 @@ describe('case hooks', () => {
 
     await result.current.mutateAsync('ds-1');
 
+    expect(mocks.deleteDataSource).toHaveBeenCalledWith('case-1', 'ds-1');
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['analysis'] });
     for (const queryKey of [
       'structure-run',

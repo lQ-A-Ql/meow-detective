@@ -5,8 +5,7 @@ use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_sqlite::repositories::job_repo::JobRepo;
 use source_kernel::active_case::ActiveCase;
 
-#[path = "unified_import_fixture.rs"]
-mod unified_import;
+use crate::tests::unified_import_fixture as unified_import;
 
 pub fn imported_case() -> (tempfile::TempDir, ActiveCase) {
     let parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -83,28 +83,32 @@ pub(super) fn output(value: &query::ActivityPlan) -> wire::ActivityPlan {
     use wire::activity_plan::Plan;
     wire::ActivityPlan {
         plan: Some(match value {
-            query::ActivityPlan::Bootstrap(value) => Plan::Bootstrap(bootstrap(value)),
-            query::ActivityPlan::Standard(value) => Plan::Standard(wire::StandardActivityPlan {
-                work: Some(work(&value.work)),
-                stage: stage(value.stage).into(),
-                scope_id: value.scope_id.clone(),
-                subject: Some(wire::ActivitySubject {
-                    subject: Some(match &value.subject {
-                        model::ActivitySubject::Target { selector } => {
-                            wire::activity_subject::Subject::Target(selectors::output(selector))
-                        }
-                        model::ActivitySubject::Source { capture } => {
-                            wire::activity_subject::Subject::Source(primitives::capture(capture))
-                        }
+            query::ActivityPlan::Bootstrap(value) => Plan::Bootstrap(Box::new(bootstrap(value))),
+            query::ActivityPlan::Standard(value) => {
+                Plan::Standard(Box::new(wire::StandardActivityPlan {
+                    work: Some(work(&value.work)),
+                    stage: stage(value.stage).into(),
+                    scope_id: value.scope_id.clone(),
+                    subject: Some(wire::ActivitySubject {
+                        subject: Some(match &value.subject {
+                            model::ActivitySubject::Target { selector } => {
+                                wire::activity_subject::Subject::Target(selectors::output(selector))
+                            }
+                            model::ActivitySubject::Source { capture } => {
+                                wire::activity_subject::Subject::Source(primitives::capture(
+                                    capture,
+                                ))
+                            }
+                        }),
                     }),
-                }),
-                required_capabilities: value
-                    .required_capabilities
-                    .iter()
-                    .map(|value| primitives::capability(*value) as i32)
-                    .collect(),
-                requested_coverage: value.requested_coverage.as_ref().map(coverage::output),
-            }),
+                    required_capabilities: value
+                        .required_capabilities
+                        .iter()
+                        .map(|value| primitives::capability(*value) as i32)
+                        .collect(),
+                    requested_coverage: value.requested_coverage.as_ref().map(coverage::output),
+                }))
+            }
         }),
     }
 }

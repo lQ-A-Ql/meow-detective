@@ -1,39 +1,21 @@
 use crate as structure_runtime;
-#[path = "../support/capability_index_test_ext.rs"]
-mod capability_index_test_ext;
-#[path = "../support/native_catalog_runtime_execution.rs"]
-mod catalog_execution;
-#[path = "../support/native_catalog_runtime_input.rs"]
-mod catalog_input;
-#[path = "../support/native_catalog_runtime_namespace.rs"]
-mod catalog_namespace;
-#[path = "../support/native_catalog_runtime_observed.rs"]
-mod catalog_observed;
+use crate::tests::capability_index_test_ext;
 #[path = "../support/native_catalog_prepared.rs"]
 mod catalog_prepared;
-#[path = "../support/native_catalog_runtime_query.rs"]
-mod catalog_query;
-#[path = "../support/native_catalog_runtime_registry.rs"]
-mod catalog_registry;
-#[path = "../support/native_catalog_runtime_state.rs"]
-mod catalog_state;
-#[path = "../support/native_discovery_fixture.rs"]
-mod discovery_fixture;
-#[path = "../support/native_catalog_runtime_fixture.rs"]
-mod fixture;
+use super::catalog_fixture as fixture;
+use crate::tests::discovery_fixture;
+#[path = "../support/native_lineage_completion.rs"]
+mod lineage_completion;
 #[path = "../support/native_lineage_namespace.rs"]
 mod lineage_namespace;
 #[path = "../support/native_lineage_query.rs"]
 mod lineage_query;
-
-use fixture as catalog_fixture;
 
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{ActivityState, CapabilityKind, TargetCoverage, TargetStatus};
 use structure_runtime::structure_runtime::{
-    frontier,
     native_catalog::{
         native_catalog_activity, validate_capabilities, validate_result, NATIVE_CATALOG_SOURCE_ROLE,
     },
@@ -1359,7 +1341,7 @@ fn actual_linux_artifact_runtime_records_retain_automatic_file_and_receipt_linea
         analysis.details["counts"]["artifactRecords"].as_u64(),
         Some(records)
     );
-    let analysis_projection = lineage_query::assert_completed_projection(
+    let analysis_projection = lineage_completion::assert_completed_projection(
         &fixture.connection,
         &owner,
         analysis_key,
@@ -1367,7 +1349,7 @@ fn actual_linux_artifact_runtime_records_retain_automatic_file_and_receipt_linea
         records + 1,
     );
     assert_eq!(analysis_projection.page_rows, 1);
-    let namespace_projection = lineage_query::assert_completed_projection(
+    let namespace_projection = lineage_completion::assert_completed_projection(
         &fixture.connection,
         &owner,
         namespace_key,
@@ -1493,7 +1475,7 @@ fn namespace_over_the_previous_total_page_boundary_keeps_every_record_and_real_e
         .output_receipt
         .as_deref()
         .unwrap();
-    let projection = lineage_query::assert_completed_projection(
+    let projection = lineage_completion::assert_completed_projection(
         &fixture.connection,
         &owner,
         namespace_key,
@@ -2134,6 +2116,4 @@ fn published_candidate_seeds_keep_a_stale_source_independent_from_a_readable_nam
         .iter()
         .any(|result| result.status == TargetStatus::Verified));
 }
-#[path = "../support/runtime_report_test_ext.rs"]
-pub mod runtime_report_test_ext;
-use runtime_report_test_ext::RuntimeReportTestExt;
+use super::runtime_report_test_ext::RuntimeReportTestExt;

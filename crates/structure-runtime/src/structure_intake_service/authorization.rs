@@ -16,6 +16,25 @@ use super::{
 pub fn prepare_structure_intake(
     request: PrepareStructureIntake<'_>,
 ) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
+    if !request.connection.is_autocommit() {
+        return Err(StructureIntakeServiceError::ActiveTransaction);
+    }
+    authorize(request)
+}
+
+pub(crate) fn prepare_structure_intake_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    request: PrepareStructureIntake<'_>,
+) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
+    if !std::ptr::eq(request.connection, &**transaction) {
+        return Err(StructureIntakeServiceError::InvalidAuthorization);
+    }
+    authorize(request)
+}
+
+fn authorize(
+    request: PrepareStructureIntake<'_>,
+) -> Result<StructureBootstrapDefinition, StructureIntakeServiceError> {
     let submission = request.submission;
     let request_sha256 = submission
         .fingerprint()

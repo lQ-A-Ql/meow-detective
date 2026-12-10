@@ -1,4 +1,4 @@
-use super::{read_member, MdRaidError, MdRaidMember};
+use super::{read_member, MdRaidError, MdRaidMember, MdRaidMemberMetadata};
 use crate::mdraid::read_plan::{self, MdReadLeaf, MdReadOperation, MdReadPlanError, MdReadStep};
 
 pub(super) struct Raid10State {
@@ -27,7 +27,7 @@ impl Raid10State {
 
     pub(super) fn map_piece(
         &self,
-        members: &[MdRaidMember],
+        members: &[MdRaidMemberMetadata],
         slots: &[Option<usize>],
         logical: u64,
         length: u64,
@@ -69,13 +69,14 @@ impl Raid10State {
     pub(super) fn read(
         &mut self,
         members: &mut [MdRaidMember],
+        metadata: &[MdRaidMemberMetadata],
         slots: &[Option<usize>],
         mut logical: u64,
         output: &mut [u8],
     ) -> std::io::Result<usize> {
         let mut total = 0usize;
         while total < output.len() {
-            let step = self.map_piece(members, slots, logical, (output.len() - total) as u64)?;
+            let step = self.map_piece(metadata, slots, logical, (output.len() - total) as u64)?;
             let MdReadOperation::CompareReadableReplicas { copies, .. } = step.operation else {
                 unreachable!("RAID10 mapping must select replica comparisons");
             };

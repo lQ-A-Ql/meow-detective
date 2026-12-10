@@ -119,7 +119,7 @@ pub fn get_timeline_event_by_id_for_case(
         "timeline",
     )?;
     let event = fjall
-        .timeline_get(&snapshot, &data_source_id.0, &local_id)
+        .timeline_get(&snapshot, &data_source_id.0, local_id)
         .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
     identity.require_current(
         case_conn,

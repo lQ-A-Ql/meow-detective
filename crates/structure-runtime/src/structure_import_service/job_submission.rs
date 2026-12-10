@@ -66,18 +66,21 @@ pub fn submit_import_job(request: ImportJobRequest<'_>) -> StructureImportResult
         return Ok(existing);
     }
     let job: JobId = JobRepo::new(&transaction).create(&request.case_id.0, "Import data source")?;
-    let created = super::submit_structure_import(StructureImportRequest {
-        connection: &transaction,
-        case_root: request.root,
-        case_id: request.case_id,
-        job_id: &job,
-        client_request_key: request.request_key,
-        sources: request.sources,
-        evidence_set: request.evidence_set,
-        analysis_mode: request.analysis_mode,
-        max_import_workers: request.max_import_workers,
-        max_analysis_workers: request.max_analysis_workers,
-    })?;
+    let created = super::submission::submit_structure_import_in_transaction(
+        &transaction,
+        StructureImportRequest {
+            connection: &transaction,
+            case_root: request.root,
+            case_id: request.case_id,
+            job_id: &job,
+            client_request_key: request.request_key,
+            sources: request.sources,
+            evidence_set: request.evidence_set,
+            analysis_mode: request.analysis_mode,
+            max_import_workers: request.max_import_workers,
+            max_analysis_workers: request.max_analysis_workers,
+        },
+    )?;
     StructureLifecycleRepo::new(&transaction).bind_desktop_request(
         &request.case_id.0,
         request.request_key,

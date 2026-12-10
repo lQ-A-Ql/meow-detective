@@ -1,8 +1,79 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use domain::structure::{ActivityState, TargetFailure, TargetStatus};
+use domain::structure::{ActivityState, StructureGoalFailure, TargetFailure, TargetStatus};
+use persistence_sqlite::repositories::structure_activity_repo::StructureActivityRepo;
 
-use super::{report::ReportContext, RuntimeError};
+use super::{report::ReportContext, ActivityDag, RuntimeError, RuntimeReport, RuntimeStart};
+
+pub(super) fn refresh_archived(
+    start: &RuntimeStart<'_>,
+    report: &mut RuntimeReport,
+) -> Result<(), RuntimeError> {
+    let mut consumers = BTreeMap::<String, Vec<usize>>::new();
+    for (index, goal) in report.goal_results.iter().enumerate() {
+        for key in &goal.work_keys {
+            consumers.entry(key.clone()).or_default().push(index);
+        }
+    }
+    let activities = StructureActivityRepo::new(start.connection);
+    for (key, failure) in &report.unavailable_activities {
+        let Some(indices) = consumers.get(key) else {
+            continue;
+        };
+        let receipt = activities
+            .get(&start.request.case_id, &report.run_id, key)?
+            .ok_or(RuntimeError::InvalidOutput)?
+            .output_receipt
+            .ok_or(RuntimeError::InvalidOutput)?;
+        for index in indices {
+            let goal = &mut report.goal_results[*index];
+            goal.evidence_ids.remove(&receipt);
+            if goal.error.is_none() {
+                goal.error = Some(StructureGoalFailure::Target {
+                    failure: failure.clone(),
+                });
+            }
+            if goal.status != TargetStatus::Cancelled {
+                goal.status = if goal.evidence_ids.is_empty() {
+                    super::goal_requirements::failure_status(failure)
+                } else {
+                    TargetStatus::Partial
+                };
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn apply_recorded<'a>(
+    dag: &ActivityDag,
+    unavailable: impl IntoIterator<Item = (&'a String, &'a TargetFailure)>,
+    report: &mut RuntimeReport,
+) -> Result<(), RuntimeError> {
+    for (key, failure) in unavailable {
+        if let Some(result) = dag
+            .get(key)
+            .ok_or(RuntimeError::InvalidDefinition)?
+            .failure_result(failure.clone())?
+        {
+            match report
+                .target_results
+                .iter_mut()
+                .find(|prior| prior.target_id == result.target_id)
+            {
+                Some(prior)
+                    if *failure == TargetFailure::RequiredDependencyFailed
+                        && prior.error.is_some() => {}
+                Some(prior) => *prior = result,
+                None => report.target_results.push(result),
+            }
+        }
+        report
+            .unavailable_activities
+            .insert(key.clone(), failure.clone());
+    }
+    Ok(())
+}
 
 pub(super) fn refresh(
     context: &mut ReportContext<'_>,

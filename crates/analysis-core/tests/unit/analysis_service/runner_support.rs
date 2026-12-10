@@ -79,10 +79,12 @@ pub(crate) fn run_analysis_extraction_with_source(
     file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
     run_analysis_extraction_with_plugin_loader(
-        connection,
-        case_id,
-        platform,
-        categories,
+        ExtractionTestInput {
+            connection,
+            case_id,
+            platform,
+            categories,
+        },
         cancel,
         progress,
         file_reader,
@@ -90,21 +92,25 @@ pub(crate) fn run_analysis_extraction_with_source(
     )
 }
 
+pub(crate) struct ExtractionTestInput<'input> {
+    pub connection: &'input Connection,
+    pub case_id: &'input str,
+    pub platform: DataSourcePlatform,
+    pub categories: &'input [&'input str],
+}
+
 pub(crate) fn run_analysis_extraction_with_plugin_loader(
-    connection: &Connection,
-    case_id: &str,
-    platform: DataSourcePlatform,
-    categories: &[&str],
+    input: ExtractionTestInput<'_>,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
     file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     plugin_loader: &dyn Fn() -> PluginLoadReport,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
     run_analysis_extraction_with_source_and_progress(
-        connection,
-        case_id,
-        platform,
-        categories,
+        input.connection,
+        input.case_id,
+        input.platform,
+        input.categories,
         None,
         cancel,
         None,

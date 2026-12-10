@@ -14,15 +14,8 @@ pub fn build_native_catalog(
     request: NativeCatalogRequest<'_>,
 ) -> Result<CatalogBuildResult, NativeCatalogError> {
     let profiler = request.profiler;
-    let process =
-        profiler.map(|_| source_kernel::runtime_resources::ProcessCounterSnapshot::capture());
-    let started = std::time::Instant::now();
     let outcome = execute(request);
-    if let (Some(profiler), Some(process)) = (profiler, process) {
-        profiler.record_process_usage(process.usage_until(
-            source_kernel::runtime_resources::ProcessCounterSnapshot::capture(),
-            started.elapsed(),
-        ));
+    if let Some(profiler) = profiler {
         if outcome.is_ok() {
             profiler
                 .check_output()
@@ -76,7 +69,7 @@ fn execute(request: NativeCatalogRequest<'_>) -> Result<CatalogBuildResult, Nati
     let mut input = input::prepare(&ctx, request.source, &request.input_policy)?;
     let (source_connection, initialize) = match setup::open_source(&ctx, request.source) {
         Ok(opened) => opened,
-        Err(error) => return finish(&ctx, request.source, Err(error.into())),
+        Err(error) => return finish(&ctx, request.source, Err(error)),
     };
     ctx.source_conn = Some(&source_connection);
     let outcome = execute_catalog(
@@ -116,7 +109,6 @@ fn execute_catalog(
     };
     let result = super::completion::publish(ctx, source, catalog, input, validate_publication)?;
     crate::import_pipeline::phases::emit_data_source_ready(ctx, source)
-        .map_err(NativeCatalogError::from)
         .map_err(super::completion::published_error)?;
     Ok(result)
 }

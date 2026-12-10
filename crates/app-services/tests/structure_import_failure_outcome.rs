@@ -14,8 +14,9 @@ use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, Par
 use domain::source_query::DataSourceSummary;
 use domain::{
     structure::{
-        MetadataFailure, RunState, StructureBootstrapResult, StructureInputRef,
-        StructureSubmission, TargetFailure,
+        canonical_identity, CapabilityKind, MetadataFailure, RunState, StructureBootstrapResult,
+        StructureGoal, StructureGoalFailure, StructureInputRef, StructureSubmission, TargetFailure,
+        TargetStatus,
     },
     DataSourceId, DataSourceKind, DataSourcePlatform, JobId,
 };
@@ -108,7 +109,7 @@ fn execute(fixture: &Fixture, run: &RunCreation) -> RunState {
     .unwrap()
 }
 
-fn frozen_source_ids(fixture: &Fixture, run: &RunCreation) -> Vec<DataSourceId> {
+fn observed_source_ids(fixture: &Fixture, run: &RunCreation) -> Vec<DataSourceId> {
     let submission: StructureSubmission =
         serde_json::from_value(run.run.registration.request.payload.clone()).unwrap();
     submission
@@ -123,18 +124,20 @@ fn frozen_source_ids(fixture: &Fixture, run: &RunCreation) -> Vec<DataSourceId> 
                 .unwrap()
                 .unwrap();
             assert_eq!(stored.owner, run.run.registration.owner);
-            let StructureBootstrapResult::Frozen { receipt } = stored.result else {
-                panic!("RAW input did not preserve its actual frozen capture");
+            let StructureBootstrapResult::Observed { receipt } = stored.result else {
+                panic!("RAW input did not preserve its actual observation");
             };
+            receipt.validate().unwrap();
             assert_eq!(receipt.capture.source.source_id, intake.source_id);
-            assert_eq!(receipt.physical.members.len(), 1);
+            assert_eq!(receipt.content.acquisition_id, intake.acquisition_id);
+            assert!(receipt.content.logical_sha256.is_none());
+            assert!(receipt.content.container_sha256.is_none());
+            let source_path = DataSourceRepo::new(&fixture.connection)
+                .source_path(&DataSourceId(intake.source_id.clone()))
+                .unwrap();
             assert_eq!(
-                receipt.logical.logical_sha256,
-                receipt.physical.members[0].sha256
-            );
-            assert_eq!(
-                receipt.logical.logical_size,
-                receipt.physical.members[0].byte_length
+                receipt.content.logical_size,
+                std::fs::metadata(source_path).unwrap().len()
             );
             DataSourceId(intake.source_id.clone())
         })
@@ -142,31 +145,32 @@ fn frozen_source_ids(fixture: &Fixture, run: &RunCreation) -> Vec<DataSourceId> 
 }
 
 #[test]
-fn unsupported_raw_catalog_closes_its_real_source_operation_and_job_after_frozen_input() {
+fn unsupported_raw_catalog_closes_its_real_source_operation_and_job_after_observed_input() {
     let fixture = Fixture::new();
     let path = fixture.root.path().join("unsupported.raw");
     std::fs::write(&path, [0x5au8; 4096]).unwrap();
     let (job, run) = submit(&fixture, &[path.as_path()], DataSourceKind::Raw);
-    assert_eq!(execute(&fixture, &run), RunState::Failed);
-    let id = &frozen_source_ids(&fixture, &run)[0];
+    assert_eq!(execute(&fixture, &run), RunState::Partial);
+    let id = &observed_source_ids(&fixture, &run)[0];
+    assert_missing_catalog_goal(&fixture, &run, id);
     publish_import_outcome(
         &fixture.connection,
         fixture.root.path(),
         &run.run.registration.owner,
-        RunState::Failed,
+        RunState::Partial,
     )
     .unwrap();
     assert_source_terminal(&fixture, id, &job, "failed", StorageOperationState::Failed);
     let jobs = JobRepo::new(&fixture.connection);
     let saved = jobs.find_by_id(&job).unwrap().unwrap();
-    assert_eq!(saved.status, "failed");
-    assert!(saved.failed_count > 0);
-    assert!(!saved.partial);
+    assert_eq!(saved.status, "completed");
+    assert_eq!(saved.failed_count, 1);
+    assert!(saved.partial);
     publish_import_outcome(
         &fixture.connection,
         fixture.root.path(),
         &run.run.registration.owner,
-        RunState::Failed,
+        RunState::Partial,
     )
     .unwrap();
     let repeated = jobs.find_by_id(&job).unwrap().unwrap();
@@ -200,12 +204,13 @@ fn unsupported_raw_does_not_change_the_independent_published_catalog_in_the_same
     )
     .unwrap();
     let sources = DataSourceRepo::new(&fixture.connection);
-    let ids = frozen_source_ids(&fixture, &run);
+    let ids = observed_source_ids(&fixture, &run);
     let failed_id = ids
         .iter()
         .find(|id| Path::new(&sources.source_path(id).unwrap()) == failed)
         .unwrap();
     let ready_id = ids.iter().find(|id| *id != failed_id).unwrap();
+    assert_missing_catalog_goal(&fixture, &run, failed_id);
     assert_source_terminal(
         &fixture,
         failed_id,
@@ -233,7 +238,7 @@ fn unsupported_raw_does_not_change_the_independent_published_catalog_in_the_same
         .unwrap();
     assert_eq!(saved.status, "completed");
     assert!(saved.partial);
-    assert!(saved.failed_count > 0);
+    assert_eq!(saved.failed_count, 1);
     assert_eq!(
         StructureRunRepo::new(&fixture.connection)
             .get(&run.run.registration.owner.key)
@@ -241,6 +246,55 @@ fn unsupported_raw_does_not_change_the_independent_published_catalog_in_the_same
             .unwrap()
             .state,
         RunState::Partial
+    );
+}
+
+fn assert_missing_catalog_goal(fixture: &Fixture, run: &RunCreation, source: &DataSourceId) {
+    let submission: StructureSubmission =
+        serde_json::from_value(run.run.registration.request.payload.clone()).unwrap();
+    let input = submission
+        .inputs
+        .iter()
+        .find(|input| input.source_id() == source.0)
+        .unwrap();
+    let StructureInputRef::Intake { intake } = input else {
+        panic!("a RAW input requires its authorized observation");
+    };
+    let stored = StructureRunInputRepo::new(&fixture.connection)
+        .find(&run.run.registration.owner, &intake.ticket_id)
+        .unwrap()
+        .unwrap();
+    let consumer =
+        canonical_identity("source-capture-v1", stored.result.capture().unwrap()).unwrap();
+    let goals = StructureRunRepo::new(&fixture.connection)
+        .goal_results(
+            &run.run.registration.owner.key,
+            &run.run.registration.owner.attempt_id,
+        )
+        .unwrap();
+    let inventory = goals
+        .iter()
+        .find(|goal| goal.consumer_id == consumer && goal.goal == StructureGoal::Inventory)
+        .unwrap();
+    assert_eq!(inventory.status, TargetStatus::Verified);
+    assert!(!inventory.evidence_ids.is_empty());
+    let analysis = goals
+        .iter()
+        .find(|goal| {
+            goal.consumer_id == consumer
+                && goal.goal == StructureGoal::Analyze
+                && goal.profile_id.as_deref() == Some("native-import")
+        })
+        .unwrap();
+    assert_eq!(analysis.status, TargetStatus::NeedsEvidence);
+    assert!(analysis.evidence_ids.is_empty());
+    assert_eq!(
+        analysis.error,
+        Some(StructureGoalFailure::Target {
+            failure: TargetFailure::MissingCapabilities {
+                capabilities: std::collections::BTreeSet::from([CapabilityKind::Namespace]),
+            },
+        })
     );
 }
 
@@ -299,10 +353,14 @@ fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
         .find_storage(&id)
         .unwrap()
         .unwrap();
-    assert!(storage
-        .last_error
-        .unwrap()
-        .contains(&serde_json::to_string(failure).unwrap()));
+    assert_eq!(
+        storage.last_error.as_deref(),
+        Some(
+            import_core::native_catalog_service::NativeCatalogError::TargetFailure(failure.clone())
+                .to_string()
+                .as_str()
+        )
+    );
     let revisions: u64 = fixture
         .connection
         .query_row(
@@ -345,7 +403,7 @@ fn cancellation_during_raw_catalog_enumeration_closes_every_registered_entity_as
     .unwrap();
     assert!(sink.requested.load(Ordering::Acquire));
     assert_eq!(state, RunState::Cancelled);
-    let id = &frozen_source_ids(&fixture, &run)[0];
+    let id = &observed_source_ids(&fixture, &run)[0];
     publish_import_outcome(
         &fixture.connection,
         fixture.root.path(),

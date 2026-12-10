@@ -52,6 +52,7 @@ impl SourceDatabase {
             mode,
             &self.inner.immutable_epoch,
             &self.inner.immutable_sealed,
+            &self.inner.analysis_epoch,
         );
         let value = plan(&view, &mut stream)?;
         drop(view);

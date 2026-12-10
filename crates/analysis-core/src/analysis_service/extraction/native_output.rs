@@ -4,23 +4,31 @@ use crate::analysis_service::error::AnalysisServiceError;
 use domain::{Artifact, TimelineEvent};
 use persistence_source::fjall::{
     ArtifactRecordStore, DatabaseConfig, FjallStorageError, PersistMode, SourceCloneProgress,
-    SourceStore, TimelineRecordStore,
+    SourceReadSnapshot, SourceStore, TimelineRecordStore,
 };
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLockWriteGuard};
 use uuid::Uuid;
 mod replacement;
 use replacement::delete_replacements;
 pub(super) mod baseline;
 mod baseline_cleanup;
 mod candidate;
+mod metadata;
 
 pub struct StagedGeneration {
     pub name: String,
     parent_generation: String,
+    metadata: metadata::MetadataPublication,
     path: PathBuf,
     committed: bool,
+}
+
+#[must_use = "Keep the publication guard until the control transaction commits"]
+pub struct GenerationPublicationGuard<'a> {
+    _fence: RwLockWriteGuard<'a, ()>,
 }
 
 impl StagedGeneration {
@@ -28,19 +36,25 @@ impl StagedGeneration {
         self.committed = true;
     }
 
-    pub fn bind(&self, conn: &rusqlite::Transaction<'_>) -> Result<(), AnalysisServiceError> {
+    pub fn bind(
+        &self,
+        conn: &rusqlite::Transaction<'_>,
+    ) -> Result<GenerationPublicationGuard<'_>, AnalysisServiceError> {
+        let publication = GenerationPublicationGuard {
+            _fence: self.metadata.fence()?,
+        };
         persistence_source::control::generation::bind_generation_if_current(
             conn,
             &self.parent_generation,
             &self.name,
         )?;
         persistence_source::publication::case_projection::request_in_transaction(conn, &self.name)?;
-        Ok(())
+        Ok(publication)
     }
 
     fn create(
         layout: &persistence_source::fjall::SourceBuildLayout,
-        source: &SourceStore,
+        metadata: metadata::MetadataPublication,
     ) -> Result<Self, AnalysisServiceError> {
         let path = layout.build_path();
         let parent = path.parent().ok_or_else(|| {
@@ -50,16 +64,9 @@ impl StagedGeneration {
         std::fs::create_dir(&path)?;
         Ok(Self {
             name: format!("source.fjall.build.{}", layout.attempt_id()),
-            parent_generation: source
-                .database()
-                .path()
-                .file_name()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| {
-                    AnalysisServiceError::InvalidInput("source generation name is invalid".into())
-                })?
-                .to_owned(),
+            parent_generation: metadata.generation_name()?.to_owned(),
             path,
+            metadata,
             committed: false,
         })
     }
@@ -76,13 +83,18 @@ impl Drop for StagedGeneration {
 pub(super) struct StreamingGeneration {
     // Release the database before the staging guard removes its directory.
     store: SourceStore,
-    original: SourceStore,
+    original: Option<OriginalRecords>,
     staged: StagedGeneration,
     source_id: String,
     verified_clone: persistence_source::fjall::VerifiedGenerationClone,
     wrote_artifacts: AtomicBool,
     wrote_events: AtomicBool,
     report_summary_changed: AtomicBool,
+}
+
+struct OriginalRecords {
+    store: SourceStore,
+    snapshot: Arc<SourceReadSnapshot>,
 }
 
 pub(super) struct ConcurrentOutputBatch<'a> {
@@ -331,11 +343,13 @@ pub(super) fn begin_streaming(
     let source = (*source).clone();
     let attempt = format!("analysis-{}", Uuid::new_v4());
     let layout = SourceCaseLayout::from_published_store(&source, source_id, &attempt)?;
-    let staged = StagedGeneration::create(&layout, &source)?;
+    let (metadata, snapshot) = metadata::MetadataPublication::capture(Arc::new(source.clone()))?;
+    let staged = StagedGeneration::create(&layout, metadata)?;
+    let snapshot = Arc::new(snapshot);
     let (store, verified_clone) =
         persistence_source::fjall::clone_verified_generation_with_control(
             &source,
-            &source.database().read_snapshot(),
+            &snapshot,
             source_id,
             &staged.path,
             DatabaseConfig::default(),
@@ -347,7 +361,10 @@ pub(super) fn begin_streaming(
     Ok(StreamingGeneration {
         staged,
         store,
-        original: source,
+        original: Some(OriginalRecords {
+            store: source,
+            snapshot,
+        }),
         source_id: source_id.to_owned(),
         verified_clone,
         wrote_artifacts: AtomicBool::new(false),
@@ -372,11 +389,12 @@ pub(super) fn stage(
         case_root, source_id, &attempt,
     )
     .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
-    let staged = StagedGeneration::create(&layout, &source)?;
+    let (metadata, snapshot) = metadata::MetadataPublication::capture(Arc::new(source.clone()))?;
+    let staged = StagedGeneration::create(&layout, metadata)?;
     let (store, verified_clone) =
         persistence_source::fjall::clone_verified_generation_with_control(
             &source,
-            &source.database().read_snapshot(),
+            &snapshot,
             source_id,
             &staged.path,
             DatabaseConfig::default(),

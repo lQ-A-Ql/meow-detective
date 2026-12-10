@@ -119,7 +119,7 @@ async fn begin_owned(
                 Some(source) => super::drain::drain_source_tasks(
                     worker,
                     &previous.case_id,
-                    &source,
+                    source,
                     Duration::from_secs(30),
                 )?,
                 None => {

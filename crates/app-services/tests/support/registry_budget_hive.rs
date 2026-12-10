@@ -77,8 +77,10 @@ impl Hive {
     pub fn finish(mut self, root: u32) -> Vec<u8> {
         self.bytes[0x24..0x28].copy_from_slice(&root.to_le_bytes());
         let checksum = self.bytes[..508]
-            .chunks_exact(4)
-            .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| u32::from_le_bytes(*word))
             .fold(0, |sum, word| sum ^ word);
         let checksum = match checksum {
             0 => 1,

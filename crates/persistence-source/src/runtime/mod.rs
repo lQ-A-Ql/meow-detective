@@ -66,3 +66,12 @@ pub fn open_source_read_write_at_path(
 ) -> Result<ReadWriteSourceStorageHandle, StorageRuntimeError> {
     Ok(ReadWriteStorageRuntime::open(source_root)?.source())
 }
+
+pub fn open_source_store_at_path(
+    source_root: impl AsRef<Path>,
+) -> Result<std::sync::Arc<persistence_fjall::SourceStore>, StorageRuntimeError> {
+    registry::open_shared_source_store(
+        source_root.as_ref(),
+        persistence_fjall::DatabaseConfig::default(),
+    )
+}

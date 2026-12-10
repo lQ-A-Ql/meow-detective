@@ -13,7 +13,7 @@ use structure_runtime::structure_runtime::{
     NativeActivityResult, RuntimeError, SourceBindingQueries,
 };
 
-use super::fixture::Fixture;
+use super::catalog_fixture::Fixture;
 
 pub fn request(fixture: &Fixture, capture: &SourceCaptureRef) -> StructureRequest {
     let mut request = fixture.request(vec![capture.clone()]);
@@ -156,7 +156,6 @@ pub fn bound_with_published(
     request: &StructureRequest,
     entry: &CapabilityEntry,
     owner: &domain::structure::RunOwner,
-    producers: &BTreeMap<String, String>,
 ) -> ActivityDefinition {
     let mut capabilities = CapabilityIndex::new(8).unwrap();
     let mut frontier = Frontier::new(8).unwrap();
@@ -189,7 +188,6 @@ pub fn bound_with_published(
                 owner,
                 cancel: &fixture.cancel,
                 target_ids: &target_ids,
-                capability_producers: producers,
             }),
         })
         .unwrap()

@@ -10,8 +10,18 @@ use rusqlite::Connection;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[path = "native_output_publication.rs"]
+mod publication;
+#[path = "native_output_snapshots.rs"]
+mod snapshots;
+#[path = "native_output_staging.rs"]
+mod staging;
+
 fn setup() -> (tempfile::TempDir, Connection, SourceStore) {
-    let root = tempfile::tempdir().unwrap();
+    let parent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.codex-tmp/encapsulation-implementation/analysis-native-output");
+    std::fs::create_dir_all(&parent).unwrap();
+    let root = tempfile::tempdir_in(parent).unwrap();
     let case_root = root.path().join("case");
     let source_dir = case_root.join("sources").join("source-1");
     std::fs::create_dir_all(&source_dir).unwrap();
@@ -110,8 +120,10 @@ fn publication_and_projection_request_commit_together() {
         &[],
     )
     .unwrap();
-    let transaction = connection.unchecked_transaction().unwrap();
-    staged.bind(&transaction).unwrap();
+    let transaction =
+        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+    let publication = staged.bind(&transaction).unwrap();
     assert_eq!(
         persistence_source::publication::case_projection::requested(&transaction)
             .unwrap()
@@ -119,6 +131,7 @@ fn publication_and_projection_request_commit_together() {
         Some(staged.name.as_str())
     );
     drop(transaction);
+    drop(publication);
     assert!(
         persistence_source::publication::case_projection::requested(&connection)
             .unwrap()
@@ -131,9 +144,12 @@ fn publication_and_projection_request_commit_together() {
             .path(),
         before
     );
-    let transaction = connection.unchecked_transaction().unwrap();
-    staged.bind(&transaction).unwrap();
+    let transaction =
+        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+    let publication = staged.bind(&transaction).unwrap();
     transaction.commit().unwrap();
+    drop(publication);
     staged.commit();
     assert_eq!(
         persistence_source::publication::case_projection::requested(&connection)
@@ -171,11 +187,16 @@ fn concurrent_staged_generations_require_the_original_publication() {
         &[],
     )
     .unwrap();
-    let transaction = connection.unchecked_transaction().unwrap();
-    first.bind(&transaction).unwrap();
+    let transaction =
+        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+    let publication = first.bind(&transaction).unwrap();
     transaction.commit().unwrap();
+    drop(publication);
     first.commit();
-    let transaction = connection.unchecked_transaction().unwrap();
+    let transaction =
+        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
     assert!(second.bind(&transaction).is_err());
     drop(transaction);
     let current = persistence_source::runtime::require_source_store(&connection).unwrap();
@@ -296,9 +317,12 @@ fn streaming_summary_tracks_relevant_insertions_and_removals() {
     generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
     assert_eq!(read_summary(&generation.store).browsers.record_count, 1);
     let mut staged = generation.seal(&cancel, |_, _| {}).unwrap();
-    let transaction = connection.unchecked_transaction().unwrap();
-    staged.bind(&transaction).unwrap();
+    let transaction =
+        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+    let publication = staged.bind(&transaction).unwrap();
     transaction.commit().unwrap();
+    drop(publication);
     staged.commit();
 
     let generation = super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();

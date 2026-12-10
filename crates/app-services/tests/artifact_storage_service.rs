@@ -3,7 +3,7 @@ use persistence_sqlite::repositories::storage_control_repo::StorageControlRepo;
 use rusqlite::Connection;
 use source_kernel::artifact_storage_service::{
     create_reference, read_object, release_reference, write_file, write_object,
-    ArtifactStorageServiceError,
+    ArtifactReferenceRequest, ArtifactStorageServiceError,
 };
 use tempfile::tempdir;
 
@@ -40,23 +40,27 @@ fn writes_registers_references_reads_and_releases() {
     let reference = create_reference(
         &connection,
         &store,
-        "case-1",
-        &object.object_id,
-        None,
-        "report",
-        "report-1",
-        "attachment",
+        ArtifactReferenceRequest {
+            case_id: "case-1",
+            object_id: &object.object_id,
+            source_id: None,
+            owner_kind: "report",
+            owner_id: "report-1",
+            role: "attachment",
+        },
     )
     .unwrap();
     let duplicate = create_reference(
         &connection,
         &store,
-        "case-1",
-        &object.object_id,
-        None,
-        "report",
-        "report-1",
-        "attachment",
+        ArtifactReferenceRequest {
+            case_id: "case-1",
+            object_id: &object.object_id,
+            source_id: None,
+            owner_kind: "report",
+            owner_id: "report-1",
+            role: "attachment",
+        },
     )
     .unwrap();
     assert_eq!(duplicate.reference_id, reference.reference_id);
@@ -92,12 +96,14 @@ fn reads_reject_non_ready_objects_and_references() {
         create_reference(
             &connection,
             &store,
-            "case-1",
-            &object.object_id,
-            None,
-            "note",
-            "note-1",
-            "attachment"
+            ArtifactReferenceRequest {
+                case_id: "case-1",
+                object_id: &object.object_id,
+                source_id: None,
+                owner_kind: "note",
+                owner_id: "note-1",
+                role: "attachment",
+            },
         ),
         Err(ArtifactStorageServiceError::ObjectNotReady { .. }),
     ));
@@ -112,12 +118,14 @@ fn corrupted_ready_object_is_rejected_before_read_or_reference_reuse() {
     create_reference(
         &connection,
         &store,
-        "case-1",
-        &object.object_id,
-        None,
-        "report",
-        "r1",
-        "file",
+        ArtifactReferenceRequest {
+            case_id: "case-1",
+            object_id: &object.object_id,
+            source_id: None,
+            owner_kind: "report",
+            owner_id: "r1",
+            role: "file",
+        },
     )
     .unwrap();
     std::fs::write(store.object_path(&object.address), b"tampered").unwrap();
@@ -126,12 +134,14 @@ fn corrupted_ready_object_is_rejected_before_read_or_reference_reuse() {
         create_reference(
             &connection,
             &store,
-            "case-1",
-            &object.object_id,
-            None,
-            "report",
-            "r1",
-            "file",
+            ArtifactReferenceRequest {
+                case_id: "case-1",
+                object_id: &object.object_id,
+                source_id: None,
+                owner_kind: "report",
+                owner_id: "r1",
+                role: "file",
+            },
         )
         .map(|_| ()),
     ] {
