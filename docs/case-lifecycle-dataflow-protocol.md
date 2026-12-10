@@ -1,11 +1,11 @@
 # 案件生命周期统一数据流协议与开发方案
 
 > 版本：1.7
-> 日期：2026-12-09
+> 日期：2026-12-10
 > 代码基线：`3f9d76f58`、`3232c27d7`、`35a270872`、`cadce5915`、`c9a69c06d`、`9568be128`、`ac967bd5c`、`a21a1280d`、`5899c6e8a`
 > 依据文档：《Meow Protobuf 选型与数据流协议修订评审》0.3、《Meow 案件生命周期统一数据流协议评审修订稿》0.2、能力封装评审
 > 编写方式：代码核对、受影响模块的 Nextest 并行验证与前端真实二进制验证；阶段六通过验收
-> 模块封装实施：M1—M6 已完成；M5/M6 代码提交 `826c5bf38`、`482c71256`、`1112c7009`、`442a58d21`、`5bdb18a`
+> 模块封装实施：M1—M6 主体已提交；M5/M6 全量回归验收执行中，失败项目通过后重新执行全量；主体提交 `826c5bf38`、`482c71256`、`1112c7009`、`442a58d21`、`5bdb18a`
 
 ## 1. 决策与范围
 
@@ -939,6 +939,14 @@ message PluginRunRequest {
 - 没有候选且没有平台目录输出时，已确认且仍为当前的基线复用原 generation；实际运行、attempt、回执和策略信息继续生成。插件已加载但没有匹配文件时采用相同规则，并保留插件加载审计。
 - 复用当前代次时比较已验证快照的可见序列；准备后数据发生变化立即返回输入错误。该比较不重新扫描集合。新增回执和谱系保存仍产生其自身必要写入，数据 generation 不复制、不写入。
 
+**来源元数据与发布顺序**
+
+- `MetadataPublication` 在同一个 Fjall 更新许可内记录当前代次的可见序列和读取快照，保存原 `SourceStore`。`StagedGeneration` 同时持有该输入、父代次名称与新代次目录。
+- 增量分析从已确认快照继承分析记录；当前目录元数据必须逐项一致；独立发布元数据按当前固定快照同步新增、更新和删除。候选失败时，只从本次保存的已确认原始快照恢复该候选所属记录。
+- 分析、时间线及雕刻发布统一取得 SQLite `Immediate` 写事务，再调用 `StagedGeneration::bind`。该调用比较原父代次和可见序列，返回 `GenerationPublicationGuard`；调用者持有保护对象直到控制事务提交完成。冲突直接返回类型错误。
+- `NativeProcessingSelection::All` 使用现有能力角色规定同一来源的处理顺序：Artifacts、Android 或 Unknown Platform 产生 `native-processing-timeline-input`；Timeline 完成后产生 `native-processing-search-input`；Search 消费该输入。独立 Search 继续消费已发布目录。不同来源维持原有并行调度。
+- 搜索在取得 SQLite 写事务之后选择当前代次并写入发布标记；时间线同时核对当前代次标记和控制数据库完成记录。全部来源修订、范围、清单及取消验证继续由原所有者执行。
+
 **确认与结果保存**
 
 - `completion_fence::commit_success` 继续在同一个案件事务中保存回执、检查点、活动成功状态、谱系登记和能力结果。`SourcePublicationFence` 覆盖该事务的提交窗口。
@@ -981,6 +989,16 @@ pub fn open_source_generation_read_only(
 - 复用 `evidence_lineage_repo/snapshot_evidence/analysis.rs` 的 collection 验证器，公开报告需要的必要接口，沿用现有来源检查、记录序列化、长度前缀、累计数量与摘要算法。
 - 报告在已有的有界制品分页中累计完整制品集合摘要，并生成选中章节的摘要和谱系，一次扫描完成。
 - 制品报告只验证所需的制品 collection，不要求扫描无关的 timeline，也不重复扫描制品来重新计算同一摘要。
+
+**原生谱系发布与恢复**
+
+- `publish_projection_execution_in_transaction` 在同一 SQLite 事务内完成断言、必要关系与执行关联发布。`ProjectionExecutionAuthority` 绑定原事务、owner、work 与完整回执。
+- `AssertionDefinition::normalized` 规范 `payload` 对象字段顺序；全部类型字段继续使用原类型编码。重复发布按案件与版本主键读取完整正文、关系和账本序列，比较完整内容后复用序列；正常版本读取继续执行类型反序列化与语义身份验证。
+- 事务内验证采用有界后序遍历，最多保留4096项完成记录、4096项当前路径和16384项待处理引用。记录淘汰后重新验证，公共可用性查询保留自身4096项上限。任意来源、范围、策略或回执不符均拒绝发布。
+- 原事务发生其他写入时，`total_changes()` 使已完成验证记录失效并复核回执。新增文件、制品或其他输出的必要关系后，同步清除相应事务验证缓存。
+- 恢复逐页核验持久化活动、检查点和原回执。逐页恢复中间窗口时，已全部完成的窗口直接执行能力发现与资源释放；出现未完成工作时启动执行器。恢复结束后由统一运行入口执行最后的调度。显式目标完成后释放已退出窗口的能力、证明及绑定失败记录，继续保留种子、等待锚点和活动输入。
+- 恢复发现输入不可用时，历史活动和回执保持原记录，当前目标和目标结果移除对应无效证据。独立有效回执继续保留，结果按有效证据确定完整、部分或失败状态。
+
 ### 7.10 能力矩阵
 
 能力行已记录结果来源修订、尝试、所有者、回执与摘要，`crates/persistence-sqlite/src/repositories/source_capability_repo.rs:21` 至 `:25`，写入在 `crates/import-core/src/import_pipeline/capability.rs:56` 至 `:67`。
@@ -1889,19 +1907,25 @@ Windows 构建使用 Visual Studio 开发环境，`CARGO_BUILD_JOBS=1` 和 Nexte
 | 校验分级 | `crates/source-kernel/tests/unit/source_runtime_lease.rs` |
 | 预览范围读取 | `crates/evidence-access/tests/unit/file_service` |
 | Viewer 二进制 | `crates/transport/tests/viewer_proto.rs`、`apps/desktop/src-tauri/tests/unit/commands/file_commands/viewer_proto.rs` |
-| MCP 会话 | `crates/app-services/tests/mcp_host_session.rs` |
+| MCP 会话 | `crates/app-services/tests/mcp_host_files.rs`、`crates/app-services/tests/mcp_host_files/session.rs` |
 | 搜索标记 | `crates/app-services/tests/content_index.rs` |
 | 分析执行前绑定 | `crates/import-core/tests/native_processing_service.rs`、`crates/structure-runtime/tests/unit/structure_runtime_native_processing.rs`（`--lib` 过滤） |
-| 分析基线身份与集合完整性 | `crates/app-services/tests/analysis_baseline_identity.rs`、`crates/app-services/tests/analysis_baseline_integrity.rs` |
+| 分析基线身份与集合完整性 | `crates/app-services/tests/analysis_baseline_identity.rs`、`crates/app-services/tests/plugin_runtime_confirmation/integrity.rs`（由 `plugin_runtime_confirmation` 测试入口登记） |
 | 固定快照与目录身份 | `crates/persistence-fjall/tests/verified_generation_clone.rs` |
-| 插件运行确认与资源 | `crates/app-services/tests/plugin_runtime_confirmation.rs`、`crates/app-services/tests/plugin_empty_generation.rs`、`crates/app-services/tests/structure_analysis_resources.rs` |
+| 插件运行确认与资源 | `crates/app-services/tests/plugin_runtime_confirmation.rs`、`crates/app-services/tests/plugin_runtime_confirmation/empty_generation.rs`、`crates/app-services/tests/structure_analysis_resources.rs` |
 | 确认代次与 Linux 缓存复用 | `crates/app-services/tests/analysis_generation_reuse.rs` |
 | 分析结果与代次 | `crates/persistence-source/tests/snapshot_analysis_results.rs`、`crates/analysis-core/tests/unit/analysis_service/extraction/native_output.rs` |
+| 同代次元数据发布保护 | `crates/analysis-core/tests/unit/analysis_service/extraction/native_output_{metadata,publication,snapshots,staging}.rs`（由 `--lib` 登记） |
+| 分析、时间线和搜索顺序 | `crates/structure-runtime/tests/unit/structure_native_processing_order.rs`（由 `--lib` 登记） |
+| 事务内谱系依赖验证 | `crates/persistence-sqlite/tests/support/lineage_projection_validation.rs`（由 `evidence_lineage_repo` 登记） |
+| 集合计划路径与成员身份 | `crates/source-reconstruction/tests/unit/cluster_service.rs`、`crates/persistence-sqlite/tests/linux_import_set_repo.rs` |
 | 来源代次发布与句柄释放 | `crates/persistence-source/tests/generation_publication.rs`、`crates/persistence-source/tests/source_connections.rs` |
 | 准备请求与任务终态 | `crates/app-services/tests/evidence_task_protocol.rs`、`crates/app-services/tests/evidence_task_protocol/cancellation.rs` |
 | 案件凭证与生命周期资格 | `apps/desktop/src-tauri/tests/unit/state/case_access.rs`、`apps/desktop/src-tauri/tests/unit/state/case_database.rs`、`apps/desktop/src-tauri/tests/unit/state/case_lifecycle_admission.rs` |
 | 导入私有实现 | `crates/import-core/tests/unit/{staging_merge,staging_partition_root,staging_schema,catalog_partition_identity,android_sparse_import}.rs`（`--lib` 过滤） |
 | Runtime 私有索引与执行 | `crates/structure-runtime/tests/unit/{structure_runtime_frontier,structure_runtime_dag,structure_analysis_inputs,structure_runtime_publication_race}.rs`（`--lib` 过滤） |
+| Runtime 原生集成 | `crates/structure-runtime/tests/native.rs` 登记 `tests/native/` 的26个主模块、87项用例；使用 `--test native -E 'test(<完整模块名>::)'`，私有样本与子进程辅助保留各自的 `ignore` 属性 |
+| 窗口恢复与失效资源释放 | `crates/structure-runtime/tests/native/structure_runtime_window/recovery.rs`（由 `native` 登记） |
 | 能力结果与代次保留 | `crates/persistence-sqlite/tests/source_capability_repo.rs`、`crates/persistence-source/tests/unit/analysis_gc_intent.rs` |
 | 报告已确认输入 | `crates/app-services/tests/unit/report`、`crates/app-services/tests/report_export_acceptance.rs` |
 | 嵌套来源 | `crates/app-services/tests/nested_evidence.rs` |
