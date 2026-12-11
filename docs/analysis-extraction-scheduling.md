@@ -13,6 +13,11 @@ own SQLite connections, bound read scope, staged Fjall generation and parser
 inputs. The source generation compare-and-set and receipt publication continue
 to validate the selected input.
 
+Checkpoint reuse requires the selected generation to match the artifact
+generation recorded by the confirmed result. A later unconfirmed generation
+must complete analysis and publication before its checkpoints become eligible.
+Existing timeline records retain their independent producer ownership.
+
 Worker count follows the available logical processors, the explicit request
 limit, and the existing RSS policy with a 192 MiB estimate per worker.
 The shared resource pool controls memory, readers, handles and operation CPU
@@ -27,6 +32,11 @@ perform candidate reads, image analysis, browser database preparation, plugin
 companion reads and parsing. Registry dependency preparation remains shared
 within the run; containerd metadata requiring the coordinator connection follows
 its existing owner. Local-disk access follows its serial reader policy.
+
+The shared preload reader opens deferred dependency inputs during preparation.
+Its existing bounded byte cache serves dependency fingerprinting and registry
+preloading from the same acquired bytes. Candidate parsing retains deferred
+worker execution.
 
 Browser and plugin inputs preserve companion identity, encryption checks, byte
 limits and complete-input checks. Image analysis uses the existing image parser.
@@ -60,6 +70,11 @@ Activity workers retain the original read output while preparing its checkpoint
 and sealed lineage pages. Preparation retry retains that output and its resource
 owner. The coordinator commits activity state, receipt, checkpoint and projection
 intent in one transaction.
+
+The worker converts sealed page storage to a read-only owner before that success
+transaction. Projection keeps validating its source scope. A later source
+revocation preserves the committed receipt and checkpoint while recording the
+activity's unavailability.
 
 Each coordinator iteration publishes at most one lineage page and continues
 dispatching independent ready work. Canonical and investigation projections use
@@ -96,9 +111,26 @@ the existing task and run identities.
   and restart recovery retain exact receipts and release their resources.
 - With one source queue worker, projection waiting and queued source work finish.
 - Artifact retries preserve an already published timeline and its digest.
+- Dependency fingerprinting and preloading open the same deferred input once.
+- Unconfirmed generations cannot authorize checkpoint reuse.
+- Prepared MD/LVM page reads perform no additional database opens.
 - Affected tests use parallel Nextest. Debugger observations use WinDbg without
   production instrumentation. Debug-build timings describe regression runs;
   release throughput requires a separately controlled comparison.
+
+Focused verification records:
+
+| Scope | Executed result |
+|---|---|
+| Android, native processing and Linux query targets | 34 passed; Android module reuse recheck: 5 passed |
+| Deferred dependencies and a confirmed report query | 9 passed |
+| Report confirmation regression group | 17 passed |
+| Source revocation after successful activity publication | 1 passed |
+| Confirmed generation, native Windows, registry errors, MD/LVM sessions and deletion ownership | 17 passed |
+| Affected analysis, Runtime, application and evidence targets | Clippy passed with `-D warnings` |
+
+Workspace acceptance requires a completed parallel Nextest run. Focused results
+and incomplete workspace runs remain separate evidence.
 
 ## References
 
