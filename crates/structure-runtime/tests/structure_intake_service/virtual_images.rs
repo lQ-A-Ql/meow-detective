@@ -68,12 +68,12 @@ fn flat_vmdk_observation_preserves_native_bytes_and_metadata_members() {
         &DataSourceId(input.source_id.clone()),
     )
     .unwrap();
-    let (binding, _) =
-        persistence_source::repositories::physical_content_repo::read_physical_content(
-            &control,
-            &result.capture.source,
-        )
-        .unwrap();
+    let physical = persistence_source::repositories::physical_content_repo::read_physical_content(
+        &control,
+        &result.capture.source,
+    )
+    .unwrap();
+    let binding = physical.binding;
     let mut backing_paths = binding.backing_paths.clone();
     backing_paths.sort();
     assert_eq!(backing_paths, snapshot_paths);

@@ -478,12 +478,13 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
         .map(|entry| PathBuf::from(entry[0].as_str().unwrap()))
         .collect::<Vec<_>>();
     snapshot_paths.sort();
-    let (binding, manifest) =
-        persistence_source::repositories::physical_content_repo::read_physical_content(
-            &control,
-            &result.capture.source,
-        )
-        .unwrap();
+    let physical = persistence_source::repositories::physical_content_repo::read_physical_content(
+        &control,
+        &result.capture.source,
+    )
+    .unwrap();
+    let binding = physical.binding;
+    let manifest = physical.manifest;
     let mut backing_paths = binding.backing_paths.clone();
     backing_paths.sort();
     assert_eq!(backing_paths, snapshot_paths);

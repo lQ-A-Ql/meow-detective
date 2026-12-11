@@ -14,7 +14,7 @@ use source_kernel::source_runtime::{
     read_scope::SourceReadScope,
 };
 
-use crate::source_runtime::content::SourceContent;
+use crate::source_runtime::content::PreparedContent;
 
 const READ_UNIT_BYTES: u64 = 1024 * 1024;
 
@@ -23,7 +23,7 @@ mod trace;
 
 pub(super) struct LeafContentReader {
     inner: Box<dyn EvidenceReader>,
-    content: Arc<SourceContent>,
+    content: PreparedContent,
     scope: SourceReadScope,
     backing: BackingVersionRef,
     demand: ReadDemand,
@@ -32,17 +32,15 @@ pub(super) struct LeafContentReader {
     buffer: Option<Arc<VerifiedLeafBuffer>>,
     fresh: bool,
     trace: trace::LeafTrace,
-    _manifest: source_kernel::resource_budget::ResourcePermit,
 }
 
 impl LeafContentReader {
     pub(super) fn new(
         inner: Box<dyn EvidenceReader>,
-        content: Arc<SourceContent>,
+        content: PreparedContent,
         scope: SourceReadScope,
         backing: BackingVersionRef,
         demand: ReadDemand,
-        manifest: source_kernel::resource_budget::ResourcePermit,
         selected: Arc<ReadOperationPlan>,
     ) -> io::Result<Self> {
         if backing.capture.source != *scope.source()
@@ -65,7 +63,6 @@ impl LeafContentReader {
             buffer: None,
             fresh: false,
             trace,
-            _manifest: manifest,
         })
     }
 

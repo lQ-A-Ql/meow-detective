@@ -1,7 +1,17 @@
 use domain::structure::{PhysicalContentBinding, SourceRevisionRef};
-use persistence_fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope};
+use persistence_fjall::{
+    encode_key, KeyPart, KeyspaceName, PersistMode, SourceReadSnapshot, SourceStore,
+    VersionedEnvelope,
+};
 use persistence_sqlite::{DbError, DbResult};
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+pub struct PhysicalContentRead {
+    pub binding: PhysicalContentBinding,
+    pub manifest: Vec<u8>,
+    pub store: Arc<SourceStore>,
+}
 
 pub fn write_physical_content(
     conn: &rusqlite::Connection,
@@ -55,8 +65,19 @@ pub fn read_physical_content_binding(
     conn: &rusqlite::Connection,
     source: &SourceRevisionRef,
 ) -> DbResult<PhysicalContentBinding> {
+    validate_owner(conn, source)?;
+    let store = crate::runtime::require_source_store(conn)?;
+    read_binding(&store, &store.database().read_snapshot(), source)
+}
+
+fn read_binding(
+    store: &SourceStore,
+    snapshot: &SourceReadSnapshot,
+    source: &SourceRevisionRef,
+) -> DbResult<PhysicalContentBinding> {
     let binding: PhysicalContentBinding =
-        serde_json::from_slice(&read(conn, source, "physical.content.binding")?).map_err(error)?;
+        serde_json::from_slice(&read(store, snapshot, source, "physical.content.binding")?)
+            .map_err(error)?;
     if binding.source != *source || binding.backing_paths.is_empty() {
         return Err(DbError::System(
             "physical content binding differs from revision".into(),
@@ -68,30 +89,32 @@ pub fn read_physical_content_binding(
 pub fn read_physical_content(
     conn: &rusqlite::Connection,
     source: &SourceRevisionRef,
-) -> DbResult<(PhysicalContentBinding, Vec<u8>)> {
-    let binding = read_physical_content_binding(conn, source)?;
-    let manifest = read(conn, source, "physical.content.manifest")?;
+) -> DbResult<PhysicalContentRead> {
+    validate_owner(conn, source)?;
+    let store = crate::runtime::require_source_store(conn)?;
+    let snapshot = store.database().read_snapshot();
+    let binding = read_binding(&store, &snapshot, source)?;
+    let manifest = read(&store, &snapshot, source, "physical.content.manifest")?;
     if binding.manifest_sha256 != hex::encode(Sha256::digest(&manifest)) {
         return Err(DbError::System(
             "physical content manifest digest changed".into(),
         ));
     }
-    Ok((binding, manifest))
+    Ok(PhysicalContentRead {
+        binding,
+        manifest,
+        store,
+    })
 }
 
 fn read(
-    conn: &rusqlite::Connection,
+    store: &SourceStore,
+    snapshot: &SourceReadSnapshot,
     source: &SourceRevisionRef,
     family: &str,
 ) -> DbResult<Vec<u8>> {
-    validate_owner(conn, source)?;
-    let store = crate::runtime::require_source_store(conn)?;
     let envelope = store
-        .read_envelope(
-            &store.database().read_snapshot(),
-            KeyspaceName::Meta,
-            &key(family, source)?,
-        )
+        .read_envelope(snapshot, KeyspaceName::Meta, &key(family, source)?)
         .map_err(error)?
         .ok_or_else(|| DbError::System("physical content identity is missing".into()))?;
     if envelope.record_kind != family
@@ -126,3 +149,7 @@ fn key(family: &str, source: &SourceRevisionRef) -> DbResult<Vec<u8>> {
 fn error(error: impl std::fmt::Display) -> DbError {
     DbError::System(error.to_string())
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/physical_content_owner.rs"]
+mod tests;
