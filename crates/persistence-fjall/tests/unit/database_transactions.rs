@@ -155,3 +155,41 @@ fn a_range_read_conflicts_with_a_concurrent_insert_in_the_range() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn retained_transaction_conflicts_after_ten_thousand_later_commits() {
+    use fjall::Readable;
+
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-workspaces/transaction-history");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let directory = tempfile::tempdir_in(workspace).unwrap();
+    let database = SourceDatabase::open(directory.path(), DatabaseConfig::default()).unwrap();
+    let keyspace = database.inner.keyspaces.get(&KeyspaceName::Meta).unwrap();
+    let mut retained = database.inner.engine.write_tx().unwrap();
+    assert!(retained.get(keyspace, b"input").unwrap().is_none());
+    for ordinal in 0u64..10_000 {
+        database
+            .write_batch(
+                &[WriteAction::Put {
+                    keyspace: KeyspaceName::Meta,
+                    key: b"input".to_vec(),
+                    value: ordinal.to_be_bytes().to_vec(),
+                }],
+                PersistMode::Buffer,
+            )
+            .unwrap();
+    }
+    assert!(retained.get(keyspace, b"input").unwrap().is_none());
+    retained.insert(keyspace, b"result", b"outdated");
+    assert!(retained.commit().unwrap().is_err());
+    let snapshot = database.read_snapshot();
+    assert_eq!(
+        snapshot.get(KeyspaceName::Meta, b"input").unwrap(),
+        Some(9_999u64.to_be_bytes().to_vec())
+    );
+    assert!(snapshot
+        .get(KeyspaceName::Meta, b"result")
+        .unwrap()
+        .is_none());
+}

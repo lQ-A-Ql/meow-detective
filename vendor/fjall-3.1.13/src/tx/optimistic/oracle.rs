@@ -44,9 +44,13 @@ impl Oracle {
                     conflict_checker.has_conflict(other_conflict_checker)
                 });
 
-        // TODO: This can be expensive and should probably be done in a background worker, or a after a memtable rotation
         let safe_to_gc = self.snapshot_tracker.get_seqno_safe_to_gc();
-        committed_txns.retain(|ts, _| *ts > safe_to_gc);
+        while committed_txns
+            .first_key_value()
+            .is_some_and(|(instant, _)| *instant <= safe_to_gc)
+        {
+            committed_txns.pop_first();
+        }
 
         if conflicted {
             return Ok(CommitOutcome::Conflicted);
