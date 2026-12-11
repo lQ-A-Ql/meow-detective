@@ -5,6 +5,16 @@ use domain::structure::{SourceRevisionRef, VerificationReceipt};
 use crate::analysis_results::{source::AnalysisSource, AnalysisResultError, AnalysisResultScope};
 use crate::runtime::{ReadOnlySourceStorageHandle, ReadOnlyStorageRuntime};
 
+impl super::SourcePageStorage {
+    pub fn into_read_only(self) -> Result<ReadOnlySourcePageStorage, AnalysisResultError> {
+        self.source.validate(true)?;
+        Ok(ReadOnlySourcePageStorage {
+            source: self.source,
+            store: self.store.into_read_only(),
+        })
+    }
+}
+
 pub struct ReadOnlySourcePageStorage {
     source: AnalysisSource,
     store: ReadOnlySourceStorageHandle,

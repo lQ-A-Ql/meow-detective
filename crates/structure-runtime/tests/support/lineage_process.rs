@@ -32,8 +32,11 @@ struct Scenario {
     activity: ActivityDefinition,
 }
 
-fn launch(path: &Path, phase: &str) -> std::process::ExitStatus {
-    Command::new(std::env::current_exe().unwrap())
+fn launch(root: &Path, path: &Path, phase: &str) -> std::process::ExitStatus {
+    let source_ownership = persistence_source::runtime::close_case_source_stores(root)
+        .unwrap()
+        .expect("the parent must release every source before the child starts");
+    let status = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "tests::structure_lineage_process_recovery::lineage_process_worker",
@@ -43,7 +46,9 @@ fn launch(path: &Path, phase: &str) -> std::process::ExitStatus {
         .env("FORENSICS_LINEAGE_SCENARIO", path)
         .env("FORENSICS_LINEAGE_PHASE", phase)
         .status()
-        .unwrap()
+        .unwrap();
+    drop(source_ownership);
+    status
 }
 
 pub fn accept(phase: &str) {
@@ -91,6 +96,7 @@ pub fn accept(phase: &str) {
     std::fs::write(&path, serde_json::to_vec(&scenario).unwrap()).unwrap();
     assert_eq!(
         launch(
+            case.root.path(),
             &path,
             if phase == "replaced_source" {
                 "after_case_commit"
@@ -141,7 +147,7 @@ pub fn accept(phase: &str) {
         repo.bind(&source.case_id, &source.source_id, &content, true)
             .unwrap();
         let before = facts(&case.connection);
-        assert!(launch(&path, "recover").success());
+        assert!(launch(case.root.path(), &path, "recover").success());
         assert_eq!(facts(&case.connection), before);
         let failure: String = case
             .connection
@@ -157,10 +163,10 @@ pub fn accept(phase: &str) {
     if phase == "during_projection" {
         wait_for_lease(&case.connection);
     }
-    assert!(launch(&path, "recover").success());
+    assert!(launch(case.root.path(), &path, "recover").success());
     let facts_before = facts(&case.connection);
     assert!(facts_before.len() > 1);
-    assert!(launch(&path, "recover").success());
+    assert!(launch(case.root.path(), &path, "recover").success());
     assert_eq!(facts(&case.connection), facts_before);
     let saved: LineageCheckpoint = serde_json::from_slice(
         &std::fs::read(case.root.path().join("lineage-checkpoint.json")).unwrap(),
@@ -375,7 +381,7 @@ fn execute(
     if phase == "after_case_commit" {
         std::process::exit(73);
     }
-    let mut recovered = prepared.into_projection(&scenario.root).unwrap();
+    let mut recovered = prepared.into_projection().unwrap();
     if phase == "during_projection" {
         evidence_lineage::drain(
             connection,

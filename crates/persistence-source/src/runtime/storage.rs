@@ -381,6 +381,15 @@ impl SourceStorageHandle<ReadOnly> {
 }
 
 impl SourceStorageHandle<ReadWrite> {
+    pub(crate) fn into_read_only(self) -> SourceStorageHandle<ReadOnly> {
+        SourceStorageHandle {
+            source_root: self.source_root,
+            source_store: self.source_store,
+            artifact_store: self.artifact_store,
+            _mode: PhantomData,
+        }
+    }
+
     pub fn source_store(&self) -> &SourceStore {
         self.store()
     }

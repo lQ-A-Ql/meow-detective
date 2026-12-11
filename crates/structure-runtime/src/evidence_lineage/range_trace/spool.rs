@@ -72,15 +72,15 @@ impl PreparationBudget<'_, '_> {
 
 impl<'a> Spool<'a> {
     pub fn new(
+        connection: &rusqlite::Connection,
         root: &Path,
         receipt: &VerificationReceipt,
         prepared: &LineagePreparation,
         events: u64,
         cancel: &'a AtomicBool,
     ) -> LineagePublicationResult<Self> {
-        let connection = persistence_sqlite::open_existing_case_read_only(&root.join("app.db"))?;
         let kind =
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
+            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
                 .source_kind(&domain::DataSourceId(
                     receipt.source_revision.source_id.clone(),
                 ))?;

@@ -256,11 +256,10 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
             &result.source_revision,
             &result.receipt.id,
         );
-        if result.source_revision == inputs[1].capture.source {
-            assert_eq!(stored.unwrap().receipt, result.receipt);
-        } else {
-            assert!(stored.is_err());
+        if &result.source_revision == replaced {
+            assert!(revisions.require_current(&result.source_revision).is_err());
         }
+        assert_eq!(stored.unwrap().receipt, result.receipt);
     }
 }
 

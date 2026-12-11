@@ -92,9 +92,7 @@ pub(super) fn drain(
     let Some(prepared) = prepared else {
         return Ok(());
     };
-    let mut recovered = prepared
-        .into_projection(start.case_root)
-        .map_err(classify)?;
+    let mut recovered = prepared.into_projection().map_err(classify)?;
     let report = evidence_lineage::drain(
         start.connection,
         &mut recovered,

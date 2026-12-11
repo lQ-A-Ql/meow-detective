@@ -4,7 +4,6 @@ use std::{
 };
 
 use domain::structure::StructureResourcePolicy;
-use persistence_source::analysis_results::ReadOnlySourcePageStorage;
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     EvidenceLineageRepo, ProjectionClaim, ProjectionExecutionCache, ProjectionProgress,
     ProjectionState, SnapshotExecutionEvidence,
@@ -37,24 +36,10 @@ struct PageProjection<'a> {
 }
 
 impl PreparedLineage {
-    pub fn into_projection(
-        self,
-        root: &std::path::Path,
-    ) -> LineagePublicationResult<RecoveredLineage> {
+    pub fn into_projection(self) -> LineagePublicationResult<RecoveredLineage> {
         let next = self.pages.manifest.last_page.clone();
         let binding = page_storage::binding_digest(&self.pages.manifest.binding)?;
-        self.pages.native.validate()?;
-        let native = ReadOnlySourcePageStorage::open(
-            root,
-            self.pages
-                .manifest
-                .binding
-                .receipt
-                .generation()
-                .source_revision(),
-            self.pages.manifest.origin.scope(),
-        )?;
-        self.pages.native.validate()?;
+        let native = self.pages.native.into_read_only()?;
         let snapshot = self
             .snapshot
             .map(|evidence| evidence.seal_lineage_projection(binding, next.clone()))

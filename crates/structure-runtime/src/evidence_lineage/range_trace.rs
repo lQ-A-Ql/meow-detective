@@ -35,6 +35,7 @@ pub(super) fn prepare(
     };
     let versions = versions::NativeVersionResolver::new(connection, receipt)?;
     let mut spool = spool::Spool::new(
+        connection,
         root,
         receipt,
         prepared,

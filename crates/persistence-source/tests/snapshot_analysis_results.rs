@@ -481,6 +481,61 @@ fn unrelated_page_records_are_preserved_when_writing_a_result() {
 }
 
 #[test]
+fn sealed_page_reader_retains_the_prepared_store_and_source_lease() {
+    use persistence_source::analysis_results::{AnalysisResultScope, SourcePageStorage};
+
+    let fixture = Fixture::new();
+    let source = fixture.source("source-a");
+    let pages = SourcePageStorage::open(
+        fixture.root.path(),
+        &source,
+        AnalysisResultScope::PublishedGeneration,
+    )
+    .unwrap();
+    let record = VersionedEnvelope::new(
+        "prepared-page",
+        1,
+        "page-a",
+        &source.source_id,
+        source.revision,
+        b"actual sealed page".to_vec(),
+    );
+    pages
+        .store()
+        .unwrap()
+        .write_envelope(
+            KeyspaceName::Meta,
+            b"page-a".to_vec(),
+            &record,
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    let snapshot = pages.store().unwrap().snapshot();
+    let directory = pages.store().unwrap().source_root().to_owned();
+    let reader = pages.into_read_only().unwrap();
+    assert_eq!(
+        reader
+            .store()
+            .unwrap()
+            .read_envelope(&snapshot, KeyspaceName::Meta, b"page-a")
+            .unwrap(),
+        Some(record)
+    );
+    assert!(
+        persistence_source::runtime::close_source_store_at_path(&directory)
+            .unwrap()
+            .is_none()
+    );
+    drop(snapshot);
+    drop(reader);
+    assert!(
+        persistence_source::runtime::close_source_store_at_path(&directory)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
 fn concurrent_identical_results_reuse_one_immutable_record() {
     let fixture = Fixture::new();
     let source = fixture.source("source-a");

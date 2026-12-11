@@ -1744,7 +1744,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
         .unwrap(),
         checkpoint
     );
-    let mut projection = prepared.into_projection(fixture.root.path()).unwrap();
+    let mut projection = prepared.into_projection().unwrap();
     let partial = drain(
         &fixture.connection,
         &mut projection,
