@@ -1,7 +1,8 @@
 use domain::evidence_lineage::{
-    AssertionSemanticVersion, EvidenceKind, LineageRelationKind, VerificationKind,
+    AssertionSemanticVersion, EvidenceKind, EvidenceRef, ExecutionEvidenceLink,
+    LineageRelationKind, ReceiptRef, VerificationClaim, VerificationKind,
 };
-use domain::structure::TargetCoverage;
+use domain::structure::{RunOwner, StructureAttemptRef, TargetCoverage};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -14,7 +15,7 @@ pub struct SealedLineageCursor {
     pub page_sha256: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SealedLineageFact {
     pub version: AssertionSemanticVersion,
@@ -22,6 +23,31 @@ pub struct SealedLineageFact {
     pub verification: VerificationKind,
     pub coverage: Option<TargetCoverage>,
     pub record: Option<serde_json::Value>,
+}
+
+impl SealedLineageFact {
+    pub fn execution_link(
+        &self,
+        owner: &RunOwner,
+        work_key: &str,
+        receipt: &ReceiptRef,
+    ) -> LineageRepoResult<ExecutionEvidenceLink> {
+        Ok(ExecutionEvidenceLink::new(
+            EvidenceRef::assertion(self.version.identity().clone())?,
+            &owner.key.run_id,
+            work_key,
+            StructureAttemptRef {
+                attempt_id: owner.attempt_id.clone(),
+                owner: owner.owner_id.clone(),
+            },
+            VerificationClaim::new(
+                receipt.clone(),
+                self.verification,
+                self.version.definition().scope.clone(),
+                self.coverage.clone(),
+            )?,
+        )?)
+    }
 }
 
 #[derive(Serialize, Deserialize)]

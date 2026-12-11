@@ -21,11 +21,10 @@ impl EvidenceLineageRepo<'_> {
         for group in &definition.support_groups {
             let group_id = group.canonical_id()?;
             self.store_support_group(definition.case_id.as_str(), &group_id, group)?;
-            for member in group.members() {
+            for (member, required_member) in group.members_with_requirement() {
                 grouped.insert(member.evidence().canonical_id()?);
                 let content_dependency = relation.requires_input();
-                let required =
-                    content_dependency && group.required_inputs().contains(&member.evidence());
+                let required = content_dependency && required_member;
                 let member_relation = match group.semantics() {
                     SupportSemantics::AllRequired => LineageRelationKind::RequiredInput,
                     SupportSemantics::SelectedReplica { .. } => {
@@ -86,10 +85,11 @@ impl EvidenceLineageRepo<'_> {
             }
             return Ok(());
         }
-        self.conn.execute(
-            "INSERT INTO evidence_support_groups(case_id,group_id,group_json) VALUES(?1,?2,?3)",
-            params![case_id, id, storage::encode(group)?],
-        )?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO evidence_support_groups(case_id,group_id,group_json) VALUES(?1,?2,?3)",
+            )?
+            .execute(params![case_id, id, storage::encode(group)?])?;
         Ok(())
     }
 
@@ -99,12 +99,14 @@ impl EvidenceLineageRepo<'_> {
         sequence: u64,
     ) -> LineageRepoResult<()> {
         for link in links {
-            self.conn.execute(
-                "INSERT INTO evidence_support_links(
+            self.conn
+                .prepare_cached(
+                    "INSERT INTO evidence_support_links(
                     case_id,link_id,assertion_version_id,subject_ref_id,input_ref_id,
                     relation_kind,group_id,required,link_json,ledger_sequence
                  ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-                params![
+                )?
+                .execute(params![
                     link.assertion.case_id(),
                     link.id,
                     link.assertion.version_id(),
@@ -115,8 +117,7 @@ impl EvidenceLineageRepo<'_> {
                     link.required,
                     storage::encode(link)?,
                     sequence,
-                ],
-            )?;
+                ])?;
         }
         Ok(())
     }

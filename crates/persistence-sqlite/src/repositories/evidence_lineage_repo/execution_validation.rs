@@ -3,7 +3,9 @@ use std::{
     sync::Arc,
 };
 
-use domain::evidence_lineage::{EvidenceKind, EvidenceRef, ExecutionEvidenceLink};
+use domain::evidence_lineage::{
+    AssertionSemanticVersion, EvidenceKind, EvidenceRef, ExecutionEvidenceLink,
+};
 use domain::structure::{RunKey, RunOwner, SourceRevisionRef};
 use rusqlite::params;
 
@@ -11,7 +13,7 @@ use crate::repositories::source_revision_repo::SourceRevisionRepo;
 use crate::repositories::storage_object_repo::StorageObjectRepo;
 use crate::repositories::structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo};
 
-use super::execution_activity::ExecutionActivity;
+use super::execution_activity::{ExecutionActivity, RangeSource};
 use super::{
     EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionExecutionAuthority,
     SnapshotExecutionEvidence,
@@ -23,6 +25,7 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         evidence: Option<&SnapshotExecutionEvidence>,
         mut projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
+        published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
         if let Some(authority) = projection.as_deref_mut() {
             authority
@@ -31,12 +34,19 @@ impl EvidenceLineageRepo<'_> {
         } else {
             self.require_reference(link.subject())?;
         }
-        let (receipt, activity, validate_dependencies) =
-            if let Some(authority) = projection.as_ref() {
+        let (receipt, activity, validate_dependencies, range_source) =
+            if let Some(authority) = projection.as_deref_mut() {
+                if matches!(authority.receipt.as_ref(), StoredStructureReceipt::Range(_))
+                    && authority.range_source.is_none()
+                {
+                    authority.range_source =
+                        Some(Arc::new(self.range_source(link, &authority.activity)?));
+                }
                 (
                     Arc::clone(&authority.receipt),
                     Arc::clone(&authority.activity),
                     false,
+                    authority.range_source.clone(),
                 )
             } else {
                 let newly_recorded = self.store_receipt(link.verification().receipt())?;
@@ -57,6 +67,7 @@ impl EvidenceLineageRepo<'_> {
                     Arc::new(receipt),
                     Arc::new(self.execution_activity(link)?),
                     !newly_recorded,
+                    None,
                 )
             };
         super::receipt_validation::require_structure_reference(
@@ -75,7 +86,14 @@ impl EvidenceLineageRepo<'_> {
         if projection.is_none() {
             self.require_current_execution_owner(link)?;
         }
-        self.require_claim_receipt(link, &receipt, activity.as_ref(), evidence)?;
+        self.require_claim_receipt(
+            link,
+            &receipt,
+            activity.as_ref(),
+            evidence,
+            published,
+            range_source.as_deref(),
+        )?;
         if let Some(authority) = projection {
             authority
                 .validation
@@ -116,21 +134,21 @@ impl EvidenceLineageRepo<'_> {
         receipt: &StoredStructureReceipt,
         activity: &ExecutionActivity,
         evidence: Option<&SnapshotExecutionEvidence>,
+        published: Option<&AssertionSemanticVersion>,
+        range_source: Option<&RangeSource>,
     ) -> LineageRepoResult<()> {
         let claim = link.verification();
         match receipt {
             StoredStructureReceipt::Range(receipt) => {
-                self.require_range_claim(link, receipt, activity)?;
+                self.require_range_claim(link, receipt, activity, range_source)?;
             }
             StoredStructureReceipt::Snapshot(receipt) => {
                 self.require_snapshot_claim(link, receipt, activity, evidence)?;
             }
         }
         if let Some(identity) = link.subject().assertion_identity() {
-            let record = self
-                .version(identity.case_id(), identity.version_id())?
-                .ok_or(LineageRepoError::NotFound("execution assertion"))?;
-            let definition = record.version.definition();
+            let version = self.assertion_version(identity, published)?;
+            let definition = version.definition();
             if definition
                 .subject
                 .generation()

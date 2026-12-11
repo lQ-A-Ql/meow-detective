@@ -1,5 +1,70 @@
 use super::*;
 use persistence_sqlite::repositories::evidence_lineage_repo::ProjectionExecutionCache;
+use persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageFact;
+
+#[test]
+fn projection_page_failure_reverts_earlier_facts_even_if_the_caller_commits() {
+    let fixture = Fixture::new();
+    let projection = ProjectionFixture::new(&fixture, "atomic-projection-page");
+    let valid = fixture.fact("valid-page-fact", Confidence::Candidate);
+    let foreign = SourceRevisionRepo::new(&fixture.connection)
+        .current("case-a", "alternate-a")
+        .unwrap()
+        .0;
+    let invalid = fact(
+        "foreign-page-fact",
+        EvidenceRef::source_revision(fixture.source.clone()).unwrap(),
+        vec![EvidenceRef::source_revision(foreign).unwrap()],
+        Confidence::Candidate,
+    );
+    let page = [invalid, valid]
+        .into_iter()
+        .map(|version| SealedLineageFact {
+            version,
+            relation: LineageRelationKind::ContentDependency,
+            verification: projection.link.verification().kind(),
+            coverage: None,
+            record: None,
+        })
+        .collect::<Vec<_>>();
+    let tables = [
+        "provenance_assertion_versions",
+        "evidence_support_links",
+        "execution_evidence_links",
+        "provenance_assertion_heads",
+        "forensic_ledger",
+        "audit_log",
+    ];
+    let before = tables.map(|table| count(&fixture.connection, table));
+    let transaction = begin(&fixture.connection);
+    let repository = EvidenceLineageRepo::new(&transaction);
+    let mut authority = repository
+        .projection_execution_authority(&transaction, &projection.claim, 101, None)
+        .unwrap();
+    assert!(matches!(
+        repository.publish_projection_page_in_transaction(
+            &transaction,
+            &page,
+            "system",
+            None,
+            &mut authority,
+        ),
+        Err(LineageRepoError::Binding("execution fixed source inputs")),
+    ));
+    drop(authority);
+    transaction.commit().unwrap();
+    assert_eq!(
+        tables.map(|table| count(&fixture.connection, table)),
+        before
+    );
+    for fact in &page {
+        assert!(fixture
+            .repo()
+            .version("case-a", fact.version.identity().version_id())
+            .unwrap()
+            .is_none());
+    }
+}
 
 fn prepared_page<'connection>(
     fixture: &'connection Fixture,

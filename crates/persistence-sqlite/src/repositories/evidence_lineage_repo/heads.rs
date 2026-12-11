@@ -16,15 +16,16 @@ impl EvidenceLineageRepo<'_> {
         storage::text(logical_key)?;
         let row: Option<(String, Option<String>, u64)> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT head.version_id,history.previous_version_id,head.ledger_sequence
              FROM provenance_assertion_heads AS head
              JOIN provenance_assertion_head_history AS history
                 ON history.case_id=head.case_id AND history.ledger_sequence=head.ledger_sequence
              WHERE head.case_id=?1 AND head.logical_key=?2",
-                params![case_id, logical_key],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
+            )?
+            .query_row(params![case_id, logical_key], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
             .optional()?;
         row.map(|(version, previous, ledger_sequence)| {
             Ok(AssertionHeadChange {
@@ -109,27 +110,30 @@ impl EvidenceLineageRepo<'_> {
                 "versionId": identity.version_id(), "previousVersionId": previous,
             }),
         )?;
-        self.conn.execute(
-            "INSERT INTO provenance_assertion_head_history(
+        self.conn
+            .prepare_cached(
+                "INSERT INTO provenance_assertion_head_history(
                 case_id,logical_key,version_id,previous_version_id,ledger_sequence
              ) VALUES(?1,?2,?3,?4,?5)",
-            params![
+            )?
+            .execute(params![
                 identity.case_id(),
                 identity.logical_key(),
                 identity.version_id(),
                 previous,
                 sequence
-            ],
-        )?;
+            ])?;
         let changed = match previous {
-            None => self.conn.execute(
+            None => self.conn.prepare_cached(
                 "INSERT INTO provenance_assertion_heads(case_id,logical_key,version_id,ledger_sequence)
                  VALUES(?1,?2,?3,?4)",
+            )?.execute(
                 params![identity.case_id(), identity.logical_key(), identity.version_id(), sequence],
             )?,
-            Some(previous) => self.conn.execute(
+            Some(previous) => self.conn.prepare_cached(
                 "UPDATE provenance_assertion_heads SET version_id=?3,ledger_sequence=?4
                  WHERE case_id=?1 AND logical_key=?2 AND version_id=?5",
+            )?.execute(
                 params![identity.case_id(), identity.logical_key(), identity.version_id(), sequence, previous],
             )?,
         };

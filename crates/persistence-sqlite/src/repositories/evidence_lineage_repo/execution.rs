@@ -1,4 +1,6 @@
-use domain::evidence_lineage::{EvidenceRef, ExecutionEvidenceLink, LineageSnapshot};
+use domain::evidence_lineage::{
+    AssertionSemanticVersion, EvidenceRef, ExecutionEvidenceLink, LineageSnapshot,
+};
 use domain::structure::canonical_identity_digest;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
@@ -25,7 +27,9 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         actor_id: &str,
     ) -> LineageRepoResult<bool> {
-        self.record_execution_body(tx, link, actor_id, None, None)
+        storage::atomic(tx, || {
+            self.record_execution_body(tx, link, actor_id, None, None, None)
+        })
     }
 
     pub fn record_snapshot_execution_in_transaction(
@@ -36,7 +40,9 @@ impl EvidenceLineageRepo<'_> {
         evidence: &SnapshotExecutionEvidence,
     ) -> LineageRepoResult<bool> {
         evidence.require_complete()?;
-        self.record_execution_body(tx, link, actor_id, Some(evidence), None)
+        storage::atomic(tx, || {
+            self.record_execution_body(tx, link, actor_id, Some(evidence), None, None)
+        })
     }
 
     pub(super) fn record_execution_body(
@@ -46,52 +52,52 @@ impl EvidenceLineageRepo<'_> {
         actor_id: &str,
         evidence: Option<&SnapshotExecutionEvidence>,
         projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
+        published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<bool> {
         self.require_transaction(tx)?;
-        storage::atomic(tx, || {
-            storage::text(actor_id)?;
-            let json = storage::encode(link)?;
-            if let Some(prior) = self.execution_link(link.subject().case_id(), link.id())? {
-                if prior != *link {
-                    return Err(LineageRepoError::Conflict("execution evidence link"));
-                }
-                return Ok(false);
+        storage::text(actor_id)?;
+        let json = storage::encode(link)?;
+        if let Some(prior) = self.execution_link(link.subject().case_id(), link.id())? {
+            if prior != *link {
+                return Err(LineageRepoError::Conflict("execution evidence link"));
             }
-            self.require_execution(link, evidence, projection)?;
-            let subject_id = self.store_reference_body(link.subject())?;
-            let receipt = EvidenceRef::receipt(link.verification().receipt().clone())?;
-            let receipt_key = self.store_reference_body(&receipt)?;
-            let sequence = audit::append(
-                tx,
-                link.subject().case_id(),
-                actor_id,
-                crate::repositories::audit_repo::AuditAction::LineageExecutionRecord,
-                link.id(),
-                &serde_json::json!({
-                    "linkId":link.id(),"subjectRefId":subject_id,"receiptRefId":receipt_key,
-                    "runId":link.run_id(),"workKey":link.work_key(),
-                }),
-            )?;
-            self.conn.execute(
+            return Ok(false);
+        }
+        self.require_execution(link, evidence, projection, published)?;
+        let subject_id = self.store_reference_body(link.subject())?;
+        let receipt = EvidenceRef::receipt(link.verification().receipt().clone())?;
+        let receipt_key = self.store_reference_body(&receipt)?;
+        let sequence = audit::append(
+            tx,
+            link.subject().case_id(),
+            actor_id,
+            crate::repositories::audit_repo::AuditAction::LineageExecutionRecord,
+            link.id(),
+            &serde_json::json!({
+                "linkId":link.id(),"subjectRefId":subject_id,"receiptRefId":receipt_key,
+                "runId":link.run_id(),"workKey":link.work_key(),
+            }),
+        )?;
+        self.conn
+            .prepare_cached(
                 "INSERT INTO execution_evidence_links(
                     case_id,link_id,subject_ref_id,receipt_key,run_id,attempt_id,owner_id,
                     work_key,link_json,ledger_sequence
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-                params![
-                    link.subject().case_id(),
-                    link.id(),
-                    subject_id,
-                    receipt_key,
-                    link.run_id(),
-                    link.attempt().attempt_id,
-                    link.attempt().owner,
-                    link.work_key(),
-                    json,
-                    sequence,
-                ],
-            )?;
-            Ok(true)
-        })
+             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            )?
+            .execute(params![
+                link.subject().case_id(),
+                link.id(),
+                subject_id,
+                receipt_key,
+                link.run_id(),
+                link.attempt().attempt_id,
+                link.attempt().owner,
+                link.work_key(),
+                json,
+                sequence,
+            ])?;
+        Ok(true)
     }
 
     pub fn execution_link(

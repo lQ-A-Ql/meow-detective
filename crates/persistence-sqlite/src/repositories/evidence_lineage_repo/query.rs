@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use domain::evidence_lineage::{
     AssertionIdentity, AssertionSemanticVersion, EvidenceRef, LineageSnapshot, SupportGroup,
 };
@@ -10,6 +12,23 @@ use super::{
 };
 
 impl EvidenceLineageRepo<'_> {
+    pub(super) fn assertion_version<'version>(
+        &self,
+        identity: &AssertionIdentity,
+        published: Option<&'version AssertionSemanticVersion>,
+    ) -> LineageRepoResult<Cow<'version, AssertionSemanticVersion>> {
+        if let Some(version) = published.filter(|version| version.identity() == identity) {
+            return Ok(Cow::Borrowed(version));
+        }
+        let record = self
+            .version(identity.case_id(), identity.version_id())?
+            .ok_or(LineageRepoError::NotFound("assertion reference"))?;
+        if record.version.identity() != identity {
+            return Err(LineageRepoError::Binding("assertion logical key"));
+        }
+        Ok(Cow::Owned(record.version))
+    }
+
     pub(super) fn assertion_subject(
         &self,
         identity: &AssertionIdentity,

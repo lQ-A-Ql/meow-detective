@@ -78,16 +78,20 @@ impl EvidenceLineageRepo<'_> {
             publication.actor_id,
             created || validation.is_some(),
         )?;
-        let manifest = canonical_identity_digest(
-            "evidence-lineage-publication-manifest-v1",
-            &(version, publication.relation),
-        )?;
-        let projection_intent_ids = self.create_projection_intents(
-            identity,
-            &manifest,
-            ledger_sequence,
-            publication.projections,
-        )?;
+        let projection_intent_ids = if publication.projections.is_empty() {
+            Vec::new()
+        } else {
+            let manifest = canonical_identity_digest(
+                "evidence-lineage-publication-manifest-v1",
+                &(version, publication.relation),
+            )?;
+            self.create_projection_intents(
+                identity,
+                &manifest,
+                ledger_sequence,
+                publication.projections,
+            )?
+        };
         Ok(AssertionPublicationResult {
             created,
             head_changed,
@@ -126,12 +130,14 @@ impl EvidenceLineageRepo<'_> {
                 "relation": publication.relation,
             }),
         )?;
-        self.conn.execute(
-            "INSERT INTO provenance_assertion_versions(
+        self.conn
+            .prepare_cached(
+                "INSERT INTO provenance_assertion_versions(
                 case_id,version_id,logical_key,subject_ref_id,relation_kind,
                 content_sha256,version_json,ledger_sequence
              ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![
+            )?
+            .execute(params![
                 identity.case_id(),
                 identity.version_id(),
                 identity.logical_key(),
@@ -140,8 +146,7 @@ impl EvidenceLineageRepo<'_> {
                 version.content_sha256(),
                 json,
                 sequence,
-            ],
-        )?;
+            ])?;
         self.store_reference_body(&EvidenceRef::assertion(identity.clone())?)?;
         self.store_support_links(&links, sequence)?;
         Ok(sequence)

@@ -159,10 +159,20 @@ impl SupportGroup {
     /// Only the selected replica is a necessary content input. Recovery helpers
     /// remain one joint group, with every recorded helper required.
     pub fn required_inputs(&self) -> Vec<&EvidenceRef> {
-        match &self.semantics {
-            SupportSemantics::SelectedReplica { selected, .. } => vec![selected],
-            _ => self.members.iter().map(SupportMember::evidence).collect(),
-        }
+        self.members_with_requirement()
+            .filter(|(_, required)| *required)
+            .map(|(member, _)| member.evidence())
+            .collect()
+    }
+
+    pub fn members_with_requirement(&self) -> impl Iterator<Item = (&SupportMember, bool)> {
+        self.members.iter().map(|member| {
+            let required = match &self.semantics {
+                SupportSemantics::SelectedReplica { selected, .. } => member.evidence() == selected,
+                _ => true,
+            };
+            (member, required)
+        })
     }
 
     pub fn canonical_id(&self) -> Result<String, EvidenceLineageError> {

@@ -46,8 +46,9 @@ impl EvidenceLineageRepo<'_> {
             }
             return Ok(id);
         }
-        self.conn.execute(
+        self.conn.prepare_cached(
             "INSERT INTO lineage_evidence_refs(case_id,ref_id,kind,reference_json) VALUES(?1,?2,?3,?4)",
+        )?.execute(
             params![reference.case_id(), id, storage::tag(&reference.kind())?, storage::encode(reference)?],
         )?;
         Ok(id)
