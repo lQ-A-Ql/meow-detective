@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   useFileClassificationBoard,
@@ -33,13 +32,12 @@ import { selectAnalysisCandidates } from '@/features/analysis/capability-filter'
 import { useDeletedRecoveryModel } from '@/features/recovery/hooks';
 import { subscribeToEvent } from '@/lib/events/subscribers';
 import { isApiErrorDto } from '@/lib/errors';
-import { CAPABILITY_MATRIX_QUERY_KEY } from '@/features/cache-invalidation';
+import { useAnalysisResultRetirement } from './hooks/use-result-retirement';
 import { labeledProgress, useAnalysisStore } from '@/stores/analysis-store';
 import type { AnalysisExtractionProgress, EvtxEventView } from '@/types/models';
 
 export function useAnalysisWorkspaceModel() {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const currentCase = useCurrentCase();
   const refetchCurrentCase = currentCase.refetch;
   const { data: dataSources } = useDataSources();
@@ -208,14 +206,7 @@ export function useAnalysisWorkspaceModel() {
     androidPackages.error,
   ].find((error) => isApiErrorDto(error) && error.code === 'ANALYSIS_RESULT_RETIRED');
 
-  useEffect(() => {
-    if (!retiredResult) {
-      return;
-    }
-    void queryClient.invalidateQueries({
-      queryKey: [...CAPABILITY_MATRIX_QUERY_KEY, currentCase.data?.id ?? null],
-    });
-  }, [currentCase.data?.id, queryClient, retiredResult]);
+  useAnalysisResultRetirement(currentCase.data?.id, retiredResult);
 
   useEffect(() => {
     if (!readyDataSources.length) {

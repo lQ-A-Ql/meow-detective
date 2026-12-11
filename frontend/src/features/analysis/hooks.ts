@@ -18,6 +18,7 @@ import type { EvtxEventSummary, EvtxEventView } from '@/types/models';
 import type { PluginFamilyEntries } from '@/types/models';
 import type { AnalysisSource, OptionalAnalysisPageRequest } from './hooks/types';
 import { analysisResultQueryKey } from './hooks/types';
+import { useAnalysisResultRetirement } from './hooks/use-result-retirement';
 import { ANALYSIS_QUERY_OPTIONS } from './query-options';
 
 const EVTX_PAGE_SIZE = 500;
@@ -354,6 +355,7 @@ export function usePluginFamilyEntries(request: {
     retry: false,
     ...ANALYSIS_QUERY_OPTIONS,
   });
+  useAnalysisResultRetirement(currentCase.data?.id, query.error);
   return {
     ...query,
     data: mergePluginFamilyPages(query.data?.pages ?? []),
