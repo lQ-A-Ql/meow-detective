@@ -1,8 +1,8 @@
 use domain::Artifact;
-use persistence_fjall::{ArtifactRecordStore, SourceReadSnapshot};
+use persistence_fjall::{ArtifactRecordStore, SourceReadSnapshot, SourceStore};
 use persistence_sqlite::connection::DbResult;
 use rusqlite::Connection;
-use std::{ops::Deref, rc::Rc};
+use std::{ops::Deref, sync::Arc};
 mod analysis_outputs;
 mod carving;
 mod persistence;
@@ -25,11 +25,11 @@ pub struct ArtifactCursorRow {
 
 pub struct ArtifactRepo<'a> {
     conn: &'a Connection,
-    pin: Option<Rc<crate::runtime::PinnedGeneration>>,
+    read: Option<(&'a SourceStore, &'a SourceReadSnapshot)>,
 }
 
 enum SnapshotRef<'a> {
-    Pinned(&'a SourceReadSnapshot),
+    Borrowed(&'a SourceReadSnapshot),
     Local(SourceReadSnapshot),
 }
 
@@ -38,7 +38,7 @@ impl Deref for SnapshotRef<'_> {
 
     fn deref(&self) -> &Self::Target {
         match self {
-            Self::Pinned(snapshot) => snapshot,
+            Self::Borrowed(snapshot) => snapshot,
             Self::Local(snapshot) => snapshot,
         }
     }
@@ -59,16 +59,31 @@ fn push_bounded<T>(rows: &mut Vec<T>, row: T) -> DbResult<()> {
 
 impl<'a> ArtifactRepo<'a> {
     pub fn new(conn: &'a Connection) -> Self {
+        Self { conn, read: None }
+    }
+
+    pub fn from_snapshot(
+        conn: &'a Connection,
+        store: &'a SourceStore,
+        snapshot: &'a SourceReadSnapshot,
+    ) -> Self {
         Self {
             conn,
-            pin: crate::runtime::pinned_generation(conn),
+            read: Some((store, snapshot)),
+        }
+    }
+
+    fn open_store(&self) -> DbResult<Option<Arc<SourceStore>>> {
+        match self.read {
+            Some((store, _)) => Ok(Some(Arc::new(store.clone()))),
+            None => crate::detail::open_store(self.conn),
         }
     }
 
     fn snapshot(&self, repository: &ArtifactRecordStore) -> SnapshotRef<'_> {
-        self.pin.as_ref().map_or_else(
+        self.read.map_or_else(
             || SnapshotRef::Local(repository.read_snapshot()),
-            |pin| SnapshotRef::Pinned(&pin.snapshot),
+            |(_, snapshot)| SnapshotRef::Borrowed(snapshot),
         )
     }
 
@@ -134,7 +149,7 @@ impl<'a> ArtifactRepo<'a> {
                 "artifact page exceeds the bounded page limit".into(),
             ));
         }
-        if let Some(store) = crate::detail::open_store(self.conn)? {
+        if let Some(store) = self.open_store()? {
             let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
@@ -173,7 +188,7 @@ impl<'a> ArtifactRepo<'a> {
     }
 
     pub fn cursor_revision(&self) -> DbResult<u64> {
-        if let Some(store) = crate::detail::open_store(self.conn)? {
+        if let Some(store) = self.open_store()? {
             let repository =
                 persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
             let snapshot = self.snapshot(&repository);
@@ -187,7 +202,7 @@ impl<'a> ArtifactRepo<'a> {
     }
 
     pub fn count_for_family(&self, family: Option<&str>) -> DbResult<u64> {
-        if let Some(store) = crate::detail::open_store(self.conn)? {
+        if let Some(store) = self.open_store()? {
             let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
@@ -226,7 +241,7 @@ impl<'a> ArtifactRepo<'a> {
     }
 
     pub fn count(&self) -> DbResult<u64> {
-        if let Some(store) = crate::detail::open_store(self.conn)? {
+        if let Some(store) = self.open_store()? {
             let repository =
                 persistence_fjall::ArtifactRecordStore::from_source_store((*store).clone());
             let snapshot = self.snapshot(&repository);
@@ -249,7 +264,7 @@ impl<'a> ArtifactRepo<'a> {
     }
 
     fn artifact_type_counts(&self) -> DbResult<Vec<(String, u64)>> {
-        let store = crate::detail::open_store(self.conn)?.ok_or_else(|| {
+        let store = self.open_store()?.ok_or_else(|| {
             persistence_sqlite::DbError::System("source detail storage is missing".into())
         })?;
         let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
@@ -270,7 +285,7 @@ impl<'a> ArtifactRepo<'a> {
     }
 
     pub fn find_by_id(&self, artifact_id: &str) -> DbResult<Option<Artifact>> {
-        if let Some(store) = crate::detail::open_store(self.conn)? {
+        if let Some(store) = self.open_store()? {
             let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;

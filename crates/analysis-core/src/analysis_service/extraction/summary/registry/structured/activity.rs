@@ -3,11 +3,11 @@ use crate::analysis_service::extraction::artifact_query::query_artifact_rows;
 use crate::analysis_service::extraction::attr_mapping::{
     optional_bool_attr, optional_string_attr, optional_u32_attr, optional_u64_attr, string_attr,
 };
+use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::{
     AmcacheApplicationDto, AmcacheApplicationFileDto, AppCompatLayerDto, LastVisitedMruEntryDto,
     MuiCacheEntryDto, OpenSaveMruEntryDto, RunMruEntryDto, ShellbagEntryDto,
 };
-use rusqlite::Connection;
 
 pub(super) struct ActivityRegistryData {
     pub(super) open_save_mru: Vec<OpenSaveMruEntryDto>,
@@ -21,7 +21,7 @@ pub(super) struct ActivityRegistryData {
 }
 
 impl ActivityRegistryData {
-    pub(super) fn load(conn: &Connection) -> Result<Self, AnalysisServiceError> {
+    pub(super) fn load(conn: &dyn AnalysisQuerySource) -> Result<Self, AnalysisServiceError> {
         let open_save_mru = load_open_save_mru(conn)?;
         let last_visited_mru = load_last_visited_mru(conn)?;
         let run_mru = load_run_mru(conn)?;
@@ -43,7 +43,9 @@ impl ActivityRegistryData {
     }
 }
 
-fn load_open_save_mru(conn: &Connection) -> Result<Vec<OpenSaveMruEntryDto>, AnalysisServiceError> {
+fn load_open_save_mru(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<OpenSaveMruEntryDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryOpenSaveMru"], 0, 10_000)?
             .into_iter()
@@ -60,7 +62,7 @@ fn load_open_save_mru(conn: &Connection) -> Result<Vec<OpenSaveMruEntryDto>, Ana
 }
 
 fn load_last_visited_mru(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<LastVisitedMruEntryDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryLastVisitedMru"], 0, 10_000)?
@@ -76,7 +78,9 @@ fn load_last_visited_mru(
     )
 }
 
-fn load_run_mru(conn: &Connection) -> Result<Vec<RunMruEntryDto>, AnalysisServiceError> {
+fn load_run_mru(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<RunMruEntryDto>, AnalysisServiceError> {
     Ok(query_artifact_rows(conn, &["RegistryRunMru"], 0, 10_000)?
         .into_iter()
         .map(|row| RunMruEntryDto {
@@ -88,7 +92,9 @@ fn load_run_mru(conn: &Connection) -> Result<Vec<RunMruEntryDto>, AnalysisServic
         .collect())
 }
 
-fn load_shellbag_entries(conn: &Connection) -> Result<Vec<ShellbagEntryDto>, AnalysisServiceError> {
+fn load_shellbag_entries(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<ShellbagEntryDto>, AnalysisServiceError> {
     Ok(query_artifact_rows(conn, &["RegistryShellbag"], 0, 10_000)?
         .into_iter()
         .map(|row| ShellbagEntryDto {
@@ -101,7 +107,9 @@ fn load_shellbag_entries(conn: &Connection) -> Result<Vec<ShellbagEntryDto>, Ana
         .collect())
 }
 
-fn load_muicache_entries(conn: &Connection) -> Result<Vec<MuiCacheEntryDto>, AnalysisServiceError> {
+fn load_muicache_entries(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<MuiCacheEntryDto>, AnalysisServiceError> {
     Ok(query_artifact_rows(conn, &["RegistryMuiCache"], 0, 10_000)?
         .into_iter()
         .map(|row| MuiCacheEntryDto {
@@ -114,7 +122,7 @@ fn load_muicache_entries(conn: &Connection) -> Result<Vec<MuiCacheEntryDto>, Ana
 }
 
 fn load_amcache_applications(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<AmcacheApplicationDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryAmcacheApplication"], 0, 10_000)?
@@ -137,7 +145,7 @@ fn load_amcache_applications(
 }
 
 fn load_amcache_application_files(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<AmcacheApplicationFileDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryAmcacheApplicationFile"], 0, 10_000)?
@@ -159,7 +167,7 @@ fn load_amcache_application_files(
 }
 
 fn load_appcompat_layers(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<AppCompatLayerDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryAppCompatLayer"], 0, 10_000)?

@@ -9,7 +9,6 @@ mod catalog_identity;
 mod connection;
 mod extensions;
 mod generation;
-mod generation_pin;
 mod open;
 pub mod partition_marker;
 mod read_metadata;
@@ -23,9 +22,7 @@ mod timeline_pages;
 
 pub use bound::{open_source_for_build, open_source_read_only_from_source_db_path};
 pub use connection::{open_store, open_store_for_write, require_source_store};
-pub use generation::{open_source_generation_read_only, require_source_generation_store};
-pub use generation_pin::{pin_source_generation, SourceGenerationPin};
-pub(crate) use generation_pin::{pinned_generation, PinnedGeneration};
+pub use generation::open_source_generation_read_only;
 use std::path::{Path, PathBuf};
 pub use timeline_gate::require_timeline_projection_complete;
 
@@ -70,7 +67,7 @@ pub fn open_source_read_write_at_path(
 pub fn open_source_store_at_path(
     source_root: impl AsRef<Path>,
 ) -> Result<std::sync::Arc<persistence_fjall::SourceStore>, StorageRuntimeError> {
-    registry::open_shared_source_store(
+    registry::open_store(
         source_root.as_ref(),
         persistence_fjall::DatabaseConfig::default(),
     )

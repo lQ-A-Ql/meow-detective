@@ -1,20 +1,20 @@
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::extraction::artifact_query::{
-    count_artifacts_by_type, query_artifact_rows, status_from_total, AnalysisArtifactRow,
+    query_artifact_rows, status_from_total, AnalysisArtifactRow,
 };
 use crate::analysis_service::extraction::attr_mapping::{
     bool_attr, i32_attr, optional_i64_attr, optional_string_attr, string_attr, string_vec_attr,
     u64_attr,
 };
+use crate::analysis_service::AnalysisQuerySource;
 use chrono::Utc;
 use domain::analysis_query::{
     BrowserCookieDto, BrowserDownloadDto, BrowserExtensionDto, BrowserHistorySummaryDto,
     BrowserPasswordDto, BrowserSessionTabDto, BrowserVisitDto,
 };
-use rusqlite::Connection;
 
 pub fn get_browser_history_summary(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     offset: u64,
     limit: u32,
 ) -> Result<BrowserHistorySummaryDto, AnalysisServiceError> {
@@ -84,14 +84,20 @@ struct BrowserTotals {
 }
 
 impl BrowserTotals {
-    fn load(conn: &Connection) -> Result<Self, AnalysisServiceError> {
+    fn load(conn: &dyn AnalysisQuerySource) -> Result<Self, AnalysisServiceError> {
+        let totals = conn
+            .artifacts()
+            .count_by_family()?
+            .into_iter()
+            .collect::<std::collections::HashMap<_, _>>();
+        let count = |family| totals.get(family).copied().unwrap_or(0);
         Ok(Self {
-            visits: count_artifacts_by_type(conn, "BrowserHistory")?,
-            downloads: count_artifacts_by_type(conn, "BrowserDownload")?,
-            cookies: count_artifacts_by_type(conn, "BrowserCookie")?,
-            sessions: count_artifacts_by_type(conn, "BrowserSessionTab")?,
-            passwords: count_artifacts_by_type(conn, "BrowserPassword")?,
-            extensions: count_artifacts_by_type(conn, "BrowserExtension")?,
+            visits: count("BrowserHistory"),
+            downloads: count("BrowserDownload"),
+            cookies: count("BrowserCookie"),
+            sessions: count("BrowserSessionTab"),
+            passwords: count("BrowserPassword"),
+            extensions: count("BrowserExtension"),
         })
     }
 

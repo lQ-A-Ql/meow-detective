@@ -20,6 +20,19 @@ struct Fixture {
 }
 
 impl Fixture {
+    fn scope(&self) -> source_kernel::source_runtime::read_scope::SourceReadScope {
+        let reference = SourceRevisionRepo::new(&self.conn)
+            .current(&self.case.0, &self.source.0)
+            .unwrap()
+            .0;
+        evidence_access::source_runtime::content::acquire_catalog_scope(
+            &self.conn,
+            self.root.path(),
+            &reference,
+        )
+        .unwrap()
+    }
+
     fn new() -> Self {
         let scratch = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/test-workspaces/parallel-artifacts");
@@ -157,13 +170,7 @@ impl Fixture {
     }
 
     fn reads(&self, cancel: Arc<AtomicBool>) -> ParallelArtifactReads {
-        let scope = super::super::source::catalog_scope(
-            &self.conn,
-            self.root.path(),
-            &self.case,
-            &self.source,
-        )
-        .unwrap();
+        let scope = self.scope();
         let publication =
             source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
                 scope.clone(),
@@ -237,13 +244,7 @@ fn bound_analysis_input_rejects_another_sources_connection_before_creating_outpu
     )
     .unwrap();
     let generation = persistence_source::control::generation::generation_name(&source).unwrap();
-    let scope = super::super::source::catalog_scope(
-        &expected.conn,
-        expected.root.path(),
-        &expected.case,
-        &expected.source,
-    )
-    .unwrap();
+    let scope = expected.scope();
     let publication =
         source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
             scope.clone(),
@@ -280,20 +281,8 @@ fn bound_analysis_input_rejects_another_sources_publication_lease() {
         &expected.source,
     )
     .unwrap();
-    let scope = super::super::source::catalog_scope(
-        &expected.conn,
-        expected.root.path(),
-        &expected.case,
-        &expected.source,
-    )
-    .unwrap();
-    let other_scope = super::super::source::catalog_scope(
-        &other.conn,
-        other.root.path(),
-        &other.case,
-        &other.source,
-    )
-    .unwrap();
+    let scope = expected.scope();
+    let other_scope = other.scope();
     let publication =
         source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(other_scope)
             .unwrap();
@@ -417,13 +406,7 @@ fn extraction_buffers_and_actual_log_reader_account_for_one_native_worker() {
         &fixture.source,
     )
     .unwrap();
-    let scope = super::super::source::catalog_scope(
-        &fixture.conn,
-        fixture.root.path(),
-        &fixture.case,
-        &fixture.source,
-    )
-    .unwrap();
+    let scope = fixture.scope();
     let input = crate::analysis_service::AnalysisInput::new(
         &fixture.conn,
         &source_connection,
@@ -496,13 +479,7 @@ fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
         &fixture.source,
     )
     .unwrap();
-    let scope = super::super::source::catalog_scope(
-        &fixture.conn,
-        fixture.root.path(),
-        &fixture.case,
-        &fixture.source,
-    )
-    .unwrap();
+    let scope = fixture.scope();
     let input = crate::analysis_service::AnalysisInput::new(
         &fixture.conn,
         &source_connection,
@@ -596,13 +573,7 @@ fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirm
             &fixture.source,
         )
         .unwrap();
-        let scope = super::super::source::catalog_scope(
-            &fixture.conn,
-            fixture.root.path(),
-            &fixture.case,
-            &fixture.source,
-        )
-        .unwrap();
+        let scope = fixture.scope();
         let publication =
             source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
                 scope.clone(),

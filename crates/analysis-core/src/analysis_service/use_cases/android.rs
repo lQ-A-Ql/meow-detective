@@ -61,7 +61,7 @@ pub fn get_source_android_device_info(
         receipt,
         "AndroidDevice",
     )?;
-    android::get_android_device_info(&source.handle, &source.handle.snapshot(), data_source_id)
+    android::get_android_device_info(&source.handle, &source.snapshot, data_source_id)
 }
 
 pub fn get_source_android_package_summary(
@@ -91,10 +91,9 @@ pub fn get_source_android_package_summary(
         )
         .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
     );
-    let snapshot = source.handle.snapshot();
     let mut summary = android::get_android_package_summary(
         &source.handle,
-        &snapshot,
+        &source.snapshot,
         data_source_id,
         offset,
         limit,

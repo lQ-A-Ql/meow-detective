@@ -4,10 +4,9 @@ use domain::{
 };
 use persistence_source::{
     analysis_results::{read_analysis_result, AnalysisResultError},
-    runtime::{
-        pin_source_generation, ReadOnlySourceStorageHandle, SourceGenerationPin,
-        StorageRuntimeError,
-    },
+    fjall::{KeyspaceName, SourceReadSnapshot},
+    repositories::artifact_repo::ArtifactRepo,
+    runtime::{ReadOnlySourceStorageHandle, StorageRuntimeError},
 };
 use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
 use persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo;
@@ -16,7 +15,8 @@ use std::{io, path::Path};
 
 use super::source::open_ready_analysis_source_read_only;
 use crate::analysis_service::{
-    extraction::confirmed_result, validate_analysis_categories, AnalysisServiceError,
+    extraction::confirmed_result, validate_analysis_categories, AnalysisQuerySource,
+    AnalysisServiceError,
 };
 
 pub(crate) struct AnalysisResultRead {
@@ -24,7 +24,7 @@ pub(crate) struct AnalysisResultRead {
     pub(crate) platform: DataSourcePlatform,
     pub(crate) handle: ReadOnlySourceStorageHandle,
     pub(crate) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
-    _pin: SourceGenerationPin,
+    pub(crate) snapshot: SourceReadSnapshot,
 }
 
 impl AnalysisResultRead {
@@ -120,24 +120,13 @@ impl AnalysisResultRead {
             &generation_identity,
         )
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
-        let pin = pin_source_generation(
-            &analysis_source.connection,
-            case_root,
-            &data_source_id.0,
-            &manifest.generation,
-        )
-        .map_err(|error| match error {
-            StorageRuntimeError::MissingRoot(_)
-            | StorageRuntimeError::InvalidRoot(_)
-            | StorageRuntimeError::SourceClosing(_) => AnalysisServiceError::ResultRetired,
-            error => AnalysisServiceError::Other(error.to_string()),
-        })?;
+        let snapshot = handle.snapshot();
         Ok(Self {
             connection: analysis_source.connection,
             platform: analysis_source.platform,
             handle,
             scope,
-            _pin: pin,
+            snapshot,
         })
     }
 
@@ -147,6 +136,23 @@ impl AnalysisResultRead {
             self.scope.generation_identity(),
         )
         .map_err(io::Error::other)
+    }
+}
+
+impl AnalysisQuerySource for AnalysisResultRead {
+    fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
+    fn artifacts(&self) -> ArtifactRepo<'_> {
+        ArtifactRepo::from_snapshot(&self.connection, self.handle.source_store(), &self.snapshot)
+    }
+
+    fn read_summary_cache(&self, key: &[u8]) -> Result<Option<Vec<u8>>, AnalysisServiceError> {
+        self.handle
+            .source_store()
+            .read_raw(&self.snapshot, KeyspaceName::Meta, key)
+            .map_err(|error| AnalysisServiceError::Other(error.to_string()))
     }
 }
 

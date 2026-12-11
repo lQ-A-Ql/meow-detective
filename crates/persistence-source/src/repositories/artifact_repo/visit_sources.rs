@@ -16,7 +16,9 @@ impl ArtifactRepo<'_> {
             return Ok(());
         }
         if crate::detail::source_id(self.conn)?.is_some() {
-            let store = crate::detail::require_source_store(self.conn)?;
+            let store = self.open_store()?.ok_or_else(|| {
+                persistence_sqlite::DbError::System("source detail storage is missing".into())
+            })?;
             let source_id = crate::detail::source_id(self.conn)?.ok_or_else(|| {
                 persistence_sqlite::DbError::System("source identity is missing".into())
             })?;

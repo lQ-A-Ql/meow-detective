@@ -6,7 +6,9 @@ impl ArtifactRepo<'_> {
     /// Bounded metadata search, separate from FileEntry search documents.
     pub fn carving_page(&self, source: &str, after: &str, query: &str) -> DbResult<Vec<Artifact>> {
         if crate::detail::source_id(self.conn)?.is_some() {
-            let store = crate::detail::require_source_store(self.conn)?;
+            let store = self
+                .open_store()?
+                .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;
             let repository = ArtifactRecordStore::from_source_store((*store).clone());
             let snapshot = self.snapshot(&repository);
             let needle = query.to_lowercase();

@@ -33,6 +33,7 @@ pub use candidates::{
 pub use capability::{analysis_extraction_policy_identity, producer_version};
 pub use classification::{classify_files_by_magic, classify_files_by_metadata};
 pub use error::AnalysisServiceError;
+pub use extraction::query_source::AnalysisQuerySource;
 pub use extraction::warm_linux_artifact_summary;
 pub use extraction::AnalysisBaseline;
 pub use extraction::AnalysisExtractionExecution;
@@ -63,8 +64,8 @@ pub use use_cases::{
     get_source_linux_summary, get_source_linux_system_config_page,
     get_source_plugin_family_entries, get_source_plugin_modules,
     get_source_registry_structured_summary, get_source_registry_summary, get_source_system_info,
-    materialize_source_linux_summary, open_ready_analysis_source, run_bound_analysis,
-    run_bound_android_analysis, AnalysisSource, AnalysisSourceReadRuntime,
+    open_ready_analysis_source, run_bound_analysis, run_bound_android_analysis, AnalysisSource,
+    AnalysisSourceReadRuntime,
 };
 
 pub const DEFAULT_SAMPLE_SIZE: u32 = 1000;

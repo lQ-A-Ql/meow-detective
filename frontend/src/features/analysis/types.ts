@@ -1,4 +1,5 @@
 import type { DataSourceSummary } from '@/types/models';
+import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import {
   ANALYSIS_EXTRACTION_CATEGORIES,
   isExtractionCategory,
@@ -104,7 +105,16 @@ export class AnalysisSourceEpoch {
 
 export function analysisSourceContextKey(
   caseId: string | undefined,
-  source: { id: string; platform: AnalysisPlatformView } | undefined,
+  source: { id: string; platform: AnalysisPlatformView; result?: ReceiptRef } | undefined,
 ) {
-  return source ? `${caseId ?? ''}\u0000${source.id}\u0000${source.platform}` : undefined;
+  return source
+    ? JSON.stringify([
+        caseId ?? '',
+        source.id,
+        source.platform,
+        source.result?.generation?.sourceRevision?.revision.toString() ?? null,
+        source.result?.generation?.generation ?? null,
+        source.result?.id ?? null,
+      ])
+    : undefined;
 }

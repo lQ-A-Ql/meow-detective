@@ -6,15 +6,15 @@ use crate::analysis_service::extraction::artifact_query::{
 use crate::analysis_service::extraction::attr_mapping::{
     details_attr, optional_string_attr, optional_u64_attr, string_attr, u32_attr,
 };
+use crate::analysis_service::AnalysisQuerySource;
 use chrono::Utc;
 use domain::analysis_query::{
     EvtxApplicationEventDto, EvtxBootEventDto, EvtxEventSummaryDto, EvtxEventViewDto,
     EvtxSecurityEventDto,
 };
-use rusqlite::Connection;
 
 pub fn get_evtx_event_summary(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     view: Option<EvtxEventViewDto>,
     offset: u64,
     limit: u32,
@@ -105,7 +105,7 @@ struct EvtxCounts {
 }
 
 impl EvtxCounts {
-    fn load(conn: &Connection) -> Result<Self, AnalysisServiceError> {
+    fn load(conn: &dyn AnalysisQuerySource) -> Result<Self, AnalysisServiceError> {
         Ok(Self {
             boot_shutdown: count_artifacts_by_type(conn, "EvtxBootShutdown")?,
             security: count_artifacts_by_type(conn, "EvtxSecurityEvent")?,

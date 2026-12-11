@@ -3,11 +3,11 @@ use crate::analysis_service::extraction::artifact_query::query_artifact_rows;
 use crate::analysis_service::extraction::attr_mapping::{
     bool_attr, optional_string_attr, optional_u32_attr, string_attr, string_vec_attr, u64_attr,
 };
+use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::{
     AnalysisParseStatusDto, InstalledSoftwareDto, NetworkProfileDto, RegistryHiveOverviewDto,
     SamUserAccountDto, UserAssistEntryDto,
 };
-use rusqlite::Connection;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct CoreRegistryData {
@@ -19,7 +19,7 @@ pub(super) struct CoreRegistryData {
 }
 
 impl CoreRegistryData {
-    pub(super) fn load(conn: &Connection) -> Result<Self, AnalysisServiceError> {
+    pub(super) fn load(conn: &dyn AnalysisQuerySource) -> Result<Self, AnalysisServiceError> {
         let sam_users = load_sam_users(conn)?;
         let user_assist_entries = load_user_assist_entries(conn)?;
         let hive_overviews = load_hive_overviews(conn)?;
@@ -35,7 +35,9 @@ impl CoreRegistryData {
     }
 }
 
-fn load_sam_users(conn: &Connection) -> Result<Vec<SamUserAccountDto>, AnalysisServiceError> {
+fn load_sam_users(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<SamUserAccountDto>, AnalysisServiceError> {
     Ok(query_artifact_rows(conn, &["RegistrySamUser"], 0, 10_000)?
         .into_iter()
         .map(|row| SamUserAccountDto {
@@ -61,7 +63,7 @@ fn load_sam_users(conn: &Connection) -> Result<Vec<SamUserAccountDto>, AnalysisS
 }
 
 fn load_user_assist_entries(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<UserAssistEntryDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryUserAssist"], 0, 10_000)?
@@ -78,7 +80,7 @@ fn load_user_assist_entries(
 }
 
 fn load_hive_overviews(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<RegistryHiveOverviewDto>, AnalysisServiceError> {
     let rows = query_artifact_rows(conn, &["RegistryHive", "RegistryValue"], 0, 10_000)?;
     let mut artifact_counts: HashMap<String, u64> = HashMap::new();
@@ -123,7 +125,7 @@ fn hive_name(attrs: &std::collections::BTreeMap<String, serde_json::Value>) -> S
 }
 
 fn load_network_profiles(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<NetworkProfileDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryNetworkProfile"], 0, 10_000)?
@@ -146,7 +148,7 @@ fn load_network_profiles(
 }
 
 fn load_installed_software(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<InstalledSoftwareDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryInstalledSoftware"], 0, 10_000)?

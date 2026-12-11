@@ -56,7 +56,7 @@ pub fn get_source_registry_summary(
         receipt,
         "Registry",
     )?;
-    get_registry_extraction_summary(&source.connection, offset, limit)
+    get_registry_extraction_summary(&source, offset, limit)
 }
 
 pub fn get_source_registry_structured_summary(
@@ -74,7 +74,7 @@ pub fn get_source_registry_structured_summary(
         receipt,
         "Registry",
     )?;
-    get_registry_structured_summary(&source.connection)
+    get_registry_structured_summary(&source)
 }
 
 macro_rules! paged_summary {
@@ -96,7 +96,7 @@ macro_rules! paged_summary {
                 receipt,
                 $capability,
             )?;
-            $query(&source.connection, offset, limit)
+            $query(&source, offset, limit)
         }
     };
 }
@@ -131,7 +131,7 @@ pub fn get_source_evtx_summary(
         receipt,
         "EventLogs",
     )?;
-    get_evtx_event_summary(&source.connection, view, offset, limit)
+    get_evtx_event_summary(&source, view, offset, limit)
 }
 pub fn get_source_linux_summary(
     case_conn: &Connection,
@@ -151,7 +151,7 @@ pub fn get_source_linux_summary(
         "LinuxArtifacts",
     )?;
     let generation = source.generation()?;
-    let mut summary = get_linux_artifact_summary(&source.connection, offset, limit)?;
+    let mut summary = get_linux_artifact_summary(&source, offset, limit)?;
     for record in &mut summary.system_configs {
         let global = persistence_source::control::GlobalFileId::parse(&domain::FileEntryId(
             record.file_id.clone(),
@@ -163,24 +163,6 @@ pub fn get_source_linux_summary(
     }
     source.scope.validate_cached()?;
     Ok(summary)
-}
-
-pub fn materialize_source_linux_summary(
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    data_source_id: &DataSourceId,
-    receipt: &ReceiptRef,
-) -> Result<LinuxArtifactSummaryDto, AnalysisServiceError> {
-    let source = open_for_capability(
-        case_conn,
-        case_root,
-        case_id,
-        data_source_id,
-        receipt,
-        "LinuxArtifacts",
-    )?;
-    crate::analysis_service::warm_linux_artifact_summary(&source.connection, 200)
 }
 
 pub fn get_source_linux_system_config_page(
@@ -201,7 +183,7 @@ pub fn get_source_linux_system_config_page(
         receipt,
         "LinuxArtifacts",
     )?;
-    get_linux_system_config_page(&source.connection, config_kind, offset, limit)
+    get_linux_system_config_page(&source, config_kind, offset, limit)
 }
 
 /// Cap on how many historical extraction-failure audit entries are folded
@@ -231,7 +213,7 @@ pub fn get_source_plugin_modules(
         return Ok(Vec::new());
     }
     let warnings = plugin_extraction_warnings(case_conn, &case_id.0);
-    list_plugin_modules(&source.connection, &metas, &warnings)
+    list_plugin_modules(&source, &metas, &warnings)
 }
 
 /// One page of generic artifact entries for one plugin family of one source.
@@ -264,7 +246,7 @@ pub fn get_source_plugin_family_entries(
                 "plugin '{plugin_id}' is not loaded for this source platform"
             ))
         })?;
-    get_plugin_family_entries(&source.connection, plugin, family, offset, limit)
+    get_plugin_family_entries(&source, plugin, family, offset, limit)
 }
 
 /// Metadata of the currently loaded plugins for one evidence platform. An

@@ -25,7 +25,6 @@ pub use queries::{
     get_source_linux_summary, get_source_linux_system_config_page,
     get_source_plugin_family_entries, get_source_plugin_modules,
     get_source_registry_structured_summary, get_source_registry_summary,
-    materialize_source_linux_summary,
 };
 pub use result_read::current_artifacts_receipt;
 pub use runtime::AnalysisSourceReadRuntime;

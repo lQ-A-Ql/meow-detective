@@ -4,18 +4,6 @@ use domain::DataSourceId;
 
 use super::{ReadOnlySourceStorageHandle, ReadOnlyStorageRuntime, StorageRuntimeError};
 
-pub fn require_source_generation_store(
-    case_root: impl AsRef<Path>,
-    source_id: &str,
-    generation_name: &str,
-) -> Result<std::sync::Arc<persistence_fjall::SourceStore>, StorageRuntimeError> {
-    let handle = open_source_generation_read_only(case_root, source_id, generation_name)?;
-    super::registry::open_shared_source_store(
-        handle.source_root(),
-        persistence_fjall::DatabaseConfig::default(),
-    )
-}
-
 pub fn open_source_generation_read_only(
     case_root: impl AsRef<Path>,
     source_id: &str,
@@ -36,8 +24,17 @@ pub fn open_source_generation_read_only(
     let directory = database
         .parent()
         .ok_or_else(|| StorageRuntimeError::InvalidRoot(database.clone()))?;
-    let path = crate::control::safe_existing_case_path(root, &directory.join(generation_name))
-        .map_err(StorageRuntimeError::Control)?;
+    let generation_path = directory.join(generation_name);
+    let path = crate::control::safe_existing_case_path(root, &generation_path).map_err(
+        |error| match error {
+            persistence_sqlite::DbError::Io(error)
+                if error.kind() == std::io::ErrorKind::NotFound =>
+            {
+                StorageRuntimeError::MissingRoot(generation_path)
+            }
+            error => StorageRuntimeError::Control(error),
+        },
+    )?;
     let expected = directory
         .canonicalize()
         .map_err(crate::fjall::FjallStorageError::Io)?;

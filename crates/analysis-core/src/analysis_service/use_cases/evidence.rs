@@ -23,5 +23,5 @@ pub fn get_source_evidence_summary(
         receipt,
         "Artifacts",
     )?;
-    get_evidence_classification_summary(&source.connection, source.platform)
+    get_evidence_classification_summary(&source, source.platform)
 }

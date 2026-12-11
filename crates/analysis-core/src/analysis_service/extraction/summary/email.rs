@@ -6,12 +6,12 @@ use crate::analysis_service::extraction::attr_mapping::{
     attachment_details_attr, header_attr, optional_bool_attr, optional_string_attr,
     optional_u64_attr, string_attr, string_vec_attr, u64_attr,
 };
+use crate::analysis_service::AnalysisQuerySource;
 use chrono::Utc;
 use domain::analysis_query::{EmailAccountDto, EmailExtractionSummaryDto, EmailMessageDto};
-use rusqlite::Connection;
 
 pub fn get_email_extraction_summary(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     offset: u64,
     limit: u32,
 ) -> Result<EmailExtractionSummaryDto, AnalysisServiceError> {

@@ -2,6 +2,7 @@ use super::*;
 use chrono::{TimeZone, Utc};
 use domain::{Artifact, ArtifactId};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use rusqlite::Connection;
 use serde_json::json;
 
 fn artifact(id: &str, family: &str, attrs: Value) -> Artifact {

@@ -63,7 +63,7 @@ fn detail_store_handle_prevents_path_close() {
 }
 
 #[test]
-fn pinned_generation_overrides_the_current_artifact_source() {
+fn explicit_generation_snapshot_survives_connection_moves_and_current_publication() {
     let root = tempdir().unwrap();
     let source_id = "pinned-source";
     let id = domain::DataSourceId(source_id.into());
@@ -105,13 +105,8 @@ fn pinned_generation_overrides_the_current_artifact_source() {
         |_| {},
     )
     .unwrap();
-    verified
-        .seal(&target, &name, &std::sync::atomic::AtomicBool::new(false))
-        .unwrap();
-    drop(target);
-    let runtime = ReadWriteStorageRuntime::open(&pinned_path).unwrap();
-    let source = runtime.source();
-    ArtifactRecordStore::from_source_store(source.source_store().clone())
+    let artifacts = ArtifactRecordStore::from_source_store(target.clone());
+    artifacts
         .upsert(
             &ArtifactRecord {
                 id: "pinned-artifact".into(),
@@ -129,23 +124,56 @@ fn pinned_generation_overrides_the_current_artifact_source() {
             PersistMode::SyncAll,
         )
         .unwrap();
-    drop(runtime);
-    let pin =
-        persistence_source::runtime::pin_source_generation(&control, root.path(), source_id, &name)
-            .unwrap();
-    assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
-            .count()
-            .unwrap(),
-        1
+    verified
+        .seal(&target, &name, &std::sync::atomic::AtomicBool::new(false))
+        .unwrap();
+    drop(artifacts);
+    drop(target);
+    let handle = persistence_source::runtime::open_source_generation_read_only(
+        root.path(),
+        source_id,
+        &name,
+    )
+    .unwrap();
+    let snapshot = handle.snapshot();
+    let moved = Box::new((control, handle, snapshot));
+    let repository = persistence_source::repositories::artifact_repo::ArtifactRepo::from_snapshot(
+        &moved.0,
+        moved.1.source_store(),
+        &moved.2,
     );
-    drop(pin);
+    assert_eq!(repository.count().unwrap(), 1);
     assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&moved.0)
             .count()
             .unwrap(),
         0
     );
+    let store = persistence_source::runtime::open_source_store_at_path(&pinned_path).unwrap();
+    let artifacts = ArtifactRecordStore::from_source_store((*store).clone());
+    let mut record = artifacts
+        .get(&artifacts.read_snapshot(), source_id, "pinned-artifact")
+        .unwrap()
+        .unwrap();
+    record.id = "later-artifact".into();
+    artifacts.upsert(&record, PersistMode::SyncAll).unwrap();
+    persistence_source::control::generation::bind_generation(&moved.0, &name).unwrap();
+    assert_eq!(repository.count().unwrap(), 1);
+    assert_eq!(repository.list_by_family(None).unwrap().len(), 1);
+    assert_eq!(
+        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&moved.0)
+            .count()
+            .unwrap(),
+        2,
+    );
+    let error = persistence_source::runtime::open_source_generation_read_only(
+        root.path(),
+        source_id,
+        "source.fjall.build.analysis-missing",
+    )
+    .err()
+    .unwrap();
+    assert!(matches!(error, StorageRuntimeError::MissingRoot(_)));
 }
 
 #[test]

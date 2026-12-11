@@ -216,7 +216,7 @@ fn targeted_evidence_scan_rejects_linux_with_typed_unsupported() {
 #[test]
 fn evidence_summary_categories_are_scoped_to_platform() {
     let conn = source_connection();
-    let windows = get_evidence_classification_summary(&conn, DataSourcePlatform::Windows)
+    let windows = get_evidence_classification_summary(&*conn, DataSourcePlatform::Windows)
         .expect("build Windows evidence summary");
     let windows_keys = windows
         .categories
@@ -227,7 +227,7 @@ fn evidence_summary_categories_are_scoped_to_platform() {
     assert!(windows_keys.contains(&"FileTypeInventory"));
     assert!(!windows_keys.contains(&"LinuxArtifacts"));
 
-    let linux = get_evidence_classification_summary(&conn, DataSourcePlatform::Linux)
+    let linux = get_evidence_classification_summary(&*conn, DataSourcePlatform::Linux)
         .expect("build Linux evidence summary");
     let linux_keys = linux
         .categories

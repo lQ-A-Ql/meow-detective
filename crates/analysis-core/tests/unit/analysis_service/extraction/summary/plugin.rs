@@ -3,6 +3,7 @@ use analysis_plugins::plugin_loader::PluginModuleMeta;
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId};
 use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use rusqlite::Connection;
 use std::collections::BTreeMap;
 
 fn source_connection() -> Connection {

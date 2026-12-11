@@ -125,7 +125,7 @@ impl ArtifactRepo<'_> {
         if producer_prefixes.is_empty() {
             return Ok(Vec::new());
         }
-        let records = visiting::records(self.conn)?;
+        let records = visiting::records(self)?;
         records
             .into_iter()
             .filter(|record| {

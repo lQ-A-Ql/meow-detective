@@ -2,10 +2,9 @@ use super::mapping::{LinuxCounts, LinuxEntries};
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::extraction::artifact_query::AnalysisArtifactRow;
 use crate::analysis_service::extraction::attr_mapping::{optional_string_attr, u64_attr};
+use crate::analysis_service::AnalysisQuerySource;
 use chrono::{DateTime, Utc};
 use domain::Artifact;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use rusqlite::Connection;
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BinaryHeap, HashSet},
@@ -288,12 +287,12 @@ impl LinuxSummaryAccumulator {
 
 impl LinuxSummaryAggregate {
     pub(super) fn load(
-        conn: &Connection,
+        conn: &dyn AnalysisQuerySource,
         offset: u64,
         limit: u32,
     ) -> Result<Self, AnalysisServiceError> {
         let mut accumulator = LinuxSummaryAccumulator::new(offset, limit)?;
-        ArtifactRepo::new(conn).visit_by_family(None, |artifact| {
+        conn.artifacts().visit_by_family(None, |artifact| {
             accumulator
                 .push(artifact)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))

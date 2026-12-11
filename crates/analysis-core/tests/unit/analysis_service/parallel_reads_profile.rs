@@ -29,8 +29,13 @@ fn retained_rbd_candidates_reuse_worker_sessions_and_match_source_bytes() {
     let candidates = (0..96)
         .map(|index| eligible[index * eligible.len() / 96].clone())
         .collect::<Vec<_>>();
+    let reference = SourceRevisionRepo::new(&case)
+        .current(&case_id.0, &source.id.0)
+        .unwrap()
+        .0;
     let scope =
-        super::super::super::source::catalog_scope(&case, &root, &case_id, &source.id).unwrap();
+        evidence_access::source_runtime::content::acquire_catalog_scope(&case, &root, &reference)
+            .unwrap();
     let publication =
         source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
             scope.clone(),

@@ -4,12 +4,12 @@ use crate::analysis_service::extraction::attr_mapping::{
     bool_attr, details_attr, optional_bool_attr, optional_string_attr, optional_u32_attr,
     string_attr, string_vec_attr,
 };
+use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::{
     LsaPackageDto, MountedDeviceDto, RegistryHardwareDeviceDto, RegistryNetworkAdapterDto,
     RegistryRunKeyDto, ShimCacheEntryDto, ShutdownTimeDto, SystemServiceDto, UsbDeviceHistoryDto,
     WinlogonConfigDto,
 };
-use rusqlite::Connection;
 
 pub(super) struct SystemRegistryData {
     pub(super) hardware_devices: Vec<RegistryHardwareDeviceDto>,
@@ -25,7 +25,7 @@ pub(super) struct SystemRegistryData {
 }
 
 impl SystemRegistryData {
-    pub(super) fn load(conn: &Connection) -> Result<Self, AnalysisServiceError> {
+    pub(super) fn load(conn: &dyn AnalysisQuerySource) -> Result<Self, AnalysisServiceError> {
         let hardware_devices = load_hardware_devices(conn)?;
         let network_adapters = load_network_adapters(conn)?;
         let system_services = load_system_services(conn)?;
@@ -52,7 +52,7 @@ impl SystemRegistryData {
 }
 
 fn load_hardware_devices(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<RegistryHardwareDeviceDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryHardwareDevice"], 0, 10_000)?
@@ -72,7 +72,7 @@ fn load_hardware_devices(
 }
 
 fn load_network_adapters(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<RegistryNetworkAdapterDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryNetworkAdapter"], 0, 10_000)?
@@ -96,7 +96,9 @@ fn load_network_adapters(
     )
 }
 
-fn load_system_services(conn: &Connection) -> Result<Vec<SystemServiceDto>, AnalysisServiceError> {
+fn load_system_services(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<SystemServiceDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistrySystemService"], 0, 10_000)?
             .into_iter()
@@ -122,7 +124,9 @@ fn load_system_services(conn: &Connection) -> Result<Vec<SystemServiceDto>, Anal
     )
 }
 
-fn load_usb_devices(conn: &Connection) -> Result<Vec<UsbDeviceHistoryDto>, AnalysisServiceError> {
+fn load_usb_devices(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<UsbDeviceHistoryDto>, AnalysisServiceError> {
     let labels = query_artifact_rows(conn, &["RegistryPortableDevice"], 0, 10_000)?
         .into_iter()
         .filter_map(|row| {
@@ -173,7 +177,9 @@ fn load_usb_devices(conn: &Connection) -> Result<Vec<UsbDeviceHistoryDto>, Analy
     )
 }
 
-fn load_mounted_devices(conn: &Connection) -> Result<Vec<MountedDeviceDto>, AnalysisServiceError> {
+fn load_mounted_devices(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<MountedDeviceDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryMountedDevice"], 0, 10_000)?
             .into_iter()
@@ -188,7 +194,9 @@ fn load_mounted_devices(conn: &Connection) -> Result<Vec<MountedDeviceDto>, Anal
     )
 }
 
-fn load_shutdown_times(conn: &Connection) -> Result<Vec<ShutdownTimeDto>, AnalysisServiceError> {
+fn load_shutdown_times(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<ShutdownTimeDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryShutdownTime"], 0, 10_000)?
             .into_iter()
@@ -201,7 +209,7 @@ fn load_shutdown_times(conn: &Connection) -> Result<Vec<ShutdownTimeDto>, Analys
 }
 
 fn load_shimcache_entries(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<ShimCacheEntryDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryShimCache"], 0, 10_000)?
@@ -215,7 +223,9 @@ fn load_shimcache_entries(
     )
 }
 
-fn load_run_keys(conn: &Connection) -> Result<Vec<RegistryRunKeyDto>, AnalysisServiceError> {
+fn load_run_keys(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<RegistryRunKeyDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryMachineRunKey"], 0, 10_000)?
             .into_iter()
@@ -231,7 +241,7 @@ fn load_run_keys(conn: &Connection) -> Result<Vec<RegistryRunKeyDto>, AnalysisSe
 }
 
 fn load_winlogon_config(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Option<WinlogonConfigDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryWinlogonConfig"], 0, 10_000)?
@@ -249,7 +259,9 @@ fn load_winlogon_config(
     )
 }
 
-fn load_lsa_packages(conn: &Connection) -> Result<Vec<LsaPackageDto>, AnalysisServiceError> {
+fn load_lsa_packages(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<LsaPackageDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryLsaPackage"], 0, 10_000)?
             .into_iter()

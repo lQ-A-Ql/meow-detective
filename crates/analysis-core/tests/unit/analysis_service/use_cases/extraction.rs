@@ -192,8 +192,15 @@ fn progress_cancellation_observes_the_callers_live_token() {
             true,
         )
         .unwrap();
-    let scope =
-        super::super::source::catalog_scope(&case_conn, &case_root, &case_id, &source_id).unwrap();
+    let reference =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case_conn)
+            .current(&case_id.0, &source_id.0)
+            .unwrap()
+            .0;
+    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &case_conn, &case_root, &reference,
+    )
+    .unwrap();
     let publication =
         source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
             scope.clone(),

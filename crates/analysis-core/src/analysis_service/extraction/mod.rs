@@ -23,6 +23,7 @@ mod output_persistence;
 mod plugin;
 mod preparation;
 mod progress;
+pub(crate) mod query_source;
 mod reader;
 pub(crate) mod registry;
 mod registry_preload;

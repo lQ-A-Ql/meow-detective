@@ -5,26 +5,26 @@ use crate::analysis_service::classification::metadata_category_stats;
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::platforms::evidence_summary_category_allowed;
 use crate::analysis_service::provenance::unknown_provenance;
+use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::AnalysisProvenanceDto;
 use domain::analysis_query::{
     AnalysisParseStatusDto, EvidenceCategoryDto, EvidenceClassificationSummaryDto,
     EvidenceClassificationTotalsDto, EvidenceSourceDto,
 };
 use domain::DataSourcePlatform;
-use rusqlite::Connection;
 use std::collections::HashMap;
 
 const MAX_EVIDENCE_SOURCES_PER_CATEGORY: usize = 8;
 
 pub fn get_evidence_classification_summary(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     platform: DataSourcePlatform,
 ) -> Result<EvidenceClassificationSummaryDto, AnalysisServiceError> {
     let generated_at = chrono::Utc::now().to_rfc3339();
-    let candidates = discover_evidence_candidates(conn)?;
+    let candidates = discover_evidence_candidates(conn.connection())?;
     let artifact_counts = artifact_counts_by_family(conn)?;
     let source_artifact_counts = artifact_counts_by_source(conn)?;
-    let file_type_totals = metadata_category_stats(conn)?;
+    let file_type_totals = metadata_category_stats(conn.connection())?;
     let file_type_count = file_type_totals.values().map(|(count, _)| *count).sum();
     let file_type_size = file_type_totals.values().map(|(_, size)| *size).sum();
     let categories = build_categories(
@@ -224,22 +224,21 @@ fn build_provenance(
 }
 
 fn artifact_counts_by_family(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<HashMap<String, u64>, AnalysisServiceError> {
-    Ok(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(conn)
-            .count_by_family()?
-            .into_iter()
-            .collect(),
-    )
+    Ok(conn.artifacts().count_by_family()?.into_iter().collect())
 }
 
 fn artifact_counts_by_source(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<HashMap<String, u64>, AnalysisServiceError> {
     let mut counts = HashMap::new();
-    for candidate in discover_evidence_candidates(conn)?.into_values().flatten() {
-        let count = persistence_source::repositories::artifact_repo::ArtifactRepo::new(conn)
+    for candidate in discover_evidence_candidates(conn.connection())?
+        .into_values()
+        .flatten()
+    {
+        let count = conn
+            .artifacts()
             .count_for_source_object(&candidate.file_id.0)?;
         if count > 0 {
             counts.insert(candidate.file_id.0, count);

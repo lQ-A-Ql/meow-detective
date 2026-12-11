@@ -8,12 +8,12 @@ use self::core::CoreRegistryData;
 use self::security::SecurityRegistryData;
 use self::system::SystemRegistryData;
 use crate::analysis_service::error::AnalysisServiceError;
+use crate::analysis_service::AnalysisQuerySource;
 use chrono::Utc;
 use domain::analysis_query::{AnalysisParseStatusDto, RegistryStructuredSummaryDto};
-use rusqlite::Connection;
 
 pub(super) fn load_registry_structured_summary(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<RegistryStructuredSummaryDto, AnalysisServiceError> {
     let core = CoreRegistryData::load(conn)?;
     let system = SystemRegistryData::load(conn)?;

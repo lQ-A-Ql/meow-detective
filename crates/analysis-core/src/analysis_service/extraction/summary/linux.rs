@@ -13,6 +13,7 @@ use crate::analysis_service::extraction::artifact_query::query_linux_system_conf
 use crate::analysis_service::extraction::observability::{
     linux_summary_observability, linux_summary_status, LinuxSummaryObservability,
 };
+use crate::analysis_service::AnalysisQuerySource;
 use chrono::Utc;
 use domain::analysis_query::{
     LinuxArtifactSummaryDto, LinuxSystemConfigPageDto, LinuxSystemInfoDto,
@@ -80,7 +81,7 @@ impl LinuxSummaryStaticCache {
 }
 
 pub fn get_linux_system_config_page(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     config_kind: &str,
     offset: u64,
     limit: u32,
@@ -103,7 +104,7 @@ pub fn get_linux_system_config_page(
 /// This is a case-wide aggregate, matching the existing Registry/Browser/EVTX
 /// summary functions.
 pub fn get_linux_artifact_summary(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     offset: u64,
     limit: u32,
 ) -> Result<LinuxArtifactSummaryDto, AnalysisServiceError> {
@@ -141,13 +142,13 @@ pub fn warm_linux_artifact_summary(
 }
 
 fn load_linux_artifact_summary_uncached(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     revisions: LinuxSummaryRevisions,
     offset: u64,
     limit: u32,
 ) -> Result<(LinuxSummaryStaticCache, LinuxArtifactSummaryDto), AnalysisServiceError> {
     let started = Instant::now();
-    let catalog = collect_linux_artifact_catalog(conn)?;
+    let catalog = collect_linux_artifact_catalog(conn.connection())?;
     let aggregate = LinuxSummaryAggregate::load(conn, offset, limit)?;
     let total_count = aggregate.counts.total();
     let system_info = derive_linux_system_info(&catalog, &aggregate.system_inputs);

@@ -6,14 +6,14 @@ use crate::analysis_service::extraction::artifact_query::{
     count_artifacts_by_family_prefix, query_artifact_rows, status_from_total,
 };
 use crate::analysis_service::extraction::attr_mapping::string_attr;
+use crate::analysis_service::AnalysisQuerySource;
 use chrono::Utc;
 use domain::analysis_query::{
     RegistryExtractionSummaryDto, RegistryStructuredSummaryDto, RegistryValueDto,
 };
-use rusqlite::Connection;
 
 pub fn get_registry_extraction_summary(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     offset: u64,
     limit: u32,
 ) -> Result<RegistryExtractionSummaryDto, AnalysisServiceError> {
@@ -46,7 +46,7 @@ pub fn get_registry_extraction_summary(
 }
 
 pub fn get_registry_structured_summary(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<RegistryStructuredSummaryDto, AnalysisServiceError> {
     load_registry_structured_summary(conn)
 }

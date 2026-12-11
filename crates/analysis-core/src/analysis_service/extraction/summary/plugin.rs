@@ -6,13 +6,12 @@
 //! metadata and the extraction diagnostics.
 
 use crate::analysis_service::error::AnalysisServiceError;
+use crate::analysis_service::AnalysisQuerySource;
 use analysis_plugins::plugin_loader::PluginModuleMeta;
 use domain::analysis_query::{
     PluginArtifactEntryDto, PluginFamilyCountDto, PluginFamilyEntriesDto, PluginModuleDto,
 };
 use domain::Artifact;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use rusqlite::Connection;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -21,7 +20,7 @@ use std::collections::BTreeMap;
 /// by plugin id (from the case audit trail); plugins without diagnostics get
 /// an empty list.
 pub fn list_plugin_modules(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     plugins: &[PluginModuleMeta],
     warnings_by_plugin: &BTreeMap<String, Vec<String>>,
 ) -> Result<Vec<PluginModuleDto>, AnalysisServiceError> {
@@ -55,7 +54,7 @@ pub fn list_plugin_modules(
 
 /// One page of generic artifact entries for one declared plugin family.
 pub fn get_plugin_family_entries(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     plugin: &PluginModuleMeta,
     family: &str,
     offset: u64,
@@ -80,12 +79,12 @@ pub fn get_plugin_family_entries(
 }
 
 fn count_plugin_family_artifacts(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     plugin_id: &str,
     family: &str,
 ) -> Result<u64, AnalysisServiceError> {
     let mut count = 0;
-    ArtifactRepo::new(conn).visit_by_family(Some(family), |artifact| {
+    conn.artifacts().visit_by_family(Some(family), |artifact| {
         if artifact.extractor_id.as_deref() == Some(plugin_id) {
             count += 1;
         }
@@ -95,7 +94,7 @@ fn count_plugin_family_artifacts(
 }
 
 fn query_plugin_family_entries(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     plugin_id: &str,
     family: &str,
     offset: u64,
@@ -109,7 +108,7 @@ fn query_plugin_family_entries(
         })?;
     let mut candidates = Vec::new();
     let mut total_count = 0;
-    ArtifactRepo::new(conn).visit_by_family(Some(family), |artifact| {
+    conn.artifacts().visit_by_family(Some(family), |artifact| {
         if artifact.extractor_id.as_deref() != Some(plugin_id) {
             return Ok(());
         }

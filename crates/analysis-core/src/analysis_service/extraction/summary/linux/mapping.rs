@@ -9,6 +9,7 @@ use crate::analysis_service::extraction::attr_mapping::{
     bool_attr, i32_attr, optional_bool_attr, optional_string_attr, optional_u32_attr, string_attr,
     u64_attr,
 };
+use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::{
     LinuxAptEventDto, LinuxBashCommandDto, LinuxCronJobDto, LinuxJournalEntryDto,
     LinuxLoginRecordDto, LinuxMysqlConfigDto, LinuxMysqlFindingDto, LinuxMysqlLogEntryDto,
@@ -17,7 +18,6 @@ use domain::analysis_query::{
 };
 use domain::{Artifact, DataSourceId};
 use persistence_source::control::encode_source_scoped_id;
-use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;

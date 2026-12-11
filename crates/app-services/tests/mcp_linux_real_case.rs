@@ -50,7 +50,7 @@ fn linux_config_tools_match_the_analysis_service() {
 
 #[test]
 #[ignore = "requires an explicitly selected imported Linux case and data source"]
-fn linux_summary_materialization_serves_the_cached_first_page() {
+fn linux_summary_repeated_reads_preserve_the_published_first_page() {
     let root = PathBuf::from(std::env::var_os("FORENSICS_MCP_CASE_ROOT").expect("case root"));
     let source = DataSourceId(std::env::var("FORENSICS_MCP_SOURCE_ID").expect("source ID"));
     let meta: CaseMeta =
@@ -63,8 +63,8 @@ fn linux_summary_materialization_serves_the_cached_first_page() {
     let receipt = analysis_service::current_artifacts_receipt(&conn, &meta.id, &source).unwrap();
 
     let materialize_started = Instant::now();
-    let materialized = analysis_service::materialize_source_linux_summary(
-        &conn, &root, &meta.id, &source, &receipt,
+    let materialized = analysis_service::get_source_linux_summary(
+        &conn, &root, &meta.id, &source, &receipt, 0, 200,
     )
     .unwrap();
     let materialize_elapsed = materialize_started.elapsed();

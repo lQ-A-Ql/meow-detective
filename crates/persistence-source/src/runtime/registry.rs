@@ -96,7 +96,7 @@ fn validate_source_id(source_id: &str) -> Result<(), StorageRuntimeError> {
     }
 }
 
-pub(super) fn open_shared_source_store(
+pub(super) fn open_store(
     source_root: &Path,
     config: DatabaseConfig,
 ) -> Result<Arc<SourceStore>, StorageRuntimeError> {

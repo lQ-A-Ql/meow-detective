@@ -1,6 +1,6 @@
 use crate::analysis_service::error::AnalysisServiceError;
+use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::AnalysisParseStatusDto;
-use rusqlite::Connection;
 use serde_json::Value;
 use std::collections::BTreeMap;
 mod selection;
@@ -16,22 +16,21 @@ pub(super) struct AnalysisArtifactRow {
     pub(super) attrs: BTreeMap<String, Value>,
 }
 
-pub(super) fn count_analysis_artifacts(conn: &Connection) -> Result<u64, AnalysisServiceError> {
-    Ok(persistence_source::repositories::artifact_repo::ArtifactRepo::new(conn).count()?)
+pub(super) fn count_analysis_artifacts(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<u64, AnalysisServiceError> {
+    Ok(conn.artifacts().count()?)
 }
 
 pub(super) fn count_artifacts_by_type(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     artifact_type: &str,
 ) -> Result<u64, AnalysisServiceError> {
-    Ok(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(conn)
-            .count_for_family(Some(artifact_type))?,
-    )
+    Ok(conn.artifacts().count_for_family(Some(artifact_type))?)
 }
 
 pub(super) fn count_artifacts_by_family_prefix(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     prefix: &str,
 ) -> Result<u64, AnalysisServiceError> {
     let prefix = prefix.to_ascii_lowercase();
@@ -41,10 +40,10 @@ pub(super) fn count_artifacts_by_family_prefix(
 }
 
 fn sum_type_counts(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     include: impl Fn(&str) -> bool,
 ) -> Result<u64, AnalysisServiceError> {
-    persistence_source::repositories::artifact_repo::ArtifactRepo::new(conn)
+    conn.artifacts()
         .count_by_family()?
         .into_iter()
         .filter(|(family, _)| include(family))
@@ -56,7 +55,7 @@ fn sum_type_counts(
 }
 
 pub(super) fn query_artifact_rows(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     families: &[&str],
     offset: u64,
     limit: u32,
@@ -65,22 +64,21 @@ pub(super) fn query_artifact_rows(
 }
 
 pub(super) fn query_artifact_rows_created_window(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     family: &str,
     offset: u64,
     limit: u32,
 ) -> Result<Vec<AnalysisArtifactRow>, AnalysisServiceError> {
-    Ok(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(conn)
-            .list_by_family_created_window(family, offset, limit)?
-            .into_iter()
-            .map(selection::row)
-            .collect(),
-    )
+    Ok(conn
+        .artifacts()
+        .list_by_family_created_window(family, offset, limit)?
+        .into_iter()
+        .map(selection::row)
+        .collect())
 }
 
 pub(super) fn query_evtx_artifact_rows(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     families: &[&str],
     offset: u64,
     limit: u32,
@@ -89,7 +87,7 @@ pub(super) fn query_evtx_artifact_rows(
 }
 
 pub(super) fn query_linux_system_config_by_kind_paged(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     config_kind: &str,
     offset: u64,
     limit: u32,
@@ -105,7 +103,7 @@ pub(super) fn query_linux_system_config_by_kind_paged(
 }
 
 pub(super) fn query_evtx_artifact_page(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     family: &str,
     kinds: Option<&[&str]>,
     offset: u64,

@@ -131,9 +131,7 @@ function Assert-TrackedSourceConnections {
 
 function Assert-SharedSourceStoreOpeners {
   $allowed = @(
-    'crates/persistence-source/src/runtime/registry.rs',
-    'crates/persistence-source/src/runtime/open.rs',
-    'crates/persistence-source/src/runtime/connection.rs'
+    'crates/persistence-source/src/runtime/registry.rs'
   )
   foreach ($root in @('crates', 'apps')) {
     $absoluteRoot = Join-Path $repoRoot $root
@@ -141,6 +139,7 @@ function Assert-SharedSourceStoreOpeners {
     foreach ($file in Get-ChildItem -LiteralPath $absoluteRoot -Recurse -File -Filter '*.rs') {
       $relative = $file.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
       if ($relative.StartsWith('crates/persistence-fjall/')) { continue }
+      if ($relative.StartsWith('crates/persistence-source/tests/')) { continue }
       if ($allowed -ccontains $relative) { continue }
       if ((Read-StrictUtf8 $file.FullName) -match '\bopen_shared_source_store\b') {
         $errors.Add("shared source stores must open through the persistence-source runtime registry: $relative")

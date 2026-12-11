@@ -41,6 +41,7 @@ export function useAnalysisWorkspaceModel() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const currentCase = useCurrentCase();
+  const refetchCurrentCase = currentCase.refetch;
   const { data: dataSources } = useDataSources();
   const selectedDataSourceId = useAnalysisStore((state) => state.selectedDataSourceId);
   const setSelectedDataSourceId = useAnalysisStore((state) => state.setSelectedDataSourceId);
@@ -189,8 +190,8 @@ export function useAnalysisWorkspaceModel() {
     if (!isApiErrorDto(classificationBoard.error) || classificationBoard.error.code !== 'CONFLICT') {
       return;
     }
-    void currentCase.refetch();
-  }, [classificationBoard.error, currentCase.refetch]);
+    void refetchCurrentCase();
+  }, [classificationBoard.error, refetchCurrentCase]);
 
   const retiredResult = [
     systemInfo.error,
@@ -203,6 +204,8 @@ export function useAnalysisWorkspaceModel() {
     linuxSummary.error,
     pluginModulesQuery.error,
     classificationBoard.error,
+    androidDeviceInfo.error,
+    androidPackages.error,
   ].find((error) => isApiErrorDto(error) && error.code === 'ANALYSIS_RESULT_RETIRED');
 
   useEffect(() => {

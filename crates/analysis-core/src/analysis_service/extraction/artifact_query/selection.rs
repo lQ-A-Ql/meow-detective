@@ -1,8 +1,7 @@
 use super::{AnalysisArtifactRow, AnalysisServiceError};
+use crate::analysis_service::AnalysisQuerySource;
 use chrono::{DateTime, Utc};
 use domain::Artifact;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use rusqlite::Connection;
 use serde_json::Value;
 use std::{
     cmp::Reverse,
@@ -42,11 +41,11 @@ impl Ord for Ranked {
 }
 
 pub(super) fn visit(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     families: Option<&[&str]>,
     mut consume: impl FnMut(Artifact) -> persistence_sqlite::DbResult<()>,
 ) -> Result<(), AnalysisServiceError> {
-    let repository = ArtifactRepo::new(conn);
+    let repository = conn.artifacts();
     if let Some(families) = families {
         let mut visited = HashSet::new();
         for family in families {
@@ -61,7 +60,7 @@ pub(super) fn visit(
 }
 
 pub(super) fn select(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     families: &[&str],
     filter: impl Fn(&Artifact) -> bool,
     order: Order,
@@ -75,7 +74,7 @@ pub(super) fn select(
 }
 
 pub(super) fn select_counted(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
     families: &[&str],
     mut filter: impl FnMut(&Artifact) -> bool,
     order: Order,

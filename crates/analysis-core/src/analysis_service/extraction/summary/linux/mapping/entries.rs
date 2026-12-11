@@ -2,7 +2,7 @@ use super::*;
 
 impl LinuxEntries {
     pub(crate) fn load_page(
-        conn: &Connection,
+        conn: &dyn AnalysisQuerySource,
         offset: u64,
         limit: u32,
     ) -> Result<Self, AnalysisServiceError> {

@@ -1,8 +1,8 @@
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::extraction::artifact_query::query_artifact_rows;
 use crate::analysis_service::extraction::attr_mapping::{optional_string_attr, string_attr};
+use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::{CachedCredentialDto, LsaSecretDto, SecurityPolicyDto};
-use rusqlite::Connection;
 
 pub(super) struct SecurityRegistryData {
     pub(super) security_policies: Vec<SecurityPolicyDto>,
@@ -11,7 +11,7 @@ pub(super) struct SecurityRegistryData {
 }
 
 impl SecurityRegistryData {
-    pub(super) fn load(conn: &Connection) -> Result<Self, AnalysisServiceError> {
+    pub(super) fn load(conn: &dyn AnalysisQuerySource) -> Result<Self, AnalysisServiceError> {
         let security_policies = load_security_policies(conn)?;
         let lsa_secrets = load_lsa_secrets(conn)?;
         let cached_credentials = load_cached_credentials(conn)?;
@@ -24,7 +24,7 @@ impl SecurityRegistryData {
 }
 
 fn load_security_policies(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<SecurityPolicyDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistrySecurityPolicy"], 0, 10_000)?
@@ -41,7 +41,9 @@ fn load_security_policies(
     )
 }
 
-fn load_lsa_secrets(conn: &Connection) -> Result<Vec<LsaSecretDto>, AnalysisServiceError> {
+fn load_lsa_secrets(
+    conn: &dyn AnalysisQuerySource,
+) -> Result<Vec<LsaSecretDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryLsaSecret"], 0, 10_000)?
             .into_iter()
@@ -57,7 +59,7 @@ fn load_lsa_secrets(conn: &Connection) -> Result<Vec<LsaSecretDto>, AnalysisServ
 }
 
 fn load_cached_credentials(
-    conn: &Connection,
+    conn: &dyn AnalysisQuerySource,
 ) -> Result<Vec<CachedCredentialDto>, AnalysisServiceError> {
     Ok(
         query_artifact_rows(conn, &["RegistryCachedCredential"], 0, 10_000)?

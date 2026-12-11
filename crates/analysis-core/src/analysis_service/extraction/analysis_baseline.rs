@@ -104,40 +104,15 @@ impl AnalysisBaseline {
             ));
         }
         if let Some((confirmed, result)) = selected.as_ref() {
-            let result_handle = persistence_source::runtime::open_source_generation_read_only(
+            verify_confirmed_generation(
                 root,
                 &capture.source.source_id,
-                &confirmed.generation,
-            )
-            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
-            let result_manifest = result_handle
-                .generation_manifest(&capture.source.source_id)
-                .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
-            if confirmed.catalog.immutable_data_digest != result_manifest.immutable_data_digest {
-                return Err(AnalysisServiceError::InvalidInput(
-                    "confirmed analysis result manifest changed".into(),
-                ));
-            }
-            let result_store = persistence_source::runtime::require_source_generation_store(
-                root,
-                &capture.source.source_id,
-                &confirmed.generation,
-            )
-            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
-            super::baseline_validation::verified_snapshot(
-                &result_store,
-                &result_handle,
-                &capture.source.source_id,
-                Some(result),
+                confirmed,
+                result,
                 cancel,
             )?;
         }
-        let store = persistence_source::runtime::require_source_generation_store(
-            root,
-            &capture.source.source_id,
-            &current_generation,
-        )
-        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+        let store = Arc::new(handle.source_store().clone());
         let (snapshot, sequence) = super::baseline_validation::verified_snapshot(
             &store,
             &handle,
@@ -243,6 +218,37 @@ impl AnalysisBaseline {
         }
         Ok(false)
     }
+}
+
+fn verify_confirmed_generation(
+    root: &Path,
+    source_id: &str,
+    confirmed: &BaselineManifest,
+    result: &AnalysisResult,
+    cancel: &AtomicBool,
+) -> Result<(), AnalysisServiceError> {
+    let handle = persistence_source::runtime::open_source_generation_read_only(
+        root,
+        source_id,
+        &confirmed.generation,
+    )
+    .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+    let manifest = handle
+        .generation_manifest(source_id)
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+    if confirmed.catalog.immutable_data_digest != manifest.immutable_data_digest {
+        return Err(AnalysisServiceError::InvalidInput(
+            "confirmed analysis result manifest changed".into(),
+        ));
+    }
+    super::baseline_validation::verified_snapshot(
+        handle.source_store(),
+        &handle,
+        source_id,
+        Some(result),
+        cancel,
+    )?;
+    Ok(())
 }
 
 fn confirmed_baseline(
