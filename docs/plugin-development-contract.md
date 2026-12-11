@@ -1,8 +1,8 @@
-# Meow~Detective 插件开发契约
+# Meow~Detective 插件开发规范
 
 ## 1. 状态与范围
 
-本文档是 Meow~Detective DLL 解析器插件的公开开发契约，当前固定为 **ABI v1**。
+本文档是 Meow~Detective DLL 解析器插件的公开开发规范，当前固定为 **ABI v1**。
 它约束插件作者、宿主 `analysis-plugins/plugin_loader`、构建脚本和发布包之间的边界。
 
 - 宿主运行平台始终是 Windows x64；`Windows`/`Linux` 表示被分析证据的平台，不表示
@@ -10,7 +10,7 @@
 - 插件在宿主进程内运行，继承宿主的管理员令牌和地址空间。ABI 检查不是沙箱；只应
   加载经过组织审查、签名或哈希白名单确认的可信 DLL。
 - 插件源工程位于独立的 `plugins-src/`，不加入主 Rust workspace，也不随公共应用源码
-  发布。发布物是 exe 旁 `plugins/` 目录中的 DLL；本契约和 `crates/plugin-api` 是公开
+  发布。发布物是 exe 旁 `plugins/` 目录中的 DLL；本规范和 `crates/plugin-api` 是公开
   接口。
 - 原始证据由宿主以只读、受限字节缓冲提供。插件不能修改证据、案件数据库或宿主文件；
   需要副作用的动作必须单独审查并在动作描述中披露。
@@ -49,7 +49,7 @@ plugins-src/
 
 ### 3.1 必需符号
 
-| 符号 | C ABI 签名 | 契约 |
+| 符号 | C ABI 签名 | 规范 |
 |---|---|---|
 | `meow_plugin_info` | `unsafe extern "C" fn() -> MeowPluginInfo` | 返回静态插件元信息；宿主首先调用并完成 ABI 握手 |
 | `meow_plugin_extract` | `unsafe extern "C" fn(*const MeowExtractRequest) -> MeowExtractResponse` | 处理一次宿主请求；不得保存任何请求指针 |
@@ -152,7 +152,7 @@ plugins-src/
 | `Unsupported` | 已识别目标但该内容变体不在插件范围 | 归类为 unsupported，并保留可操作 warning |
 | `InternalError` | 插件内部失败或被捕获的 panic | 归类为 external/internal，跳过该候选 |
 
-## 5. 内存所有权与 panic 硬契约
+## 5. 内存所有权与 panic 硬性规范
 
 ### 5.1 谁分配谁释放
 

@@ -12,7 +12,7 @@
 V2 长期执行总计划见：
 
 - `docs/documentation-index.md`
-- `testdata/fixtures/` 的目录和 expected JSON 契约
+- `testdata/fixtures/` 的目录和 expected JSON 规范
 - `docs/expected-json-contract.md`
 
 ## 2. 样本分层
@@ -244,12 +244,12 @@ flat VMDK 的组合哈希采用稳定 manifest：按 descriptor、extent 的固�
   - 损坏恢复
   - 全部历史版本差异
 
-### 4.7 Linux LVM/XFS 回归契约
+### 4.7 Linux LVM/XFS 回归规范
 
-Linux 单盘真实样本通过 `FORENSICS_LINUX_E01_FIXTURE` opt-in 注入，默认 CI 不运行。Git 只保留可复验的契约与测试入口，不记录工作站路径、枚举数量、耗时或样本 hash。
+Linux 单盘真实样本通过 `FORENSICS_LINUX_E01_FIXTURE` opt-in 注入，默认 CI 不运行。Git 只保留可复验的规范与测试入口，不记录工作站路径、枚举数量、耗时或样本 hash。
 
 - 目标：
-  - E01/RAW/flat VMDK 读取与分区探测（检材3 baseline 实际使用 E01；其他格式以各自适配器契约为准）
+  - E01/RAW/flat VMDK 读取与分区探测（检材3 baseline 实际使用 E01；其他格式以各自适配器协议为准）
   - LVM direct linear/striped LV 展开
   - XFS root LV 文件树枚举
   - 通过 `FileEntryId` 预览 `/etc/passwd`、`/etc/os-release`、`/etc/fstab`、`/root/.bash_history`、`/var/log/wtmp`
@@ -366,7 +366,7 @@ replay is validated. No Windows candidate should be exported merely because
 
 验收必须同时证明：`app.db` 不承载文件树、两个 `source.db` 均为 `ready`、分区平台不串染、文件 ID 为全局 `ds:<dataSourceId>:<localId>` 形式、两源均可预览，且 artifact/timeline/correlation ID 保持数据源作用域。
 
-### 4.9 PVE/Ceph 验证契约
+### 4.9 PVE/Ceph 验证规范
 
 PVE 集群测试通过 `FORENSICS_PVE_CLUSTER_ROOT` 等环境变量 opt-in，默认 CI 不运行。测试必须在缺少必需 fixture 时失败，不得以 early return 伪装通过；真实输出只保存为本机或 CI artifact。
 
@@ -380,9 +380,9 @@ PVE 集群测试通过 `FORENSICS_PVE_CLUSTER_ROOT` 等环境变量 opt-in，默
 
 所有成员写入各自 `source.db`，普通文件树、BlueStore metadata 和派生语义记录不得跨数据源混写。通用 PG/CRUSH/acting-set、EC、degraded replica、跨 PV LVM、clone/snapshot/encryption、任意 CephFS 集群和跨节点语义关联仍不属于默认支持声明。
 
-### 4.10 聚合验收契约
+### 4.10 聚合验收规范
 
-真实样本验收由 ignored integration tests、环境变量和治理 artifact 组成。版本库只保存测试代码、字段契约和支持边界；不保存私有样本路径、逐次耗时、机器内存、样本 hash 或阶段报告。
+真实样本验收由 ignored integration tests、环境变量和治理 artifact 组成。版本库只保存测试代码、字段规范和支持边界；不保存私有样本路径、逐次耗时、机器内存、样本 hash 或阶段报告。
 
 聚合结果必须能够复核：
 

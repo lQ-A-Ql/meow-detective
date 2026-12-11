@@ -588,7 +588,7 @@
       "category": "移动设备",
       "item": "iOS 制品",
       "status": "unsupported",
-      "summary": "iOS 备份/镜像解析（Contacts、Messages、Photos、Safari 等）已退役；artifacts-ios crate 与 transport DTO 均已移除，不保留预留契约面",
+      "summary": "iOS 备份/镜像解析（Contacts、Messages、Photos、Safari 等）已退役；artifacts-ios crate 与 transport DTO 均已移除，不保留预留协议面",
       "affectedChains": [
         "iOS"
       ],
