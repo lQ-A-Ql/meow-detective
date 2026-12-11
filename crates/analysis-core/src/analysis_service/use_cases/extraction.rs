@@ -49,30 +49,25 @@ fn execute(
     progress: &mut dyn FnMut(ExtractionProgressUpdate),
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
     let admission = Instant::now();
+    let source_gate = crate::analysis_service::extraction::source_extraction_gate(
+        input.source_connection(),
+        &input.case_id().0,
+    )?;
+    let _source_owner = source_gate.acquire(&request.cancel, |_| {})?;
     let _budget = input.admit_extraction(&request.cancel)?;
     let admission_ms = u64::try_from(admission.elapsed().as_millis()).unwrap_or(u64::MAX);
     let _source_fence = input.fence_source();
     let _audit_fence = input.fence_case();
-    let parallel = (input.platform() == domain::DataSourcePlatform::Linux
-        || request.categories.is_empty()
-        || request.categories.contains(&"EventLogs"))
-    .then(|| {
-        super::parallel_reads::ParallelArtifactReads::new(
-            input.case_connection(),
-            input.case_root(),
-            request.runtime,
-            input.publication().clone(),
-            request.cancel.clone(),
-            input.scope().clone(),
-        )
-    })
-    .transpose()?;
-    let _parallel_source_fence = parallel
-        .as_ref()
-        .map(|reads| reads.fence(input.source_connection()));
-    let _parallel_case_fence = parallel
-        .as_ref()
-        .map(|reads| reads.fence(input.case_connection()));
+    let parallel = super::parallel_reads::ParallelArtifactReads::new(
+        input.case_connection(),
+        input.case_root(),
+        request.runtime,
+        input.publication().clone(),
+        request.cancel.clone(),
+        input.scope().clone(),
+    )?;
+    let _parallel_source_fence = parallel.fence(input.source_connection());
+    let _parallel_case_fence = parallel.fence(input.case_connection());
     let mut source_reader = request.runtime.bind(
         SourceReadContext::new_bound(
             input.source_connection(),
@@ -82,11 +77,9 @@ fn execute(
         )
         .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
     );
-    if let Some(parallel) = &parallel {
-        source_reader = parallel
-            .bind(source_reader)
-            .map_err(|error| AnalysisServiceError::Read(error.to_string()))?;
-    }
+    source_reader = parallel
+        .bind(source_reader)
+        .map_err(|error| AnalysisServiceError::Read(error.to_string()))?;
     let processing = super::candidate_execution::run(
         super::candidate_execution::CandidateExecutionRequest {
             baseline: request.baseline,
@@ -97,7 +90,7 @@ fn execute(
             cancel: &request.cancel,
             password: request.browser_password,
             runtime: request.runtime,
-            parallel: parallel.as_ref(),
+            parallel: Some(&parallel),
         },
         &mut source_reader,
         progress,
@@ -120,7 +113,7 @@ fn execute(
         progress,
         processing.terminal,
     )?;
-    if let (Ok(execution), Some(parallel)) = (&mut extraction, parallel) {
+    if let Ok(execution) = &mut extraction {
         parallel.record(execution)?;
     }
     input.validate()?;

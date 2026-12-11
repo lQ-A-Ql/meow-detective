@@ -30,6 +30,7 @@ mod registry_preload;
 mod replacement_index;
 mod runner;
 mod scheduler;
+pub(crate) use scheduler::source_extraction_gate;
 mod state;
 mod summary;
 mod systemd_preload;

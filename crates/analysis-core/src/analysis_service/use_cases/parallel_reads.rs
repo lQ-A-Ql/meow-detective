@@ -130,7 +130,6 @@ impl ParallelArtifactReads {
         limit: usize,
     ) -> Option<CandidateSource> {
         if !self.independent
-            || !matches!(candidate.category.as_str(), "EventLogs" | "LinuxArtifacts")
             || crate::analysis_service::extraction::containerd_images::is_metadata_path(
                 &crate::analysis_service::candidates::normalize_evidence_path(&candidate.path),
             )

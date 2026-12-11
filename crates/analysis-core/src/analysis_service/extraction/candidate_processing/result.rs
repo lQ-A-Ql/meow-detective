@@ -31,6 +31,37 @@ pub(super) enum CandidateCompletionKind {
     Cancelled,
 }
 
+impl super::super::scheduler::RetainedResult for CandidateCompletion {
+    fn retained_bytes(&self) -> usize {
+        let strings = |values: &[String]| values.iter().map(String::capacity).sum::<usize>();
+        let result = match &self.kind {
+            CandidateCompletionKind::Persisted {
+                observation,
+                plugin_failures,
+            } => {
+                strings(&observation.warnings)
+                    + observation.output_digest.capacity()
+                    + plugin_failures.capacity() * std::mem::size_of::<PluginExtractFailure>()
+            }
+            CandidateCompletionKind::Deferred(reason)
+            | CandidateCompletionKind::Warning(reason)
+            | CandidateCompletionKind::Blocked(reason)
+            | CandidateCompletionKind::InputDiagnostic {
+                warning: reason, ..
+            } => reason.capacity(),
+            CandidateCompletionKind::ReplayDiagnostic(result) => strings(&result.warnings),
+            CandidateCompletionKind::ReplayComplete(result) => strings(&result.warnings),
+            _ => 0,
+        };
+        std::mem::size_of::<Self>()
+            + self.candidate.path.capacity()
+            + self.candidate.content_identity.capacity()
+            + self.candidate.file_id.0.capacity()
+            + self.candidate.data_source_id.capacity()
+            + result
+    }
+}
+
 impl CandidateCompletionKind {
     pub(super) fn corrupt_input(warning: String) -> Self {
         Self::InputDiagnostic {

@@ -3,6 +3,11 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+impl RetainedResult for usize {
+    fn retained_bytes(&self) -> usize {
+        1
+    }
+}
 #[test]
 fn bounded_scheduler_runs_work_in_parallel_and_applies_in_input_order() {
     let active = Arc::new(AtomicUsize::new(0));
@@ -289,4 +294,77 @@ fn extraction_gate_serializes_data_source_runs() {
     drop(first);
     waiter.join().expect("gate waiter should finish");
     assert!(entered.load(Ordering::SeqCst));
+}
+
+#[test]
+fn source_gates_share_the_source_owner_and_allow_independent_sources() {
+    fn source(identity: &str) -> rusqlite::Connection {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch("CREATE TABLE source_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            .unwrap();
+        persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo::new(&connection)
+            .write("data_source_id", identity)
+            .unwrap();
+        connection
+    }
+    let first = source("first");
+    let second = source("second");
+    let first_gate = source_extraction_gate(&first, "case").unwrap();
+    let same_gate = source_extraction_gate(&first, "case").unwrap();
+    let second_gate = source_extraction_gate(&second, "case").unwrap();
+    assert!(Arc::ptr_eq(&first_gate, &same_gate));
+    assert!(!Arc::ptr_eq(&first_gate, &second_gate));
+    let cancel = AtomicBool::new(false);
+    let _first = first_gate.acquire(&cancel, |_| {}).unwrap();
+    let _second = second_gate.acquire(&cancel, |_| {}).unwrap();
+}
+
+#[test]
+fn completed_results_retain_their_capacity_until_ordered_application() {
+    let policy = ExtractionSchedulingPolicy {
+        worker_count: 2,
+        max_in_flight_items: 2,
+        max_in_flight_bytes: 8,
+    };
+    let mut state = CoordinatorState::default();
+    state.submitted = 2;
+    state.in_flight_items = 2;
+    state.in_flight_bytes = 8;
+    let mut applied = Vec::new();
+    let mut apply = |output: &mut Vec<usize>, value| {
+        output.push(value);
+        Ok::<_, String>(())
+    };
+    record_completed(
+        &mut state,
+        WorkerResult::Completed {
+            sequence: 1,
+            output: 1,
+            weight_bytes: 4,
+        },
+        &mut applied,
+        &mut apply,
+        &|_, message| Some(message),
+    )
+    .unwrap();
+    assert_eq!(state.in_flight_items, 1);
+    assert_eq!(state.pending.len(), 1);
+    assert_eq!(state.in_flight_bytes, 4);
+    assert_eq!(state.pending_bytes, 1);
+    assert!(state.in_flight_bytes + state.pending_bytes < policy.max_in_flight_bytes);
+    record_completed(
+        &mut state,
+        WorkerResult::Completed {
+            sequence: 0,
+            output: 0,
+            weight_bytes: 4,
+        },
+        &mut applied,
+        &mut apply,
+        &|_, message| Some(message),
+    )
+    .unwrap();
+    assert_eq!(applied, [0, 1]);
+    assert_eq!(state.pending_bytes, 0);
 }

@@ -1,4 +1,4 @@
-use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TryRecvError};
+use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,7 +7,7 @@ mod gate;
 mod input_budget;
 use input_budget::reject_oversized;
 
-pub(super) use gate::acquire_extraction_slot;
+pub(crate) use gate::source_extraction_gate;
 
 const DEFAULT_MAX_IN_FLIGHT_BYTES: usize = 256 * 1024 * 1024;
 const THROTTLED_MAX_IN_FLIGHT_BYTES: usize = 128 * 1024 * 1024;
@@ -52,6 +52,10 @@ pub(super) enum PreparedWork<T, R> {
     Parallel { input: T, weight_bytes: usize },
 }
 
+pub(super) trait RetainedResult {
+    fn retained_bytes(&self) -> usize;
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct SchedulerSnapshot {
     pub(super) submitted: usize,
@@ -80,7 +84,7 @@ pub(super) fn run_bounded_ordered<I, T, R, E, C>(
 where
     I: IntoIterator,
     T: Send,
-    R: Send,
+    R: Send + RetainedResult,
 {
     let worker_count = policy.worker_count.max(1);
     let queue_bound = policy.max_in_flight_items.max(1);
@@ -89,7 +93,7 @@ where
 
     std::thread::scope(|scope| {
         let (task_tx, task_rx) = bounded::<WorkerTask<T>>(queue_bound);
-        let (result_tx, result_rx) = unbounded::<WorkerResult<R>>();
+        let (result_tx, result_rx) = bounded::<WorkerResult<R>>(queue_bound);
         let mut workers = Vec::with_capacity(worker_count);
         for worker_id in 0..worker_count {
             let receiver = task_rx.clone();
@@ -119,6 +123,7 @@ where
         );
         stop.store(true, Ordering::Release);
         drop(task_tx);
+        drop(result_rx);
 
         let mut worker_panic = None;
         for (worker_id, worker) in workers.into_iter().enumerate() {
@@ -155,7 +160,7 @@ fn coordinate_pipeline<I, T, R, E, C>(
 where
     I: IntoIterator,
     T: Send,
-    R: Send,
+    R: Send + RetainedResult,
 {
     let mut state = CoordinatorState::default();
     for item in items {
@@ -180,7 +185,9 @@ where
         state.submitted = state.submitted.saturating_add(1);
         match prepared {
             PreparedWork::Ready(result) => {
-                state.pending.insert(sequence, result);
+                let bytes = result.retained_bytes();
+                state.pending_bytes = state.pending_bytes.saturating_add(bytes);
+                state.pending.insert(sequence, (result, bytes));
                 apply_ready(&mut state, coordinator, apply)?;
             }
             PreparedWork::Parallel {
@@ -233,7 +240,7 @@ where
     Ok(())
 }
 
-fn make_capacity<R, E, C>(
+fn make_capacity<R: RetainedResult, E, C>(
     state: &mut CoordinatorState<R>,
     policy: ExtractionSchedulingPolicy,
     next_weight: usize,
@@ -244,7 +251,12 @@ fn make_capacity<R, E, C>(
 ) -> Result<(), E> {
     while state.in_flight_items > 0
         && (state.in_flight_items >= policy.max_in_flight_items.max(1)
-            || state.in_flight_bytes.saturating_add(next_weight)
+            || state.in_flight_items + state.pending.len()
+                >= policy.max_in_flight_items.max(1).saturating_mul(2)
+            || state
+                .in_flight_bytes
+                .saturating_add(state.pending_bytes)
+                .saturating_add(next_weight)
                 > policy.max_in_flight_bytes.max(1))
     {
         receive_completed(state, result_rx, coordinator, apply, panic_error)?;
@@ -252,7 +264,7 @@ fn make_capacity<R, E, C>(
     Ok(())
 }
 
-fn drain_completed<R, E, C>(
+fn drain_completed<R: RetainedResult, E, C>(
     state: &mut CoordinatorState<R>,
     result_rx: &Receiver<WorkerResult<R>>,
     coordinator: &mut C,
@@ -277,7 +289,7 @@ fn drain_completed<R, E, C>(
     }
 }
 
-fn receive_completed<R, E, C>(
+fn receive_completed<R: RetainedResult, E, C>(
     state: &mut CoordinatorState<R>,
     result_rx: &Receiver<WorkerResult<R>>,
     coordinator: &mut C,
@@ -300,7 +312,7 @@ fn receive_completed<R, E, C>(
     record_completed(state, result, coordinator, apply, panic_error)
 }
 
-fn record_completed<R, E, C>(
+fn record_completed<R: RetainedResult, E, C>(
     state: &mut CoordinatorState<R>,
     result: WorkerResult<R>,
     coordinator: &mut C,
@@ -329,7 +341,9 @@ fn record_completed<R, E, C>(
         }
     };
     state.release(weight_bytes);
-    state.pending.insert(sequence, output);
+    let bytes = output.retained_bytes();
+    state.pending_bytes = state.pending_bytes.saturating_add(bytes);
+    state.pending.insert(sequence, (output, bytes));
     apply_ready(state, coordinator, apply)
 }
 
@@ -343,10 +357,11 @@ fn apply_ready<R, E, C>(
             state.next_apply = state.next_apply.saturating_add(1);
             continue;
         }
-        let Some(result) = state.pending.remove(&state.next_apply) else {
+        let Some((result, weight_bytes)) = state.pending.remove(&state.next_apply) else {
             break;
         };
         apply(coordinator, result)?;
+        state.pending_bytes -= weight_bytes;
         state.completed = state.completed.saturating_add(1);
         state.next_apply = state.next_apply.saturating_add(1);
     }
@@ -428,7 +443,8 @@ struct CoordinatorState<R> {
     next_apply: usize,
     in_flight_items: usize,
     in_flight_bytes: usize,
-    pending: BTreeMap<usize, R>,
+    pending: BTreeMap<usize, (R, usize)>,
+    pending_bytes: usize,
     /// Sequences whose candidate produced no output (degraded panic or
     /// aborted pipeline); the ordered merge steps over them.
     skipped: BTreeSet<usize>,
@@ -443,6 +459,7 @@ impl<R> Default for CoordinatorState<R> {
             in_flight_items: 0,
             in_flight_bytes: 0,
             pending: BTreeMap::new(),
+            pending_bytes: 0,
             skipped: BTreeSet::new(),
         }
     }

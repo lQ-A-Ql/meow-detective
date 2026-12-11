@@ -15,6 +15,21 @@ struct InputResult {
     result: Result<Vec<u8>, CandidateExtractionError>,
 }
 
+impl super::super::scheduler::RetainedResult for InputResult {
+    fn retained_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self.path.capacity()
+            + match &self.result {
+                Ok(bytes) => bytes.capacity(),
+                Err(
+                    CandidateExtractionError::Warning(reason)
+                    | CandidateExtractionError::CorruptInput(reason),
+                ) => reason.capacity(),
+                Err(CandidateExtractionError::Cancelled) => 0,
+            }
+    }
+}
+
 type Open = Box<dyn FnOnce() -> CandidateReadResult + Send>;
 
 pub(super) fn prepare(

@@ -3,11 +3,7 @@ use super::*;
 use crate::analysis_service::capability::CandidateReadPolicy;
 use crate::analysis_service::extraction::linux::linux_candidate_read_limit;
 use crate::analysis_service::extraction::reader::read_candidate_source_with_progress;
-use evidence_access::file_service::{
-    analyze_image, ImageAnalyzeOptions, ImageByteSource, ImageStructureError, SeekableSource,
-    ANALYSIS_SCAN_LIMIT, BUFFER_FALLBACK_LIMIT,
-};
-use std::io::Cursor;
+use evidence_access::file_service::{ANALYSIS_SCAN_LIMIT, BUFFER_FALLBACK_LIMIT};
 
 const MAX_PLUGIN_INPUT_BYTES: usize = 128 * 1024 * 1024;
 
@@ -89,6 +85,12 @@ where
     let bytes = match read_candidate_input(coordinator, &candidate, capability, read_limit) {
         Ok(PreparedCandidateInput::Bytes(bytes)) => bytes,
         Ok(PreparedCandidateInput::Stream(open)) => {
+            if capability.read_policy == CandidateReadPolicy::Full
+                || capability.key == "BrowserHistory"
+                    && super::super::browser::is_sqlite_path(&candidate.path)
+            {
+                return super::deferred_input::prepare(coordinator, candidate, capability, open);
+            }
             let weight = candidate.size.min(read_limit as u64) as usize;
             return Ok(super::streaming::prepare(
                 candidate, capability, open, weight,
@@ -163,6 +165,9 @@ fn prepared_input_bytes(input: &PreparedCandidateInput) -> usize {
         PreparedCandidateInput::Bytes(bytes) => bytes.len(),
         PreparedCandidateInput::Registry | PreparedCandidateInput::Extraction(_) => 0,
         PreparedCandidateInput::Stream(_) => 2 * 1024 * 1024,
+        PreparedCandidateInput::Deferred { .. } => {
+            unreachable!("deferred input has an explicit budget")
+        }
         PreparedCandidateInput::Browser { .. } => {
             unreachable!("browser candidates use the dedicated preparation path")
         }
@@ -245,84 +250,35 @@ where
         Ok(source) => source,
         Err(_) => return Ok(image_read_failure(candidate, capability)),
     };
-    let mut source: Box<dyn ImageByteSource> = match source {
-        CandidateSource::Seekable(reader) => match SeekableSource::new(reader) {
-            Ok(source) => Box::new(source),
-            Err(_) => return Ok(image_read_failure(candidate, capability)),
-        },
-        CandidateSource::Bytes(bytes) => match SeekableSource::new(Cursor::new(bytes)) {
-            Ok(source) => Box::new(source),
-            Err(_) => return Ok(image_read_failure(candidate, capability)),
-        },
-        CandidateSource::Reader(reader) => {
-            if candidate.size > BUFFER_FALLBACK_LIMIT as u64 {
-                let warning = format!(
-                    "{} image structure exceeds the buffered fallback limit",
-                    candidate.path
-                );
-                return Ok(ready_capability_limit(candidate, capability, warning));
-            }
-            let bytes = match read_candidate_source_with_progress(
-                &candidate,
-                CandidateSource::Reader(reader),
-                BUFFER_FALLBACK_LIMIT,
-                coordinator.context.cancel_token,
-                |bytes_read| {
-                    coordinator.progress.report_read_progress(
-                        capability,
-                        &candidate,
-                        bytes_read,
-                        BUFFER_FALLBACK_LIMIT,
-                    );
-                },
-            ) {
-                Ok(bytes) => bytes,
-                Err(CandidateExtractionError::Warning(_)) => {
-                    return Ok(image_read_failure(candidate, capability));
-                }
-                Err(CandidateExtractionError::CorruptInput(reason)) => {
-                    return Ok(ready_corrupt_input(candidate, capability, reason))
-                }
-                Err(CandidateExtractionError::Cancelled) => {
-                    return Err(AnalysisServiceError::Cancelled);
-                }
-            };
-            match SeekableSource::new(Cursor::new(bytes)) {
-                Ok(source) => Box::new(source),
-                Err(_) => return Ok(image_read_failure(candidate, capability)),
-            }
+    let source = match source {
+        CandidateSource::Deferred(open) => {
+            let weight = candidate.size.min(ANALYSIS_SCAN_LIMIT as u64) as usize;
+            return Ok(super::streaming::prepare(
+                candidate, capability, open, weight,
+            ));
         }
-        CandidateSource::Deferred(_) => unreachable!("image structure reads are prepared locally"),
-    };
-    let report = match analyze_image(
-        &mut *source,
-        &ImageAnalyzeOptions::analysis(),
-        coordinator.context.cancel_token,
-    ) {
-        Ok(report) => report,
-        Err(ImageStructureError::Cancelled) => return Err(AnalysisServiceError::Cancelled),
-        Err(ImageStructureError::Read(_)) => {
-            return Ok(image_read_failure(candidate, capability));
+        CandidateSource::Bytes(bytes) => {
+            let weight = bytes.len();
+            return Ok(super::streaming::prepare(
+                candidate,
+                capability,
+                Box::new(move || Ok(CandidateSource::Bytes(bytes))),
+                weight,
+            ));
         }
+        source => source,
     };
-    let bytes_read = usize::try_from(report.bytes_read)
-        .unwrap_or(usize::MAX)
-        .min(ANALYSIS_SCAN_LIMIT);
-    coordinator.progress.report_read_progress(
-        capability,
+    let kind = super::image_input::parse(
         &candidate,
-        bytes_read,
-        ANALYSIS_SCAN_LIMIT,
+        source,
+        coordinator.context.output,
+        coordinator.context.cancel_token,
     );
-    let outcome = super::image_metadata::extract(&candidate, &report);
-    Ok(PreparedWork::Parallel {
-        input: PreparedCandidate {
-            candidate,
-            capability,
-            input: PreparedCandidateInput::Extraction(outcome),
-        },
-        weight_bytes: 0,
-    })
+    Ok(PreparedWork::Ready(CandidateCompletion {
+        candidate,
+        capability,
+        kind,
+    }))
 }
 
 fn image_read_failure(

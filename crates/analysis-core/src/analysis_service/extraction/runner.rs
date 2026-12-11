@@ -12,7 +12,6 @@ use super::output_persistence::resolve_output_data_source_id;
 use super::preparation::prepare_registry_preload;
 use super::progress::{ExtractionProgressReporter, ExtractionProgressUpdate};
 use super::registry_preload::RegistryPreloadContext;
-use super::scheduler::acquire_extraction_slot;
 use super::state::{existing_clean_scan_keys, existing_diagnostic_scan_keys, ExtractionState};
 use super::{CandidateReadResult, PluginExtractFailure, PluginLoadRecord};
 use crate::analysis_service::cancellation::ensure_not_cancelled;
@@ -77,7 +76,7 @@ impl AnalysisExtractionExecution {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServiceError>>(
     conn: &Connection,
-    case_id: &str,
+    _case_id: &str,
     platform: DataSourcePlatform,
     categories: &[&str],
     baseline: Option<&super::AnalysisBaseline>,
@@ -90,7 +89,7 @@ pub(crate) fn run_analysis_extraction_with_source_and_progress<E: Into<FileServi
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
     run_analysis_extraction_with_plugin_loader_with_password(
         conn,
-        case_id,
+        _case_id,
         platform,
         categories,
         baseline,
@@ -124,9 +123,6 @@ fn run_analysis_extraction_with_plugin_loader_with_password(
         load_run_plugins(platform, &mut selected, plugin_loader);
     let plugin_extractors = plugins.iter().collect::<Vec<_>>();
     let mut progress_reporter = ExtractionProgressReporter::new(platform, &selected, progress);
-    let _extraction_slot = acquire_extraction_slot(cancel_token, |waited| {
-        progress_reporter.emit_waiting_for_scheduler(waited);
-    })?;
     progress_reporter.emit_discovering();
     let (candidates, linux_catalog, preparation_catalog) = {
         let mut magic_probe = build_magic_probe(&mut file_reader);

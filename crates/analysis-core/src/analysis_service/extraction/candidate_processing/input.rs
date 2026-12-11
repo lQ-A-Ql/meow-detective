@@ -19,4 +19,11 @@ pub(super) enum PreparedCandidateInput {
         companions: Vec<ArtifactCompanion>,
     },
     Stream(Box<dyn FnOnce() -> CandidateReadResult + Send>),
+    Deferred {
+        primary: Box<dyn FnOnce() -> CandidateReadResult + Send>,
+        companions: Vec<(
+            EvidenceCandidate,
+            Box<dyn FnOnce() -> CandidateReadResult + Send>,
+        )>,
+    },
 }

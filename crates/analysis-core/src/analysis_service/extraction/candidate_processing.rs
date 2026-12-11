@@ -42,6 +42,8 @@ mod admission;
 mod browser_preparation;
 mod checkpoint;
 mod completion;
+mod deferred_input;
+mod image_input;
 mod image_metadata;
 mod input;
 mod linux_text_log;
@@ -331,6 +333,21 @@ fn parse_candidate(
             capability,
             open,
             output,
+            browser_preload,
+            linux_log_time,
+            cancel_token,
+        ),
+        PreparedCandidateInput::Deferred {
+            primary,
+            companions,
+        } => deferred_input::parse(
+            &candidate,
+            capability,
+            primary,
+            companions,
+            browser_preload,
+            plugins,
+            output,
             linux_log_time,
             cancel_token,
         ),
@@ -369,23 +386,14 @@ fn parse_candidate(
         PreparedCandidateInput::Browser {
             primary,
             companions,
-        } => {
-            match super::browser::persistence::persist_worker(
-                output,
-                &candidate,
-                &primary,
-                &companions,
-                browser_preload,
-                cancel_token,
-            ) {
-                Ok(observation) => CandidateCompletionKind::Persisted {
-                    observation,
-                    plugin_failures: Vec::new(),
-                },
-                Err(AnalysisServiceError::Cancelled) => CandidateCompletionKind::Cancelled,
-                Err(error) => CandidateCompletionKind::Failed(error),
-            }
-        }
+        } => browser_preparation::parse(
+            &candidate,
+            &primary,
+            &companions,
+            browser_preload,
+            output,
+            cancel_token,
+        ),
     };
     let kind = if ensure_not_cancelled(cancel_token).is_err() {
         CandidateCompletionKind::Cancelled

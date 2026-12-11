@@ -22,6 +22,7 @@ pub(super) fn parse(
     capability: AnalysisCapability,
     open: Box<dyn FnOnce() -> CandidateReadResult + Send>,
     output: &StreamingGeneration,
+    browser: &BrowserPreloadContext,
     log_time: &LinuxLogTimeContext,
     cancel: &AtomicBool,
 ) -> CandidateCompletionKind {
@@ -37,6 +38,9 @@ pub(super) fn parse(
             ))
         }
     };
+    if capability.read_policy == CandidateReadPolicy::ImageStructure {
+        return super::image_input::parse(candidate, source, output, cancel);
+    }
     let result = if candidate.category == "EventLogs" {
         match source {
             CandidateSource::Seekable(reader) => {
@@ -63,7 +67,9 @@ pub(super) fn parse(
         };
         super::super::linux::persist_text_log_reader(output, candidate, reader, log_time, cancel)
     } else {
-        return parse_bytes(candidate, capability, source, output, log_time, cancel);
+        return parse_bytes(
+            candidate, capability, source, output, browser, log_time, cancel,
+        );
     };
     match result {
         Ok(observation) => CandidateCompletionKind::Persisted {
@@ -89,6 +95,7 @@ fn parse_bytes(
     capability: AnalysisCapability,
     source: CandidateSource,
     output: &StreamingGeneration,
+    browser: &BrowserPreloadContext,
     log_time: &LinuxLogTimeContext,
     cancel: &AtomicBool,
 ) -> CandidateCompletionKind {
@@ -102,7 +109,7 @@ fn parse_bytes(
     ) {
         Ok(bytes) => persist_candidate_outcome(
             output,
-            extract_linux_candidate_with_time(candidate, &bytes, log_time),
+            extract_bytes(candidate, &bytes, browser, log_time),
             Vec::new(),
         ),
         Err(CandidateExtractionError::Cancelled) => CandidateCompletionKind::Cancelled,

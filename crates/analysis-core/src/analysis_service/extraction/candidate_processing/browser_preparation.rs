@@ -1,6 +1,26 @@
 use super::super::browser::is_sqlite_path;
 use super::*;
 
+pub(super) fn parse(
+    candidate: &EvidenceCandidate,
+    primary: &[u8],
+    companions: &[ArtifactCompanion],
+    preload: &BrowserPreloadContext,
+    output: &StreamingGeneration,
+    cancel: &AtomicBool,
+) -> CandidateCompletionKind {
+    match super::super::browser::persistence::persist_worker(
+        output, candidate, primary, companions, preload, cancel,
+    ) {
+        Ok(observation) => CandidateCompletionKind::Persisted {
+            observation,
+            plugin_failures: Vec::new(),
+        },
+        Err(AnalysisServiceError::Cancelled) => CandidateCompletionKind::Cancelled,
+        Err(error) => CandidateCompletionKind::Failed(error),
+    }
+}
+
 pub(super) fn prepare<F>(
     coordinator: &mut CandidateCoordinator<'_, '_, '_, F>,
     candidate: EvidenceCandidate,

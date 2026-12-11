@@ -2180,6 +2180,54 @@ fn non_seekable_image_reader_falls_back_within_the_buffer_limit() {
 }
 
 #[test]
+fn deferred_image_analysis_opens_and_parses_on_a_worker() {
+    let connection = source_connection();
+    let bytes = jpeg_with_trailing(7);
+    insert_file(
+        &connection,
+        file_entry(
+            "deferred-image",
+            "evidence/worker.jpg",
+            bytes.len() as u64,
+            false,
+        ),
+    );
+    let coordinator = std::thread::current().id();
+    let opened = std::sync::Arc::new(AtomicBool::new(false));
+    let observed = opened.clone();
+    let execution = run_analysis_extraction_with_source(
+        &connection,
+        "case-1",
+        DataSourcePlatform::Windows,
+        &["ImageMetadata"],
+        &AtomicBool::new(false),
+        &mut |_| {},
+        move |candidate: &EvidenceCandidate, limit| {
+            if candidate.category == "ImageMetadataProbe" {
+                return Ok(CandidateSource::Bytes(
+                    bytes[..bytes.len().min(limit)].to_vec(),
+                ));
+            }
+            let bytes = bytes.clone();
+            let observed = observed.clone();
+            Ok(CandidateSource::Deferred(Box::new(move || {
+                assert_ne!(std::thread::current().id(), coordinator);
+                observed.store(true, std::sync::atomic::Ordering::Release);
+                Ok(CandidateSource::Bytes(bytes))
+            })))
+        },
+    )
+    .unwrap();
+    assert!(opened.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(execution.retryable_failure_count, 0);
+    assert_eq!(execution.dto.artifact_count, 1);
+    assert_eq!(
+        native_files(&connection)[0].attrs["structure"]["trailingBytes"],
+        7
+    );
+}
+
+#[test]
 fn oversized_streamed_image_is_deferred_without_failing_the_run() {
     let connection = source_connection();
     let bytes = jpeg_with_trailing(4);

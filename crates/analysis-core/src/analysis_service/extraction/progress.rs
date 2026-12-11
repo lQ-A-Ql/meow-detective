@@ -275,17 +275,6 @@ impl<'a> ExtractionProgressReporter<'a> {
         );
     }
 
-    pub(crate) fn emit_waiting_for_scheduler(&mut self, waited: Duration) {
-        self.emit_all(
-            AnalysisExtractionPhaseDto::Preparing,
-            "waiting for the serial data-source extraction slot",
-        );
-        tracing::info!(
-            waited_ms = waited.as_millis(),
-            "Analysis extraction is waiting for the serial data-source slot"
-        );
-    }
-
     pub(crate) fn begin_extraction(&mut self) {
         self.emit_all(
             AnalysisExtractionPhaseDto::Extracting,
