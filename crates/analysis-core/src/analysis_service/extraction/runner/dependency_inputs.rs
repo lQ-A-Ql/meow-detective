@@ -37,20 +37,23 @@ where
     let mut inputs = BTreeMap::<InputKey, SharedInput>::new();
     let mut retained = 0usize;
     move |candidate, limit| {
-        if candidate.size > limit as u64
-            || !super::dependency_identity::is_dependency_path(&normalize_evidence_path(
+        let cacheable = candidate.size <= limit as u64
+            && super::dependency_identity::is_dependency_path(&normalize_evidence_path(
                 &candidate.path,
-            ))
-        {
-            return read(candidate, limit);
-        }
+            ));
         let key = key(candidate);
-        if let Some(input) = inputs.get(&key) {
+        if let Some(input) = cacheable.then(|| inputs.get(&key)).flatten() {
             return Ok(CandidateSource::Reader(Box::new(Cursor::new(
                 input.clone(),
             ))));
         }
-        let source = read(candidate, limit)?;
+        let source = match read(candidate, limit)? {
+            CandidateSource::Deferred(open) => open()?,
+            source => source,
+        };
+        if !cacheable {
+            return Ok(source);
+        }
         let CandidateSource::Bytes(bytes) = source else {
             return Ok(source);
         };

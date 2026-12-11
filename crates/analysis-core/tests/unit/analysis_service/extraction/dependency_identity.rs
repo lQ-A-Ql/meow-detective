@@ -136,6 +136,66 @@ fn dependency_preload_reuses_the_file_bytes_read_for_its_identity() {
 }
 
 #[test]
+fn deferred_dependency_preload_reads_the_actual_file_once() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let root = workspace();
+    fs::write(root.path().join("timezone"), b"UTC\n").unwrap();
+    let mut input = candidate("LinuxArtifacts", "/etc/timezone", 1);
+    input.file_id = FileEntryId("timezone".into());
+    let opens = Arc::new(AtomicUsize::new(0));
+    let mut read = super::super::dependency_inputs::reuse(|candidate: &EvidenceCandidate, _| {
+        let path = root.path().join(&candidate.file_id.0);
+        let opens = Arc::clone(&opens);
+        Ok(CandidateSource::Deferred(Box::new(move || {
+            opens.fetch_add(1, Ordering::Relaxed);
+            fs::read(path)
+                .map(CandidateSource::Bytes)
+                .map_err(Into::into)
+        })))
+    });
+    for _ in 0..2 {
+        let source = read(&input, 64).unwrap();
+        assert!(!matches!(source, CandidateSource::Deferred(_)));
+        let bytes =
+            crate::analysis_service::extraction::reader::read_candidate_source_with_progress(
+                &input,
+                source,
+                64,
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .unwrap();
+        assert_eq!(bytes, b"UTC\n");
+    }
+    assert_eq!(opens.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn preparation_resolves_deferred_reads_outside_the_dependency_cache() {
+    let root = workspace();
+    fs::write(root.path().join("registry"), b"actual registry input").unwrap();
+    let input = candidate("Registry", "/Users/alice/NTUSER.DAT", 1);
+    let mut read = super::super::dependency_inputs::reuse(|_: &EvidenceCandidate, _| {
+        let path = root.path().join("registry");
+        Ok(CandidateSource::Deferred(Box::new(move || {
+            fs::File::open(path)
+                .map(|file| CandidateSource::Reader(Box::new(file)))
+                .map_err(Into::into)
+        })))
+    });
+    let CandidateSource::Reader(mut reader) = read(&input, 64).unwrap() else {
+        panic!("preparation must return the opened evidence reader");
+    };
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"actual registry input");
+}
+
+#[test]
 fn another_partition_does_not_change_dependency_identity() {
     let root = workspace();
     fs::write(root.path().join("timezone-one"), b"UTC\n").unwrap();
