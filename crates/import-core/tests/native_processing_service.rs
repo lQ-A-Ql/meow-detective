@@ -216,14 +216,22 @@ fn android_uses_its_native_device_package_records_without_host_artifact_dispatch
         result.manifest.record_sets[0].producer_policy,
         "android.system-packages.v1"
     );
-    let info = analysis_core::analysis_service::get_source_android_device_info(
-        &fixture.conn,
-        &fixture.case_root,
-        &fixture.case_id,
-        &fixture.source().id,
-    )
-    .unwrap();
-    assert!(serde_json::to_string(&info)
+    let source = fixture.source_connection();
+    let store = persistence_source::runtime::require_source_store(&source).unwrap();
+    let records = persistence_source::fjall::ParserRecordStore::from_source_store((*store).clone());
+    let page = records
+        .list_by_family(
+            &records.read_snapshot(),
+            &fixture.source().id.0,
+            "android",
+            None,
+            persistence_source::fjall::ScanDirection::Forward,
+            32,
+        )
+        .unwrap();
+    assert_eq!(page.records.len() as u64, result.counts.parser_records);
+    assert!(page.next_cursor.is_none());
+    assert!(serde_json::to_string(&page.records)
         .unwrap()
         .contains("Native Model"));
     fixture.assert_no_phase_records();

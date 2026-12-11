@@ -4,8 +4,6 @@ use analysis_core::analysis_service::{
     get_source_android_device_info, get_source_android_package_summary, AnalysisSourceReadRuntime,
 };
 use domain::{CaseId, DataSourceId};
-#[path = "support/bound_analysis.rs"]
-mod bound_analysis;
 #[path = "support/confirmed_analysis.rs"]
 mod confirmed_analysis;
 

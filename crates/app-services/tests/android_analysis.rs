@@ -10,8 +10,6 @@ use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
 };
 
-#[path = "support/bound_analysis.rs"]
-mod bound_analysis;
 #[path = "support/confirmed_analysis.rs"]
 mod confirmed_analysis;
 #[path = "support/android_fjall_regression.rs"]
@@ -150,7 +148,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
         case_root.path(),
         evidence_root.path(),
     );
-    confirmed_analysis::catalog(
+    let catalog = confirmed_analysis::catalog(
         &connection,
         case_root.path(),
         &case_id,
@@ -164,10 +162,13 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
         .join("source.fjall");
     fs::remove_file(generation.join(persistence_source::fjall::SOURCE_GENERATION_MANIFEST_FILE))
         .unwrap();
-    let error =
-        bound_analysis::PreparedAnalysis::new(&connection, case_root.path(), &case_id, &source.id)
-            .err()
-            .expect("missing publication must fail");
+    let error = evidence_access::source_runtime::content::acquire_catalog_scope(
+        &connection,
+        case_root.path(),
+        &catalog.capture.source,
+    )
+    .err()
+    .expect("missing publication must fail");
     assert!(error.to_string().contains("manifest"), "{error:?}");
     let source_connection = persistence_source::control::open_registered_source_db_read_only(
         &connection,

@@ -16,8 +16,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[path = "confirmed_analysis.rs"]
-mod confirmed_analysis;
+use super::confirmed_analysis;
 
 struct Fixture {
     connection: rusqlite::Connection,

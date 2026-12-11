@@ -2225,7 +2225,7 @@ fn linux_e01_analysis_summary_reports_candidate_coverage_and_unsupported_sources
     let candidates = evidence_candidates_for_categories(&conn, &["LinuxArtifacts"]).unwrap();
     assert_linux_artifact_candidates_cover_critical_paths(&candidates);
 
-    let pre_summary = get_linux_artifact_summary(&conn, 0, 50).unwrap();
+    let pre_summary = get_linux_artifact_summary(&*conn, 0, 50).unwrap();
     assert_eq!(pre_summary.total_count, 0);
     assert_eq!(
         pre_summary.status,
@@ -2262,7 +2262,7 @@ fn linux_e01_analysis_summary_reports_candidate_coverage_and_unsupported_sources
     assert!(run.scanned_count > 0);
     assert!(run.artifact_count > 0);
 
-    let summary = get_linux_artifact_summary(&conn, 0, 200).unwrap();
+    let summary = get_linux_artifact_summary(&*conn, 0, 200).unwrap();
     eprintln!(
         "Linux summary coverage: total={} coverage={} truncated={} warnings={:?}",
         summary.total_count, summary.coverage_ratio, summary.truncated, summary.warnings
@@ -2936,7 +2936,7 @@ fn linux_e01_analysis_extraction_produces_linux_artifacts() {
     );
     assert_linux_extraction_sections_cover_real_sample(&run);
 
-    let summary = get_linux_artifact_summary(&conn, 0, 200).unwrap();
+    let summary = get_linux_artifact_summary(&*conn, 0, 200).unwrap();
     eprintln!(
         "Linux artifact summary: total={} journal={} login={} bash={} package={} cron={} sudo={} config={} web={}",
         summary.total_count,
