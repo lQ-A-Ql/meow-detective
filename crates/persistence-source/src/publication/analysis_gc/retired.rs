@@ -1,5 +1,4 @@
 use super::{
-    deletion::QuarantinedGeneration,
     identity,
     intent::{self, PendingIntent},
 };
@@ -14,10 +13,23 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) enum Outcome {
-    Quarantined(QuarantinedGeneration),
-    Finished,
-    Skipped,
+pub(super) struct PreparedRemoval {
+    intent: PendingIntent,
+    quarantine: Option<(PathBuf, SourceStoreCloseGuard)>,
+}
+
+impl PreparedRemoval {
+    pub(super) fn remove(self) -> DbResult<()> {
+        if let Some((quarantine, _closed)) = &self.quarantine {
+            if !self.intent.matches(quarantine)? {
+                return Err(DbError::System(
+                    "quarantined cleanup directory identity changed".into(),
+                ));
+            }
+            std::fs::remove_dir_all(quarantine)?;
+        }
+        intent::finish(self.intent)
+    }
 }
 
 fn close(path: &Path) -> DbResult<Option<SourceStoreCloseGuard>> {
@@ -31,93 +43,60 @@ pub(super) fn stage(
     original: &Path,
     source: &DataSourceId,
     published: &HashSet<PathBuf>,
-) -> DbResult<Outcome> {
+) -> DbResult<Option<PendingIntent>> {
     if original == current || original.parent() != Some(directory) {
         return Err(DbError::System(
             "cleanup target is not a retired generation".into(),
         ));
     }
     if published.contains(original) || required_catalog(current, original)? {
-        return Ok(Outcome::Skipped);
+        return Ok(None);
     }
-    let Some(_original_close) = close(original)? else {
-        return Ok(Outcome::Skipped);
+    let Some(_closed) = close(original)? else {
+        return Ok(None);
     };
     persistence_fjall::read_source_generation_manifest_at_path(original, &source.0)
         .map_err(|error| DbError::System(error.to_string()))?;
     let intent = intent::create(directory, original, source)?;
     let quarantine = intent.quarantine(directory);
-    let Some(quarantine_close) = close(&quarantine)? else {
-        return Ok(Outcome::Skipped);
+    let Some(_quarantine) = close(&quarantine)? else {
+        return Ok(Some(intent));
     };
     identity::rename(original, &quarantine)?;
-    if !intent.matches(&quarantine)? {
-        return Err(DbError::System(
-            "quarantined cleanup directory identity changed".into(),
-        ));
-    }
-    Ok(Outcome::Quarantined(QuarantinedGeneration::new(
-        intent,
-        quarantine,
-        quarantine_close,
-    )))
+    Ok(Some(intent))
 }
 
-pub(super) fn start(
-    guard: &SourceGenerationGcGuard,
-    directory: &Path,
-    current: &Path,
-    original: &Path,
-    source: &DataSourceId,
-    published: &HashSet<PathBuf>,
-) -> DbResult<Outcome> {
-    stage(guard, directory, current, original, source, published)
-}
-
-pub(super) fn resume(
+pub(super) fn prepare_removal(
     _guard: &SourceGenerationGcGuard,
     directory: &Path,
     current: &Path,
     intent: PendingIntent,
     published: &HashSet<PathBuf>,
-) -> DbResult<Outcome> {
+) -> DbResult<Option<PreparedRemoval>> {
     let original = intent.original(directory);
     let quarantine = intent.quarantine(directory);
     if published.contains(&original) || required_catalog(current, &original)? {
-        return Ok(Outcome::Skipped);
+        return Ok(None);
     }
     if quarantine.try_exists()? {
-        if quarantine == current || !intent.matches(&quarantine)? {
-            return Err(DbError::System(
-                "quarantined cleanup directory identity changed".into(),
-            ));
-        }
-        let Some(close) = close(&quarantine)? else {
-            return Ok(Outcome::Skipped);
-        };
-        if !intent.matches(&quarantine)? {
-            return Err(DbError::System(
-                "quarantined cleanup directory identity changed".into(),
-            ));
-        }
-        return Ok(Outcome::Quarantined(QuarantinedGeneration::new(
-            intent, quarantine, close,
-        )));
+        return prepare_quarantine(directory, current, intent);
     }
     if !original.try_exists()? {
-        intent::finish(intent)?;
-        return Ok(Outcome::Finished);
+        return Ok(Some(PreparedRemoval {
+            intent,
+            quarantine: None,
+        }));
     }
     if original == current || !intent.matches(&original)? {
         return Err(DbError::System(
             "authorized cleanup directory identity changed".into(),
         ));
     }
-    let Some(_original_close) = close(&original)? else {
-        return Ok(Outcome::Skipped);
+    let Some(_closed) = close(&original)? else {
+        return Ok(None);
     };
-    let Some(quarantine_close) = close(&quarantine)? else {
-        return Ok(Outcome::Skipped);
+    let Some(closed_quarantine) = close(&quarantine)? else {
+        return Ok(None);
     };
     identity::rename(&original, &quarantine)?;
     if !intent.matches(&quarantine)? {
@@ -125,11 +104,10 @@ pub(super) fn resume(
             "quarantined cleanup directory identity changed".into(),
         ));
     }
-    Ok(Outcome::Quarantined(QuarantinedGeneration::new(
+    Ok(Some(PreparedRemoval {
         intent,
-        quarantine,
-        quarantine_close,
-    )))
+        quarantine: Some((quarantine, closed_quarantine)),
+    }))
 }
 
 fn required_catalog(current: &Path, target: &Path) -> DbResult<bool> {
@@ -137,3 +115,32 @@ fn required_catalog(current: &Path, target: &Path) -> DbResult<bool> {
         .map(|catalog| catalog.as_deref() == Some(target))
         .map_err(|error| DbError::System(error.to_string()))
 }
+
+fn prepare_quarantine(
+    directory: &Path,
+    current: &Path,
+    intent: PendingIntent,
+) -> DbResult<Option<PreparedRemoval>> {
+    let quarantine = intent.quarantine(directory);
+    if quarantine == current || !intent.matches(&quarantine)? {
+        return Err(DbError::System(
+            "quarantined cleanup directory identity changed".into(),
+        ));
+    }
+    let Some(closed) = close(&quarantine)? else {
+        return Ok(None);
+    };
+    if !intent.matches(&quarantine)? {
+        return Err(DbError::System(
+            "quarantined cleanup directory identity changed".into(),
+        ));
+    }
+    Ok(Some(PreparedRemoval {
+        intent,
+        quarantine: Some((quarantine, closed)),
+    }))
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/analysis_gc_ownership.rs"]
+mod tests;

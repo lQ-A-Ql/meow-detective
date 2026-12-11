@@ -10,6 +10,7 @@ mod execution_snapshot;
 mod execution_validation;
 mod heads;
 mod pages;
+mod projection_cache;
 mod projection_claims;
 mod projection_execution;
 mod projection_intents;
@@ -31,6 +32,7 @@ mod support;
 mod versions;
 
 pub use pages::{LineagePage, LineagePageCursor, LineagePageRequest};
+pub use projection_cache::ProjectionExecutionCache;
 pub use projection_execution::{ProjectionExecutionAuthority, NATIVE_EXECUTION_PROJECTION};
 pub use projection_records::{
     ProjectionClaim, ProjectionIntent, ProjectionProgress, ProjectionRequest, ProjectionState,

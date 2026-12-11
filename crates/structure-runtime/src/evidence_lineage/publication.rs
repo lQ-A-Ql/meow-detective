@@ -1,8 +1,8 @@
-use domain::evidence_lineage::{EvidenceRef, ExecutionEvidenceLink, VerificationClaim};
-use domain::structure::{RunOwner, StructureAttemptRef};
+use domain::evidence_lineage::ExecutionEvidenceLink;
+use domain::structure::RunOwner;
 use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AssertionPublication, EvidenceLineageRepo, HeadExpectation, ProjectionExecutionAuthority,
-    ProjectionRequest, SnapshotExecutionEvidence,
+    AssertionPublication, EvidenceLineageRepo, HeadExpectation, ProjectionRequest,
+    SnapshotExecutionEvidence,
 };
 use rusqlite::Transaction;
 
@@ -76,35 +76,6 @@ pub fn stage_in_transaction(
     Ok(checkpoint)
 }
 
-pub(super) fn publish_fact(
-    transaction: &Transaction<'_>,
-    binding: &LineageBinding,
-    fact: &PreparedFact,
-    evidence: Option<&SnapshotExecutionEvidence>,
-    authority: &mut ProjectionExecutionAuthority<'_, '_>,
-) -> LineagePublicationResult<()> {
-    let repository = EvidenceLineageRepo::new(transaction);
-    let identity = fact.version.identity();
-    let head = repository.head(identity.case_id(), identity.logical_key())?;
-    let link = execution_link(binding, fact)?;
-    repository.publish_projection_execution_in_transaction(
-        transaction,
-        &AssertionPublication {
-            version: &fact.version,
-            relation: fact.relation,
-            head: head.as_ref().map_or(HeadExpectation::Absent, |head| {
-                HeadExpectation::Version(&head.identity)
-            }),
-            actor_id: "system",
-            projections: &[],
-        },
-        &link,
-        evidence,
-        authority,
-    )?;
-    Ok(())
-}
-
 fn record_execution(
     transaction: &Transaction<'_>,
     binding: &LineageBinding,
@@ -130,19 +101,5 @@ pub(super) fn execution_link(
     binding: &LineageBinding,
     fact: &PreparedFact,
 ) -> LineagePublicationResult<ExecutionEvidenceLink> {
-    Ok(ExecutionEvidenceLink::new(
-        EvidenceRef::assertion(fact.version.identity().clone())?,
-        &binding.owner.key.run_id,
-        &binding.work_key,
-        StructureAttemptRef {
-            attempt_id: binding.owner.attempt_id.clone(),
-            owner: binding.owner.owner_id.clone(),
-        },
-        VerificationClaim::new(
-            binding.receipt.clone(),
-            fact.verification,
-            fact.version.definition().scope.clone(),
-            fact.coverage.clone(),
-        )?,
-    )?)
+    Ok(fact.execution_link(&binding.owner, &binding.work_key, &binding.receipt)?)
 }

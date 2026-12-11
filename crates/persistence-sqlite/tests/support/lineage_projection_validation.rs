@@ -1,4 +1,6 @@
 use super::*;
+#[path = "lineage_projection_cache.rs"]
+mod cache_tests;
 use persistence_sqlite::repositories::{
     evidence_lineage_repo::{
         ProjectionClaim, ProjectionExecutionAuthority, NATIVE_EXECUTION_PROJECTION,
@@ -185,7 +187,7 @@ fn projection_dependency_validation_streams_more_than_the_public_query_budget() 
     let transaction = begin(&fixture.connection);
     let repository = EvidenceLineageRepo::new(&transaction);
     let mut authority = repository
-        .projection_execution_authority(&transaction, &projection.claim, 101)
+        .projection_execution_authority(&transaction, &projection.claim, 101, None)
         .unwrap();
     projection
         .publish(&transaction, &version, &mut authority)
@@ -210,16 +212,17 @@ fn projection_dependency_validation_streams_more_than_the_public_query_budget() 
 }
 
 #[test]
-fn projection_dependency_validation_reopens_exact_inputs_for_each_transaction() {
+fn projection_dependency_validation_reuses_committed_pages_and_rechecks_changed_inputs() {
     let fixture = Fixture::new();
     let projection = ProjectionFixture::new(&fixture, "transaction-validation");
     let mut latest = None;
     let mut published = 0;
+    let mut cache = None;
     for page in 0..3 {
         let transaction = begin(&fixture.connection);
         let repository = EvidenceLineageRepo::new(&transaction);
         let mut authority = repository
-            .projection_execution_authority(&transaction, &projection.claim, 101)
+            .projection_execution_authority(&transaction, &projection.claim, 101, cache.take())
             .unwrap();
         for position in 0..12 {
             let mut inputs = vec![EvidenceRef::source_revision(fixture.parent.clone()).unwrap()];
@@ -236,7 +239,21 @@ fn projection_dependency_validation_reopens_exact_inputs_for_each_transaction() 
             latest = Some(EvidenceRef::assertion(version.identity().clone()).unwrap());
             published += 1;
         }
-        drop(authority);
+        cache = Some(
+            authority
+                .complete_page(
+                    &fixture.connection,
+                    &projection.claim,
+                    &ProjectionProgress {
+                        completed_items: page + 1,
+                        cursor: Some(format!("page-{}", page + 1)),
+                    },
+                    4,
+                    101,
+                    100_000,
+                )
+                .unwrap(),
+        );
         transaction.commit().unwrap();
     }
     assert_eq!(
@@ -259,7 +276,7 @@ fn projection_dependency_validation_reopens_exact_inputs_for_each_transaction() 
         .unwrap();
     let transaction = begin(&fixture.connection);
     assert!(EvidenceLineageRepo::new(&transaction)
-        .projection_execution_authority(&transaction, &projection.claim, 102)
+        .projection_execution_authority(&transaction, &projection.claim, 102, cache)
         .is_err());
     transaction.commit().unwrap();
     assert_eq!(
@@ -275,7 +292,7 @@ fn projection_dependency_validation_rejects_inputs_outside_its_receipt_atomicall
     let transaction = begin(&fixture.connection);
     let repository = EvidenceLineageRepo::new(&transaction);
     let mut authority = repository
-        .projection_execution_authority(&transaction, &projection.claim, 101)
+        .projection_execution_authority(&transaction, &projection.claim, 101, None)
         .unwrap();
     let valid = fixture.fact("valid-projection-input", Confidence::Candidate);
     projection
@@ -322,7 +339,7 @@ fn projection_dependency_validation_rejects_receipt_substitution_and_same_transa
     let transaction = begin(&fixture.connection);
     let repository = EvidenceLineageRepo::new(&transaction);
     let mut authority = repository
-        .projection_execution_authority(&transaction, &projection.claim, 101)
+        .projection_execution_authority(&transaction, &projection.claim, 101, None)
         .unwrap();
     let version = fixture.fact("bound-projection-input", Confidence::Candidate);
     assert!(matches!(
@@ -398,7 +415,7 @@ fn projection_dependency_validation_rechecks_completed_assertions_after_required
             )
             .unwrap();
         let mut authority = repository
-            .projection_execution_authority(&transaction, &projection.claim, 101)
+            .projection_execution_authority(&transaction, &projection.claim, 101, None)
             .unwrap();
         let completed = fact(
             "completed-output-consumer",

@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use domain::{
-    evidence_lineage::{EvidenceKind, EvidenceRef, UnavailableReason},
+    evidence_lineage::{AssertionSemanticVersion, EvidenceKind, EvidenceRef, UnavailableReason},
     structure::SourceRevisionRef,
 };
 
@@ -12,6 +12,7 @@ const MAX_PENDING_REFERENCES: usize = 16384;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Requirement {
+    Registered,
     Available,
     ReceiptInputs,
 }
@@ -65,7 +66,7 @@ impl ProjectionValidation {
         repository: &EvidenceLineageRepo<'_>,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<()> {
-        self.require(repository, reference, Requirement::Available)
+        self.require(repository, reference, Requirement::Available, None)
     }
 
     pub(super) fn require_receipt_inputs(
@@ -73,7 +74,27 @@ impl ProjectionValidation {
         repository: &EvidenceLineageRepo<'_>,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<()> {
-        self.require(repository, reference, Requirement::ReceiptInputs)
+        self.require(repository, reference, Requirement::ReceiptInputs, None)
+    }
+
+    pub(super) fn require_published(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_>,
+        version: &AssertionSemanticVersion,
+    ) -> LineageRepoResult<()> {
+        let reference = EvidenceRef::assertion(version.identity().clone())?;
+        self.require(
+            repository,
+            &reference,
+            Requirement::Available,
+            Some(version),
+        )?;
+        self.require(
+            repository,
+            &reference,
+            Requirement::ReceiptInputs,
+            Some(version),
+        )
     }
 
     fn require(
@@ -81,6 +102,7 @@ impl ProjectionValidation {
         repository: &EvidenceLineageRepo<'_>,
         reference: &EvidenceRef,
         requirement: Requirement,
+        published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
         let mut pending = vec![Visit::Enter(reference.clone())];
         let mut active = BTreeSet::new();
@@ -102,10 +124,18 @@ impl ProjectionValidation {
             }
             storage::require_case(repository.conn, reference.case_id())?;
             let children = match requirement {
-                Requirement::Available => repository.projection_available_inputs(&reference)?,
-                Requirement::ReceiptInputs => {
-                    repository.projection_receipt_inputs(&reference, &self.dependencies)?
+                Requirement::Registered => {
+                    repository.require_reference(&reference)?;
+                    vec![]
                 }
+                Requirement::Available => {
+                    repository.projection_available_inputs(&reference, published)?
+                }
+                Requirement::ReceiptInputs => repository.projection_receipt_inputs(
+                    &reference,
+                    &self.dependencies,
+                    published,
+                )?,
             };
             if children.len() > MAX_VALIDATED_REFERENCES
                 || pending.len() + children.len() + 1 > MAX_PENDING_REFERENCES
@@ -134,6 +164,7 @@ impl EvidenceLineageRepo<'_> {
     fn projection_available_inputs(
         &self,
         reference: &EvidenceRef,
+        published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
         if reference.assertion_identity().is_none() {
             self.require_reference(reference)?;
@@ -158,13 +189,8 @@ impl EvidenceLineageRepo<'_> {
             });
         }
         if let Some(identity) = reference.assertion_identity() {
-            let record = self
-                .version(identity.case_id(), identity.version_id())?
-                .ok_or(LineageRepoError::NotFound("assertion reference"))?;
-            if record.version.identity() != identity {
-                return Err(LineageRepoError::Binding("assertion logical key"));
-            }
-            let subject = &record.version.definition().subject;
+            let version = self.assertion_version(identity, published)?;
+            let subject = &version.definition().subject;
             inputs.push(subject.clone());
             inputs.extend(self.required_inputs(reference, subject)?);
         } else if matches!(
@@ -184,19 +210,15 @@ impl EvidenceLineageRepo<'_> {
         &self,
         reference: &EvidenceRef,
         dependencies: &[SourceRevisionRef],
+        published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
         self.require_input_source(reference, dependencies)?;
         let Some(identity) = reference.assertion_identity() else {
             return Ok(vec![]);
         };
-        let record = self
-            .version(identity.case_id(), identity.version_id())?
-            .ok_or(LineageRepoError::NotFound("execution input assertion"))?;
-        if record.version.identity() != identity {
-            return Err(LineageRepoError::Binding("assertion logical key"));
-        }
-        Ok(std::iter::once(record.version.definition().subject.clone())
-            .chain(record.version.definition().fixed_inputs.iter().cloned())
+        let version = self.assertion_version(identity, published)?;
+        Ok(std::iter::once(version.definition().subject.clone())
+            .chain(version.definition().fixed_inputs.iter().cloned())
             .collect())
     }
 
@@ -209,7 +231,7 @@ impl EvidenceLineageRepo<'_> {
             if reference.assertion_identity().is_some() {
                 validation.require_available(self, reference)?;
             } else {
-                self.require_reference(reference)?;
+                validation.require(self, reference, Requirement::Registered, None)?;
             }
             validation.require_receipt_inputs(self, reference)?;
             self.store_reference_body(reference)

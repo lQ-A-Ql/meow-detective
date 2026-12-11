@@ -589,15 +589,62 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
         .iter()
         .filter(|row| row.goal == StructureGoal::Analyze)
         .collect::<Vec<_>>();
-    assert_eq!(analysis.len(), 1);
-    assert_eq!(analysis[0].consumer_id, derived_id);
-    assert!(!physical.contains(&analysis[0].consumer_id));
-    assert_eq!(analysis[0].status, TargetStatus::Verified);
+    assert_eq!(analysis.len(), captures.len() + 1);
+    let mut expected_consumers = physical.clone();
+    expected_consumers.insert(derived_id.clone());
+    assert_eq!(
+        analysis
+            .iter()
+            .map(|result| result.consumer_id.clone())
+            .collect::<BTreeSet<_>>(),
+        expected_consumers
+    );
+    let derived_analysis = analysis
+        .iter()
+        .find(|result| result.consumer_id == derived_id)
+        .unwrap();
+    assert!(!physical.contains(&derived_analysis.consumer_id));
+    assert_eq!(
+        derived_analysis.profile_id.as_deref(),
+        Some("native-import")
+    );
+    assert_eq!(derived_analysis.status, TargetStatus::Verified);
+    assert!(derived_analysis.error.is_none());
+    assert!(!derived_analysis.work_keys.is_empty());
+    assert!(!derived_analysis.evidence_ids.is_empty());
+    for consumer in &physical {
+        let member_analysis = analysis
+            .iter()
+            .find(|result| &result.consumer_id == consumer)
+            .unwrap();
+        assert_eq!(member_analysis.profile_id.as_deref(), Some("native-import"));
+        assert_eq!(member_analysis.status, TargetStatus::NeedsEvidence);
+        assert_eq!(
+            member_analysis.error,
+            Some(StructureGoalFailure::Target {
+                failure: domain::structure::TargetFailure::MissingCapabilities {
+                    capabilities: BTreeSet::from([domain::structure::CapabilityKind::Namespace]),
+                },
+            })
+        );
+        assert!(member_analysis.work_keys.is_empty());
+        assert!(member_analysis.evidence_ids.is_empty());
+        let inventory = report
+            .goal_results
+            .iter()
+            .find(|result| {
+                result.goal == StructureGoal::Inventory && &result.consumer_id == consumer
+            })
+            .unwrap();
+        assert_eq!(inventory.status, TargetStatus::Verified);
+        assert!(!inventory.evidence_ids.is_empty());
+    }
     assert!(report
         .activities
         .iter()
         .all(|activity| activity.state == domain::structure::ActivityState::Succeeded));
-    assert!(report.goals_complete(), "{:?}", report.goal_results);
+    assert!(!report.goals_complete(), "{:?}", report.goal_results);
+    assert!(report.has_verified_goals());
     let persisted = analysis_results::read(
         &fixture.connection,
         fixture.root.path(),

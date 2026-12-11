@@ -1,6 +1,6 @@
 use super::SourceStore;
 use crate::{
-    database::{DatabaseState, SourceDatabase},
+    database::{DatabaseCloseSignal, DatabaseState, SourceDatabase},
     DatabaseConfig, FjallStorageError, Result,
 };
 use std::{
@@ -11,8 +11,30 @@ use std::{
 
 #[derive(Default)]
 struct SharedStores {
-    stores: HashMap<PathBuf, Weak<DatabaseState>>,
+    stores: HashMap<PathBuf, SharedStore>,
     closing: HashSet<PathBuf>,
+}
+
+struct SharedStore {
+    database: Weak<DatabaseState>,
+    close: Arc<DatabaseCloseSignal>,
+}
+
+impl SharedStore {
+    fn new(store: &SourceStore) -> Self {
+        Self {
+            database: Arc::downgrade(&store.database.inner),
+            close: store.database.inner.close.signal(),
+        }
+    }
+
+    fn upgrade(&self) -> Result<Option<Arc<DatabaseState>>> {
+        let database = self.database.upgrade();
+        if database.is_none() {
+            self.close.wait()?;
+        }
+        Ok(database)
+    }
 }
 
 static SHARED_STORES: OnceLock<Mutex<SharedStores>> = OnceLock::new();
@@ -48,11 +70,16 @@ pub fn close_shared_source_stores_under(
         || registry
             .stores
             .iter()
-            .any(|(path, store)| is_within(path, &prefix) && store.strong_count() > 0)
+            .any(|(path, store)| is_within(path, &prefix) && store.database.strong_count() > 0)
     {
         return Ok(None);
     }
-    registry.stores.retain(|_, store| store.strong_count() > 0);
+    for (path, store) in &registry.stores {
+        if is_within(path, &prefix) {
+            store.close.wait()?;
+        }
+    }
+    prune(&mut registry);
     registry.closing.insert(prefix.clone());
     Ok(Some(SharedSourceStoreCloseGuard { prefix }))
 }
@@ -69,8 +96,14 @@ pub fn open_shared_source_store(
         .lock()
         .map_err(|_| FjallStorageError::LockPoisoned)?;
     reject_closed(&registry, &resolved)?;
-    registry.stores.retain(|_, store| store.strong_count() > 0);
-    if let Some(store) = registry.stores.get(&resolved).and_then(Weak::upgrade) {
+    prune(&mut registry);
+    if let Some(store) = registry
+        .stores
+        .get(&resolved)
+        .map(SharedStore::upgrade)
+        .transpose()?
+        .flatten()
+    {
         return Ok(Arc::new(SourceStore {
             database: SourceDatabase { inner: store },
         }));
@@ -78,8 +111,14 @@ pub fn open_shared_source_store(
     std::fs::create_dir_all(&resolved)?;
     let path = std::fs::canonicalize(resolved)?;
     reject_closed(&registry, &path)?;
-    registry.stores.retain(|_, store| store.strong_count() > 0);
-    if let Some(store) = registry.stores.get(&path).and_then(Weak::upgrade) {
+    prune(&mut registry);
+    if let Some(store) = registry
+        .stores
+        .get(&path)
+        .map(SharedStore::upgrade)
+        .transpose()?
+        .flatten()
+    {
         return Ok(Arc::new(SourceStore {
             database: SourceDatabase { inner: store },
         }));
@@ -87,9 +126,7 @@ pub fn open_shared_source_store(
     let store = Arc::new(SourceStore {
         database: SourceDatabase::open_with_catalog(&path, config, catalog)?,
     });
-    registry
-        .stores
-        .insert(path, Arc::downgrade(&store.database.inner));
+    registry.stores.insert(path, SharedStore::new(&store));
     Ok(store)
 }
 
@@ -100,15 +137,25 @@ pub(crate) fn register_existing(store: &SourceStore) -> Result<()> {
         .lock()
         .map_err(|_| FjallStorageError::LockPoisoned)?;
     reject_closed(&registry, &path)?;
-    if let Some(existing) = registry.stores.get(&path).and_then(Weak::upgrade) {
+    if let Some(existing) = registry
+        .stores
+        .get(&path)
+        .map(SharedStore::upgrade)
+        .transpose()?
+        .flatten()
+    {
         if !Arc::ptr_eq(&existing, &store.database.inner) {
             return Err(FjallStorageError::StorageLocked { path });
         }
     }
+    registry.stores.insert(path, SharedStore::new(store));
+    Ok(())
+}
+
+fn prune(registry: &mut SharedStores) {
     registry
         .stores
-        .insert(path, Arc::downgrade(&store.database.inner));
-    Ok(())
+        .retain(|_, store| store.database.strong_count() > 0 || !store.close.is_completed());
 }
 
 fn reject_closed(registry: &SharedStores, path: &Path) -> Result<()> {
@@ -166,3 +213,7 @@ fn canonicalize_or_resolve(path: &Path) -> Result<PathBuf> {
         Err(error) => Err(error.into()),
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/shared_source_lifecycle.rs"]
+mod tests;

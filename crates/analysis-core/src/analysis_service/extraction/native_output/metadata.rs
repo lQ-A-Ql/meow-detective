@@ -93,9 +93,9 @@ pub(super) fn capture_current(
     let current = persistence_source::runtime::require_source_store(connection)?;
     let manifest = persistence_source::fjall::read_source_generation_manifest(&current, source)
         .map_err(clone_error)?;
-    if serde_json::json!({"immutable":manifest.immutable_data_digest}).to_string()
-        != scope.generation_identity()
-    {
+    let catalog_identity =
+        serde_json::json!({"immutable":manifest.immutable_data_digest}).to_string();
+    if catalog_identity != scope.generation_identity() {
         return Err(AnalysisServiceError::InvalidInput(
             "current metadata belongs to another catalog".into(),
         ));

@@ -5,7 +5,10 @@ use domain::{
 };
 use prost::Message;
 use transport::{
-    evidence_reference::{file_from_proto, from_proto, to_proto, EvidenceReferenceError},
+    evidence_reference::{
+        file_from_proto, from_proto, to_proto, EvidenceReferenceDecodeError,
+        EvidenceReferenceEncodeError,
+    },
     proto::meow::{common::v1 as common, evidence::v1 as wire},
 };
 
@@ -66,7 +69,7 @@ fn file_reference_rejects_missing_nested_identity() {
     for message in messages {
         assert!(matches!(
             from_proto(&message),
-            Err(EvidenceReferenceError::Incomplete)
+            Err(EvidenceReferenceDecodeError::Incomplete)
         ));
     }
 }
@@ -95,7 +98,7 @@ fn file_reference_rejects_invalid_domain_identity() {
         };
         assert!(matches!(
             from_proto(&message),
-            Err(EvidenceReferenceError::Identity(_))
+            Err(EvidenceReferenceDecodeError::Identity(_))
         ));
     }
 }
@@ -107,6 +110,23 @@ fn file_reference_adapter_rejects_other_evidence_kinds() {
     assert_eq!(from_proto(&encoded).unwrap(), source);
     assert!(matches!(
         file_from_proto(&encoded),
-        Err(EvidenceReferenceError::NotFile)
+        Err(EvidenceReferenceDecodeError::NotFile)
     ));
+}
+
+#[test]
+fn conversion_direction_controls_the_error_category() {
+    use domain::error::{ErrorCategory, ServiceErrorCategory};
+    assert_eq!(
+        EvidenceReferenceDecodeError::Incomplete.category(),
+        ErrorCategory::Validation,
+    );
+    assert_eq!(
+        EvidenceReferenceEncodeError::Incomplete.category(),
+        ErrorCategory::Internal,
+    );
+    assert_eq!(
+        EvidenceReferenceEncodeError::UnsupportedKind.category(),
+        ErrorCategory::Internal,
+    );
 }

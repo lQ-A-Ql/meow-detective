@@ -235,9 +235,10 @@ impl<'a> AuditRepo<'a> {
         details: &str,
     ) -> DbResult<String> {
         let id = Uuid::new_v4().to_string();
-        tx.execute(
+        tx.prepare_cached(
             "INSERT INTO audit_log (id, case_id, user_id, action, resource_type, resource_id, details)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?.execute(
             params![
                 id,
                 case_id,

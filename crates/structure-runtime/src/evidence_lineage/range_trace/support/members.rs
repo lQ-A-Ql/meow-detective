@@ -1,5 +1,5 @@
 use super::super::super::{LineagePublicationError, LineagePublicationResult};
-use super::super::spool::{Content, Event, Spool};
+use super::super::spool::{Content, Event, PreparationBudget};
 use crate::structure_runtime::native_read_trace::NativeTraceOutcome;
 use domain::{
     evidence_lineage::{EvidenceRef, EvidenceScope, SupportMember},
@@ -15,9 +15,10 @@ pub(super) struct Child {
 }
 
 pub(super) fn children(
-    spool: &Spool<'_>,
+    budget: &PreparationBudget<'_, '_>,
     event: &Event,
 ) -> LineagePublicationResult<Option<Vec<Child>>> {
+    let spool = budget.spool();
     let NativeTraceOutcome::Succeeded { result } = &event.record.outcome else {
         return Err(LineagePublicationError::Binding);
     };
@@ -68,7 +69,7 @@ pub(super) fn children(
             visit(child)?;
         }
     } else {
-        spool.children(event.record.attempt.sequence, visit)?;
+        budget.children(event.record.attempt.sequence, visit)?;
     }
     Ok(known.then_some(values))
 }

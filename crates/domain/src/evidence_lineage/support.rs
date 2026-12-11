@@ -136,7 +136,7 @@ impl SupportGroup {
                 "support_members",
             )?,
         };
-        value.validate()?;
+        value.validate_normalized()?;
         Ok(value)
     }
 
@@ -159,10 +159,20 @@ impl SupportGroup {
     /// Only the selected replica is a necessary content input. Recovery helpers
     /// remain one joint group, with every recorded helper required.
     pub fn required_inputs(&self) -> Vec<&EvidenceRef> {
-        match &self.semantics {
-            SupportSemantics::SelectedReplica { selected, .. } => vec![selected],
-            _ => self.members.iter().map(SupportMember::evidence).collect(),
-        }
+        self.members_with_requirement()
+            .filter(|(_, required)| *required)
+            .map(|(member, _)| member.evidence())
+            .collect()
+    }
+
+    pub fn members_with_requirement(&self) -> impl Iterator<Item = (&SupportMember, bool)> {
+        self.members.iter().map(|member| {
+            let required = match &self.semantics {
+                SupportSemantics::SelectedReplica { selected, .. } => member.evidence() == selected,
+                _ => true,
+            };
+            (member, required)
+        })
     }
 
     pub fn canonical_id(&self) -> Result<String, EvidenceLineageError> {
@@ -171,16 +181,9 @@ impl SupportGroup {
     }
 
     pub fn validate(&self) -> Result<(), EvidenceLineageError> {
-        self.scope.validate()?;
-        validation::bounded(
-            self.members.len(),
-            validation::MAX_FACT_INPUTS,
-            "support_members",
-        )?;
+        self.validate_common()?;
         let mut identities = BTreeSet::new();
         for member in &self.members {
-            member.validate()?;
-            validation::same_case(self.case_id(), member.evidence.case_id())?;
             if !identities.insert(canonical_identity("support-member-v1", member)?) {
                 return Err(EvidenceLineageError::Duplicate {
                     field: "support_members",
@@ -190,6 +193,31 @@ impl SupportGroup {
         if self.semantics.clone().normalized()? != self.semantics {
             return Err(EvidenceLineageError::InvalidSupportGroup);
         }
+        self.validate_semantics_constraints()?;
+        Ok(())
+    }
+
+    pub(crate) fn validate_normalized(&self) -> Result<(), EvidenceLineageError> {
+        self.validate_common()?;
+        self.validate_semantics_constraints()?;
+        Ok(())
+    }
+
+    fn validate_common(&self) -> Result<(), EvidenceLineageError> {
+        self.scope.validate()?;
+        validation::bounded(
+            self.members.len(),
+            validation::MAX_FACT_INPUTS,
+            "support_members",
+        )?;
+        for member in &self.members {
+            member.validate()?;
+            validation::same_case(self.case_id(), member.evidence.case_id())?;
+        }
+        Ok(())
+    }
+
+    fn validate_semantics_constraints(&self) -> Result<(), EvidenceLineageError> {
         match &self.semantics {
             SupportSemantics::AllRequired => {}
             SupportSemantics::SelectedReplica { selected, .. } => {

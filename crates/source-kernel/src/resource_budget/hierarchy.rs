@@ -151,7 +151,7 @@ impl ResourcePool {
             .expect("resource pool lock poisoned");
         let total = state.current.minus(parent.request).plus(request);
         if !parent.pool.active()
-            || !total.fits(parent.pool.limits())
+            || !total.fits_growth(state.current, parent.pool.limits())
             || !parent.pool.grow_parent(total)?
         {
             return Ok(false);

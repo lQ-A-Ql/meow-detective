@@ -167,12 +167,13 @@ pub fn append_in_transaction(
     } = input;
     let scope_key = LedgerScope::Case.key(case_id);
     let previous = tx
-        .query_row(
+        .prepare_cached(
             "SELECT sequence, entry_hash FROM forensic_ledger
              WHERE scope_key = ?1 ORDER BY sequence DESC LIMIT 1",
-            [&scope_key],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-        )
+        )?
+        .query_row([&scope_key], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
         .optional()?;
     let (sequence, previous_hash) = match previous {
         Some((sequence, hash)) => (
@@ -214,27 +215,27 @@ pub fn append_in_transaction(
     };
     let sequence = i64::try_from(entry.sequence)
         .map_err(|_| DbError::System("ledger sequence exceeds SQLite range".to_string()))?;
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO forensic_ledger (
             id, scope_key, case_id, audit_id, sequence, actor_id, action,
             resource_type, resource_id, details, previous_hash, entry_hash, created_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-        params![
-            entry.id,
-            entry.scope_key,
-            entry.case_id,
-            entry.audit_id,
-            sequence,
-            entry.actor_id,
-            entry.action,
-            entry.resource_type,
-            entry.resource_id,
-            entry.details,
-            entry.previous_hash,
-            entry.entry_hash,
-            entry.created_at,
-        ],
-    )?;
+    )?
+    .execute(params![
+        entry.id,
+        entry.scope_key,
+        entry.case_id,
+        entry.audit_id,
+        sequence,
+        entry.actor_id,
+        entry.action,
+        entry.resource_type,
+        entry.resource_id,
+        entry.details,
+        entry.previous_hash,
+        entry.entry_hash,
+        entry.created_at,
+    ])?;
     Ok(entry)
 }
 

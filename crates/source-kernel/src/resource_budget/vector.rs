@@ -38,6 +38,10 @@ impl Resources {
         self.limit_violation(limit).is_none()
     }
 
+    pub(super) fn fits_growth(self, granted: Self, limit: Self) -> bool {
+        self.fits(limit.maximum(granted))
+    }
+
     pub(super) fn plus(self, rhs: Self) -> Self {
         Self {
             bytes: self.bytes.saturating_add(rhs.bytes),

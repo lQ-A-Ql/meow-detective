@@ -31,6 +31,12 @@ impl SourcePageStorage {
         Ok(&self.store)
     }
 
+    /// Returns the storage handle after a successful batch-boundary validation.
+    /// Callers processing a bounded batch must validate again when the batch ends.
+    pub fn validated_store(&self) -> &ReadWriteSourceStorageHandle {
+        &self.store
+    }
+
     pub fn validate(&self) -> Result<(), AnalysisResultError> {
         self.source.validate(true)
     }

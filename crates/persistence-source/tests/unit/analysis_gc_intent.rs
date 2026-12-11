@@ -6,7 +6,7 @@ use persistence_fjall::{
 };
 use std::sync::atomic::AtomicBool;
 
-fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
+pub(super) fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     let scratch =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../output/repair-2026-11-13/analysis/tests");
     std::fs::create_dir_all(&scratch).unwrap();
@@ -53,7 +53,7 @@ fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     )
 }
 
-fn old_generation(source: &SourceStore) -> PathBuf {
+pub(super) fn old_generation(source: &SourceStore) -> PathBuf {
     let attempt = format!("analysis-{}", uuid::Uuid::new_v4());
     let path = source
         .database()
@@ -82,7 +82,7 @@ fn persisted_authorization_resumes_after_real_partial_directory_removal() {
     let (_root, directory, source) = fixture();
     let old = old_generation(&source);
     let guard = try_begin_generation_gc(&directory).unwrap().unwrap();
-    let intent = match retired::stage(
+    let intent = retired::stage(
         &guard,
         &directory,
         source.database().path(),
@@ -91,12 +91,9 @@ fn persisted_authorization_resumes_after_real_partial_directory_removal() {
         &HashSet::new(),
     )
     .unwrap()
-    {
-        retired::Outcome::Quarantined(generation) => generation,
-        _ => panic!("expected quarantined generation"),
-    };
-    let quarantine = intent.intent.quarantine(&directory);
-    let intent_path = intent.intent.path.clone();
+    .unwrap();
+    let quarantine = intent.quarantine(&directory);
+    let intent_path = intent.path.clone();
     assert!(!old.exists());
     assert!(intent_path.is_file());
     std::fs::remove_file(quarantine.join(SOURCE_GENERATION_MANIFEST_FILE)).unwrap();
@@ -122,6 +119,59 @@ fn persisted_authorization_resumes_after_real_partial_directory_removal() {
 }
 
 #[test]
+fn prepared_quarantine_allows_source_connections_and_retains_exclusive_target_ownership() {
+    let (_root, directory, source) = fixture();
+    let old = old_generation(&source);
+    let guard = try_begin_generation_gc(&directory).unwrap().unwrap();
+    let intent = retired::stage(
+        &guard,
+        &directory,
+        source.database().path(),
+        &old,
+        &DataSourceId("source".into()),
+        &HashSet::new(),
+    )
+    .unwrap()
+    .unwrap();
+    let quarantine = intent.quarantine(&directory);
+    let intent_path = intent.path.clone();
+    let removal = retired::prepare_removal(
+        &guard,
+        &directory,
+        source.database().path(),
+        intent,
+        &HashSet::new(),
+    )
+    .unwrap()
+    .unwrap();
+    drop(guard);
+    let connection =
+        crate::control::opening::open_source_database_read_only(&directory.join("source.db"))
+            .unwrap();
+    assert_eq!(
+        crate::control::bound_source_generation_root(&connection, &DataSourceId("source".into()))
+            .unwrap()
+            .canonicalize()
+            .unwrap(),
+        source.database().path().canonicalize().unwrap()
+    );
+    assert!(quarantine.is_dir());
+    assert!(crate::runtime::ReadOnlyStorageRuntime::open(&quarantine).is_err());
+    assert!(
+        persistence_fjall::open_shared_source_store(&quarantine, DatabaseConfig::default())
+            .is_err()
+    );
+    removal.remove().unwrap();
+    assert!(!quarantine.exists());
+    assert!(!intent_path.exists());
+    assert!(source.database().path().is_dir());
+    assert_eq!(
+        crate::control::generation::generation_name(&connection).unwrap(),
+        "source.fjall"
+    );
+}
+
+#[test]
 fn authorization_never_deletes_a_replacement_or_the_current_directory() {
     let (_root, directory, source) = fixture();
     let old = old_generation(&source);
@@ -135,7 +185,7 @@ fn authorization_never_deletes_a_replacement_or_the_current_directory() {
         &HashSet::new()
     )
     .is_err());
-    let intent = match retired::stage(
+    let intent = retired::stage(
         &guard,
         &directory,
         source.database().path(),
@@ -144,11 +194,8 @@ fn authorization_never_deletes_a_replacement_or_the_current_directory() {
         &HashSet::new(),
     )
     .unwrap()
-    {
-        retired::Outcome::Quarantined(generation) => generation,
-        _ => panic!("expected quarantined generation"),
-    };
-    let quarantine = intent.intent.quarantine(&directory);
+    .unwrap();
+    let quarantine = intent.quarantine(&directory);
     let preserved = directory.join("preserved-authorized-directory");
     std::fs::rename(&quarantine, &preserved).unwrap();
     std::fs::create_dir(&quarantine).unwrap();
@@ -190,7 +237,7 @@ fn a_modified_foreign_intent_cannot_authorize_directory_deletion() {
     let (_root, directory, source) = fixture();
     let old = old_generation(&source);
     let guard = try_begin_generation_gc(&directory).unwrap().unwrap();
-    let intent = match retired::stage(
+    let intent = retired::stage(
         &guard,
         &directory,
         source.database().path(),
@@ -199,15 +246,12 @@ fn a_modified_foreign_intent_cannot_authorize_directory_deletion() {
         &HashSet::new(),
     )
     .unwrap()
-    {
-        retired::Outcome::Quarantined(generation) => generation,
-        _ => panic!("expected quarantined generation"),
-    };
-    let quarantine = intent.intent.quarantine(&directory);
+    .unwrap();
+    let quarantine = intent.quarantine(&directory);
     let mut record: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&intent.intent.path).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(&intent.path).unwrap()).unwrap();
     record["sourceId"] = "another-source".into();
-    std::fs::write(&intent.intent.path, serde_json::to_vec(&record).unwrap()).unwrap();
+    std::fs::write(&intent.path, serde_json::to_vec(&record).unwrap()).unwrap();
     drop(intent);
     drop(guard);
     assert!(!has_pending_analysis_gc(&directory).unwrap());
@@ -219,25 +263,4 @@ fn a_modified_foreign_intent_cannot_authorize_directory_deletion() {
         0
     );
     assert!(quarantine.is_dir());
-}
-
-#[test]
-fn quarantine_releases_the_source_lock_before_deletion() {
-    let (_root, directory, source) = fixture();
-    let retired = old_generation(&source);
-    let (outcome, quarantined) = quarantine_analysis_generations(&directory)
-        .unwrap()
-        .expect("idle source admits reclamation");
-    assert_eq!(outcome.removed, 0);
-    assert_eq!(quarantined.len(), 1);
-    assert!(!retired.exists());
-    assert!(
-        crate::control::opening::open_source_database_read_only(&directory.join("source.db"))
-            .is_ok()
-    );
-    assert!(try_begin_generation_gc(&directory).unwrap().is_some());
-    for generation in quarantined {
-        generation.remove().unwrap();
-    }
-    assert!(!has_pending_analysis_gc(&directory).unwrap());
 }
