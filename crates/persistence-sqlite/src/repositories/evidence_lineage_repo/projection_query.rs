@@ -110,7 +110,14 @@ impl EvidenceLineageRepo<'_> {
 }
 
 const RUN_RECOVERY: &str =
-    "SELECT intent.ledger_sequence,intent.intent_id,
+    "WITH eligible AS (
+        SELECT * FROM lineage_projection_intents INDEXED BY idx_lineage_projection_recovery
+        WHERE case_id=?1 AND projection=?3 AND state IN ('pending','failed')
+        UNION ALL
+        SELECT * FROM lineage_projection_intents INDEXED BY idx_lineage_projection_recovery
+        WHERE case_id=?1 AND projection=?3 AND state='running' AND lease_until_ms<=?4
+     )
+     SELECT intent.ledger_sequence,intent.intent_id,
         length(CAST(intent.case_id||intent.intent_id||intent.assertion_version_id||
             intent.projection||intent.manifest_sha256||COALESCE(intent.owner_id,'')||
             COALESCE(intent.cursor,'')||COALESCE(intent.failure_code,'') AS BLOB))+256,
@@ -118,7 +125,7 @@ const RUN_RECOVERY: &str =
         intent.manifest_sha256,intent.ledger_sequence,intent.state,intent.owner_id,
         intent.attempt_number,intent.lease_until_ms,intent.completed_items,
         intent.cursor,intent.failure_code
-     FROM lineage_projection_intents AS intent INDEXED BY idx_lineage_projection_recovery
+     FROM eligible AS intent
      CROSS JOIN provenance_assertion_versions AS assertion
      CROSS JOIN structure_run_activity_checkpoints AS checkpoint
         INDEXED BY idx_structure_run_checkpoint_latest
@@ -133,12 +140,10 @@ const RUN_RECOVERY: &str =
         AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.key.runId')=?2
         AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.owner.attemptId')=checkpoint.attempt_id
         AND json_extract(assertion.version_json,'$.definition.payload.manifest.binding.workKey')=checkpoint.work_key
-        AND intent.projection=?3 AND intent.ledger_sequence<=?5
+        AND intent.ledger_sequence<=?5
         AND (?3=?9 OR EXISTS(SELECT 1 FROM lineage_projection_intents AS native
             WHERE native.case_id=intent.case_id AND native.assertion_version_id=intent.assertion_version_id
                 AND native.projection=?9 AND native.state='completed'))
-        AND (intent.state IN ('pending','failed')
-            OR (intent.state='running' AND intent.lease_until_ms<=?4))
         AND (intent.ledger_sequence>?6 OR (intent.ledger_sequence=?6 AND intent.intent_id>?7))
      ORDER BY intent.ledger_sequence,intent.intent_id LIMIT ?8";
 
