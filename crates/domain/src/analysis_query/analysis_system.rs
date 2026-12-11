@@ -7,6 +7,8 @@ use super::{AnalysisFieldProvenanceDto, AnalysisParseStatusDto, AnalysisProvenan
 #[serde(rename_all = "camelCase")]
 pub struct AnalysisSystemInfoDto {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub computer_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub os_version: Option<String>,

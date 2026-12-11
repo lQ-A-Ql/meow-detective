@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage } from '@bufbuild/protobuf/codegenv2';
 import { fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
-import type { EvidenceTime } from './common_pb';
+import type { AnalysisRecordIdentity, EvidenceTime } from './common_pb';
 import { file_meow_analysis_v1_common } from './common_pb';
 import type { AttributeObject } from '../../common/v1/attributes_pb';
 import { file_meow_common_v1_attributes } from '../../common/v1/attributes_pb';
@@ -22,7 +22,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_analysis_v1_plugin: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1tZW93L2FuYWx5c2lzL3YxL3BsdWdpbi5wcm90bxIQbWVvdy5hbmFseXNpcy52MSJhChBQbHVnaW5SdW5SZXF1ZXN0EjEKB2NhcHR1cmUYASABKAsyIC5tZW93LmNvbW1vbi52MS5Tb3VyY2VDYXB0dXJlUmVmEhoKEmNsaWVudF9yZXF1ZXN0X2tleRgCIAEoCSKuAQoTUGx1Z2luRmFtaWx5UmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEhEKCXBsdWdpbl9pZBgDIAEoCRIOCgZmYW1pbHkYBCABKAkSDgoGb2Zmc2V0GAUgASgEEg0KBWxpbWl0GAYgASgNEiwKBnJlc3VsdBgHIAEoCzIcLm1lb3cuZXZpZGVuY2UudjEuUmVjZWlwdFJlZiLIAQoMUGx1Z2luTW9kdWxlEhEKCXBsdWdpbl9pZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSFgoOcGx1Z2luX3ZlcnNpb24YAyABKAkSGQoRZXZpZGVuY2VfcGxhdGZvcm0YBCABKAkSNQoIZmFtaWxpZXMYBSADKAsyIy5tZW93LmFuYWx5c2lzLnYxLlBsdWdpbkZhbWlseUNvdW50EhMKC3RvdGFsX2NvdW50GAYgASgEEhAKCHdhcm5pbmdzGAcgAygJIjIKEVBsdWdpbkZhbWlseUNvdW50Eg4KBmZhbWlseRgBIAEoCRINCgVjb3VudBgCIAEoBCKYAQoTUGx1Z2luRmFtaWx5RW50cmllcxIRCglwbHVnaW5faWQYASABKAkSDgoGZmFtaWx5GAIgASgJEhMKC3RvdGFsX2NvdW50GAMgASgEEhEKCXRydW5jYXRlZBgEIAEoCBI2CgdlbnRyaWVzGAUgAygLMiUubWVvdy5hbmFseXNpcy52MS5QbHVnaW5BcnRpZmFjdEVudHJ5IvwBChNQbHVnaW5BcnRpZmFjdEVudHJ5EhMKC2FydGlmYWN0X2lkGAEgASgJEg8KB2ZpbGVfaWQYAiABKAkSEwoLc291cmNlX3BhdGgYAyABKAkSDQoFdGl0bGUYBCABKAkSDwoHc3VtbWFyeRgFIAEoCRIXCgpjb25maWRlbmNlGAYgASgCSACIAQESLgoFYXR0cnMYByABKAsyHy5tZW93LmNvbW1vbi52MS5BdHRyaWJ1dGVPYmplY3QSMgoKY3JlYXRlZF9hdBgIIAEoCzIeLm1lb3cuYW5hbHlzaXMudjEuRXZpZGVuY2VUaW1lQg0KC19jb25maWRlbmNlIj4KDVBsdWdpbk1vZHVsZXMSLQoFaXRlbXMYASADKAsyHi5tZW93LmFuYWx5c2lzLnYxLlBsdWdpbk1vZHVsZSJ+ChVQbHVnaW5Nb2R1bGVzUmVzcG9uc2USMAoFdmFsdWUYASABKAsyHy5tZW93LmFuYWx5c2lzLnYxLlBsdWdpbk1vZHVsZXNIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0IooBChtQbHVnaW5GYW1pbHlFbnRyaWVzUmVzcG9uc2USNgoFdmFsdWUYASABKAsyJS5tZW93LmFuYWx5c2lzLnYxLlBsdWdpbkZhbWlseUVudHJpZXNIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0YgZwcm90bzM',
+    'Ch1tZW93L2FuYWx5c2lzL3YxL3BsdWdpbi5wcm90bxIQbWVvdy5hbmFseXNpcy52MSJhChBQbHVnaW5SdW5SZXF1ZXN0EjEKB2NhcHR1cmUYASABKAsyIC5tZW93LmNvbW1vbi52MS5Tb3VyY2VDYXB0dXJlUmVmEhoKEmNsaWVudF9yZXF1ZXN0X2tleRgCIAEoCSKuAQoTUGx1Z2luRmFtaWx5UmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEhEKCXBsdWdpbl9pZBgDIAEoCRIOCgZmYW1pbHkYBCABKAkSDgoGb2Zmc2V0GAUgASgEEg0KBWxpbWl0GAYgASgNEiwKBnJlc3VsdBgHIAEoCzIcLm1lb3cuZXZpZGVuY2UudjEuUmVjZWlwdFJlZiL2AQoMUGx1Z2luTW9kdWxlEiwKBnJlc3VsdBhkIAEoCzIcLm1lb3cuZXZpZGVuY2UudjEuUmVjZWlwdFJlZhIRCglwbHVnaW5faWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhYKDnBsdWdpbl92ZXJzaW9uGAMgASgJEhkKEWV2aWRlbmNlX3BsYXRmb3JtGAQgASgJEjUKCGZhbWlsaWVzGAUgAygLMiMubWVvdy5hbmFseXNpcy52MS5QbHVnaW5GYW1pbHlDb3VudBITCgt0b3RhbF9jb3VudBgGIAEoBBIQCgh3YXJuaW5ncxgHIAMoCSIyChFQbHVnaW5GYW1pbHlDb3VudBIOCgZmYW1pbHkYASABKAkSDQoFY291bnQYAiABKAQixgEKE1BsdWdpbkZhbWlseUVudHJpZXMSLAoGcmVzdWx0GGQgASgLMhwubWVvdy5ldmlkZW5jZS52MS5SZWNlaXB0UmVmEhEKCXBsdWdpbl9pZBgBIAEoCRIOCgZmYW1pbHkYAiABKAkSEwoLdG90YWxfY291bnQYAyABKAQSEQoJdHJ1bmNhdGVkGAQgASgIEjYKB2VudHJpZXMYBSADKAsyJS5tZW93LmFuYWx5c2lzLnYxLlBsdWdpbkFydGlmYWN0RW50cnkiuAIKE1BsdWdpbkFydGlmYWN0RW50cnkSOgoIaWRlbnRpdHkYZCABKAsyKC5tZW93LmFuYWx5c2lzLnYxLkFuYWx5c2lzUmVjb3JkSWRlbnRpdHkSEwoLYXJ0aWZhY3RfaWQYASABKAkSDwoHZmlsZV9pZBgCIAEoCRITCgtzb3VyY2VfcGF0aBgDIAEoCRINCgV0aXRsZRgEIAEoCRIPCgdzdW1tYXJ5GAUgASgJEhcKCmNvbmZpZGVuY2UYBiABKAJIAIgBARIuCgVhdHRycxgHIAEoCzIfLm1lb3cuY29tbW9uLnYxLkF0dHJpYnV0ZU9iamVjdBIyCgpjcmVhdGVkX2F0GAggASgLMh4ubWVvdy5hbmFseXNpcy52MS5FdmlkZW5jZVRpbWVCDQoLX2NvbmZpZGVuY2UiPgoNUGx1Z2luTW9kdWxlcxItCgVpdGVtcxgBIAMoCzIeLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luTW9kdWxlIn4KFVBsdWdpbk1vZHVsZXNSZXNwb25zZRIwCgV2YWx1ZRgBIAEoCzIfLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luTW9kdWxlc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHQiigEKG1BsdWdpbkZhbWlseUVudHJpZXNSZXNwb25zZRI2CgV2YWx1ZRgBIAEoCzIlLm1lb3cuYW5hbHlzaXMudjEuUGx1Z2luRmFtaWx5RW50cmllc0gAEikKBWVycm9yGAIgASgLMhgubWVvdy5jb21tb24udjEuUnBjRXJyb3JIAEIICgZyZXN1bHRiBnByb3RvMw',
     [
       file_meow_analysis_v1_common,
       file_meow_common_v1_attributes,
@@ -108,6 +108,11 @@ export const PluginFamilyRequestSchema: GenMessage<PluginFamilyRequest> =
  */
 export type PluginModule = Message<'meow.analysis.v1.PluginModule'> & {
   /**
+   * @generated from field: meow.evidence.v1.ReceiptRef result = 100;
+   */
+  result?: ReceiptRef | undefined;
+
+  /**
    * @generated from field: string plugin_id = 1;
    */
   pluginId: string;
@@ -177,6 +182,11 @@ export const PluginFamilyCountSchema: GenMessage<PluginFamilyCount> =
  */
 export type PluginFamilyEntries = Message<'meow.analysis.v1.PluginFamilyEntries'> & {
   /**
+   * @generated from field: meow.evidence.v1.ReceiptRef result = 100;
+   */
+  result?: ReceiptRef | undefined;
+
+  /**
    * @generated from field: string plugin_id = 1;
    */
   pluginId: string;
@@ -214,6 +224,11 @@ export const PluginFamilyEntriesSchema: GenMessage<PluginFamilyEntries> =
  * @generated from message meow.analysis.v1.PluginArtifactEntry
  */
 export type PluginArtifactEntry = Message<'meow.analysis.v1.PluginArtifactEntry'> & {
+  /**
+   * @generated from field: meow.analysis.v1.AnalysisRecordIdentity identity = 100;
+   */
+  identity?: AnalysisRecordIdentity | undefined;
+
   /**
    * @generated from field: string artifact_id = 1;
    */

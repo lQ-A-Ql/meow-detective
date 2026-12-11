@@ -4,8 +4,10 @@
 
 import type { GenEnum, GenFile, GenMessage } from '@bufbuild/protobuf/codegenv2';
 import { enumDesc, fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
-import type { ReceiptRef } from '../../evidence/v1/reference_pb';
+import type { EvidenceRef, ReceiptRef } from '../../evidence/v1/reference_pb';
 import { file_meow_evidence_v1_reference } from '../../evidence/v1/reference_pb';
+import type { ResultOrigin } from '../../common/v1/result_pb';
+import { file_meow_common_v1_result } from '../../common/v1/result_pb';
 import type { Message } from '@bufbuild/protobuf';
 
 /**
@@ -14,9 +16,32 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_analysis_v1_common: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1tZW93L2FuYWx5c2lzL3YxL2NvbW1vbi5wcm90bxIQbWVvdy5hbmFseXNpcy52MSIeCgtDYXNlUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJImYKDVNvdXJjZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCRIsCgZyZXN1bHQYAyABKAsyHC5tZW93LmV2aWRlbmNlLnYxLlJlY2VpcHRSZWYiiQEKEVNvdXJjZVBhZ2VSZXF1ZXN0Eg8KB2Nhc2VfaWQYASABKAkSFgoOZGF0YV9zb3VyY2VfaWQYAiABKAkSDgoGb2Zmc2V0GAMgASgEEg0KBWxpbWl0GAQgASgNEiwKBnJlc3VsdBgFIAEoCzIcLm1lb3cuZXZpZGVuY2UudjEuUmVjZWlwdFJlZiJGCgxFdmlkZW5jZVRpbWUSDAoEdGV4dBgBIAEoCRIYCgt1bml4X21pbGxpcxgCIAEoEkgAiAEBQg4KDF91bml4X21pbGxpcyK/AQoKUHJvdmVuYW5jZRIWCg5kYXRhX3NvdXJjZV9pZBgBIAEoCRIVCg1hcnRpZmFjdF9wYXRoGAIgASgJEg4KBnBhcnNlchgDIAEoCRIxCglwYXJzZWRfYXQYBCABKAsyHi5tZW93LmFuYWx5c2lzLnYxLkV2aWRlbmNlVGltZRItCgZzdGF0dXMYBSABKA4yHS5tZW93LmFuYWx5c2lzLnYxLlBhcnNlU3RhdHVzEhAKCHdhcm5pbmdzGAYgAygJImkKD0ZpZWxkUHJvdmVuYW5jZRINCgVmaWVsZBgBIAEoCRISCgp2YWx1ZV9uYW1lGAIgASgJEhAKCGtleV9wYXRoGAMgASgJEhEKCWhpdmVfcGF0aBgEIAEoCRIOCgZwYXJzZXIYBSABKAkq8AEKC1BhcnNlU3RhdHVzEhwKGFBBUlNFX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1BBUlNFX1NUQVRVU19QQVJTRUQQARIYChRQQVJTRV9TVEFUVVNfUEFSVElBTBACEhsKF1BBUlNFX1NUQVRVU19OT1RfUEFSU0VEEAMSHAoYUEFSU0VfU1RBVFVTX1VOQVZBSUxBQkxFEAQSIAocUEFSU0VfU1RBVFVTX0NBTkRJREFURV9GT1VORBAFEhoKFlBBUlNFX1NUQVRVU19OT1RfRk9VTkQQBhIXChNQQVJTRV9TVEFUVVNfRkFJTEVEEAdiBnByb3RvMw',
-    [file_meow_evidence_v1_reference],
+    'Ch1tZW93L2FuYWx5c2lzL3YxL2NvbW1vbi5wcm90bxIQbWVvdy5hbmFseXNpcy52MSJ7ChZBbmFseXNpc1JlY29yZElkZW50aXR5EjMKDGV2aWRlbmNlX3JlZhgBIAEoCzIdLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VSZWYSLAoGb3JpZ2luGAIgASgLMhwubWVvdy5jb21tb24udjEuUmVzdWx0T3JpZ2luIh4KC0Nhc2VSZXF1ZXN0Eg8KB2Nhc2VfaWQYASABKAkiZgoNU291cmNlUmVxdWVzdBIPCgdjYXNlX2lkGAEgASgJEhYKDmRhdGFfc291cmNlX2lkGAIgASgJEiwKBnJlc3VsdBgDIAEoCzIcLm1lb3cuZXZpZGVuY2UudjEuUmVjZWlwdFJlZiKJAQoRU291cmNlUGFnZVJlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCRIOCgZvZmZzZXQYAyABKAQSDQoFbGltaXQYBCABKA0SLAoGcmVzdWx0GAUgASgLMhwubWVvdy5ldmlkZW5jZS52MS5SZWNlaXB0UmVmIkYKDEV2aWRlbmNlVGltZRIMCgR0ZXh0GAEgASgJEhgKC3VuaXhfbWlsbGlzGAIgASgSSACIAQFCDgoMX3VuaXhfbWlsbGlzIr8BCgpQcm92ZW5hbmNlEhYKDmRhdGFfc291cmNlX2lkGAEgASgJEhUKDWFydGlmYWN0X3BhdGgYAiABKAkSDgoGcGFyc2VyGAMgASgJEjEKCXBhcnNlZF9hdBgEIAEoCzIeLm1lb3cuYW5hbHlzaXMudjEuRXZpZGVuY2VUaW1lEi0KBnN0YXR1cxgFIAEoDjIdLm1lb3cuYW5hbHlzaXMudjEuUGFyc2VTdGF0dXMSEAoId2FybmluZ3MYBiADKAkiaQoPRmllbGRQcm92ZW5hbmNlEg0KBWZpZWxkGAEgASgJEhIKCnZhbHVlX25hbWUYAiABKAkSEAoIa2V5X3BhdGgYAyABKAkSEQoJaGl2ZV9wYXRoGAQgASgJEg4KBnBhcnNlchgFIAEoCSrwAQoLUGFyc2VTdGF0dXMSHAoYUEFSU0VfU1RBVFVTX1VOU1BFQ0lGSUVEEAASFwoTUEFSU0VfU1RBVFVTX1BBUlNFRBABEhgKFFBBUlNFX1NUQVRVU19QQVJUSUFMEAISGwoXUEFSU0VfU1RBVFVTX05PVF9QQVJTRUQQAxIcChhQQVJTRV9TVEFUVVNfVU5BVkFJTEFCTEUQBBIgChxQQVJTRV9TVEFUVVNfQ0FORElEQVRFX0ZPVU5EEAUSGgoWUEFSU0VfU1RBVFVTX05PVF9GT1VORBAGEhcKE1BBUlNFX1NUQVRVU19GQUlMRUQQB2IGcHJvdG8z',
+    [file_meow_evidence_v1_reference, file_meow_common_v1_result],
   );
+
+/**
+ * @generated from message meow.analysis.v1.AnalysisRecordIdentity
+ */
+export type AnalysisRecordIdentity = Message<'meow.analysis.v1.AnalysisRecordIdentity'> & {
+  /**
+   * @generated from field: meow.evidence.v1.EvidenceRef evidence_ref = 1;
+   */
+  evidenceRef?: EvidenceRef | undefined;
+
+  /**
+   * @generated from field: meow.common.v1.ResultOrigin origin = 2;
+   */
+  origin?: ResultOrigin | undefined;
+};
+
+/**
+ * Describes the message meow.analysis.v1.AnalysisRecordIdentity.
+ * Use `create(AnalysisRecordIdentitySchema)` to create a new message.
+ */
+export const AnalysisRecordIdentitySchema: GenMessage<AnalysisRecordIdentity> =
+  /*@__PURE__*/
+  messageDesc(file_meow_analysis_v1_common, 0);
 
 /**
  * @generated from message meow.analysis.v1.CaseRequest
@@ -32,7 +57,7 @@ export type CaseRequest = Message<'meow.analysis.v1.CaseRequest'> & {
  * Describes the message meow.analysis.v1.CaseRequest.
  * Use `create(CaseRequestSchema)` to create a new message.
  */
-export const CaseRequestSchema: GenMessage<CaseRequest> = /*@__PURE__*/ messageDesc(file_meow_analysis_v1_common, 0);
+export const CaseRequestSchema: GenMessage<CaseRequest> = /*@__PURE__*/ messageDesc(file_meow_analysis_v1_common, 1);
 
 /**
  * @generated from message meow.analysis.v1.SourceRequest
@@ -60,7 +85,7 @@ export type SourceRequest = Message<'meow.analysis.v1.SourceRequest'> & {
  */
 export const SourceRequestSchema: GenMessage<SourceRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_common, 1);
+  messageDesc(file_meow_analysis_v1_common, 2);
 
 /**
  * @generated from message meow.analysis.v1.SourcePageRequest
@@ -98,7 +123,7 @@ export type SourcePageRequest = Message<'meow.analysis.v1.SourcePageRequest'> & 
  */
 export const SourcePageRequestSchema: GenMessage<SourcePageRequest> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_common, 2);
+  messageDesc(file_meow_analysis_v1_common, 3);
 
 /**
  * @generated from message meow.analysis.v1.EvidenceTime
@@ -119,7 +144,7 @@ export type EvidenceTime = Message<'meow.analysis.v1.EvidenceTime'> & {
  * Describes the message meow.analysis.v1.EvidenceTime.
  * Use `create(EvidenceTimeSchema)` to create a new message.
  */
-export const EvidenceTimeSchema: GenMessage<EvidenceTime> = /*@__PURE__*/ messageDesc(file_meow_analysis_v1_common, 3);
+export const EvidenceTimeSchema: GenMessage<EvidenceTime> = /*@__PURE__*/ messageDesc(file_meow_analysis_v1_common, 4);
 
 /**
  * @generated from message meow.analysis.v1.Provenance
@@ -160,7 +185,7 @@ export type Provenance = Message<'meow.analysis.v1.Provenance'> & {
  * Describes the message meow.analysis.v1.Provenance.
  * Use `create(ProvenanceSchema)` to create a new message.
  */
-export const ProvenanceSchema: GenMessage<Provenance> = /*@__PURE__*/ messageDesc(file_meow_analysis_v1_common, 4);
+export const ProvenanceSchema: GenMessage<Provenance> = /*@__PURE__*/ messageDesc(file_meow_analysis_v1_common, 5);
 
 /**
  * @generated from message meow.analysis.v1.FieldProvenance
@@ -198,7 +223,7 @@ export type FieldProvenance = Message<'meow.analysis.v1.FieldProvenance'> & {
  */
 export const FieldProvenanceSchema: GenMessage<FieldProvenance> =
   /*@__PURE__*/
-  messageDesc(file_meow_analysis_v1_common, 5);
+  messageDesc(file_meow_analysis_v1_common, 6);
 
 /**
  * @generated from enum meow.analysis.v1.ParseStatus

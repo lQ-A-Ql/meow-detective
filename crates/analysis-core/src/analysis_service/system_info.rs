@@ -137,6 +137,7 @@ pub fn extract_system_info_for_case<E: std::fmt::Display>(
         AnalysisParseStatusDto::NotParsed
     };
     AnalysisSystemInfoDto {
+        result: None,
         computer_name: extraction.computer_name,
         os_version: extraction.os_version,
         build_number: extraction.build_number,

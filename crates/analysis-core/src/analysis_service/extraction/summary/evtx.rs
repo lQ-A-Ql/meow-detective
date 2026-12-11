@@ -61,6 +61,7 @@ pub fn get_evtx_event_summary(
         None => counts.total(),
     };
     Ok(EvtxEventSummaryDto {
+        result: conn.result(),
         status: status_from_total(counts.total()),
         page_total,
         boot_shutdown_count: counts.boot_shutdown,
@@ -183,6 +184,7 @@ impl EvtxMetrics {
 fn map_boot_events(rows: Vec<AnalysisArtifactRow>) -> Vec<EvtxBootEventDto> {
     rows.into_iter()
         .map(|row| EvtxBootEventDto {
+            identity: row.identity,
             timestamp: string_attr(&row.attrs, "timestamp"),
             event_id: u32_attr(&row.attrs, "eventId"),
             record_id: optional_u64_attr(&row.attrs, "recordId"),
@@ -198,6 +200,7 @@ fn map_boot_events(rows: Vec<AnalysisArtifactRow>) -> Vec<EvtxBootEventDto> {
 fn map_security_events(rows: Vec<AnalysisArtifactRow>) -> Vec<EvtxSecurityEventDto> {
     rows.into_iter()
         .map(|row| EvtxSecurityEventDto {
+            identity: row.identity,
             timestamp: string_attr(&row.attrs, "timestamp"),
             event_id: u32_attr(&row.attrs, "eventId"),
             record_id: optional_u64_attr(&row.attrs, "recordId"),
@@ -223,6 +226,7 @@ fn map_security_events(rows: Vec<AnalysisArtifactRow>) -> Vec<EvtxSecurityEventD
 fn map_application_events(rows: Vec<AnalysisArtifactRow>) -> Vec<EvtxApplicationEventDto> {
     rows.into_iter()
         .map(|row| EvtxApplicationEventDto {
+            identity: row.identity,
             timestamp: string_attr(&row.attrs, "timestamp"),
             event_id: u32_attr(&row.attrs, "eventId"),
             record_id: optional_u64_attr(&row.attrs, "recordId"),

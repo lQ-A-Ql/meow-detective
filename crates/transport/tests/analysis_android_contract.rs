@@ -3,6 +3,7 @@ use domain::analysis_query::{AnalysisParseStatusDto, AndroidDeviceFactDto, Andro
 #[test]
 fn android_device_info_uses_camel_case_contract() {
     let dto = AndroidDeviceInfoDto {
+        result: None,
         status: AnalysisParseStatusDto::Parsed,
         model: Some("Pixel Test".to_string()),
         manufacturer: None,

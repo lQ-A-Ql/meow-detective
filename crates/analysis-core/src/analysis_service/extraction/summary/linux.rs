@@ -39,6 +39,7 @@ impl LinuxSummaryStaticCache {
     fn into_dto(self, entries: LinuxEntries) -> LinuxArtifactSummaryDto {
         let total_count = self.counts.total();
         LinuxArtifactSummaryDto {
+            result: None,
             status: linux_summary_status(total_count, self.observability.candidate_count),
             journal_count: self.counts.journal,
             text_log_count: self.counts.text_log,
@@ -109,7 +110,11 @@ pub fn get_linux_artifact_summary(
     limit: u32,
 ) -> Result<LinuxArtifactSummaryDto, AnalysisServiceError> {
     let revisions = LinuxSummaryRevisions::load(conn)?;
-    if let Some(summary) = cache::read_page(conn, revisions, offset, limit)? {
+    if let Some(mut summary) =
+        cache::read_page::<LinuxArtifactSummaryDto>(conn, revisions, offset, limit)?
+    {
+        summary.result = conn.result();
+        bind_cached_identities(conn, &mut summary)?;
         tracing::debug!(
             offset,
             limit,
@@ -124,7 +129,9 @@ pub fn get_linux_artifact_summary(
             limit,
             "Linux artifact summary entries loaded from family index"
         );
-        return Ok(snapshot.into_dto(entries));
+        let mut summary = snapshot.into_dto(entries);
+        summary.result = conn.result();
+        return Ok(summary);
     }
     load_linux_artifact_summary_uncached(conn, revisions, offset, limit).map(|(_, summary)| summary)
 }
@@ -172,5 +179,37 @@ fn load_linux_artifact_summary_uncached(
         generated_at: Utc::now().to_rfc3339(),
     };
     let summary = snapshot.clone().into_dto(aggregate.entries);
+    let mut summary = summary;
+    summary.result = conn.result();
     Ok((snapshot, summary))
+}
+
+fn bind_cached_identities(
+    source: &dyn AnalysisQuerySource,
+    summary: &mut LinuxArtifactSummaryDto,
+) -> Result<(), AnalysisServiceError> {
+    macro_rules! bind {
+        ($($field:ident),+ $(,)?) => {$(
+            for row in &mut summary.$field {
+                row.identity = source.record_identity(&row.artifact_id)?;
+            }
+        )+};
+    }
+    bind!(
+        journal_entries,
+        login_records,
+        bash_commands,
+        apt_events,
+        cron_jobs,
+        sudo_events,
+        system_configs,
+        web_sites,
+        web_access_logs,
+        web_error_logs,
+        web_findings,
+        mysql_configs,
+        mysql_logs,
+        mysql_findings
+    );
+    Ok(())
 }

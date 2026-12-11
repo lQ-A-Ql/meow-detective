@@ -9,8 +9,48 @@ import {
 import { PluginFamilyEntriesSchema } from '@/gen/proto/meow/analysis/v1/plugin_pb';
 import { GetFileClassificationBoardRequestSchema } from '@/gen/proto/meow/analysis/classification/v1/classification_pb';
 import { analysisProjection } from '@/lib/api/analysis-projection';
+import { ReceiptKind, ReceiptRefSchema } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { ResultPublicationState } from '@/gen/proto/meow/common/v1/result_pb';
 
 describe('analysis Protobuf projections', () => {
+  it('preserves the exact published receipt and record origin', () => {
+    const result = create(ReceiptRefSchema, {
+      id: 'published-receipt',
+      kind: ReceiptKind.SNAPSHOT_ANALYSIS,
+      generation: {
+        generation: 'catalog',
+        sourceRevision: { caseId: 'case', sourceId: 'source', revision: 9_007_199_254_740_993n },
+      },
+    });
+    const value = create(PluginFamilyEntriesSchema, {
+      result,
+      entries: [
+        {
+          artifactId: 'record',
+          attrs: { fields: {} },
+          createdAt: { text: '2026-12-11T00:00:00Z' },
+          identity: {
+            evidenceRef: {
+              target: { case: 'artifact', value: { artifactId: 'record', generation: result.generation } },
+            },
+            origin: {
+              storageGeneration: 'original',
+              recordRevision: 9_007_199_254_740_993n,
+              publication: ResultPublicationState.CONFIRMED,
+            },
+          },
+        },
+      ],
+    });
+    const projected = analysisProjection(
+      PluginFamilyEntriesSchema,
+      fromBinary(PluginFamilyEntriesSchema, toBinary(PluginFamilyEntriesSchema, value)),
+    );
+    expect(projected.result).toEqual(result);
+    expect(projected.entries[0].identity?.origin?.recordRevision).toBe(9_007_199_254_740_993n);
+    expect(projected.entries[0].identity?.origin?.publication).toBe('confirmed');
+    expect(projected.entries[0].identity?.evidenceRef.target.case).toBe('artifact');
+  });
   it('carries the case identity in classification requests', () => {
     const message = create(GetFileClassificationBoardRequestSchema, {
       caseId: 'case-1',

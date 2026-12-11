@@ -131,6 +131,7 @@ impl Fixture {
 
 fn summary() -> AndroidPackageSummaryDto {
     AndroidPackageSummaryDto {
+        result: None,
         status: AnalysisParseStatusDto::Parsed,
         total_count: 0,
         page_total: 0,

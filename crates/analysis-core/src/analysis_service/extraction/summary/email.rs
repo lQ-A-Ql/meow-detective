@@ -21,6 +21,7 @@ pub fn get_email_extraction_summary(
     let messages = rows
         .into_iter()
         .map(|row| EmailMessageDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -56,6 +57,7 @@ pub fn get_email_extraction_summary(
     let accounts = account_rows
         .into_iter()
         .map(|row| EmailAccountDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -76,6 +78,7 @@ pub fn get_email_extraction_summary(
         })
         .collect::<Vec<_>>();
     Ok(EmailExtractionSummaryDto {
+        result: conn.result(),
         status: status_from_total(total),
         total,
         messages,

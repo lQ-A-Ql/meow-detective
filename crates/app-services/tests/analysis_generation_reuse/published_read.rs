@@ -47,6 +47,20 @@ fn historical_summary_pages_remain_on_the_confirmed_generation_after_new_publica
     let first = page(0);
     assert_eq!(first.bash_command_count, 2);
     assert_eq!(first.bash_commands.len(), 1);
+    assert_eq!(first.result.as_ref(), Some(&receipt));
+    let identity = first.bash_commands[0].identity.as_ref().unwrap();
+    assert_eq!(
+        identity.origin.storage_generation,
+        result.manifest.generation
+    );
+    assert_eq!(
+        identity.origin.publication,
+        domain::query_page::ResultPublication::Confirmed
+    );
+    assert_eq!(
+        identity.evidence_ref.local_id(),
+        Some(first.bash_commands[0].artifact_id.as_str())
+    );
     let source =
         control::open_registered_source_db(&case.connection, &case.root, &case.source_id).unwrap();
     let current = runtime::require_source_store(&source).unwrap();
@@ -89,6 +103,11 @@ fn historical_summary_pages_remain_on_the_confirmed_generation_after_new_publica
     let second = page(1);
     assert_eq!(second.bash_command_count, 2);
     assert_eq!(second.bash_commands.len(), 1);
+    assert_eq!(second.result.as_ref(), Some(&receipt));
+    assert_eq!(
+        second.bash_commands[0].identity.as_ref().unwrap().origin,
+        identity.origin
+    );
     assert_ne!(
         first.bash_commands[0].artifact_id,
         second.bash_commands[0].artifact_id

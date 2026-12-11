@@ -27,6 +27,18 @@ pub(super) fn source_request(
     Ok((require_case(state, &request.case_id)?, request))
 }
 
+pub(super) fn kubernetes_request(
+    state: &AppState,
+    request: &Request<'_>,
+) -> Result<(ActiveCaseSnapshot, domain::DataSourceId), CommandError> {
+    let request = crate::commands::protobuf::decode::<wire::KubernetesSourceRequest>(request)?;
+    requests::required(&request.data_source_id, "dataSourceId")?;
+    Ok((
+        require_case(state, &request.case_id)?,
+        domain::DataSourceId(request.data_source_id),
+    ))
+}
+
 pub(super) fn page_request(
     state: &AppState,
     request: &Request<'_>,

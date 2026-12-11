@@ -22,6 +22,7 @@ pub fn get_registry_extraction_summary(
     let values = rows
         .into_iter()
         .map(|row| RegistryValueDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -37,6 +38,7 @@ pub fn get_registry_extraction_summary(
         })
         .collect::<Vec<_>>();
     Ok(RegistryExtractionSummaryDto {
+        result: conn.result(),
         status: status_from_total(total),
         total,
         values,

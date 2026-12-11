@@ -4,12 +4,15 @@ package meow.analysis.v1;
 
 import "meow/analysis/v1/common.proto";
 import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
 
 message EmailExtractionSummary {
+  meow.evidence.v1.ReceiptRef result = 100;
   ParseStatus status = 1; uint64 total = 2; repeated EmailMessage messages = 3;
   repeated EmailAccount accounts = 4; EvidenceTime generated_at = 5; repeated string warnings = 6;
 }
 message EmailAccount {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3;
   optional string account = 4; optional string email = 5;
   optional string incoming_server = 6; optional string outgoing_server = 7;
@@ -23,6 +26,7 @@ message EmailAttachment {
 }
 message EmailHeader { string name = 1; string value = 2; }
 message EmailMessage {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3;
   EvidenceTime sent_at = 4; EvidenceTime received_at = 5; string from = 6;
   repeated string to = 7; repeated string cc = 8; repeated string bcc = 9;

@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn system_info_serializes_camel_case_and_status() {
     let dto = AnalysisSystemInfoDto {
+        result: None,
         computer_name: Some("host".to_string()),
         os_version: None,
         build_number: None,

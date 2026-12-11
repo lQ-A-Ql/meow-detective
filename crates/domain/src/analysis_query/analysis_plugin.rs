@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginModuleDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub plugin_id: String,
     pub display_name: String,
     pub plugin_version: String,
@@ -27,6 +29,8 @@ pub struct PluginFamilyCountDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginFamilyEntriesDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub plugin_id: String,
     pub family: String,
     pub total_count: u64,
@@ -38,6 +42,8 @@ pub struct PluginFamilyEntriesDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginArtifactEntryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,

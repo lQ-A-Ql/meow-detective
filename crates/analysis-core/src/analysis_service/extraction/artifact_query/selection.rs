@@ -114,8 +114,8 @@ pub(super) fn select_counted(
         .skip(usize::try_from(offset).map_err(|_| {
             AnalysisServiceError::InvalidInput("artifact offset exceeds platform limits".into())
         })?)
-        .map(|item| row(item.artifact))
-        .collect();
+        .map(|item| row(conn, item.artifact))
+        .collect::<Result<_, _>>()?;
     Ok((total, rows))
 }
 
@@ -150,12 +150,16 @@ pub(super) fn host_config(artifact: &Artifact, kind: &str) -> bool {
             .is_none_or(Value::is_null)
 }
 
-pub(super) fn row(artifact: Artifact) -> AnalysisArtifactRow {
-    AnalysisArtifactRow {
+pub(in crate::analysis_service::extraction) fn row(
+    conn: &dyn AnalysisQuerySource,
+    artifact: Artifact,
+) -> Result<AnalysisArtifactRow, AnalysisServiceError> {
+    Ok(AnalysisArtifactRow {
+        identity: conn.record_identity(&artifact.id.0)?,
         id: artifact.id.0,
         source_object_id: artifact.source_object_id.map(|id| id.0),
         extractor_id: artifact.extractor_id,
         created_at: artifact.created_at.to_rfc3339(),
         attrs: artifact.attrs,
-    }
+    })
 }

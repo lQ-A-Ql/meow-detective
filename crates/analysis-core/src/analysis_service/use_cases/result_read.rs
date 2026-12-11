@@ -1,5 +1,6 @@
 use domain::{
-    evidence_lineage::{ReceiptKind, ReceiptRef},
+    evidence_lineage::{GenerationRef, ReceiptKind, ReceiptRef},
+    query_page::{ResultOrigin, ResultPublication},
     CaseId, DataSourceId, DataSourcePlatform,
 };
 use persistence_source::{
@@ -25,6 +26,9 @@ pub(crate) struct AnalysisResultRead {
     pub(crate) handle: ReadOnlySourceStorageHandle,
     pub(crate) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     pub(crate) snapshot: SourceReadSnapshot,
+    receipt: ReceiptRef,
+    record_generation: GenerationRef,
+    origin: ResultOrigin,
 }
 
 impl AnalysisResultRead {
@@ -101,9 +105,20 @@ impl AnalysisResultRead {
         let analysis_source =
             open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;
         validate_analysis_categories(analysis_source.platform, capabilities)?;
+        Self::from_generation(analysis_source, case_root, receipt, &confirmed, manifest)
+    }
+
+    fn from_generation(
+        analysis_source: super::source::AnalysisSource,
+        case_root: &Path,
+        receipt: &ReceiptRef,
+        confirmed: &domain::structure::SnapshotAnalysisReceipt,
+        manifest: confirmed_result::ResultManifest,
+    ) -> Result<Self, AnalysisServiceError> {
+        let source = receipt.generation().source_revision();
         let handle = persistence_source::runtime::open_source_generation_read_only(
             case_root,
-            &data_source_id.0,
+            &source.source_id,
             &manifest.generation,
         )
         .map_err(|error| match error {
@@ -112,22 +127,46 @@ impl AnalysisResultRead {
             | StorageRuntimeError::SourceClosing(_) => AnalysisServiceError::ResultRetired,
             error => AnalysisServiceError::Other(error.to_string()),
         })?;
-        let generation_identity = confirmed.generation_identity;
         let scope = source_kernel::source_runtime::read_scope::SourceReadScope::acquire_published_generation(
             case_root,
             source,
             &confirmed.dependency_revisions,
             &manifest.generation,
-            &generation_identity,
+            &confirmed.generation_identity,
         )
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
         let snapshot = handle.snapshot();
+        let storage_generation = manifest.generation;
+        let record_revision = handle
+            .artifact_cursor_revision(&snapshot)
+            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+        if record_revision != manifest.artifact_revision {
+            return Err(AnalysisServiceError::InvalidInput(
+                "analysis result records changed after confirmation".into(),
+            ));
+        }
+        let record_generation = GenerationRef::new(
+            source.clone(),
+            domain::structure::canonical_identity(
+                "source-query-generation-v1",
+                &(&storage_generation, "artifacts", record_revision),
+            )
+            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?,
+        )
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
         Ok(Self {
             connection: analysis_source.connection,
             platform: analysis_source.platform,
             handle,
             scope,
             snapshot,
+            receipt: receipt.clone(),
+            record_generation,
+            origin: ResultOrigin {
+                storage_generation,
+                record_revision,
+                publication: ResultPublication::Confirmed,
+            },
         })
     }
 
@@ -141,6 +180,25 @@ impl AnalysisResultRead {
 }
 
 impl AnalysisQuerySource for AnalysisResultRead {
+    fn result(&self) -> Option<ReceiptRef> {
+        Some(self.receipt.clone())
+    }
+
+    fn record_identity(
+        &self,
+        artifact: &str,
+    ) -> Result<Option<domain::analysis_query::AnalysisRecordIdentityDto>, AnalysisServiceError>
+    {
+        Ok(Some(domain::analysis_query::AnalysisRecordIdentityDto {
+            evidence_ref: domain::evidence_lineage::EvidenceRef::artifact(
+                self.record_generation.clone(),
+                domain::ArtifactId(artifact.into()),
+            )
+            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?,
+            origin: self.origin.clone(),
+        }))
+    }
+
     fn connection(&self) -> &Connection {
         &self.connection
     }

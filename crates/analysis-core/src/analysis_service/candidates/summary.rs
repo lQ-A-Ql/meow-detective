@@ -45,6 +45,7 @@ pub fn get_evidence_classification_summary(
     };
 
     Ok(EvidenceClassificationSummaryDto {
+        result: conn.result(),
         status,
         categories,
         totals,

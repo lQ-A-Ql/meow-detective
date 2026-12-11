@@ -56,6 +56,7 @@ pub fn get_browser_history_summary(
         limit,
     )?);
     Ok(BrowserHistorySummaryDto {
+        result: conn.result(),
         status: status_from_total(totals.total()),
         visit_total: totals.visits,
         download_total: totals.downloads,
@@ -114,6 +115,7 @@ impl BrowserTotals {
 fn map_visits(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserVisitDto> {
     rows.into_iter()
         .map(|row| BrowserVisitDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -135,6 +137,7 @@ fn map_visits(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserVisitDto> {
 fn map_downloads(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserDownloadDto> {
     rows.into_iter()
         .map(|row| BrowserDownloadDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -152,6 +155,7 @@ fn map_downloads(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserDownloadDto> {
 fn map_cookies(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserCookieDto> {
     rows.into_iter()
         .map(|row| BrowserCookieDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -173,6 +177,7 @@ fn map_cookies(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserCookieDto> {
 fn map_sessions(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserSessionTabDto> {
     rows.into_iter()
         .map(|row| BrowserSessionTabDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -190,6 +195,7 @@ fn map_sessions(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserSessionTabDto> {
 fn map_passwords(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserPasswordDto> {
     rows.into_iter()
         .map(|row| BrowserPasswordDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -209,6 +215,7 @@ fn map_passwords(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserPasswordDto> {
 fn map_extensions(rows: Vec<AnalysisArtifactRow>) -> Vec<BrowserExtensionDto> {
     rows.into_iter()
         .map(|row| BrowserExtensionDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),

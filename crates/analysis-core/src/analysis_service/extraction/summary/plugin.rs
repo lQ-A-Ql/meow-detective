@@ -37,6 +37,7 @@ pub fn list_plugin_modules(
             });
         }
         modules.push(PluginModuleDto {
+            result: conn.result(),
             plugin_id: plugin.plugin_id.clone(),
             display_name: plugin.display_name.clone(),
             plugin_version: plugin.plugin_version.clone(),
@@ -70,6 +71,7 @@ pub fn get_plugin_family_entries(
         query_plugin_family_entries(conn, &plugin.plugin_id, family, offset, limit)?;
     let truncated = offset.saturating_add(entries.len() as u64) < total_count;
     Ok(PluginFamilyEntriesDto {
+        result: conn.result(),
         plugin_id: plugin.plugin_id.clone(),
         family: family.to_string(),
         total_count,
@@ -127,13 +129,19 @@ fn query_plugin_family_entries(
             AnalysisServiceError::InvalidInput("plugin offset exceeds platform limits".into())
         })?)
         .take(limit as usize)
-        .map(to_plugin_entry)
-        .collect();
+        .map(|artifact| {
+            let identity = conn.record_identity(&artifact.id.0)?;
+            let mut entry = to_plugin_entry(artifact);
+            entry.identity = identity;
+            Ok(entry)
+        })
+        .collect::<Result<_, AnalysisServiceError>>()?;
     Ok((total_count, entries))
 }
 
 fn to_plugin_entry(artifact: Artifact) -> PluginArtifactEntryDto {
     PluginArtifactEntryDto {
+        identity: None,
         artifact_id: artifact.id.0,
         file_id: artifact.source_object_id.map(|id| id.0).unwrap_or_default(),
         source_path: artifact.source_attribution.unwrap_or_default(),

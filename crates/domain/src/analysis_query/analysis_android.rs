@@ -6,6 +6,8 @@ use super::AnalysisParseStatusDto;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AndroidDeviceInfoDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub status: AnalysisParseStatusDto,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -47,6 +49,8 @@ pub struct AndroidDeviceFactDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AndroidPackageSummaryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub status: AnalysisParseStatusDto,
     pub total_count: u64,
     pub page_total: u64,

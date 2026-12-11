@@ -113,12 +113,18 @@ impl PageWindow {
         }
     }
 
-    fn finish(self, offset: usize) -> Vec<AnalysisArtifactRow> {
+    fn finish(
+        self,
+        source: &dyn AnalysisQuerySource,
+        offset: usize,
+    ) -> Result<Vec<AnalysisArtifactRow>, AnalysisServiceError> {
         self.artifacts
             .into_sorted_vec()
             .into_iter()
             .skip(offset)
-            .map(|ranked| artifact_row(ranked.artifact))
+            .map(|ranked| {
+                super::super::super::artifact_query::selection::row(source, ranked.artifact)
+            })
             .collect()
     }
 }
@@ -270,18 +276,21 @@ impl LinuxSummaryAccumulator {
         Ok(())
     }
 
-    fn finish(self) -> LinuxSummaryAggregate {
+    fn finish(
+        self,
+        source: &dyn AnalysisQuerySource,
+    ) -> Result<LinuxSummaryAggregate, AnalysisServiceError> {
         let mut pages = self
             .windows
             .into_iter()
-            .map(|(family, window)| (family, window.finish(self.offset)))
-            .collect();
-        LinuxSummaryAggregate {
+            .map(|(family, window)| Ok((family, window.finish(source, self.offset)?)))
+            .collect::<Result<_, AnalysisServiceError>>()?;
+        Ok(LinuxSummaryAggregate {
             counts: self.counts,
             entries: LinuxEntries::from_pages(&mut pages),
             system_inputs: self.system_inputs,
             parsed_source_ids: self.parsed_source_ids,
-        }
+        })
     }
 }
 
@@ -297,17 +306,7 @@ impl LinuxSummaryAggregate {
                 .push(artifact)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         })?;
-        Ok(accumulator.finish())
-    }
-}
-
-fn artifact_row(artifact: Artifact) -> AnalysisArtifactRow {
-    AnalysisArtifactRow {
-        id: artifact.id.0,
-        source_object_id: artifact.source_object_id.map(|id| id.0),
-        extractor_id: artifact.extractor_id,
-        created_at: artifact.created_at.to_rfc3339(),
-        attrs: artifact.attrs,
+        accumulator.finish(conn)
     }
 }
 

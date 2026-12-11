@@ -5,6 +5,8 @@ use super::AnalysisParseStatusDto;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserHistorySummaryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub status: AnalysisParseStatusDto,
     pub visit_total: u64,
     pub download_total: u64,
@@ -25,6 +27,8 @@ pub struct BrowserHistorySummaryDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserExtensionDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -48,6 +52,8 @@ pub struct BrowserExtensionDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserVisitDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -73,6 +79,8 @@ pub struct BrowserVisitDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserDownloadDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -90,6 +98,8 @@ pub struct BrowserDownloadDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserCookieDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -115,6 +125,8 @@ pub struct BrowserCookieDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserSessionTabDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -133,6 +145,8 @@ pub struct BrowserSessionTabDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserPasswordDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,

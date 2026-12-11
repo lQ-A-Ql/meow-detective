@@ -201,6 +201,9 @@ plugins:
       - boxed=.meow.analysis.v1.LinuxArtifactSummaryResponse.result.value
       - boxed=.meow.analysis.v1.RegistryStructuredSummaryResponse.result.value
       - boxed=.meow.analysis.v1.SystemInfoResponse.result.value
+      - boxed=.meow.analysis.v1.BrowserHistorySummaryResponse.result.value
+      - boxed=.meow.analysis.v1.EvtxEventSummaryResponse.result.value
+      - boxed=.meow.analysis.v1.AndroidDeviceInfoResponse.result.value
       - boxed=.meow.bitlocker.v1.VolumeResponse.result.value
       - boxed=.meow.bitlocker.v1.CatalogImportResponse.result.value
       - boxed=.meow.tasks.v1.EvidenceTaskResponse.result.value

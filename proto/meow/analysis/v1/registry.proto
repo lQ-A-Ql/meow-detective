@@ -4,12 +4,15 @@ package meow.analysis.v1;
 
 import "meow/analysis/v1/common.proto";
 import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
 
 message RegistryExtractionSummary {
+  meow.evidence.v1.ReceiptRef result = 100;
   ParseStatus status = 1; uint64 total = 2; repeated RegistryValue values = 3;
   EvidenceTime generated_at = 4; repeated string warnings = 5;
 }
 message RegistryValue {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string hive_path = 4;
   string key_path = 5; string value_name = 6; string value_type = 7; string data = 8;
   string parser = 9; EvidenceTime created_at = 10;
@@ -129,6 +132,7 @@ message RegistryRunKey {
   string key_path = 1; string value_name = 2; string command = 3; EvidenceTime timestamp = 4; string scope = 5;
 }
 message RegistryStructuredSummary {
+  meow.evidence.v1.ReceiptRef result = 100;
   repeated RegistryHiveOverview hive_overviews = 1; repeated RegistryHardwareDevice hardware_devices = 2;
   repeated SamUserAccount sam_users = 3; repeated UserAssistEntry user_assist_entries = 4;
   repeated RegistryNetworkAdapter network_adapters = 5; repeated NetworkProfile network_profiles = 6;

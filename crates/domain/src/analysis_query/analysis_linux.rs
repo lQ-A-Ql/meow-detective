@@ -5,6 +5,8 @@ use super::AnalysisParseStatusDto;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxArtifactSummaryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub status: AnalysisParseStatusDto,
     pub journal_count: u64,
     /// Generic text-log fallback lines (syslog/messages/auth/audit/pve) that
@@ -116,6 +118,8 @@ pub struct LinuxAccountDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxJournalEntryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -160,6 +164,8 @@ pub struct LinuxJournalEntryDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxLoginRecordDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -192,6 +198,8 @@ pub struct LinuxLoginRecordDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxBashCommandDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -204,6 +212,8 @@ pub struct LinuxBashCommandDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxAptEventDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -217,6 +227,8 @@ pub struct LinuxAptEventDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxCronJobDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -230,6 +242,8 @@ pub struct LinuxCronJobDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxSudoEventDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -249,6 +263,8 @@ pub struct LinuxSudoEventDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxSystemConfigDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -309,6 +325,8 @@ pub struct LinuxSystemConfigDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxWebSiteDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -325,6 +343,8 @@ pub struct LinuxWebSiteDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxWebAccessLogDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -352,6 +372,8 @@ pub struct LinuxWebAccessLogDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxWebErrorLogDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -366,6 +388,8 @@ pub struct LinuxWebErrorLogDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxWebFindingDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -385,6 +409,8 @@ pub struct LinuxWebFindingDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxMysqlConfigDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -398,6 +424,8 @@ pub struct LinuxMysqlConfigDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxMysqlLogEntryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -414,6 +442,8 @@ pub struct LinuxMysqlLogEntryDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinuxMysqlFindingDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,

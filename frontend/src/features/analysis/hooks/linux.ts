@@ -4,6 +4,7 @@ import { useCurrentCase } from '@/features/case/hooks';
 import type { LinuxArtifactSummary } from '@/types/models';
 import { ANALYSIS_QUERY_OPTIONS } from '../query-options';
 import type { OptionalAnalysisPageRequest } from './types';
+import { analysisResultQueryKey } from './types';
 
 const LINUX_PAGE_SIZE = 200;
 
@@ -71,7 +72,7 @@ export function useLinuxArtifactSummary(request: OptionalAnalysisPageRequest = {
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
       request.source?.platform ?? null,
-      request.source?.result?.id ?? null,
+      analysisResultQueryKey(request.source?.result),
       limit,
     ],
     queryFn: ({ pageParam }) =>

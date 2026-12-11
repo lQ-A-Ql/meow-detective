@@ -1,6 +1,6 @@
 import type { DescEnum, DescMessage, MessageShape } from '@bufbuild/protobuf';
 import type { EvidenceTime } from '@/gen/proto/meow/analysis/v1/common_pb';
-import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { EvidenceRef, ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import type { AttributeObject } from '@/gen/proto/meow/common/v1/attributes_pb';
 import { attributeFields } from './attributes-codec';
 
@@ -110,31 +110,35 @@ type MessageProjection<Value, Name extends string> = {
   >;
 };
 
-type EnumProjection<Name extends string, Key, Value> = Key extends 'status'
-  ? Name extends `meow.analysis.v1.${ParseMessage}`
-    ? ParseStatusName
-    : Name extends 'meow.analysis.v1.KnownLimitation'
-      ? 'partial' | 'unsupported' | 'notGuaranteed'
-      : Name extends 'meow.analysis.v1.BenchmarkRequiredCheck'
-        ? 'covered' | 'missing' | 'exceeded'
-        : Name extends 'meow.analysis.v1.CorrelationFamilyCoverage'
-          ? 'covered' | 'review' | 'missing'
-          : Name extends `meow.analysis.v1.${'ReleaseGateEntry' | 'GovernanceRuntimeCheck' | 'GovernanceRuntimeSubcheck'}`
-            ? 'passed' | 'warning' | 'blocked'
+type EnumProjection<Name extends string, Key, Value> = Key extends 'publication'
+  ? Name extends 'meow.common.v1.ResultOrigin'
+    ? 'confirmed' | 'unconfirmed'
+    : Value
+  : Key extends 'status'
+    ? Name extends `meow.analysis.v1.${ParseMessage}`
+      ? ParseStatusName
+      : Name extends 'meow.analysis.v1.KnownLimitation'
+        ? 'partial' | 'unsupported' | 'notGuaranteed'
+        : Name extends 'meow.analysis.v1.BenchmarkRequiredCheck'
+          ? 'covered' | 'missing' | 'exceeded'
+          : Name extends 'meow.analysis.v1.CorrelationFamilyCoverage'
+            ? 'covered' | 'review' | 'missing'
+            : Name extends `meow.analysis.v1.${'ReleaseGateEntry' | 'GovernanceRuntimeCheck' | 'GovernanceRuntimeSubcheck'}`
+              ? 'passed' | 'warning' | 'blocked'
+              : Value
+    : Key extends 'maturity'
+      ? 'ga' | 'beta' | 'experimental' | 'unsupported'
+      : Key extends 'guaranteeLevel'
+        ? 'guaranteed' | 'bestEffort' | 'experimental' | 'notGuaranteed'
+        : Key extends 'result'
+          ? Name extends 'meow.analysis.v1.VerificationChainStatus'
+            ? 'passed' | 'partial' | 'pending' | 'failed'
             : Value
-  : Key extends 'maturity'
-    ? 'ga' | 'beta' | 'experimental' | 'unsupported'
-    : Key extends 'guaranteeLevel'
-      ? 'guaranteed' | 'bestEffort' | 'experimental' | 'notGuaranteed'
-      : Key extends 'result'
-        ? Name extends 'meow.analysis.v1.VerificationChainStatus'
-          ? 'passed' | 'partial' | 'pending' | 'failed'
-          : Value
-        : Projected<Value>;
+          : Projected<Value>;
 
 export type Projected<Value> = Value extends EvidenceTime
   ? string
-  : Value extends EvidenceRef
+  : Value extends EvidenceRef | ReceiptRef
     ? Value
     : Value extends AttributeObject
       ? Record<string, unknown>
@@ -156,7 +160,8 @@ function enumName(schema: DescEnum, value: number): string {
 
 function project(schema: DescMessage, message: Record<string, unknown>): unknown {
   if (schema.typeName === 'meow.analysis.v1.EvidenceTime') return message.text;
-  if (schema.typeName === 'meow.evidence.v1.EvidenceRef') return message;
+  if (schema.typeName === 'meow.evidence.v1.EvidenceRef' || schema.typeName === 'meow.evidence.v1.ReceiptRef')
+    return message;
   if (schema.typeName === 'meow.common.v1.AttributeObject') {
     return attributeFields((message as unknown as AttributeObject).fields);
   }

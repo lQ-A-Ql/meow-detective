@@ -1,9 +1,11 @@
 use super::{model, wire, CommandError};
 
 message!(RegistryExtractionSummaryDto => RegistryExtractionSummary {
+    result: receipt,
     status: status, total: direct, values: list, generated_at: time, warnings: direct,
 });
 message!(RegistryValueDto => RegistryValue {
+    identity: optional,
     artifact_id: direct, file_id: direct, source_path: direct, hive_path: direct, key_path: direct,
     value_name: direct, value_type: direct, data: direct, parser: direct, created_at: time,
 });
@@ -101,6 +103,7 @@ message!(RegistryRunKeyDto => RegistryRunKey {
     key_path: direct, value_name: direct, command: direct, timestamp: optional_time, scope: direct,
 });
 message!(RegistryStructuredSummaryDto => RegistryStructuredSummary {
+    result: receipt,
     hive_overviews: list, hardware_devices: list, sam_users: list, user_assist_entries: list,
     network_adapters: list, network_profiles: list, installed_software: list, usb_devices: list,
     mounted_devices: list, system_services: list, shutdown_times: list, shimcache_entries: list,

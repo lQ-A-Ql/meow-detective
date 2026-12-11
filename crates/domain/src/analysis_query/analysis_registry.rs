@@ -6,6 +6,8 @@ use super::AnalysisParseStatusDto;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryExtractionSummaryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub status: AnalysisParseStatusDto,
     pub total: u64,
     pub values: Vec<RegistryValueDto>,
@@ -16,6 +18,8 @@ pub struct RegistryExtractionSummaryDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryValueDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -445,6 +449,8 @@ pub struct AmcacheApplicationFileDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryStructuredSummaryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub hive_overviews: Vec<RegistryHiveOverviewDto>,
     pub hardware_devices: Vec<RegistryHardwareDeviceDto>,
     pub sam_users: Vec<SamUserAccountDto>,

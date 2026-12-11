@@ -41,6 +41,7 @@ pub(crate) fn get_android_device_info(
         .filter_map(|fact| fact.warning.clone())
         .collect();
     Ok(AndroidDeviceInfoDto {
+        result: None,
         status,
         model: values.get("model").cloned(),
         manufacturer: values.get("manufacturer").cloned(),

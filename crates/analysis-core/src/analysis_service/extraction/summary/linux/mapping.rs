@@ -118,6 +118,7 @@ fn map_journal(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxJournalEntryDto> {
                     .then(|| "journald".to_string())
             });
             LinuxJournalEntryDto {
+                identity: row.identity,
                 artifact_id: row.id,
                 file_id: row.source_object_id.unwrap_or_default(),
                 source_path: string_attr(&row.attrs, "sourcePath"),
@@ -146,6 +147,7 @@ fn map_journal(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxJournalEntryDto> {
 fn map_logins(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxLoginRecordDto> {
     rows.into_iter()
         .map(|row| LinuxLoginRecordDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -184,6 +186,7 @@ fn login_record_kind(attrs: &BTreeMap<String, Value>) -> Option<String> {
 fn map_bash_commands(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxBashCommandDto> {
     rows.into_iter()
         .map(|row| LinuxBashCommandDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -197,6 +200,7 @@ fn map_bash_commands(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxBashCommandDto>
 fn map_apt_events(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxAptEventDto> {
     rows.into_iter()
         .map(|row| LinuxAptEventDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -211,6 +215,7 @@ fn map_apt_events(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxAptEventDto> {
 fn map_cron_jobs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxCronJobDto> {
     rows.into_iter()
         .map(|row| LinuxCronJobDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -225,6 +230,7 @@ fn map_cron_jobs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxCronJobDto> {
 fn map_sudo_events(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxSudoEventDto> {
     rows.into_iter()
         .map(|row| LinuxSudoEventDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -245,6 +251,7 @@ pub(super) fn map_system_configs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxSys
             let file_id = source_scoped_file_id(&row);
             let evidence_ref = reference(&row);
             LinuxSystemConfigDto {
+                identity: row.identity,
                 artifact_id: row.id,
                 file_id,
                 evidence_ref,
@@ -301,6 +308,7 @@ fn source_scoped_file_id(row: &AnalysisArtifactRow) -> String {
 fn map_web_sites(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxWebSiteDto> {
     rows.into_iter()
         .map(|row| LinuxWebSiteDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -319,6 +327,7 @@ fn map_web_sites(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxWebSiteDto> {
 fn map_web_access_logs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxWebAccessLogDto> {
     rows.into_iter()
         .map(|row| LinuxWebAccessLogDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -340,6 +349,7 @@ fn map_web_access_logs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxWebAccessLogD
 fn map_web_error_logs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxWebErrorLogDto> {
     rows.into_iter()
         .map(|row| LinuxWebErrorLogDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -354,6 +364,7 @@ fn map_web_error_logs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxWebErrorLogDto
 fn map_web_findings(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxWebFindingDto> {
     rows.into_iter()
         .map(|row| LinuxWebFindingDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -372,6 +383,7 @@ fn map_web_findings(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxWebFindingDto> {
 fn map_mysql_configs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxMysqlConfigDto> {
     rows.into_iter()
         .map(|row| LinuxMysqlConfigDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -386,6 +398,7 @@ fn map_mysql_configs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxMysqlConfigDto>
 fn map_mysql_logs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxMysqlLogEntryDto> {
     rows.into_iter()
         .map(|row| LinuxMysqlLogEntryDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),
@@ -401,6 +414,7 @@ fn map_mysql_logs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxMysqlLogEntryDto> 
 fn map_mysql_findings(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxMysqlFindingDto> {
     rows.into_iter()
         .map(|row| LinuxMysqlFindingDto {
+            identity: row.identity,
             artifact_id: row.id,
             file_id: row.source_object_id.unwrap_or_default(),
             source_path: string_attr(&row.attrs, "sourcePath"),

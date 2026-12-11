@@ -16,6 +16,7 @@ message EvtxEventRequest {
   meow.evidence.v1.ReceiptRef result = 6;
 }
 message EvtxEventSummary {
+  meow.evidence.v1.ReceiptRef result = 100;
   ParseStatus status = 1; uint64 page_total = 2; uint64 boot_shutdown_count = 3;
   uint64 logon_logoff_count = 4; uint64 privilege_escalation_count = 5;
   uint64 process_execution_count = 6; uint64 account_management_count = 7;
@@ -26,11 +27,13 @@ message EvtxEventSummary {
   repeated string warnings = 17;
 }
 message EvtxBootEvent {
+  AnalysisRecordIdentity identity = 100;
   EvidenceTime timestamp = 1; uint32 event_id = 2; optional uint64 record_id = 3;
   optional string provider = 4; string kind = 5; string source_path = 6; string note = 7;
   map<string, string> details = 8;
 }
 message EvtxSecurityEvent {
+  AnalysisRecordIdentity identity = 100;
   EvidenceTime timestamp = 1; uint32 event_id = 2; optional uint64 record_id = 3;
   optional string provider = 4; string kind = 5; string source_path = 6;
   optional string target_user = 7; optional string subject_user = 8; optional string logon_type = 9;
@@ -39,6 +42,7 @@ message EvtxSecurityEvent {
   optional string privilege_list = 16; optional string member_name = 17; map<string, string> details = 18;
 }
 message EvtxApplicationEvent {
+  AnalysisRecordIdentity identity = 100;
   EvidenceTime timestamp = 1; uint32 event_id = 2; optional uint64 record_id = 3;
   optional string provider = 4; string kind = 5; string source_path = 6;
   optional string application = 7; optional string fault_module = 8; optional string product_name = 9;

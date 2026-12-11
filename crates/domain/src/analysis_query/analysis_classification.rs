@@ -17,6 +17,8 @@ pub struct AnalysisFileClassificationDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceClassificationSummaryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub status: AnalysisParseStatusDto,
     pub categories: Vec<EvidenceCategoryDto>,
     pub totals: EvidenceClassificationTotalsDto,

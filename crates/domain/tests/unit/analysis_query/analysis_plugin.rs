@@ -2,6 +2,7 @@ use super::*;
 
 fn sample_module() -> PluginModuleDto {
     PluginModuleDto {
+        result: None,
         plugin_id: "meow.plugin.prefetch".to_string(),
         display_name: "Prefetch".to_string(),
         plugin_version: "0.1.0".to_string(),
@@ -34,11 +35,13 @@ fn plugin_family_entries_round_trip_and_option_skip() {
     let mut attrs = serde_json::Map::new();
     attrs.insert("runCount".to_string(), serde_json::json!(3));
     let entries = PluginFamilyEntriesDto {
+        result: None,
         plugin_id: "meow.plugin.prefetch".to_string(),
         family: "Prefetch".to_string(),
         total_count: 1,
         truncated: false,
         entries: vec![PluginArtifactEntryDto {
+            identity: None,
             artifact_id: "a1".to_string(),
             file_id: "ds:1:1".to_string(),
             source_path: "[P0]/Windows/Prefetch/EVIL.EXE-12345678.pf".to_string(),

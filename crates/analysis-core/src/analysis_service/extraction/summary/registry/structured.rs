@@ -22,6 +22,7 @@ pub(super) fn load_registry_structured_summary(
     let status = structured_status(&core, &system, &activity, &security);
 
     Ok(RegistryStructuredSummaryDto {
+        result: conn.result(),
         hive_overviews: core.hive_overviews,
         hardware_devices: system.hardware_devices,
         sam_users: core.sam_users,

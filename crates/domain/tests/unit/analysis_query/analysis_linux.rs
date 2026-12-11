@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn linux_artifact_summary_serializes_camel_case() {
     let dto = LinuxArtifactSummaryDto {
+        result: None,
         status: AnalysisParseStatusDto::Parsed,
         journal_count: 1,
         text_log_count: 15,
@@ -23,6 +24,7 @@ fn linux_artifact_summary_serializes_camel_case() {
         truncated: true,
         coverage_ratio: 0.75,
         journal_entries: vec![LinuxJournalEntryDto {
+            identity: None,
             artifact_id: "artifact-1".to_string(),
             file_id: "file-1".to_string(),
             source_path: "/var/log/journal/x.journal".to_string(),
@@ -50,6 +52,7 @@ fn linux_artifact_summary_serializes_camel_case() {
         cron_jobs: Vec::new(),
         sudo_events: Vec::new(),
         system_configs: vec![LinuxSystemConfigDto {
+            identity: None,
             artifact_id: "artifact-config".to_string(),
             file_id: "file-config".to_string(),
             evidence_ref: None,
@@ -82,6 +85,7 @@ fn linux_artifact_summary_serializes_camel_case() {
             enablement_symlink: None,
         }],
         web_sites: vec![LinuxWebSiteDto {
+            identity: None,
             artifact_id: "artifact-web-site".to_string(),
             file_id: "file-nginx".to_string(),
             source_path: "/etc/nginx/nginx.conf".to_string(),
@@ -95,6 +99,7 @@ fn linux_artifact_summary_serializes_camel_case() {
             line_number: 1,
         }],
         web_access_logs: vec![LinuxWebAccessLogDto {
+            identity: None,
             artifact_id: "artifact-web-access".to_string(),
             file_id: "file-access".to_string(),
             source_path: "/var/log/nginx/access.log".to_string(),
@@ -111,6 +116,7 @@ fn linux_artifact_summary_serializes_camel_case() {
             line_number: 1,
         }],
         web_error_logs: vec![LinuxWebErrorLogDto {
+            identity: None,
             artifact_id: "artifact-web-error".to_string(),
             file_id: "file-error".to_string(),
             source_path: "/var/log/nginx/error.log".to_string(),
@@ -120,6 +126,7 @@ fn linux_artifact_summary_serializes_camel_case() {
             line_number: 1,
         }],
         web_findings: vec![LinuxWebFindingDto {
+            identity: None,
             artifact_id: "artifact-web-finding".to_string(),
             file_id: "file-access".to_string(),
             source_path: "/var/log/nginx/access.log".to_string(),
@@ -133,6 +140,7 @@ fn linux_artifact_summary_serializes_camel_case() {
             line_number: 1,
         }],
         mysql_configs: vec![LinuxMysqlConfigDto {
+            identity: None,
             artifact_id: "artifact-mysql-config".to_string(),
             file_id: "file-mycnf".to_string(),
             source_path: "/etc/mysql/my.cnf".to_string(),
@@ -142,6 +150,7 @@ fn linux_artifact_summary_serializes_camel_case() {
             line_number: 2,
         }],
         mysql_logs: vec![LinuxMysqlLogEntryDto {
+            identity: None,
             artifact_id: "artifact-mysql-log".to_string(),
             file_id: "file-mysql-log".to_string(),
             source_path: "/var/log/mysql/error.log".to_string(),
@@ -152,6 +161,7 @@ fn linux_artifact_summary_serializes_camel_case() {
             line_number: 1,
         }],
         mysql_findings: vec![LinuxMysqlFindingDto {
+            identity: None,
             artifact_id: "artifact-mysql-finding".to_string(),
             file_id: "file-mycnf".to_string(),
             source_path: "/etc/mysql/my.cnf".to_string(),
@@ -289,6 +299,7 @@ fn linux_account_omits_none_fields() {
 #[test]
 fn linux_journal_entry_omits_log_kind_when_none() {
     let dto = LinuxJournalEntryDto {
+        identity: None,
         artifact_id: "artifact-3".to_string(),
         file_id: "file-3".to_string(),
         source_path: "/var/log/syslog".to_string(),
@@ -320,6 +331,7 @@ fn linux_journal_entry_omits_log_kind_when_none() {
 #[test]
 fn linux_sudo_event_omits_optional_fields_when_none() {
     let dto = LinuxSudoEventDto {
+        identity: None,
         artifact_id: "artifact-2".to_string(),
         file_id: "file-2".to_string(),
         source_path: "/var/log/auth.log".to_string(),

@@ -45,17 +45,17 @@ pub fn get_kubernetes_cluster_summary(
     state: State<'_, AppState>,
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
-    let request = source_request(state.inner(), &request);
+    let request = super::support::kubernetes_request(state.inner(), &request);
     let state = state.inner().clone();
     async move {
         let result = match request {
-            Ok((active, request)) => {
+            Ok((active, source_id)) => {
                 run_bound_read(state, active, move |connection, active| {
                     source_reconstruction::cluster_service::get_source_kubernetes_cluster_summary(
                         connection,
                         &active.case_root,
                         &active.meta.id,
-                        &request.data_source_id,
+                        &source_id,
                     )
                     .map_err(CommandError::from_typed_service_error)
                 })

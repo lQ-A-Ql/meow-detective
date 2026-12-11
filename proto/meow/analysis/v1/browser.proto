@@ -4,8 +4,10 @@ package meow.analysis.v1;
 
 import "meow/analysis/v1/common.proto";
 import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
 
 message BrowserHistorySummary {
+  meow.evidence.v1.ReceiptRef result = 100;
   ParseStatus status = 1;
   uint64 visit_total = 2;
   uint64 download_total = 3;
@@ -23,6 +25,7 @@ message BrowserHistorySummary {
   repeated string warnings = 15;
 }
 message BrowserVisit {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3;
   string browser = 4; string profile = 5; string url = 6; string title = 7;
   EvidenceTime visit_time = 8; uint64 visit_count = 9;
@@ -30,28 +33,33 @@ message BrowserVisit {
   optional string visit_id = 12; optional string raw_timestamp = 13; optional string raw_time_basis = 14;
 }
 message BrowserDownload {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3;
   string browser = 4; string profile = 5; string source_profile = 6;
   string url = 7; string target_path = 8; EvidenceTime start_time = 9; uint64 total_bytes = 10;
 }
 message BrowserCookie {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3;
   string browser = 4; optional string profile = 5; string domain = 6; string name = 7;
   optional string value_preview = 8; EvidenceTime expiry = 9; bool secure = 10; bool http_only = 11;
   optional sint64 same_site = 12; optional string decryption_status = 13; optional string decryption_detail = 14;
 }
 message BrowserSessionTab {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3;
   string browser = 4; optional string profile = 5; string url = 6; optional string title = 7;
   sint32 window_index = 8; sint32 tab_index = 9; EvidenceTime last_active = 10;
 }
 message BrowserPassword {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3;
   string browser = 4; optional string profile = 5; string url = 6; string username = 7;
   optional string password_preview = 8; EvidenceTime created_at = 9; uint64 times_used = 10;
   optional string decryption_status = 11; optional string decryption_detail = 12;
 }
 message BrowserExtension {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string browser = 4;
   string profile = 5; string source_profile = 6; string id = 7; string name = 8; string version = 9;
   bool active = 10; bool user_disabled = 11; EvidenceTime install_date = 12; EvidenceTime update_date = 13;

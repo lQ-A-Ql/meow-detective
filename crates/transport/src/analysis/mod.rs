@@ -3,6 +3,9 @@ use domain::analysis_query as model;
 use crate::{proto::meow::analysis::v1 as wire, CommandError};
 
 macro_rules! field {
+    (receipt, $value:expr) => {
+        $value.as_ref().map(crate::receipt_reference::to_proto)
+    };
     (direct, $value:expr) => {
         $value.into()
     };
@@ -97,6 +100,19 @@ pub mod requests;
 mod responses;
 mod system;
 mod values;
+
+impl TryFrom<model::AnalysisRecordIdentityDto> for wire::AnalysisRecordIdentity {
+    type Error = CommandError;
+    fn try_from(value: model::AnalysisRecordIdentityDto) -> Result<Self, Self::Error> {
+        Ok(Self {
+            evidence_ref: Some(
+                crate::evidence_reference::to_proto(&value.evidence_ref)
+                    .map_err(|error| CommandError::internal(error.to_string()))?,
+            ),
+            origin: Some(crate::artifacts::result_origin(value.origin)),
+        })
+    }
+}
 
 pub use responses::*;
 use values::{evidence_time, parse_status};

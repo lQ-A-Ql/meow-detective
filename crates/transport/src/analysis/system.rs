@@ -1,6 +1,7 @@
 use super::{model, wire, CommandError};
 
 message!(AnalysisSystemInfoDto => SystemInfo {
+    result: receipt,
     computer_name: direct, os_version: direct, build_number: direct, install_date: optional_time,
     registered_owner: direct, organization: direct, product_id: direct, network_adapters: list,
     boot_history: list, timezone: direct, shutdown_time: optional_time, language: direct,
@@ -21,6 +22,7 @@ message!(AnalysisFieldProvenanceDto => FieldProvenance {
     field: direct, value_name: direct, key_path: direct, hive_path: direct, parser: direct,
 });
 message!(AndroidDeviceInfoDto => AndroidDeviceInfo {
+    result: receipt,
     status: status, model: direct, manufacturer: direct, android_version: direct, sdk_int: direct,
     build_id: direct, build_fingerprint: direct, serial_number: direct, android_id: direct,
     imei: direct, facts: list, warnings: direct,
@@ -30,6 +32,7 @@ message!(AndroidDeviceFactDto => AndroidDeviceFact {
     parser: direct, warning: direct,
 });
 message!(AndroidPackageSummaryDto => AndroidPackageSummary {
+    result: receipt,
     status: status, total_count: direct, page_total: direct, packages: list, warnings: direct,
 });
 message!(AndroidPackageDto => AndroidPackage {
@@ -49,5 +52,6 @@ message!(EvidenceClassificationTotalsDto => EvidenceClassificationTotals {
     category_count: direct, candidate_file_count: direct, total_size: direct, artifact_count: direct,
 });
 message!(EvidenceClassificationSummaryDto => EvidenceClassificationSummary {
+    result: receipt,
     status: status, categories: list, totals: required, generated_at: time, warnings: direct,
 });

@@ -4,8 +4,10 @@ package meow.analysis.v1;
 
 import "meow/analysis/v1/common.proto";
 import "meow/common/v1/error.proto";
+import "meow/evidence/v1/reference.proto";
 
 message SystemInfo {
+  meow.evidence.v1.ReceiptRef result = 100;
   optional string computer_name = 1;
   optional string os_version = 2;
   optional string build_number = 3;
@@ -44,6 +46,7 @@ message SystemInfoResponse {
   oneof result { SystemInfo value = 1; meow.common.v1.RpcError error = 2; }
 }
 message AndroidDeviceInfo {
+  meow.evidence.v1.ReceiptRef result = 100;
   ParseStatus status = 1;
   optional string model = 2;
   optional string manufacturer = 3;
@@ -84,6 +87,7 @@ message AndroidPackage {
   optional string warning = 15;
 }
 message AndroidPackageSummary {
+  meow.evidence.v1.ReceiptRef result = 100;
   ParseStatus status = 1;
   uint64 total_count = 2;
   uint64 page_total = 3;
@@ -125,6 +129,7 @@ message EvidenceClassificationTotals {
   uint64 artifact_count = 4;
 }
 message EvidenceClassificationSummary {
+  meow.evidence.v1.ReceiptRef result = 100;
   ParseStatus status = 1;
   repeated EvidenceCategory categories = 2;
   EvidenceClassificationTotals totals = 3;

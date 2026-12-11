@@ -5,6 +5,8 @@ use super::AnalysisParseStatusDto;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmailExtractionSummaryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub status: AnalysisParseStatusDto,
     pub total: u64,
     pub messages: Vec<EmailMessageDto>,
@@ -16,6 +18,8 @@ pub struct EmailExtractionSummaryDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmailAccountDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,
@@ -66,6 +70,8 @@ pub struct EmailHeaderDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmailMessageDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
     pub file_id: String,
     pub source_path: String,

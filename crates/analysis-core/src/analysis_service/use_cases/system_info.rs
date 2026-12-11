@@ -36,8 +36,9 @@ pub fn get_source_system_info(
         )
         .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
     );
-    Ok(extract_system_info_for_case(
-        &source.connection,
-        |file_id, max_bytes| source_reader.read_file_header_by_id(file_id, max_bytes),
-    ))
+    let mut summary = extract_system_info_for_case(&source.connection, |file_id, max_bytes| {
+        source_reader.read_file_header_by_id(file_id, max_bytes)
+    });
+    summary.result = Some(receipt.clone());
+    Ok(summary)
 }

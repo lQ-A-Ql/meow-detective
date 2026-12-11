@@ -2,6 +2,7 @@ import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import { analysisSourceContextKey, AnalysisSourceEpoch } from '@/features/analysis/types';
 import { ReceiptKind, ReceiptRefSchema } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { analysisResultQueryKey } from '@/features/analysis/hooks/types';
 
 function source(receipt: string, revision: bigint) {
   return {
@@ -34,5 +35,10 @@ describe('published analysis context', () => {
     const next = analysisSourceContextKey('case', source('receipt', 9_007_199_254_740_993n));
     expect(first).not.toBe(next);
     expect(next).toContain('9007199254740993');
+    expect(analysisResultQueryKey(source('receipt', 9_007_199_254_740_993n).result)).toEqual([
+      '9007199254740993',
+      'immutable-catalog',
+      'receipt',
+    ]);
   });
 });

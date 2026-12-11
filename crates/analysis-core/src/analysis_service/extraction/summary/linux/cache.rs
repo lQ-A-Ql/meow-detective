@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Serialize};
 
 const CACHE_FAMILY: &str = "linux.summary";
-const CACHE_SCHEMA_VERSION: u32 = 1;
+const CACHE_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LinuxSummaryRevisions {

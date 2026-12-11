@@ -5,6 +5,7 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ResultManifest {
     pub generation: String,
+    pub artifact_revision: u64,
 }
 
 #[derive(Debug, Deserialize)]

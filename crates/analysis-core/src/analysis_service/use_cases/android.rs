@@ -61,7 +61,10 @@ pub fn get_source_android_device_info(
         receipt,
         "AndroidDevice",
     )?;
-    android::get_android_device_info(&source.handle, &source.snapshot, data_source_id)
+    let mut summary =
+        android::get_android_device_info(&source.handle, &source.snapshot, data_source_id)?;
+    summary.result = Some(receipt.clone());
+    Ok(summary)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -100,5 +103,6 @@ pub fn get_source_android_package_summary(
         limit,
     )?;
     android::hydrate_package_presentations(&source.connection, &mut reader, &mut summary)?;
+    summary.result = Some(receipt.clone());
     Ok(summary)
 }

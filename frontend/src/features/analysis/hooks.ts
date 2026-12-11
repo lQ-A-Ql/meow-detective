@@ -17,13 +17,14 @@ import { useCurrentCase } from '@/features/case/hooks';
 import type { EvtxEventSummary, EvtxEventView } from '@/types/models';
 import type { PluginFamilyEntries } from '@/types/models';
 import type { AnalysisSource, OptionalAnalysisPageRequest } from './hooks/types';
+import { analysisResultQueryKey } from './hooks/types';
 import { ANALYSIS_QUERY_OPTIONS } from './query-options';
 
 const EVTX_PAGE_SIZE = 500;
 const PLUGIN_PAGE_SIZE = 200;
 
 function analysisResultKey(source?: AnalysisSource) {
-  return source?.result?.id ?? null;
+  return analysisResultQueryKey(source?.result);
 }
 
 function caseOverviewQueryKey(caseId: string | null) {
@@ -323,7 +324,7 @@ export function usePluginFamilyEntries(request: {
       'plugin-family-entries',
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
-      request.result?.id ?? null,
+      analysisResultQueryKey(request.result),
       request.pluginId ?? null,
       request.family ?? null,
       limit,

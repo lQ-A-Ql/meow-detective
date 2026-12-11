@@ -5,6 +5,7 @@ mod analysis_classification;
 mod analysis_diagnostics;
 mod analysis_email;
 mod analysis_evtx;
+mod analysis_identity;
 mod analysis_kubernetes;
 mod analysis_linux;
 mod analysis_linux_cluster;
@@ -48,6 +49,7 @@ pub use self::analysis_evtx::{
     EvtxApplicationEventDto, EvtxBootEventDto, EvtxEventSummaryDto, EvtxEventViewDto,
     EvtxSecurityEventDto,
 };
+pub use self::analysis_identity::AnalysisRecordIdentityDto;
 pub use self::analysis_kubernetes::{
     KubernetesClusterArtifactDto, KubernetesClusterNodeDto, KubernetesClusterSummaryDto,
 };

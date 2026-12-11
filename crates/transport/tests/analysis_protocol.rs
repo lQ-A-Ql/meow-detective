@@ -23,6 +23,7 @@ fn receipt() -> evidence::ReceiptRef {
 #[test]
 fn android_summary_binary_preserves_u64_counts() {
     let encoded = analysis::android_packages(Ok(AndroidPackageSummaryDto {
+        result: None,
         status: AnalysisParseStatusDto::Parsed,
         total_count: u64::MAX,
         page_total: 9_007_199_254_740_993,
@@ -36,6 +37,72 @@ fn android_summary_binary_preserves_u64_counts() {
     assert_eq!(value.status, wire::ParseStatus::Parsed as i32);
     assert_eq!(value.total_count, u64::MAX);
     assert_eq!(value.page_total, 9_007_199_254_740_993);
+}
+
+#[test]
+fn plugin_page_preserves_the_receipt_record_reference_and_origin() {
+    use domain::{
+        analysis_query::{
+            AnalysisRecordIdentityDto, PluginArtifactEntryDto, PluginFamilyEntriesDto,
+        },
+        evidence_lineage::{EvidenceRef, GenerationRef},
+        query_page::{ResultOrigin, ResultPublication},
+        ArtifactId,
+    };
+    let expected_receipt = transport::receipt_reference::from_proto(receipt()).unwrap();
+    let reference = EvidenceRef::artifact(
+        GenerationRef::new(
+            expected_receipt.generation().source_revision().clone(),
+            "artifact-generation",
+        )
+        .unwrap(),
+        ArtifactId("record".into()),
+    )
+    .unwrap();
+    let encoded = analysis::plugin_entries(Ok(PluginFamilyEntriesDto {
+        result: Some(expected_receipt.clone()),
+        plugin_id: "plugin".into(),
+        family: "family".into(),
+        total_count: 1,
+        truncated: false,
+        entries: vec![PluginArtifactEntryDto {
+            identity: Some(AnalysisRecordIdentityDto {
+                evidence_ref: reference.clone(),
+                origin: ResultOrigin {
+                    storage_generation: "source.fjall.build.analysis-original".into(),
+                    record_revision: u64::MAX,
+                    publication: ResultPublication::Confirmed,
+                },
+            }),
+            artifact_id: "record".into(),
+            file_id: "file".into(),
+            source_path: "source".into(),
+            title: "record".into(),
+            summary: "published".into(),
+            confidence: None,
+            attrs: Default::default(),
+            created_at: "2026-12-11T00:00:00Z".into(),
+        }],
+    }));
+    let response = wire::PluginFamilyEntriesResponse::decode(encoded.as_slice()).unwrap();
+    let Some(wire::plugin_family_entries_response::Result::Value(page)) = response.result else {
+        panic!("published plugin page required");
+    };
+    assert_eq!(
+        transport::receipt_reference::from_proto(page.result.unwrap()).unwrap(),
+        expected_receipt
+    );
+    let identity = page.entries[0].identity.as_ref().unwrap();
+    assert_eq!(
+        transport::evidence_reference::from_proto(identity.evidence_ref.as_ref().unwrap()).unwrap(),
+        reference
+    );
+    let origin = identity.origin.as_ref().unwrap();
+    assert_eq!(origin.record_revision, u64::MAX);
+    assert_eq!(
+        origin.publication,
+        common::ResultPublicationState::Confirmed as i32
+    );
 }
 
 #[test]

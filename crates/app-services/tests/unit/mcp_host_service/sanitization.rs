@@ -4,6 +4,7 @@ use domain::analysis_query::PluginFamilyCountDto;
 #[test]
 fn plugin_metadata_preserves_version_and_family_counts_without_raw_diagnostics() {
     let summary = plugin_summary(PluginModuleDto {
+        result: None,
         plugin_id: "meow.plugin.test".into(),
         display_name: "Test".into(),
         plugin_version: "2.0.0".into(),

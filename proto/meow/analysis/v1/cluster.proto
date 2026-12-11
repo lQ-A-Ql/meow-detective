@@ -5,6 +5,8 @@ package meow.analysis.v1;
 import "meow/analysis/v1/common.proto";
 import "meow/common/v1/error.proto";
 
+message KubernetesSourceRequest { string case_id = 1; string data_source_id = 2; }
+
 message LinuxEvidenceSetRequest { string case_id = 1; string import_set_id = 2; }
 message LinuxEvidenceSetListItem {
   string import_set_id = 1; string name = 2; string state = 3;

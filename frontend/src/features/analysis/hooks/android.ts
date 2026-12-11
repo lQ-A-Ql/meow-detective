@@ -2,9 +2,10 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { getAndroidDeviceInfo, getAndroidPackageSummary } from '@/lib/api/analysis';
 import { useCurrentCase } from '@/features/case/hooks';
-import type { AnalysisExtractionPageRequest, AndroidPackageSummary } from '@/types/models';
+import type { AndroidPackageSummary } from '@/types/models';
 import { ANALYSIS_QUERY_OPTIONS, ANDROID_PACKAGE_PAGE_SIZE } from '../query-options';
 import type { AnalysisSource, OptionalAnalysisPageRequest } from './types';
+import { analysisResultQueryKey } from './types';
 
 function mergeAndroidPackagePages(pages: AndroidPackageSummary[]): AndroidPackageSummary | undefined {
   const first = pages[0];
@@ -25,7 +26,7 @@ export function useAndroidDeviceInfo(source?: AnalysisSource) {
       'android-device',
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
-      source?.result?.id ?? null,
+      analysisResultQueryKey(source?.result),
     ],
     queryFn: () => getAndroidDeviceInfo(currentCase.data!.id, dataSourceId ?? '', source?.result),
     enabled:
@@ -45,7 +46,7 @@ export function useAndroidPackageSummary(request: OptionalAnalysisPageRequest = 
       'android-packages',
       currentCase.data?.id ?? null,
       dataSourceId ?? null,
-      request.source?.result?.id ?? null,
+      analysisResultQueryKey(request.source?.result),
       limit,
     ],
     queryFn: ({ pageParam }) =>

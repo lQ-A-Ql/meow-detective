@@ -54,7 +54,7 @@ export async function getSystemInfo(caseId: string, dataSourceId: string, result
 export async function getKubernetesClusterSummary(caseId: string, dataSourceId: string) {
   const response = await apiClient.requestProto(
     COMMANDS.analysis.GET_KUBERNETES_CLUSTER_SUMMARY,
-    SourceRequestSchema,
+    Cluster.KubernetesSourceRequestSchema,
     { caseId, dataSourceId },
     Cluster.KubernetesClusterSummaryResponseSchema,
   );

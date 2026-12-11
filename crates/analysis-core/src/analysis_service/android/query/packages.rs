@@ -33,6 +33,7 @@ pub(crate) fn get_android_package_summary(
         .filter_map(|package| package.warning.clone())
         .collect();
     Ok(AndroidPackageSummaryDto {
+        result: None,
         status: if total_count == 0 {
             AnalysisParseStatusDto::NotParsed
         } else {

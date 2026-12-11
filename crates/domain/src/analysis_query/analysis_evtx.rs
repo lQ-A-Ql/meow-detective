@@ -16,6 +16,8 @@ pub enum EvtxEventViewDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvtxEventSummaryDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<crate::evidence_lineage::ReceiptRef>,
     pub status: AnalysisParseStatusDto,
     pub page_total: u64,
     pub boot_shutdown_count: u64,
@@ -38,6 +40,8 @@ pub struct EvtxEventSummaryDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvtxBootEventDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub timestamp: String,
     pub event_id: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -54,6 +58,8 @@ pub struct EvtxBootEventDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvtxSecurityEventDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub timestamp: String,
     pub event_id: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,6 +97,8 @@ pub struct EvtxSecurityEventDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvtxApplicationEventDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub timestamp: String,
     pub event_id: u32,
     #[serde(skip_serializing_if = "Option::is_none")]

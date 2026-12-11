@@ -3,12 +3,13 @@ use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::AnalysisParseStatusDto;
 use serde_json::Value;
 use std::collections::BTreeMap;
-mod selection;
+pub(super) mod selection;
 
 use selection::{host_config, select, select_counted, Order};
 
 #[derive(Clone)]
 pub(super) struct AnalysisArtifactRow {
+    pub(super) identity: Option<domain::analysis_query::AnalysisRecordIdentityDto>,
     pub(super) id: String,
     pub(super) source_object_id: Option<String>,
     pub(super) extractor_id: Option<String>,
@@ -69,12 +70,11 @@ pub(super) fn query_artifact_rows_created_window(
     offset: u64,
     limit: u32,
 ) -> Result<Vec<AnalysisArtifactRow>, AnalysisServiceError> {
-    Ok(conn
-        .artifacts()
+    conn.artifacts()
         .list_by_family_created_window(family, offset, limit)?
         .into_iter()
-        .map(selection::row)
-        .collect())
+        .map(|artifact| selection::row(conn, artifact))
+        .collect::<Result<_, _>>()
 }
 
 pub(super) fn query_evtx_artifact_rows(

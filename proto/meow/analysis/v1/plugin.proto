@@ -19,15 +19,18 @@ message PluginFamilyRequest {
   meow.evidence.v1.ReceiptRef result = 7;
 }
 message PluginModule {
+  meow.evidence.v1.ReceiptRef result = 100;
   string plugin_id = 1; string display_name = 2; string plugin_version = 3; string evidence_platform = 4;
   repeated PluginFamilyCount families = 5; uint64 total_count = 6; repeated string warnings = 7;
 }
 message PluginFamilyCount { string family = 1; uint64 count = 2; }
 message PluginFamilyEntries {
+  meow.evidence.v1.ReceiptRef result = 100;
   string plugin_id = 1; string family = 2; uint64 total_count = 3; bool truncated = 4;
   repeated PluginArtifactEntry entries = 5;
 }
 message PluginArtifactEntry {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string title = 4; string summary = 5;
   optional float confidence = 6; meow.common.v1.AttributeObject attrs = 7; EvidenceTime created_at = 8;
 }

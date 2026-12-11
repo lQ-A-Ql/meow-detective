@@ -7,6 +7,7 @@ import "meow/common/v1/error.proto";
 import "meow/evidence/v1/reference.proto";
 
 message LinuxArtifactSummary {
+  meow.evidence.v1.ReceiptRef result = 100;
   ParseStatus status = 1; uint64 journal_count = 2; uint64 text_log_count = 3; uint64 login_count = 4;
   uint64 bash_command_count = 5; uint64 apt_event_count = 6; uint64 cron_job_count = 7; uint64 sudo_event_count = 8;
   uint64 system_config_count = 9; uint64 web_site_count = 10; uint64 web_access_log_count = 11;
@@ -32,6 +33,7 @@ message LinuxAccount {
   optional string home = 4; optional string shell = 5; optional bool locked = 6; optional bool has_password = 7;
 }
 message LinuxJournalEntry {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; EvidenceTime timestamp = 4;
   optional string message = 5; optional string cmdline = 6; optional string boot_id = 7;
   optional string message_id = 8; optional string executable = 9; optional string systemd_unit = 10;
@@ -40,6 +42,7 @@ message LinuxJournalEntry {
   optional uint32 pid = 17; optional uint32 uid = 18; optional uint32 priority = 19; optional string log_kind = 20;
 }
 message LinuxLoginRecord {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string user = 4;
   string terminal = 5; string host = 6; sint32 pid = 7; sint32 record_type = 8; optional string record_kind = 9;
   optional uint32 uid = 10; optional uint32 failures = 11; optional uint32 fail_max = 12;
@@ -47,23 +50,28 @@ message LinuxLoginRecord {
   EvidenceTime login_time = 15; EvidenceTime logout_time = 16;
 }
 message LinuxBashCommand {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string command = 4;
   uint64 line_number = 5; EvidenceTime timestamp = 6;
 }
 message LinuxAptEvent {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string action = 4;
   string package = 5; string version = 6; EvidenceTime timestamp = 7;
 }
 message LinuxCronJob {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string schedule = 4;
   string command = 5; optional string user = 6; string source_file = 7;
 }
 message LinuxSudoEvent {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string user = 4;
   optional string target_user = 5; string command = 6; optional string working_directory = 7;
   optional string terminal = 8; bool success = 9; EvidenceTime timestamp = 10;
 }
 message LinuxSystemConfig {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; meow.evidence.v1.EvidenceRef evidence_ref = 3;
   string source_path = 4; string config_kind = 5; string line = 6; uint64 line_number = 7;
   optional string key = 8; optional string value = 9; optional string username = 10;
@@ -76,34 +84,41 @@ message LinuxSystemConfig {
   optional string enablement_symlink = 30;
 }
 message LinuxWebSite {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string server_kind = 4;
   string site_name = 5; repeated string hostnames = 6; repeated string listen = 7;
   repeated string document_roots = 8; repeated string access_logs = 9; repeated string error_logs = 10; uint64 line_number = 11;
 }
 message LinuxWebAccessLog {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string client_ip = 4;
   optional string vhost = 5; EvidenceTime timestamp = 6; string method = 7; string uri = 8;
   string protocol = 9; uint32 status = 10; optional uint64 response_bytes = 11;
   optional string referer = 12; optional string user_agent = 13; uint64 line_number = 14;
 }
 message LinuxWebErrorLog {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; EvidenceTime timestamp = 4;
   optional string severity = 5; string message = 6; uint64 line_number = 7;
 }
 message LinuxWebFinding {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; string finding_kind = 4;
   string severity = 5; float confidence = 6; string evidence = 7; optional string client_ip = 8;
   optional string uri = 9; EvidenceTime timestamp = 10; uint64 line_number = 11;
 }
 message LinuxMysqlConfig {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; optional string section = 4;
   string key = 5; string value = 6; uint64 line_number = 7;
 }
 message LinuxMysqlLogEntry {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3; EvidenceTime timestamp = 4;
   optional string severity = 5; optional string thread_id = 6; string message = 7; uint64 line_number = 8;
 }
 message LinuxMysqlFinding {
+  AnalysisRecordIdentity identity = 100;
   string artifact_id = 1; string file_id = 2; string source_path = 3;
   string finding_kind = 4; string severity = 5; float confidence = 6; string evidence = 7; uint64 line_number = 8;
 }

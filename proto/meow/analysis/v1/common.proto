@@ -3,6 +3,12 @@ syntax = "proto3";
 package meow.analysis.v1;
 
 import "meow/evidence/v1/reference.proto";
+import "meow/common/v1/result.proto";
+
+message AnalysisRecordIdentity {
+  meow.evidence.v1.EvidenceRef evidence_ref = 1;
+  meow.common.v1.ResultOrigin origin = 2;
+}
 
 message CaseRequest { string case_id = 1; }
 message SourceRequest {
