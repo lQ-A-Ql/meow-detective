@@ -1,43 +1,22 @@
-use std::{
-    borrow::Borrow,
-    collections::{HashMap, VecDeque},
-    hash::Hash,
-};
+use lru::LruCache;
+use std::{borrow::Borrow, hash::Hash, mem::size_of, num::NonZeroUsize};
+
+use super::cache_weight::CacheWeight;
 
 pub(crate) struct BoundedCache<K, V> {
-    capacity: usize,
-    entries: HashMap<K, V>,
-    order: VecDeque<K>,
+    entries: LruCache<K, (V, usize)>,
+    maximum_bytes: usize,
+    bytes: usize,
 }
 
-impl<K: Eq + Hash + Clone, V> BoundedCache<K, V> {
-    pub(crate) fn new(capacity: usize) -> Self {
+impl<K: Eq + Hash + CacheWeight, V: CacheWeight> BoundedCache<K, V> {
+    pub(crate) fn new(capacity: usize, maximum_bytes: usize) -> Self {
         Self {
-            capacity: capacity.max(1),
-            entries: HashMap::new(),
-            order: VecDeque::new(),
-        }
-    }
-
-    fn touch(&mut self, key: &K) {
-        if let Some(index) = self.order.iter().position(|candidate| candidate == key) {
-            self.order.remove(index);
-        }
-        self.order.push_back(key.clone());
-    }
-
-    fn touch_ref<Q>(&mut self, key: &Q)
-    where
-        K: Borrow<Q>,
-        Q: Eq + Hash + ?Sized,
-    {
-        if let Some(index) = self
-            .order
-            .iter()
-            .position(|candidate| candidate.borrow() == key)
-        {
-            let owned = self.order.remove(index).expect("matched cache key exists");
-            self.order.push_back(owned);
+            entries: LruCache::new(
+                NonZeroUsize::new(capacity).expect("cache capacity is positive"),
+            ),
+            maximum_bytes,
+            bytes: 0,
         }
     }
 
@@ -46,8 +25,7 @@ impl<K: Eq + Hash + Clone, V> BoundedCache<K, V> {
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
     {
-        self.touch_ref(key);
-        self.entries.get(key)
+        self.entries.get(key).map(|(value, _)| value)
     }
 
     pub(crate) fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V>
@@ -55,19 +33,27 @@ impl<K: Eq + Hash + Clone, V> BoundedCache<K, V> {
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
     {
-        self.touch_ref(key);
-        self.entries.get_mut(key)
+        self.entries.get_mut(key).map(|(value, _)| value)
     }
 
-    pub(crate) fn insert(&mut self, key: K, value: V) -> Option<V> {
-        let existed = self.entries.contains_key(&key);
-        self.touch(&key);
-        if !existed && self.entries.len() >= self.capacity {
-            if let Some(oldest) = self.order.pop_front() {
-                self.entries.remove(&oldest);
-            }
+    pub(crate) fn insert(&mut self, key: K, value: V) {
+        let bytes = size_of::<(K, V, usize)>()
+            + 6 * size_of::<usize>()
+            + key.heap_bytes()
+            + value.heap_bytes();
+        self.remove(&key);
+        if bytes > self.maximum_bytes {
+            return;
         }
-        self.entries.insert(key, value)
+        while self.bytes > self.maximum_bytes - bytes {
+            let (_, (_, removed_bytes)) =
+                self.entries.pop_lru().expect("cache owns recorded bytes");
+            self.bytes -= removed_bytes;
+        }
+        if let Some((_, (_, removed_bytes))) = self.entries.push(key, (value, bytes)) {
+            self.bytes -= removed_bytes;
+        }
+        self.bytes += bytes;
     }
 
     pub(crate) fn remove<Q>(&mut self, key: &Q) -> Option<V>
@@ -75,14 +61,9 @@ impl<K: Eq + Hash + Clone, V> BoundedCache<K, V> {
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
     {
-        if let Some(index) = self
-            .order
-            .iter()
-            .position(|candidate| candidate.borrow() == key)
-        {
-            self.order.remove(index);
-        }
-        self.entries.remove(key)
+        let (value, bytes) = self.entries.pop(key)?;
+        self.bytes -= bytes;
+        Some(value)
     }
 
     pub(crate) fn contains_key<Q>(&self, key: &Q) -> bool
@@ -90,7 +71,7 @@ impl<K: Eq + Hash + Clone, V> BoundedCache<K, V> {
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
     {
-        self.entries.contains_key(key)
+        self.entries.contains(key)
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -98,10 +79,10 @@ impl<K: Eq + Hash + Clone, V> BoundedCache<K, V> {
     }
 
     pub(crate) fn values(&self) -> impl Iterator<Item = &V> {
-        self.entries.values()
+        self.entries.iter().map(|(_, (value, _))| value)
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
-        self.entries.iter()
+        self.entries.iter().map(|(key, (value, _))| (key, value))
     }
 }

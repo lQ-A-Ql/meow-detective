@@ -24,6 +24,12 @@ struct ResolvedFilePath {
     path: String,
 }
 
+impl super::cache_weight::CacheWeight for ResolvedFilePath {
+    fn heap_bytes(&self) -> usize {
+        self.filesystem_key.capacity() + self.path.capacity()
+    }
+}
+
 pub(super) struct DerivedSourceReadCache {
     filesystems: BoundedCache<String, Box<dyn FileSystemReader + Send>>,
     filesystem_candidates: BoundedCache<String, PreviewPartitionCandidate>,
@@ -36,17 +42,26 @@ pub(super) struct DerivedSourceReadCache {
 impl Default for DerivedSourceReadCache {
     fn default() -> Self {
         Self {
-            filesystems: BoundedCache::new(cache_limits::MAX_NATIVE_FILESYSTEM_CACHE_ENTRIES),
+            filesystems: BoundedCache::new(
+                cache_limits::MAX_NATIVE_FILESYSTEM_CACHE_ENTRIES,
+                cache_limits::FILESYSTEM_CACHE_BYTES,
+            ),
             filesystem_candidates: BoundedCache::new(
                 cache_limits::MAX_SOURCE_PARTITION_CACHE_ENTRIES,
+                cache_limits::PARTITION_CACHE_BYTES,
             ),
             filesystem_locator_scopes: BoundedCache::new(
                 cache_limits::MAX_SOURCE_PARTITION_CACHE_ENTRIES,
+                cache_limits::LOCATOR_SCOPE_CACHE_BYTES,
             ),
             persisted_locator_counts: BoundedCache::new(
                 cache_limits::MAX_SOURCE_PARTITION_CACHE_ENTRIES,
+                cache_limits::LOCATOR_SCOPE_CACHE_BYTES,
             ),
-            resolved_paths: BoundedCache::new(cache_limits::MAX_RESOLVED_PATH_CACHE_ENTRIES),
+            resolved_paths: BoundedCache::new(
+                cache_limits::MAX_RESOLVED_PATH_CACHE_ENTRIES,
+                cache_limits::RESOLVED_PATH_CACHE_BYTES,
+            ),
             filesystem_open_operations: 0,
         }
     }

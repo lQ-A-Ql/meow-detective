@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use crate::file_service::source_read::bounded_cache::BoundedCache;
+use crate::file_service::source_read::cache_limits::DESCRIPTOR_CACHE_BYTES;
 use crate::file_service::source_read::cache_limits::MAX_BOUND_HEADER_DESCRIPTOR_CACHE_ENTRIES;
 use crate::file_service::FileServiceError;
 
@@ -62,7 +63,10 @@ impl FileHeaderReadCache {
         Self {
             case_id: case_id.into(),
             bound: None,
-            descriptors: RefCell::new(BoundedCache::new(MAX_BOUND_HEADER_DESCRIPTOR_CACHE_ENTRIES)),
+            descriptors: RefCell::new(BoundedCache::new(
+                MAX_BOUND_HEADER_DESCRIPTOR_CACHE_ENTRIES,
+                DESCRIPTOR_CACHE_BYTES,
+            )),
             scopes: RefCell::new(HashMap::new()),
         }
     }
@@ -75,7 +79,10 @@ impl FileHeaderReadCache {
         Self {
             case_id: case_id.into(),
             bound: Some((source_id, resolver)),
-            descriptors: RefCell::new(BoundedCache::new(MAX_BOUND_HEADER_DESCRIPTOR_CACHE_ENTRIES)),
+            descriptors: RefCell::new(BoundedCache::new(
+                MAX_BOUND_HEADER_DESCRIPTOR_CACHE_ENTRIES,
+                DESCRIPTOR_CACHE_BYTES,
+            )),
             scopes: RefCell::new(HashMap::new()),
         }
     }

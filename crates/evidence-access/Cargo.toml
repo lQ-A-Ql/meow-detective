@@ -17,6 +17,7 @@ crc32fast.workspace = true
 encoding_rs.workspace = true
 memchr.workspace = true
 moka.workspace = true
+lru.workspace = true
 
 domain.workspace = true
 containers-bolt.workspace = true

@@ -21,6 +21,7 @@ mod bitlocker;
 pub(super) mod bounded_cache;
 mod cache;
 pub(super) mod cache_limits;
+mod cache_weight;
 mod context;
 mod derived_cache;
 mod hint;
@@ -89,15 +90,25 @@ struct SourceReadState {
 impl Default for SourceReadState {
     fn default() -> Self {
         Self {
-            descriptors: BoundedCache::new(MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES),
+            descriptors: BoundedCache::new(
+                MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES,
+                cache_limits::DESCRIPTOR_CACHE_BYTES,
+            ),
             source_location: None,
-            partition_candidates: BoundedCache::new(MAX_SOURCE_PARTITION_CACHE_ENTRIES),
+            partition_candidates: BoundedCache::new(
+                MAX_SOURCE_PARTITION_CACHE_ENTRIES,
+                cache_limits::PARTITION_CACHE_BYTES,
+            ),
             derived_runtime: None,
             derived_reads: DerivedSourceReadCache::default(),
             native_filesystems: BoundedCache::new(
                 cache_limits::MAX_NATIVE_FILESYSTEM_CACHE_ENTRIES,
+                cache_limits::FILESYSTEM_CACHE_BYTES,
             ),
-            cephfs_readers: BoundedCache::new(cache_limits::MAX_CEPHFS_PREPARED_READERS),
+            cephfs_readers: BoundedCache::new(
+                cache_limits::MAX_CEPHFS_PREPARED_READERS,
+                cache_limits::CEPHFS_CACHE_BYTES,
+            ),
             bitlocker_runtime: None,
             bounded_readers: false,
             prepared_lvm: None,
