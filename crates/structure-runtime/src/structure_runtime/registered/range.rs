@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use domain::structure::{
     canonical_identity, ByteCoverage, ByteRange, ByteRangeSet, CapabilityIntegrity, CapabilityKind,
-    CapabilityRef, ReadDemand, ReadIntent, ReadVerification, SourceCaptureRef, StructureGoal,
-    StructureStage, TargetCoverage, TargetSelector, VersionSelection,
+    CapabilityRef, ReadDemand, ReadIntent, ReadOperation, ReadVerification, SourceCaptureRef,
+    StructureGoal, StructureStage, TargetCoverage, TargetSelector, VersionSelection,
 };
 use evidence_access::structure_access::{
     prepare_registered_read_operations, verify_registered_access_with_prepared,
@@ -123,18 +123,19 @@ impl StructureOperation for RegisteredRangeOperation {
             VERSION,
             Some(prepared),
         )?;
-        let control = persistence_source::control::open_registered_source_db_read_only(
-            context.connection,
-            context.case_root,
-            &domain::DataSourceId(parameters.source.source_id.clone()),
-        )?;
-        let content_binding =
-            persistence_source::repositories::physical_content_repo::read_physical_content_binding(
-                &control,
-                &parameters.source,
-            )?;
+        let manifest_sha256 = plan
+            .operations
+            .iter()
+            .find(|node| node.id == plan.root_operation_id)
+            .and_then(|node| match &node.operation {
+                ReadOperation::ReadBackingRange { backing, .. } => {
+                    backing.content_manifest_sha256.clone()
+                }
+                _ => None,
+            })
+            .ok_or(RuntimeError::InvalidDefinition)?;
         let integrity = CapabilityIntegrity::ContentVerified {
-            manifest_sha256: content_binding.manifest_sha256,
+            manifest_sha256,
             content_sha256: proof.receipt().output_sha256.clone(),
         };
         let mut output = range_output(activity, parameters, range, proof, integrity)?;
@@ -165,10 +166,6 @@ pub(super) fn bind_target_page(
     let TargetCoverage::Bytes(coverage) = &entry.capability.coverage else {
         return Err(RuntimeError::InvalidDefinition);
     };
-    let targets = context.request.targets.iter().filter(|target| {
-        context.target_selected(target)
-            && matches!(target, TargetSelector::Block { view_id, .. } if view_id == &entry.capability.view_id)
-    }).cloned();
     let default = if context.request.targets.is_empty()
         && context.request.goals.contains(&StructureGoal::Inventory)
     {
@@ -180,35 +177,60 @@ pub(super) fn bind_target_page(
     } else {
         None
     };
-    let definitions = targets
-        .chain(default)
+    let mut targets = context.request.targets.iter()
+        .chain(default.iter())
+        .enumerate()
         .skip(position as usize)
-        .map(|target| {
-            let TargetSelector::Block { range, .. } = target else {
-                unreachable!()
-            };
-            range
-                .validate(coverage.target_size)
-                .map_err(|_| RuntimeError::InvalidDefinition)?;
-            let parameters = RegisteredParameters {
-                source: source.source.clone(),
-                target_size: coverage.target_size,
-            };
-            definition(
-                descriptor.clone(),
-                entry,
-                target,
-                requested_coverage(coverage.target_size, range),
-                serde_json::to_value(parameters).map_err(|_| RuntimeError::InvalidDefinition)?,
-                &context.request.goals,
-            )
-        });
-    super::super::BindingPage::definitions(
-        definitions,
-        position,
-        limit,
-        context.request.resource_policy.page_bytes,
-    )
+        .filter(|(_, target)| {
+            context.target_selected(target)
+                && matches!(target, TargetSelector::Block { view_id, .. } if view_id == &entry.capability.view_id)
+        })
+        .peekable();
+    let mut page = Vec::new();
+    let mut bytes = 0u64;
+    while page.len() < limit {
+        let Some((index, target)) = targets.next() else {
+            break;
+        };
+        let TargetSelector::Block { range, .. } = target else {
+            unreachable!()
+        };
+        range
+            .validate(coverage.target_size)
+            .map_err(|_| RuntimeError::InvalidDefinition)?;
+        let parameters = RegisteredParameters {
+            source: source.source.clone(),
+            target_size: coverage.target_size,
+        };
+        let definition = definition(
+            descriptor.clone(),
+            entry,
+            target.clone(),
+            requested_coverage(coverage.target_size, *range),
+            serde_json::to_value(parameters)?,
+            &context.request.goals,
+        )?;
+        let required = bytes + serde_json::to_vec(&definition)?.len() as u64;
+        if required > context.request.resource_policy.page_bytes {
+            if page.is_empty() {
+                return Err(RuntimeError::resource_limit(
+                    domain::structure::ResourceKind::Bytes,
+                    required,
+                    context.request.resource_policy.page_bytes,
+                ));
+            }
+            return Ok(super::super::BindingPage {
+                decision: BindingDecision::Bound(page),
+                next_position: Some(index as u32),
+            });
+        }
+        bytes = required;
+        page.push(definition);
+    }
+    Ok(super::super::BindingPage {
+        decision: BindingDecision::Bound(page),
+        next_position: targets.peek().map(|(index, _)| *index as u32),
+    })
 }
 
 pub(super) fn verify_range(

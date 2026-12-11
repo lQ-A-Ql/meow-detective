@@ -8,7 +8,6 @@ use super::{super::ActivityDag, TargetConsumers, TargetControlError, TargetContr
 pub struct DemandPlan {
     pub active_targets: BTreeSet<String>,
     pub cancelled_targets: BTreeSet<String>,
-    pub unresolved_targets: BTreeSet<String>,
     pub work_consumers: BTreeMap<String, BTreeSet<String>>,
 }
 
@@ -34,13 +33,33 @@ impl DemandPlan {
         for target in &plan.cancelled_targets {
             consumers.require_target(target)?;
         }
-        let mut root_consumers = BTreeMap::<String, BTreeSet<String>>::new();
         for target in &plan.active_targets {
             consumers.require_target(target)?;
+        }
+        plan.refresh_relations(request, dag, consumers)?;
+        Ok(plan)
+    }
+
+    pub(super) fn refresh_relations(
+        &mut self,
+        request: &StructureRequest,
+        dag: &ActivityDag,
+        consumers: &TargetConsumers,
+    ) -> TargetControlResult<()> {
+        self.work_consumers.clear();
+        let targets = consumers
+            .roots
+            .keys()
+            .chain(consumers.discovery.keys())
+            .chain(consumers.required.keys())
+            .chain(consumers.aliases.keys())
+            .collect::<BTreeSet<_>>();
+        let mut root_consumers = BTreeMap::<String, BTreeSet<String>>::new();
+        for target in targets
+            .into_iter()
+            .filter(|target| self.active_targets.contains(*target))
+        {
             let roots = consumers.target_roots(target)?;
-            if roots.is_empty() {
-                plan.unresolved_targets.insert(target.clone());
-            }
             for root in roots {
                 root_consumers
                     .entry(root)
@@ -55,7 +74,7 @@ impl DemandPlan {
                     allocation_bytes = allocation_bytes
                         .checked_add((key.len() + target.len() + 128) as u64)
                         .ok_or(TargetControlError::Capacity)?;
-                    plan.work_consumers
+                    self.work_consumers
                         .entry(key.clone())
                         .or_default()
                         .insert(target.clone());
@@ -65,7 +84,7 @@ impl DemandPlan {
                 return Err(TargetControlError::Capacity);
             }
         }
-        Ok(plan)
+        Ok(())
     }
 
     pub fn publication(&self, work_key: &str) -> PublicationDemand {

@@ -254,6 +254,25 @@ pub fn assert_raw_source_execution() {
         assert_eq!(backing.capture, capture);
         assert_eq!(range.start(), 0);
         assert_eq!(range.length(), bytes.len() as u64);
+        let control = persistence_source::control::open_registered_source_db_read_only(
+            &fixture.connection,
+            fixture.root.path(),
+            &domain::DataSourceId(capture.source.source_id.clone()),
+        )
+        .unwrap();
+        let binding =
+            persistence_source::repositories::physical_content_repo::read_physical_content_binding(
+                &control,
+                &capture.source,
+            )
+            .unwrap();
+        assert_eq!(
+            output.capabilities[0].capability.integrity,
+            domain::structure::CapabilityIntegrity::ContentVerified {
+                manifest_sha256: binding.manifest_sha256,
+                content_sha256: hex::encode(Sha256::digest(bytes)),
+            }
+        );
         selected.clone()
     };
     drop(batch);

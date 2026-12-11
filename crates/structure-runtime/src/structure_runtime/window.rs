@@ -240,11 +240,19 @@ impl Coordinator<'_> {
         keys: &BTreeSet<String>,
         targets: &BTreeSet<String>,
     ) -> Result<(), RuntimeError> {
-        let mut plan = self.target_control.plan.clone();
-        plan.active_targets
-            .retain(|target| targets.contains(target));
-        plan.cancelled_targets
-            .retain(|target| targets.contains(target));
+        let plan = super::target_control::DemandPlan {
+            active_targets: targets
+                .iter()
+                .filter(|target| self.target_control.plan.active_targets.contains(*target))
+                .cloned()
+                .collect(),
+            cancelled_targets: targets
+                .iter()
+                .filter(|target| self.target_control.plan.cancelled_targets.contains(*target))
+                .cloned()
+                .collect(),
+            work_consumers: self.target_control.plan.work_consumers.clone(),
+        };
         let report = self.collect_window_report(keys, targets)?;
         let goals = super::goal_requirements::collect(super::goal_requirements::ReportInputs {
             start: &self.start,

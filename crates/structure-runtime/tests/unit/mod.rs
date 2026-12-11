@@ -1,3 +1,4 @@
+mod registered_range_paging;
 mod structure_analysis_inputs;
 mod structure_layer_analysis;
 mod structure_lineage_process_recovery;

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use domain::structure::{StructureGoalResult, TargetFailure, TargetResult};
+use domain::structure::{StructureGoal, StructureGoalResult, TargetFailure, TargetResult};
 use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
 use serde::{Deserialize, Serialize};
 
@@ -55,6 +55,13 @@ pub(super) fn restore(
     report: &mut RuntimeReport,
 ) -> Result<(), RuntimeError> {
     let repository = StructureRunRepo::new(start.connection);
+    let mut target_indices = BTreeMap::new();
+    for (index, target) in report.target_results.iter().enumerate() {
+        target_indices
+            .entry(target.target_id.clone())
+            .or_insert(index);
+    }
+    let mut goals = GoalResults::from(std::mem::take(&mut report.goal_results));
     let mut cursor = None;
     loop {
         let page = repository.list_window_outputs(
@@ -73,10 +80,10 @@ pub(super) fn restore(
         for output in page.entries {
             let output: WindowOutput = serde_json::from_value(output)?;
             for target in output.targets {
-                merge_target(&mut report.target_results, target);
+                merge_target(&mut report.target_results, &mut target_indices, target);
             }
             for goal in output.goals {
-                merge_goal(&mut report.goal_results, goal);
+                goals.merge(goal);
             }
             report.unavailable_activities.extend(output.unavailable);
         }
@@ -91,14 +98,17 @@ pub(super) fn restore(
         .collect();
     super::report_targets::complete(start, capabilities, &mut targets)?;
     report.target_results = targets.into_values().collect();
+    report.goal_results = goals.into_vec();
     Ok(())
 }
 
-fn merge_target(results: &mut Vec<TargetResult>, target: TargetResult) {
-    if let Some(current) = results
-        .iter_mut()
-        .find(|current| current.target_id == target.target_id)
-    {
+fn merge_target(
+    results: &mut Vec<TargetResult>,
+    indices: &mut BTreeMap<String, usize>,
+    target: TargetResult,
+) {
+    if let Some(index) = indices.get(&target.target_id) {
+        let current = &mut results[*index];
         if matches!(
             current.error,
             Some(TargetFailure::MissingCapabilities { .. } | TargetFailure::MissingEvidence { .. })
@@ -110,36 +120,63 @@ fn merge_target(results: &mut Vec<TargetResult>, target: TargetResult) {
             *current = target;
         }
     } else {
+        indices.insert(target.target_id.clone(), results.len());
         results.push(target);
     }
 }
 
-pub(super) fn merge_goal(results: &mut Vec<StructureGoalResult>, goal: StructureGoalResult) {
-    let current = results.iter_mut().find(|current| {
-        current.consumer_id == goal.consumer_id
-            && current.goal == goal.goal
-            && current.profile_id == goal.profile_id
-    });
-    match current {
-        Some(current) if current.status == domain::structure::TargetStatus::Cancelled => {
-            current.work_keys.extend(goal.work_keys);
-            current.evidence_ids.extend(goal.evidence_ids);
+pub(super) struct GoalResults {
+    results: Vec<StructureGoalResult>,
+    indices: BTreeMap<(String, StructureGoal, Option<String>), usize>,
+}
+
+impl From<Vec<StructureGoalResult>> for GoalResults {
+    fn from(results: Vec<StructureGoalResult>) -> Self {
+        let mut indices = BTreeMap::new();
+        for (index, goal) in results.iter().enumerate() {
+            indices
+                .entry((goal.consumer_id.clone(), goal.goal, goal.profile_id.clone()))
+                .or_insert(index);
         }
-        Some(current) if current.work_keys.is_empty() => *current = goal,
-        Some(current) => {
-            current.work_keys.extend(goal.work_keys);
-            current.evidence_ids.extend(goal.evidence_ids);
-            if goal.error.is_some() && current.error.is_none() {
-                current.error = goal.error;
-                current.status = goal.status;
+        Self { results, indices }
+    }
+}
+
+impl GoalResults {
+    pub fn into_vec(self) -> Vec<StructureGoalResult> {
+        self.results
+    }
+
+    pub fn merge(&mut self, goal: StructureGoalResult) {
+        let key = (goal.consumer_id.clone(), goal.goal, goal.profile_id.clone());
+        let current = self
+            .indices
+            .get(&key)
+            .map(|index| &mut self.results[*index]);
+        match current {
+            Some(current) if current.status == domain::structure::TargetStatus::Cancelled => {
+                current.work_keys.extend(goal.work_keys);
+                current.evidence_ids.extend(goal.evidence_ids);
             }
-            if current.error.is_some()
-                && !current.evidence_ids.is_empty()
-                && current.status != domain::structure::TargetStatus::Cancelled
-            {
-                current.status = domain::structure::TargetStatus::Partial;
+            Some(current) if current.work_keys.is_empty() => *current = goal,
+            Some(current) => {
+                current.work_keys.extend(goal.work_keys);
+                current.evidence_ids.extend(goal.evidence_ids);
+                if goal.error.is_some() && current.error.is_none() {
+                    current.error = goal.error;
+                    current.status = goal.status;
+                }
+                if current.error.is_some()
+                    && !current.evidence_ids.is_empty()
+                    && current.status != domain::structure::TargetStatus::Cancelled
+                {
+                    current.status = domain::structure::TargetStatus::Partial;
+                }
+            }
+            None => {
+                self.indices.insert(key, self.results.len());
+                self.results.push(goal);
             }
         }
-        None => results.push(goal),
     }
 }

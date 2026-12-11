@@ -41,19 +41,29 @@ impl Coordinator<'_> {
         {
             return Ok(());
         }
-        let plan = self
-            .target_control
-            .demand(&control, self.start.request, &self.dag)?;
+        if self.target_control.consumers.explicit
+            && self.target_control.last_control.as_ref() == Some(&control)
+        {
+            self.target_control.plan.refresh_relations(
+                self.start.request,
+                &self.dag,
+                &self.target_control.consumers,
+            )?;
+        } else {
+            self.target_control.plan =
+                self.target_control
+                    .demand(&control, self.start.request, &self.dag)?;
+        }
         self.target_control.last_control = Some(control.clone());
         self.target_control.demand_changed = false;
         if control.is_run_cancelled() || self.start.cancel.load(Ordering::Acquire) {
-            self.target_control.plan = plan;
             self.start.cancel.store(true, Ordering::Release);
             self.target_control.cancel_run();
             return Ok(());
         }
-        self.target_control.activities.synchronize(&plan)?;
-        self.target_control.plan = plan;
+        self.target_control
+            .activities
+            .synchronize(&self.target_control.plan)?;
         let abandoned = self
             .states
             .iter()

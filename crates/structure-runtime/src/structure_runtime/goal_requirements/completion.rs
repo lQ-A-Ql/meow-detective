@@ -114,14 +114,15 @@ pub(in crate::structure_runtime) fn collect(
             }
         }
     }
+    let mut results = super::super::window_archive::GoalResults::from(results);
     for archived in &report.goal_results {
         if archived.goal != StructureGoal::Analyze
             || plan.cancelled_targets.contains(&archived.consumer_id)
         {
-            super::super::window_archive::merge_goal(&mut results, archived.clone());
+            results.merge(archived.clone());
         }
     }
-    Ok(results)
+    Ok(results.into_vec())
 }
 
 fn append(
