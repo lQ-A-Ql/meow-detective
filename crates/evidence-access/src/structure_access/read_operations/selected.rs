@@ -73,13 +73,13 @@ pub(in crate::structure_access) fn reference(
 pub(in crate::structure_access) fn prepared(
     connection: &rusqlite::Connection,
     root: &Path,
-    source: &SourceRevisionRef,
+    scope: SourceReadScope,
     range: ByteRange,
     cancel: &AtomicBool,
 ) -> Result<RegisteredPreparedPlan, RegisteredMappingError> {
-    let scope = crate::structure_access::acquire_registered_scope(connection, root, source)?;
+    let source = scope.source().clone();
     Ok(RegisteredPreparedPlan {
-        prepared: prepare(connection, root, scope, source, range, cancel)?,
+        prepared: prepare(connection, root, scope, &source, range, cancel)?,
     })
 }
 
