@@ -2,6 +2,7 @@ use analysis_core::{
     analysis_service,
     registry_browser_service::{self, RegistryBrowserContext, RegistryBrowserRegistry},
 };
+use domain::evidence_lineage::ReceiptRef;
 use domain::file_catalog::FileRowsRequest;
 use domain::registry_browser::RegistryHiveListRequest;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
@@ -11,7 +12,10 @@ use persistence_source::control as source_db;
 use persistence_source::{
     fjall::instrumentation::ProcessMeasurement, repositories::file_repo::FileRepo,
 };
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::repositories::{
+    datasource_repo::DataSourceRepo, job_repo::JobRepo,
+    source_capability_repo::SourceCapabilityRepo, structure_receipt_repo::StructureReceiptRepo,
+};
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
@@ -19,10 +23,6 @@ use std::{
     time::{Instant, UNIX_EPOCH},
 };
 
-#[path = "support/bound_analysis.rs"]
-mod bound_analysis;
-#[path = "support/bound_analysis_baseline.rs"]
-mod bound_analysis_baseline;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import_fixture;
 
@@ -36,6 +36,53 @@ fn fresh_windows_catalog_and_registry_pages() {
 #[ignore = "requires FORENSICS_FRESH_WINDOWS_E01 and FORENSICS_FRESH_WINDOWS_OUTPUT"]
 fn fresh_windows_directory_pages() {
     run_fresh(false);
+}
+
+#[test]
+fn registry_summary_reads_the_actual_published_import_receipt() {
+    let workspace =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/fresh-windows-receipt");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let directory = tempfile::tempdir_in(workspace).unwrap();
+    let evidence = directory.path().join("evidence");
+    std::fs::create_dir_all(&evidence).unwrap();
+    std::fs::write(
+        evidence.join("document.txt"),
+        b"published Windows evidence\n",
+    )
+    .unwrap();
+    let active = app_services::case_service::create_case(
+        &directory.path().join("cases"),
+        "published-registry-receipt",
+        None,
+    )
+    .unwrap();
+    let root = active.case_root.clone();
+    active.with_conn(|connection| {
+        let job = JobRepo::new(connection).create(&active.meta.id.0, "Published Windows import")?;
+        let config = import_precheck::prepare_import_source_config_from_path(
+            evidence.to_str().unwrap(), domain::DataSourcePlatform::Windows,
+        ).unwrap();
+        unified_import_fixture::execute(
+            connection, &active.meta.id, &root, config, &job,
+            unified_import_fixture::ImportSettings {
+                max_import_workers: Some(2), max_analysis_workers: Some(2),
+                analysis_mode: ImportAnalysisMode::MetadataOnly,
+                cancel: &Arc::new(AtomicBool::new(false)),
+                capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            },
+        )?;
+        let source = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?.remove(0).id;
+        let (result, receipt) = published_analysis(connection, &root, &active.meta.id, &source);
+        assert_eq!(receipt.id(), result.receipt.id);
+        let summary = analysis_service::get_source_registry_structured_summary(
+            connection, &root, &active.meta.id, &source, &receipt,
+        ).unwrap();
+        assert!(summary.hardware_devices.is_empty());
+        Ok(())
+    }).unwrap();
+    drop(active);
+    drop(persistence_source::runtime::close_case_source_stores(&root).unwrap());
 }
 
 fn run_fresh(build_timeline: bool) {
@@ -75,7 +122,7 @@ fn run_fresh(build_timeline: bool) {
     .unwrap();
     let case_root = active.case_root.clone();
     let started = Instant::now();
-    let source_id = active
+    let (source_id, receipt) = active
         .with_conn(|connection| {
             let job = JobRepo::new(connection).create(&active.meta.id.0, "Fresh Windows import")?;
             let config = import_precheck::prepare_import_source_config_from_path(
@@ -102,41 +149,23 @@ fn run_fresh(build_timeline: bool) {
                 .id
                 .clone();
             let import_elapsed_ms = started.elapsed().as_millis();
-            eprintln!("FRESH_WINDOWS_STAGE registry-extraction");
-            let extraction_started = Instant::now();
-            let prepared = bound_analysis::PreparedAnalysis::new(
-                connection,
-                &active.case_root,
-                &active.meta.id,
-                &source_id,
-            )
-            .unwrap();
-            let baseline = prepared.baseline().unwrap();
-            let extraction = analysis_service::run_bound_analysis(
-                &prepared.input().unwrap(),
-                analysis_service::AnalysisRequest {
-                    baseline: &baseline,
-                    categories: &["Registry"],
-                    runtime: &analysis_service::AnalysisSourceReadRuntime::default(),
-                    cancel: Arc::new(AtomicBool::new(false)),
-                    run_id: "fresh-registry",
-                    browser_password: None,
-                },
-                |_| {},
-            )
-            .unwrap()
-            .dto;
+            eprintln!("FRESH_WINDOWS_STAGE published-analysis");
+            let published_read_started = Instant::now();
+            let (extraction, receipt) = published_analysis(
+                connection, &active.case_root, &active.meta.id, &source_id,
+            );
             std::fs::write(
                 output.join("extraction.json"),
                 serde_json::to_vec_pretty(&json!({
                     "sourceId": source_id.0,
                     "catalogImportElapsedMs": import_elapsed_ms,
-                    "registryElapsedMs": extraction_started.elapsed().as_millis(),
-                    "extraction": extraction,
+                    "publishedAnalysisReadElapsedMs": published_read_started.elapsed().as_millis(),
+                    "receipt": receipt,
+                    "extraction": extraction.output,
                 }))
                 .unwrap(),
             )?;
-            Ok(source_id)
+            Ok((source_id, receipt))
         })
         .unwrap();
     if build_timeline {
@@ -184,7 +213,7 @@ fn run_fresh(build_timeline: bool) {
         serde_json::to_vec_pretty(&input_after).unwrap(),
     )
     .unwrap();
-    verify_pages(&case_root, &output.join("pages.json"));
+    verify_pages(&case_root, &output.join("pages.json"), &receipt);
     logs.flush().unwrap();
     let snapshot = app_services::application_log_service::ApplicationLogService::new(logs)
         .read(
@@ -212,6 +241,40 @@ fn run_fresh(build_timeline: bool) {
     .unwrap();
 }
 
+fn published_analysis(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    case: &domain::CaseId,
+    source: &domain::DataSourceId,
+) -> (
+    persistence_source::analysis_results::AnalysisResult,
+    ReceiptRef,
+) {
+    let capability = SourceCapabilityRepo::new(connection)
+        .get(&case.0, &source.0, "artifacts")
+        .unwrap()
+        .unwrap();
+    assert!(matches!(capability.state.as_str(), "ready" | "partial"));
+    let id = capability.result_receipt_id.as_deref().unwrap();
+    let confirmed = StructureReceiptRepo::new(connection)
+        .confirmed_snapshot(&case.0, id)
+        .unwrap()
+        .unwrap();
+    assert!(capability.matches_receipt(&confirmed));
+    let result = persistence_source::analysis_results::read_analysis_result(
+        root,
+        &confirmed.source_revision,
+        id,
+    )
+    .unwrap();
+    assert_eq!(result.receipt, confirmed);
+    let processing: import_core::native_processing_service::NativeProcessingResult =
+        serde_json::from_value(result.output.clone()).unwrap();
+    assert!(processing.manifest.covered_categories.contains("Registry"));
+    let receipt = ReceiptRef::from_snapshot(&confirmed).unwrap();
+    (result, receipt)
+}
+
 fn input_metadata(image: &Path) -> Vec<(PathBuf, u64, u128, bool)> {
     image_e01::E01Reader::open(image)
         .unwrap()
@@ -237,7 +300,7 @@ fn input_metadata(image: &Path) -> Vec<(PathBuf, u64, u128, bool)> {
         .collect()
 }
 
-fn verify_pages(case_root: &Path, report_path: &Path) {
+fn verify_pages(case_root: &Path, report_path: &Path, receipt: &ReceiptRef) {
     let meta: domain::CaseMeta =
         serde_json::from_slice(&std::fs::read(case_root.join("case.json")).unwrap()).unwrap();
     let connection = rusqlite::Connection::open_with_flags(
@@ -323,6 +386,7 @@ fn verify_pages(case_root: &Path, report_path: &Path) {
         case_root,
         &meta.id,
         source_id,
+        receipt,
     )
     .unwrap();
     let hardware_elapsed_ms = started.elapsed().as_millis();
