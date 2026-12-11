@@ -19,8 +19,63 @@ pub struct LineageCheckpoint {
     pub manifest_sha256: String,
 }
 
-pub(super) fn assertion(
+pub(super) struct ManifestIdentity {
+    pub version: AssertionSemanticVersion,
+    pub publication_sha256: String,
+    manifest_sha256: String,
+}
+
+impl ManifestIdentity {
+    pub fn new(manifest: &LineageManifest) -> LineagePublicationResult<Self> {
+        let manifest_sha256 = page_storage::manifest_digest(manifest)?;
+        let version = assertion(manifest, &manifest_sha256)?;
+        let publication_sha256 = domain::structure::canonical_identity_digest(
+            "evidence-lineage-publication-manifest-v1",
+            &(&version, LineageRelationKind::Observation),
+        )?;
+        Ok(Self {
+            version,
+            publication_sha256,
+            manifest_sha256,
+        })
+    }
+
+    pub fn checkpoint(&self, projection: &str) -> LineagePublicationResult<LineageCheckpoint> {
+        Ok(LineageCheckpoint {
+            case_id: self.version.identity().case_id().into(),
+            intent_id: canonical_identity(
+                "lineage-projection-intent-v1",
+                &(
+                    self.version.identity(),
+                    projection,
+                    &self.publication_sha256,
+                ),
+            )?,
+            assertion_version_id: self.version.identity().version_id().into(),
+            manifest_sha256: self.manifest_sha256.clone(),
+        })
+    }
+
+    pub fn execution(
+        &self,
+        manifest: &LineageManifest,
+    ) -> LineagePublicationResult<domain::evidence_lineage::ExecutionEvidenceLink> {
+        super::publication::execution_link(
+            &manifest.binding,
+            &super::pages::PreparedFact {
+                version: self.version.clone(),
+                relation: LineageRelationKind::Observation,
+                verification: manifest.verification.kind,
+                coverage: manifest.verification.coverage.clone(),
+                record: None,
+            },
+        )
+    }
+}
+
+fn assertion(
     manifest: &LineageManifest,
+    manifest_sha256: &str,
 ) -> LineagePublicationResult<AssertionSemanticVersion> {
     let binding = &manifest.binding;
     let source = binding.receipt.generation().source_revision();
@@ -41,35 +96,9 @@ pub(super) fn assertion(
         policy_version: binding.policy_version.clone(),
         payload: serde_json::json!({
             "manifest":manifest,
-            "manifestSha256":page_storage::manifest_digest(manifest)?,
+            "manifestSha256":manifest_sha256,
         }),
     })?)
-}
-
-pub(super) fn checkpoint(
-    manifest: &LineageManifest,
-) -> LineagePublicationResult<LineageCheckpoint> {
-    checkpoint_for_projection(manifest, PROJECTION)
-}
-
-pub(super) fn checkpoint_for_projection(
-    manifest: &LineageManifest,
-    projection: &str,
-) -> LineagePublicationResult<LineageCheckpoint> {
-    let version = assertion(manifest)?;
-    let publication_digest = domain::structure::canonical_identity_digest(
-        "evidence-lineage-publication-manifest-v1",
-        &(&version, LineageRelationKind::Observation),
-    )?;
-    Ok(LineageCheckpoint {
-        case_id: manifest.binding.owner.key.case_id.clone(),
-        intent_id: canonical_identity(
-            "lineage-projection-intent-v1",
-            &(version.identity(), projection, publication_digest),
-        )?,
-        assertion_version_id: version.identity().version_id().into(),
-        manifest_sha256: page_storage::manifest_digest(manifest)?,
-    })
 }
 
 pub(super) fn has_investigation(manifest: &LineageManifest) -> bool {
@@ -77,18 +106,4 @@ pub(super) fn has_investigation(manifest: &LineageManifest) -> bool {
         && matches!(&manifest.origin, super::LineageOrigin::Snapshot { analysis_profile: Some(profile), .. }
         if profile == crate::structure_runtime::native_processing::NATIVE_PROCESSING_ADAPTER
             || profile == crate::structure_runtime::native_topology::NATIVE_TOPOLOGY_ADAPTER)
-}
-pub(super) fn execution(
-    manifest: &LineageManifest,
-) -> LineagePublicationResult<domain::evidence_lineage::ExecutionEvidenceLink> {
-    super::publication::execution_link(
-        &manifest.binding,
-        &super::pages::PreparedFact {
-            version: assertion(manifest)?,
-            relation: LineageRelationKind::Observation,
-            verification: manifest.verification.kind,
-            coverage: manifest.verification.coverage.clone(),
-            record: None,
-        },
-    )
 }

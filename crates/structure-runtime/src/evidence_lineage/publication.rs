@@ -38,7 +38,7 @@ pub fn stage_in_transaction(
         return Err(LineagePublicationError::Binding);
     }
     let checkpoint = prepared.checkpoint()?;
-    let version = manifest::assertion(manifest)?;
+    let version = &prepared.pages.identity.version;
     let repository = EvidenceLineageRepo::new(transaction);
     repository.record_receipt_in_transaction(transaction, &binding.receipt)?;
     let mut projections = vec![ProjectionRequest {
@@ -52,7 +52,7 @@ pub fn stage_in_transaction(
     let published = repository.publish_in_transaction(
         transaction,
         &AssertionPublication {
-            version: &version,
+            version,
             relation: domain::evidence_lineage::LineageRelationKind::Observation,
             head: HeadExpectation::Preserve,
             actor_id: "system",
@@ -66,7 +66,7 @@ pub fn stage_in_transaction(
         return Err(LineagePublicationError::Binding);
     }
     let fact = PreparedFact {
-        version,
+        version: version.clone(),
         relation: domain::evidence_lineage::LineageRelationKind::Observation,
         verification: manifest.verification.kind,
         coverage: manifest.verification.coverage.clone(),

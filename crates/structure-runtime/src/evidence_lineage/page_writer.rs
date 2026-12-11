@@ -127,7 +127,9 @@ impl PageWriter {
             return Err(LineagePublicationError::Binding);
         }
         page_storage::write_manifest(&self.native, &self.manifest)?;
+        let identity = super::manifest::ManifestIdentity::new(&self.manifest)?;
         Ok(SealedPages {
+            identity,
             native: self.native,
             manifest: self.manifest,
             _permit: self.permit,
@@ -150,6 +152,7 @@ impl PageWriter {
 }
 
 pub(super) struct SealedPages<Storage = SourcePageStorage> {
+    pub identity: super::manifest::ManifestIdentity,
     pub native: Storage,
     pub manifest: LineageManifest,
     pub(super) _permit: ResourcePermit,

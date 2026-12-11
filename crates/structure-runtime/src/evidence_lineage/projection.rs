@@ -61,6 +61,7 @@ impl PreparedLineage {
             .transpose()?;
         Ok(RecoveredLineage {
             pages: super::page_writer::SealedPages {
+                identity: self.pages.identity,
                 native,
                 manifest: self.pages.manifest,
                 _permit: self.pages._permit,
@@ -91,8 +92,7 @@ pub fn drain(
     } else {
         manifest::PROJECTION
     };
-    let checkpoint =
-        super::manifest::checkpoint_for_projection(&recovered.pages.manifest, projection)?;
+    let checkpoint = recovered.pages.identity.checkpoint(projection)?;
     if recovered.claim.is_none() && !claim(connection, recovered, &checkpoint, projection_owner)? {
         return Ok(report(recovered, checkpoint));
     }

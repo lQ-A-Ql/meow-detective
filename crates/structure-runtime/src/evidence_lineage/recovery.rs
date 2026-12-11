@@ -35,9 +35,38 @@ pub fn recover(
     if !connection.is_autocommit() {
         return Err(LineagePublicationError::Binding);
     }
-    let (_, manifest, intent) =
+    let resolved =
         super::recovery_manifest::load(connection, &checkpoint.case_id, &checkpoint.intent_id)?;
-    if manifest::checkpoint_for_projection(&manifest, &intent.projection)? != *checkpoint {
+    if resolved.checkpoint != *checkpoint {
+        return Err(LineagePublicationError::Binding);
+    }
+    recover_resolved(connection, root, resolved, policy, cancel)
+}
+
+pub(super) fn recover_resolved(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    resolved: super::recovery_manifest::ResolvedManifest,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+) -> LineagePublicationResult<RecoveredLineage> {
+    let super::recovery_manifest::ResolvedManifest {
+        checkpoint,
+        manifest,
+        identity,
+        intent: previous,
+    } = resolved;
+    let intent = persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo::new(
+        connection,
+    )
+    .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
+    .ok_or(LineagePublicationError::Binding)?;
+    if intent.assertion_version_id != previous.assertion_version_id
+        || intent.projection != previous.projection
+        || intent.manifest_sha256 != previous.manifest_sha256
+        || intent.progress.completed_items > manifest.page_count
+        || (intent.progress.completed_items == 0 && intent.progress.cursor.is_some())
+    {
         return Err(LineagePublicationError::Binding);
     }
     let investigation = intent.projection == manifest::INVESTIGATION;
@@ -83,6 +112,7 @@ pub fn recover(
         .transpose()?;
     Ok(RecoveredLineage {
         pages: SealedPages {
+            identity,
             native,
             manifest,
             _permit: permit,

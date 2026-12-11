@@ -59,20 +59,25 @@ fn project(
     cancel: &AtomicBool,
     intent: &ProjectionIntent,
 ) -> LineagePublicationResult<ProjectionOutcome> {
-    let (checkpoint, manifest, _) =
-        super::recovery_manifest::load(connection, &intent.case_id, &intent.intent_id)?;
-    let native = manifest::checkpoint(&manifest)?;
+    let resolved = super::recovery_manifest::load(connection, &intent.case_id, &intent.intent_id)?;
+    let native = resolved.identity.checkpoint(manifest::PROJECTION)?;
     if EvidenceLineageRepo::new(connection)
         .projection_intent(&intent.case_id, &native.intent_id)?
         .is_none_or(|intent| intent.state != ProjectionState::Completed)
     {
         return Err(super::LineagePublicationError::Binding);
     }
-    if !super::recovery_state::prepare(connection, owner, intent, &manifest, projection::now_ms()?)?
-    {
+    if !super::recovery_state::prepare(
+        connection,
+        owner,
+        intent,
+        &resolved.manifest,
+        projection::now_ms()?,
+    )? {
         return Ok(ProjectionOutcome::Unavailable);
     }
-    let mut recovered = super::recover(connection, root, &checkpoint, policy, cancel)?;
+    let mut recovered =
+        super::recovery::recover_resolved(connection, root, resolved, policy, cancel)?;
     match super::drain(
         connection,
         &mut recovered,

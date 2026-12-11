@@ -181,7 +181,7 @@ impl LineagePreparation {
 
 impl PreparedLineage {
     pub fn checkpoint(&self) -> LineagePublicationResult<super::manifest::LineageCheckpoint> {
-        super::manifest::checkpoint(self.manifest())
+        self.pages.identity.checkpoint(super::manifest::PROJECTION)
     }
 
     pub fn manifest(&self) -> &LineageManifest {

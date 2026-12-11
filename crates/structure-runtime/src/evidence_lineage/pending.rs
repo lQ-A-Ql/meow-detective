@@ -97,13 +97,14 @@ fn recover_intent(
     policy: &StructureResourcePolicy,
     control: (u64, &AtomicBool),
 ) -> LineagePublicationResult<bool> {
-    let (checkpoint, manifest, _) =
+    let resolved =
         super::recovery_manifest::load(connection, &owner.key.case_id, &intent.intent_id)?;
     let (now, cancel) = control;
-    if !super::recovery_state::prepare(connection, owner, intent, &manifest, now)? {
+    if !super::recovery_state::prepare(connection, owner, intent, &resolved.manifest, now)? {
         return Ok(false);
     }
-    let mut restored = super::recover(connection, root, &checkpoint, policy, cancel)?;
+    let mut restored =
+        super::recovery::recover_resolved(connection, root, resolved, policy, cancel)?;
     let drained = super::drain(
         connection,
         &mut restored,
