@@ -53,6 +53,22 @@ fn envelope_round_trips_payload_and_rejects_tampering() {
 }
 
 #[test]
+fn envelope_binary_payload_preserves_its_exact_bytes_and_digest() {
+    let payload = vec![0, 127, 128, 255];
+    let envelope = VersionedEnvelope::new("k", 1, "r", "s", 7, payload.clone());
+    let mut expected = vec![1, 1, b'k', 1, 1, b'r', 1, b's', 7, 4];
+    expected.extend_from_slice(&payload);
+    expected.extend_from_slice(&persistence_fjall::digest(&payload));
+    assert_eq!(envelope.encode().unwrap(), expected);
+    assert_eq!(VersionedEnvelope::decode(&expected).unwrap(), envelope);
+    expected[12] ^= 1;
+    assert!(matches!(
+        VersionedEnvelope::decode(&expected),
+        Err(FjallStorageError::EnvelopeDigestMismatch)
+    ));
+}
+
+#[test]
 fn database_commits_across_keyspaces_and_reopens() {
     let directory = tempfile::tempdir().unwrap();
     let database = SourceDatabase::open(directory.path(), DatabaseConfig::default()).unwrap();

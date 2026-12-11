@@ -100,6 +100,7 @@ pub struct VersionedEnvelope {
     pub record_id: String,
     pub source_id: String,
     pub revision: u64,
+    #[serde(with = "serde_bytes")]
     pub payload: Vec<u8>,
     pub payload_digest: [u8; 32],
 }
