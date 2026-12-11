@@ -1,0 +1,110 @@
+# Analysis Extraction Scheduling
+
+Windows and Linux analysis use `analysis_core::analysis_service::run_bound_analysis`.
+Platform analyzers select capabilities and input policies. Resource ownership and
+publication belong to the shared runner.
+
+## Source ownership and resources
+
+An extraction owner is keyed by `(case_id, source_id)`. `run_bound_analysis`
+acquires it before the extraction memory reservation and retains it through
+completion. Independent sources can execute concurrently. Each source has its
+own SQLite connections, bound read scope, staged Fjall generation and parser
+inputs. The source generation compare-and-set and receipt publication continue
+to validate the selected input.
+
+Worker count follows the available logical processors, the explicit request
+limit, and the existing RSS policy with a 192 MiB estimate per worker.
+The shared resource pool controls memory, readers, handles and operation CPU
+permits. The existing 1536 MiB global accounting limit remains in force.
+Reader capabilities and physical-device admission control actual I/O concurrency.
+
+## Candidate execution
+
+The coordinator discovers candidates and prepares metadata. Independently
+readable sources provide deferred open operations. Worker-owned source sessions
+perform candidate reads, image analysis, browser database preparation, plugin
+companion reads and parsing. Registry dependency preparation remains shared
+within the run; containerd metadata requiring the coordinator connection follows
+its existing owner. Local-disk access follows its serial reader policy.
+
+Browser and plugin inputs preserve companion identity, encryption checks, byte
+limits and complete-input checks. Image analysis uses the existing image parser.
+Worker results reference writes already completed in the unpublished generation.
+
+Task and completion channels are bounded. Running input bytes and completed
+results waiting for ordered application share the scheduler byte allowance:
+256 MiB normally and 128 MiB under memory pressure. Result types report their
+retained allocation estimate. The outstanding sequence window is bounded to
+twice the selected worker count. Finishing computation releases its execution
+slot; retained results remain counted until applied. Oversized inputs produce
+the existing capability-limit outcome.
+
+## Fjall writes
+
+Independent artifact, timeline and lineage batches use
+`SourceDatabase::write_batch_independent`. The vendored
+`OptimisticTxDatabase::batch` submits the native atomic batch and records its
+written keys in the existing optimistic transaction history. Read-modify-write
+transactions therefore detect intervening native writes.
+
+Each batch commits its actions and digest receipt atomically. Independent
+artifact writes invalidate count markers in the same batch. Counts and cursor
+revisions are rebuilt after workers finish. Catalog writes and read-dependent
+updates retain their respective storage APIs. Fjall owns journal persistence,
+memtable updates, flushing and compaction.
+
+## Runtime completion and publication
+
+Activity workers retain the original read output while preparing its checkpoint
+and sealed lineage pages. Preparation retry retains that output and its resource
+owner. The coordinator commits activity state, receipt, checkpoint and projection
+intent in one transaction.
+
+Each coordinator iteration publishes at most one lineage page and continues
+dispatching independent ready work. Canonical and investigation projections use
+the same retained page storage. Validation caches survive page-budget yields;
+their existing connection, data-version, change-count and claim checks control
+reuse. A successor becomes ready after its producer's publication completes.
+Pending publication remains in the resident activity window until completion.
+
+Lineage pages use buffered native batches. The final manifest uses `SyncAll`,
+which persists preceding pages before the success transaction publishes their
+reference. Recovery uses the authenticated manifest and existing projection
+intent. Investigation write failures retain canonical facts and the existing
+failed intent for recovery.
+
+## Lifecycle coordination
+
+Case projection has a coalesced case-owned coordination task outside the source
+processing queue. Waiting for source producers consumes no source queue worker.
+Actual projection work acquires its memory and CPU allowance.
+
+Manual timeline rebuild keeps a bounded set of source requests in flight, sized
+to host CPU capacity, then waits for their results. The managed queue continues
+to enforce source mutation ownership. Cancellation and failure propagate through
+the existing task and run identities.
+
+## Acceptance
+
+- Concurrent independent Fjall writers preserve exact records, snapshots and
+  atomic batch receipts; overlapping read-dependent transactions report conflict.
+- Source analysis owners serialize the same source and permit independent sources.
+- Deferred image input opens on a worker and produces real parsed evidence.
+- Ordered output remains deterministic and retains its allocation accounting.
+- Real RAW activity workers, bounded windows, cancellation, publication failure
+  and restart recovery retain exact receipts and release their resources.
+- With one source queue worker, projection waiting and queued source work finish.
+- Artifact retries preserve an already published timeline and its digest.
+- Affected tests use parallel Nextest. Debugger observations use WinDbg without
+  production instrumentation. Debug-build timings describe regression runs;
+  release throughput requires a separately controlled comparison.
+
+## References
+
+- [Rayon FAQ](https://github.com/rayon-rs/rayon/blob/main/FAQ.md): host-sized workers
+  and distribution of independent work across idle threads.
+- [Crossbeam bounded channels](https://docs.rs/crossbeam-channel/latest/crossbeam_channel/fn.bounded.html):
+  finite message capacity and producer backpressure.
+- `vendor/fjall-3.1.13/src/batch/mod.rs` and `src/tx/optimistic/`: native batch
+  persistence, snapshot publication and transaction conflict ownership.
