@@ -1,10 +1,10 @@
 use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 
+use crate::source_runtime::content::{prepare_registered_content, PreparedContent};
 use domain::structure::{
     canonical_identity, canonical_identity_digest, AddressSpace, ByteRange, NativeMappingRef,
     OperationInput, ReadOperation, ReadOperationNode, ReadOperationPlan, SourceRevisionRef,
 };
-use persistence_source::repositories::physical_content_repo::read_physical_content_binding;
 use serde::Serialize;
 
 use super::{
@@ -54,6 +54,7 @@ pub(super) fn project_mapping(
     connection: &rusqlite::Connection,
     case_root: &Path,
     mapping: &RegisteredBlockMapping,
+    content: Option<&PreparedContent>,
     cancel: &AtomicBool,
 ) -> Result<ReadOperationPlan, RegisteredMappingError> {
     let root = mapping
@@ -66,6 +67,7 @@ pub(super) fn project_mapping(
         case_root,
         mapping,
         cancel,
+        content,
         operations: BTreeMap::new(),
         completed: BTreeMap::new(),
     };
@@ -90,6 +92,7 @@ struct Projection<'a> {
     case_root: &'a Path,
     mapping: &'a RegisteredBlockMapping,
     cancel: &'a AtomicBool,
+    content: Option<&'a PreparedContent>,
     operations: BTreeMap<String, ReadOperationNode>,
     completed: BTreeMap<String, String>,
 }
@@ -202,24 +205,21 @@ impl Projection<'_> {
         view: &str,
         source: &BoundMappingSource,
     ) -> Result<String, RegisteredMappingError> {
-        let (content, _permit) = crate::source_runtime::content::load_registered_content(
-            self.connection,
-            self.case_root,
-            &source.source,
-        )?;
-        let control = persistence_source::control::open_registered_source_db_read_only(
-            self.connection,
-            self.case_root,
-            &domain::DataSourceId(source.source.source_id.clone()),
-        )?;
-        let binding = read_physical_content_binding(&control, &source.source)?;
-        let manifest_sha256 = crate::source_runtime::content::physical_manifest_sha256(&content)
-            .map_err(|_| RegisteredMappingError::Changed)?;
+        let loaded;
+        let content = match self.content {
+            Some(content) => content,
+            None => {
+                loaded =
+                    prepare_registered_content(self.connection, self.case_root, &source.source)?;
+                &loaded
+            }
+        };
+        let binding = &content.binding;
         if binding.logical_size != source.logical_size
+            || binding.source != source.source
             || content.logical_size != binding.logical_size
             || binding.metadata_identity != content.metadata_identity()
             || content.source_kind != source.source_kind
-            || binding.manifest_sha256 != manifest_sha256
         {
             return Err(RegisteredMappingError::Changed);
         }

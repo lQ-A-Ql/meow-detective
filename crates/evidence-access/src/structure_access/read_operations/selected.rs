@@ -17,6 +17,7 @@ use super::{
     NATIVE_OPERATION_PAGE_BYTES,
 };
 use crate::source_runtime::collection_input::MappedCollectionInput;
+use crate::source_runtime::content::{prepare_registered_content, PreparedContent};
 
 mod native;
 
@@ -29,6 +30,7 @@ pub(in crate::structure_access) struct PreparedReadPlan {
     pub plan: Arc<ReadOperationPlan>,
     pub source: SourceRevisionRef,
     scope: SourceReadScope,
+    pub(in crate::structure_access) content: Option<PreparedContent>,
     body: PreparedBody,
     _metadata: source_kernel::resource_budget::ResourcePermit,
 }
@@ -79,7 +81,7 @@ pub(in crate::structure_access) fn prepared(
 ) -> Result<RegisteredPreparedPlan, RegisteredMappingError> {
     let source = scope.source().clone();
     Ok(RegisteredPreparedPlan {
-        prepared: prepare(connection, root, scope, &source, range, cancel)?,
+        prepared: prepare(connection, root, scope, &source, range, None, cancel)?,
     })
 }
 
@@ -89,6 +91,7 @@ pub(in crate::structure_access) fn prepare(
     scope: SourceReadScope,
     source: &SourceRevisionRef,
     range: ByteRange,
+    content: Option<PreparedContent>,
     cancel: &AtomicBool,
 ) -> Result<PreparedReadPlan, RegisteredMappingError> {
     source_kernel::source_runtime::range_view::check_active(cancel, None)?;
@@ -119,13 +122,37 @@ pub(in crate::structure_access) fn prepare(
             source,
             Arc::new(native::entry(&input, range)?),
             PreparedBody::Deferred(crate::mdraid::read_plan::MdReadPlanCache::default()),
+            None,
         );
     }
     let mapping = Arc::new(plan_registered_block_mapping(
         connection, source, range, cancel,
     )?);
-    let plan = Arc::new(project_mapping(connection, root, &mapping, cancel)?);
-    retained(scope, source, plan, PreparedBody::Detailed(mapping))
+    let content = if matches!(
+        kind,
+        domain::DataSourceKind::Raw | domain::DataSourceKind::E01
+    ) {
+        Some(match content {
+            Some(content) => content,
+            None => prepare_registered_content(connection, root, source)?,
+        })
+    } else {
+        None
+    };
+    let plan = Arc::new(project_mapping(
+        connection,
+        root,
+        &mapping,
+        content.as_ref(),
+        cancel,
+    )?);
+    retained(
+        scope,
+        source,
+        plan,
+        PreparedBody::Detailed(mapping),
+        content,
+    )
 }
 
 fn retained(
@@ -133,6 +160,7 @@ fn retained(
     source: &SourceRevisionRef,
     plan: Arc<ReadOperationPlan>,
     body: PreparedBody,
+    content: Option<PreparedContent>,
 ) -> Result<PreparedReadPlan, RegisteredMappingError> {
     let serialized = serde_json::to_vec(plan.as_ref())
         .map_err(std::io::Error::other)?
@@ -160,6 +188,7 @@ fn retained(
         .map_err(|error| RegisteredMappingError::Io(error.into_io()))?;
     Ok(PreparedReadPlan {
         scope,
+        content,
         source: source.clone(),
         plan,
         body,
@@ -182,7 +211,7 @@ pub(in crate::structure_access) fn observed(
     let capture = domain::structure::SourceCaptureRef::new(source.clone(), revision.acquisition_id)
         .map_err(|_| RegisteredMappingError::Changed)?;
     let plan = source_kernel::source_runtime::native_proof::plan(capture, &version, target, range)?;
-    retained(scope, source, Arc::new(plan), PreparedBody::Observed)
+    retained(scope, source, Arc::new(plan), PreparedBody::Observed, None)
 }
 
 pub(in crate::structure_access) fn accept(
@@ -191,6 +220,7 @@ pub(in crate::structure_access) fn accept(
     scope: SourceReadScope,
     source: &SourceRevisionRef,
     selected: &ReadOperationPlan,
+    content: Option<PreparedContent>,
     cancel: &AtomicBool,
 ) -> Result<PreparedReadPlan, RegisteredMappingError> {
     selected.validate()?;
@@ -199,7 +229,15 @@ pub(in crate::structure_access) fn accept(
         .iter()
         .find(|node| node.id == selected.root_operation_id)
         .ok_or(RegisteredMappingError::MissingInput)?;
-    let actual = prepare(connection, root, scope, source, node.output_range, cancel)?;
+    let actual = prepare(
+        connection,
+        root,
+        scope,
+        source,
+        node.output_range,
+        content,
+        cancel,
+    )?;
     if actual.plan.as_ref() != selected {
         return Err(RegisteredMappingError::Changed);
     }
@@ -249,7 +287,7 @@ impl PreparedReadPlan {
                         cache,
                     )?,
                 );
-                let page = Arc::new(project_mapping(connection, root, &mapping, cancel)?);
+                let page = Arc::new(project_mapping(connection, root, &mapping, None, cancel)?);
                 native::validate_page(selected_root, &page)?;
                 let selected = reference(&self.plan)?;
                 Ok(PreparedReadPage {
@@ -317,6 +355,7 @@ pub fn expand_registered_read_operations(
         scope.clone(),
         &capture.source,
         selected,
+        None,
         cancel,
     )?;
     scope.validate_full()?;

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{ops::Deref, path::Path, sync::Arc};
 
 use domain::structure::{PhysicalContentBinding, SourceRevisionRef};
 use persistence_sqlite::repositories::{
@@ -7,6 +7,21 @@ use persistence_sqlite::repositories::{
 use sha2::{Digest, Sha256};
 
 use super::SourceContent;
+
+pub(crate) struct PreparedContent {
+    pub content: SourceContent,
+    pub binding: PhysicalContentBinding,
+    pub permit: source_kernel::resource_budget::ResourcePermit,
+    pub _store: Arc<persistence_source::fjall::SourceStore>,
+}
+
+impl Deref for PreparedContent {
+    type Target = SourceContent;
+
+    fn deref(&self) -> &Self::Target {
+        &self.content
+    }
+}
 
 pub fn persist_registered_content(
     conn: &rusqlite::Connection,
@@ -43,6 +58,15 @@ pub fn load_registered_content(
     SourceContent,
     source_kernel::resource_budget::ResourcePermit,
 )> {
+    let prepared = prepare_registered_content(conn, root, source)?;
+    Ok((prepared.content, prepared.permit))
+}
+
+pub(crate) fn prepare_registered_content(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    source: &SourceRevisionRef,
+) -> persistence_sqlite::DbResult<PreparedContent> {
     SourceRevisionRepo::new(conn).require_current(source)?;
     let (_, revision) =
         SourceRevisionRepo::new(conn).current(&source.case_id, &source.source_id)?;
@@ -62,11 +86,11 @@ pub fn load_registered_content(
         root,
         &domain::DataSourceId(source.source_id.clone()),
     )?;
-    let (binding, payload) =
-        persistence_source::repositories::physical_content_repo::read_physical_content(
-            &control, source,
-        )?;
-    let content: SourceContent = serde_json::from_slice(&payload).map_err(error)?;
+    let physical = persistence_source::repositories::physical_content_repo::read_physical_content(
+        &control, source,
+    )?;
+    let binding = physical.binding;
+    let content: SourceContent = serde_json::from_slice(&physical.manifest).map_err(error)?;
     content.validate().map_err(error)?;
     let sources = DataSourceRepo::new(conn);
     let id = domain::DataSourceId(source.source_id.clone());
@@ -74,6 +98,7 @@ pub fn load_registered_content(
         || revision.metadata_identity.as_deref() != Some(content.metadata_identity().as_str())
         || binding.logical_size != content.logical_size
         || binding.metadata_identity != content.metadata_identity()
+        || binding.manifest_sha256 != physical_manifest_sha256(&content).map_err(error)?
         || sources.source_kind(&id)? != content.source_kind
         || Path::new(&sources.source_path(&id)?)
             .canonicalize()
@@ -86,7 +111,12 @@ pub fn load_registered_content(
             "registered physical content differs from source revision",
         ));
     }
-    Ok((content, permit))
+    Ok(PreparedContent {
+        content,
+        binding,
+        permit,
+        _store: physical.store,
+    })
 }
 
 pub(crate) fn physical_backing_paths(

@@ -42,7 +42,6 @@ pub(super) struct OperationReader {
 struct LeafReader {
     backing: BackingVersionRef,
     reader: Box<dyn EvidenceReader>,
-    _store: Arc<persistence_source::fjall::SourceStore>,
 }
 
 impl OperationReader {

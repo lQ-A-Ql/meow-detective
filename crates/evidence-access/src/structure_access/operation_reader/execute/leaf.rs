@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::source_runtime::content::SourceContent;
+use crate::source_runtime::content::PreparedContent;
 use domain::structure::{BackingVersionRef, ByteRange, NativeReadTraceKind, ReadOperationNode};
 
 use super::{invalid, Executor, MemberReadFailure};
@@ -120,8 +120,7 @@ impl Executor<'_> {
         backing: &BackingVersionRef,
         range: ByteRange,
     ) -> io::Result<super::super::LeafReader> {
-        let (logical_size, store, content, permit, manifest_sha256) =
-            self.require_manifest(backing)?;
+        let content = self.require_manifest(backing)?;
         let request = crate::structure_access::RegisteredAccessRequest {
             demand: domain::structure::ReadDemand::new(
                 backing.capture.source.clone(),
@@ -130,7 +129,7 @@ impl Executor<'_> {
                     backing.capture.source.source_id, backing.capture.source.revision
                 ),
                 domain::structure::ReadIntent::ContentRead,
-                domain::structure::ByteRangeSet::new(logical_size, [range])
+                domain::structure::ByteRangeSet::new(content.logical_size, [range])
                     .map_err(io::Error::other)?,
                 domain::structure::ReadPriority::Normal,
                 self.deadline,
@@ -146,8 +145,6 @@ impl Executor<'_> {
             self.root,
             request,
             content,
-            permit,
-            manifest_sha256,
             self.cancel,
         )
         .map_err(io::Error::other)?
@@ -158,51 +155,23 @@ impl Executor<'_> {
         Ok(super::super::LeafReader {
             backing: backing.clone(),
             reader,
-            _store: store,
         })
     }
 
-    fn require_manifest(
-        &self,
-        backing: &BackingVersionRef,
-    ) -> io::Result<(
-        u64,
-        Arc<persistence_source::fjall::SourceStore>,
-        SourceContent,
-        source_kernel::resource_budget::ResourcePermit,
-        String,
-    )> {
-        let control = persistence_source::control::open_registered_source_db_read_only(
-            self.connection,
-            self.root,
-            &domain::DataSourceId(backing.capture.source.source_id.clone()),
-        )
-        .map_err(io::Error::other)?;
-        let store = persistence_source::runtime::require_source_store(&control)
-            .map_err(io::Error::other)?;
-        let (content, manifest_permit) = crate::source_runtime::content::load_registered_content(
+    fn require_manifest(&self, backing: &BackingVersionRef) -> io::Result<PreparedContent> {
+        let content = crate::source_runtime::content::prepare_registered_content(
             self.connection,
             self.root,
             &backing.capture.source,
         )
         .map_err(io::Error::other)?;
-        let binding =
-            persistence_source::repositories::physical_content_repo::read_physical_content_binding(
-                &control,
-                &backing.capture.source,
-            )
-            .map_err(io::Error::other)?;
-        if backing.content_manifest_sha256.as_deref() != Some(binding.manifest_sha256.as_str()) {
+        if backing.content_manifest_sha256.as_deref()
+            != Some(content.binding.manifest_sha256.as_str())
+        {
             return Err(invalid(
                 "physical manifest differs from the native read plan",
             ));
         }
-        Ok((
-            content.logical_size,
-            store,
-            content,
-            manifest_permit,
-            binding.manifest_sha256,
-        ))
+        Ok(content)
     }
 }
