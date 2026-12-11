@@ -167,7 +167,7 @@ fn verify_session(
     let first_loads = global_leaf_cache().snapshot().unwrap().loader_calls;
     let first_service = global_leaf_admission().snapshot().completed_service_bytes;
     assert!(first_service > 0);
-    assert!(first_storage.database_opens > 0);
+    assert_eq!(first_storage.database_opens, 0);
     for (index, expected) in oracle[page_size..].chunks_exact(page_size).enumerate() {
         view.read_exact(&mut page).unwrap();
         assert_eq!(page, expected);
