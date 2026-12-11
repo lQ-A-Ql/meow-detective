@@ -48,6 +48,7 @@ impl domain::error::ServiceErrorCategory for ReportError {
                 persistence_source::analysis_results::AnalysisResultError::SourceChanged
                 | persistence_source::analysis_results::AnalysisResultError::DependencyMismatch
                 | persistence_source::analysis_results::AnalysisResultError::GenerationMismatch
+                | persistence_source::analysis_results::AnalysisResultError::GenerationRetired
                 | persistence_source::analysis_results::AnalysisResultError::Database(
                     persistence_sqlite::DbError::SourceRevisionChanged,
                 ) => domain::error::ErrorCategory::Validation,

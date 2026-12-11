@@ -64,6 +64,7 @@ pub fn get_source_android_device_info(
     android::get_android_device_info(&source.handle, &source.snapshot, data_source_id)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn get_source_android_package_summary(
     case_conn: &Connection,
     case_root: &Path,

@@ -198,7 +198,7 @@ impl AnalysisSource {
                 return Ok(path);
             }
         }
-        Err(AnalysisResultError::GenerationMismatch)
+        Err(AnalysisResultError::GenerationRetired)
     }
 
     fn generation_identity(&self, path: &Path) -> Result<String, AnalysisResultError> {

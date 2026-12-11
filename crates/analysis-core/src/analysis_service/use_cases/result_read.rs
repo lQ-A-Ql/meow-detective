@@ -85,7 +85,8 @@ impl AnalysisResultRead {
             let retired = match &error {
                 AnalysisResultError::Runtime(
                     StorageRuntimeError::MissingRoot(_) | StorageRuntimeError::InvalidRoot(_),
-                ) => true,
+                )
+                | AnalysisResultError::GenerationRetired => true,
                 AnalysisResultError::Io(error) => error.kind() == std::io::ErrorKind::NotFound,
                 _ => false,
             };

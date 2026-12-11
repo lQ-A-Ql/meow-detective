@@ -800,6 +800,17 @@ fn receipt_generation_identity_must_match_the_current_real_input_manifest() {
             .output,
         output
     );
+    let original = source_db_path(fixture.root.path(), &DataSourceId(source.source_id.clone()))
+        .with_file_name("source.fjall");
+    let guard = persistence_source::runtime::close_source_store_at_path(&original)
+        .unwrap()
+        .unwrap();
+    std::fs::remove_dir_all(original).unwrap();
+    drop(guard);
+    assert!(matches!(
+        read_analysis_result(fixture.root.path(), &source, &receipt.id),
+        Err(AnalysisResultError::GenerationRetired),
+    ));
 }
 
 #[test]

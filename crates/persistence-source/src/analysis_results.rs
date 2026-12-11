@@ -122,6 +122,8 @@ pub enum AnalysisResultError {
     SourceChanged,
     #[error("analysis result input generation does not match its receipt")]
     GenerationMismatch,
+    #[error("analysis result input generation is no longer retained")]
+    GenerationRetired,
     #[error("analysis result output digest does not match its receipt")]
     OutputDigestMismatch,
     #[error("analysis result envelope identity does not match")]

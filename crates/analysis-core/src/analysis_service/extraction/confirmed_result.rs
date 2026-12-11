@@ -13,7 +13,7 @@ struct ResultOutput {
 }
 
 pub(crate) fn parse(result: &AnalysisResult) -> Result<ResultManifest, AnalysisResultError> {
-    let output: ResultOutput = serde_json::from_value(result.output.clone())
-        .map_err(|error| AnalysisResultError::Json(error))?;
+    let output: ResultOutput =
+        serde_json::from_value(result.output.clone()).map_err(AnalysisResultError::Json)?;
     Ok(output.manifest)
 }

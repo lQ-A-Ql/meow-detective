@@ -113,6 +113,7 @@ paged_summary!(
     EmailExtractionSummaryDto,
     get_email_extraction_summary
 );
+#[allow(clippy::too_many_arguments)]
 pub fn get_source_evtx_summary(
     case_conn: &Connection,
     case_root: &Path,
@@ -165,6 +166,7 @@ pub fn get_source_linux_summary(
     Ok(summary)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn get_source_linux_system_config_page(
     case_conn: &Connection,
     case_root: &Path,
