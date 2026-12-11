@@ -98,6 +98,10 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
             .unwrap(),
         )
         .unwrap();
+        let source_ownership =
+            persistence_source::runtime::close_case_source_stores(fixture.root.path())
+                .unwrap()
+                .expect("the parent must release every source before the child starts");
         let status = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -109,6 +113,7 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
             .status()
             .unwrap();
         assert_eq!(status.code(), Some(73));
+        drop(source_ownership);
         let mut statement = fixture
             .connection
             .prepare(
