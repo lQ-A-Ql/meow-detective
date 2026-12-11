@@ -9,9 +9,9 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 use super::{
-    execution_activity::{ExecutionActivity, RangeSource},
-    EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionClaim,
-    ProjectionExecutionCache, ProjectionState, SealedLineageFact,
+    execution_activity::ExecutionActivity, EvidenceLineageRepo, LineageRepoError,
+    LineageRepoResult, ProjectionClaim, ProjectionExecutionCache, ProjectionState,
+    SealedLineageFact,
 };
 use crate::repositories::{
     source_revision_repo::SourceRevisionRepo,
@@ -27,7 +27,6 @@ pub struct ProjectionExecutionAuthority<'tx, 'connection> {
     pub(super) claim: ProjectionClaim,
     pub(super) receipt: Arc<StoredStructureReceipt>,
     pub(super) activity: Arc<ExecutionActivity>,
-    pub(super) range_source: Option<Arc<RangeSource>>,
     pub(super) validation: super::projection_validation::ProjectionValidation,
 }
 
@@ -148,7 +147,6 @@ impl EvidenceLineageRepo<'_> {
             claim: claim.clone(),
             receipt: Arc::new(receipt),
             activity: projection_activity,
-            range_source: None,
             validation,
         })
     }
@@ -197,7 +195,6 @@ impl ProjectionExecutionAuthority<'_, '_> {
     ) -> LineageRepoResult<()> {
         if self.validation.refresh(self.transaction.total_changes()) {
             super::receipt_validation::resolve(repository.conn, &self.binding.receipt)?;
-            self.range_source = None;
         }
         Ok(())
     }

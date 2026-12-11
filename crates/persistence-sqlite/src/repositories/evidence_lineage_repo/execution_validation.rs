@@ -13,7 +13,7 @@ use crate::repositories::source_revision_repo::SourceRevisionRepo;
 use crate::repositories::storage_object_repo::StorageObjectRepo;
 use crate::repositories::structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo};
 
-use super::execution_activity::{ExecutionActivity, RangeSource};
+use super::execution_activity::ExecutionActivity;
 use super::{
     EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionExecutionAuthority,
     SnapshotExecutionEvidence,
@@ -34,19 +34,12 @@ impl EvidenceLineageRepo<'_> {
         } else {
             self.require_reference(link.subject())?;
         }
-        let (receipt, activity, validate_dependencies, range_source) =
-            if let Some(authority) = projection.as_deref_mut() {
-                if matches!(authority.receipt.as_ref(), StoredStructureReceipt::Range(_))
-                    && authority.range_source.is_none()
-                {
-                    authority.range_source =
-                        Some(Arc::new(self.range_source(link, &authority.activity)?));
-                }
+        let (receipt, activity, validate_dependencies) =
+            if let Some(authority) = projection.as_ref() {
                 (
                     Arc::clone(&authority.receipt),
                     Arc::clone(&authority.activity),
                     false,
-                    authority.range_source.clone(),
                 )
             } else {
                 let newly_recorded = self.store_receipt(link.verification().receipt())?;
@@ -67,7 +60,6 @@ impl EvidenceLineageRepo<'_> {
                     Arc::new(receipt),
                     Arc::new(self.execution_activity(link)?),
                     !newly_recorded,
-                    None,
                 )
             };
         super::receipt_validation::require_structure_reference(
@@ -86,14 +78,7 @@ impl EvidenceLineageRepo<'_> {
         if projection.is_none() {
             self.require_current_execution_owner(link)?;
         }
-        self.require_claim_receipt(
-            link,
-            &receipt,
-            activity.as_ref(),
-            evidence,
-            published,
-            range_source.as_deref(),
-        )?;
+        self.require_claim_receipt(link, &receipt, activity.as_ref(), evidence, published)?;
         if let Some(authority) = projection {
             authority
                 .validation
@@ -135,12 +120,11 @@ impl EvidenceLineageRepo<'_> {
         activity: &ExecutionActivity,
         evidence: Option<&SnapshotExecutionEvidence>,
         published: Option<&AssertionSemanticVersion>,
-        range_source: Option<&RangeSource>,
     ) -> LineageRepoResult<()> {
         let claim = link.verification();
         match receipt {
             StoredStructureReceipt::Range(receipt) => {
-                self.require_range_claim(link, receipt, activity, range_source)?;
+                self.require_range_claim(link, receipt, activity)?;
             }
             StoredStructureReceipt::Snapshot(receipt) => {
                 self.require_snapshot_claim(link, receipt, activity, evidence)?;

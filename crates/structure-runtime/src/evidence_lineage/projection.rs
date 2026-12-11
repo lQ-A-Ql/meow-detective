@@ -15,7 +15,6 @@ use super::{
     manifest::{self, LineageCheckpoint},
     page_storage,
     pages::{LineageManifest, StoredPage},
-    publication::publish_fact,
     recovery::RecoveredLineage,
     LineagePublicationError, LineagePublicationResult, PreparedLineage,
 };
@@ -176,15 +175,13 @@ fn publish_page<'connection>(
     }
     let mut authority =
         EvidenceLineageRepo::new(tx).projection_execution_authority(tx, claim, now_ms()?, cache)?;
-    for fact in page.facts.iter().rev() {
-        publish_fact(
-            tx,
-            &projection.manifest.binding,
-            fact,
-            evidence,
-            &mut authority,
-        )?;
-    }
+    EvidenceLineageRepo::new(tx).publish_projection_page_in_transaction(
+        tx,
+        &page.facts,
+        "system",
+        evidence,
+        &mut authority,
+    )?;
     Ok(Some(authority.complete_page(
         connection,
         claim,

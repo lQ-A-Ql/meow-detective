@@ -14,7 +14,7 @@ pub(super) struct ExecutionActivity {
     pub parameters: serde_json::Value,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct RangeSource {
     pub source: SourceRevisionRef,

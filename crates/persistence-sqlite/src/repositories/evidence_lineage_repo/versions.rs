@@ -41,7 +41,7 @@ impl EvidenceLineageRepo<'_> {
         if publication.projections.len() > 16 {
             return Err(LineageRepoError::Limit("projection requests"));
         }
-        self.check_head(identity, publication.head)?;
+        let current_head = self.check_head(identity, publication.head)?;
         let json = storage::encode(version)?;
         let relation = storage::tag(&publication.relation)?;
         let prior: Option<(String, String, u64)> = self
@@ -77,6 +77,7 @@ impl EvidenceLineageRepo<'_> {
             publication.head,
             publication.actor_id,
             created || validation.is_some(),
+            current_head.as_ref(),
         )?;
         let projection_intent_ids = if publication.projections.is_empty() {
             Vec::new()

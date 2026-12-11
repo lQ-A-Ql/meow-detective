@@ -15,7 +15,7 @@ pub struct SealedLineageCursor {
     pub page_sha256: String,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SealedLineageFact {
     pub version: AssertionSemanticVersion,

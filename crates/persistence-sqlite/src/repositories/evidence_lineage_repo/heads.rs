@@ -43,7 +43,7 @@ impl EvidenceLineageRepo<'_> {
         &self,
         identity: &AssertionIdentity,
         expected: HeadExpectation<'_>,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<Option<AssertionHeadChange>> {
         if let HeadExpectation::Version(prior) = expected {
             prior.validate()?;
             if prior.case_id() != identity.case_id()
@@ -57,7 +57,7 @@ impl EvidenceLineageRepo<'_> {
             .as_ref()
             .is_some_and(|head| head.identity == *identity)
         {
-            return Ok(());
+            return Ok(current);
         }
         let valid = match expected {
             HeadExpectation::Preserve => true,
@@ -69,7 +69,7 @@ impl EvidenceLineageRepo<'_> {
         if !valid {
             return Err(LineageRepoError::HeadConflict);
         }
-        Ok(())
+        Ok(current)
     }
 
     pub(super) fn advance_head(
@@ -79,15 +79,12 @@ impl EvidenceLineageRepo<'_> {
         expected: HeadExpectation<'_>,
         actor_id: &str,
         newly_validated: bool,
+        prior: Option<&AssertionHeadChange>,
     ) -> LineageRepoResult<bool> {
         if matches!(expected, HeadExpectation::Preserve) {
             return Ok(false);
         }
-        let prior = self.head(identity.case_id(), identity.logical_key())?;
-        if prior
-            .as_ref()
-            .is_some_and(|head| head.identity == *identity)
-        {
+        if prior.is_some_and(|head| head.identity == *identity) {
             return Ok(false);
         }
         if !newly_validated {
@@ -99,7 +96,7 @@ impl EvidenceLineageRepo<'_> {
                 self.require_reference(input)?;
             }
         }
-        let previous = prior.as_ref().map(|head| head.identity.version_id());
+        let previous = prior.map(|head| head.identity.version_id());
         let sequence = audit::append(
             tx,
             identity.case_id(),

@@ -3,7 +3,7 @@ use domain::structure::{
     ByteRangeSet, ReadVerification, TargetCoverage, TargetSelector, VerificationReceipt,
 };
 
-use super::execution_activity::{ExecutionActivity, RangeSource};
+use super::execution_activity::ExecutionActivity;
 use super::{EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
 
 impl EvidenceLineageRepo<'_> {
@@ -12,7 +12,6 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         receipt: &VerificationReceipt,
         activity: &ExecutionActivity,
-        source: Option<&RangeSource>,
     ) -> LineageRepoResult<()> {
         let Some(TargetSelector::Block { range, .. }) = activity.subject.target() else {
             return Err(LineageRepoError::Binding("range activity selector"));
@@ -21,14 +20,7 @@ impl EvidenceLineageRepo<'_> {
         let Some(TargetCoverage::Bytes(requested)) = &activity.requested_coverage else {
             return Err(LineageRepoError::Binding("range activity coverage"));
         };
-        let resolved;
-        let source = match source {
-            Some(source) => source,
-            None => {
-                resolved = self.range_source(link, activity)?;
-                &resolved
-            }
-        };
+        let source = self.range_source(link, activity)?;
         let expected = ByteRangeSet::new(source.target_size, [range])
             .map_err(|_| LineageRepoError::Binding("range selector bounds"))?;
         let expected_coverage = if source.target_size == 0 {

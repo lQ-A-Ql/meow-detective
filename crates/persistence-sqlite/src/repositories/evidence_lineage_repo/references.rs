@@ -11,15 +11,7 @@ impl EvidenceLineageRepo<'_> {
     ) -> LineageRepoResult<Option<EvidenceRef>> {
         storage::text(case_id)?;
         storage::text(reference_id)?;
-        let stored = self
-            .conn
-            .query_row(
-                "SELECT reference_json FROM lineage_evidence_refs WHERE case_id=?1 AND ref_id=?2",
-                params![case_id, reference_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?;
-        stored
+        self.reference_json(case_id, reference_id)?
             .map(|json| {
                 let reference: EvidenceRef = storage::decode(&json)?;
                 if reference.case_id() != case_id || reference.canonical_id()? != reference_id {
@@ -40,8 +32,9 @@ impl EvidenceLineageRepo<'_> {
         reference: &EvidenceRef,
     ) -> LineageRepoResult<String> {
         let id = reference.canonical_id()?;
-        if let Some(prior) = self.reference(reference.case_id(), &id)? {
-            if prior != *reference {
+        let json = storage::encode(reference)?;
+        if let Some(prior) = self.reference_json(reference.case_id(), &id)? {
+            if prior != json {
                 return Err(LineageRepoError::Conflict("reference body"));
             }
             return Ok(id);
@@ -49,8 +42,22 @@ impl EvidenceLineageRepo<'_> {
         self.conn.prepare_cached(
             "INSERT INTO lineage_evidence_refs(case_id,ref_id,kind,reference_json) VALUES(?1,?2,?3,?4)",
         )?.execute(
-            params![reference.case_id(), id, storage::tag(&reference.kind())?, storage::encode(reference)?],
+            params![reference.case_id(), id, storage::tag(&reference.kind())?, json],
         )?;
         Ok(id)
+    }
+
+    fn reference_json(
+        &self,
+        case_id: &str,
+        reference_id: &str,
+    ) -> LineageRepoResult<Option<String>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT reference_json FROM lineage_evidence_refs WHERE case_id=?1 AND ref_id=?2",
+            )?
+            .query_row(params![case_id, reference_id], |row| row.get(0))
+            .optional()?)
     }
 }
