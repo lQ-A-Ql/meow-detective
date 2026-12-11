@@ -27,7 +27,10 @@ pub fn prepare_attempt_selection(
             _ => RuntimeError::InvalidDefinition,
         },
     )?;
-    if &run.submission != submission {
+    let fingerprint = submission
+        .fingerprint()
+        .map_err(|_| RuntimeError::InvalidDefinition)?;
+    if fingerprint != run.record.registration.request.request_sha256 {
         return Err(RuntimeError::InvalidDefinition);
     }
     Ok(prepare_attempt_selection_for_run(connection, owner, &run)?.selection)

@@ -22,6 +22,7 @@ use persistence_sqlite::repositories::{
 use structure_runtime::{
     structure_intake_service::{prepare_structure_intake, PrepareStructureIntake},
     structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
+    structure_runtime::{target_control::prepare_attempt_selection, RuntimeError},
 };
 
 use fixture::Fixture;
@@ -69,17 +70,30 @@ fn initial_explicit_target_verifies_registered_a_without_executing_unrelated_int
     .unwrap();
     std::fs::remove_file(&path).unwrap();
     let owner = &created.run.registration.owner;
-    let selection =
-        structure_runtime::structure_runtime::target_control::prepare_attempt_selection(
-            &fixture.connection,
-            owner,
-            &submission,
-        )
-        .unwrap();
+    let selection = prepare_attempt_selection(&fixture.connection, owner, &submission).unwrap();
     assert_eq!(
         selection.input_source_ids,
         BTreeSet::from([capture.source.source_id.clone()])
     );
+    let mut reversed = submission.clone();
+    reversed.inputs.reverse();
+    assert_ne!(reversed.inputs, submission.inputs);
+    assert_eq!(
+        prepare_attempt_selection(&fixture.connection, owner, &reversed).unwrap(),
+        selection
+    );
+    let mut changed_budget = submission.clone();
+    changed_budget.resource_policy.readers += 1;
+    let mut changed_deadline = submission.clone();
+    changed_deadline.resource_policy.deadline_unix_ms =
+        Some((chrono::Utc::now().timestamp_millis() + 60_000) as u64);
+    for changed in [changed_budget, changed_deadline] {
+        changed.validate().unwrap();
+        assert!(matches!(
+            prepare_attempt_selection(&fixture.connection, owner, &changed),
+            Err(RuntimeError::InvalidDefinition)
+        ));
+    }
     assert_eq!(
         execute_structure_run(StructureRunExecution {
             connection: &fixture.connection,
