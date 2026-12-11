@@ -94,14 +94,15 @@ impl StructureOperation for DerivedRangeOperation {
             return Err(RuntimeError::InvalidDefinition);
         };
         let range = *range;
-        let read_plan = derived_plan::build(activity, context, &parameters.source, range)?;
+        let prepared = derived_plan::build(activity, context, &parameters.source, range)?;
+        let read_plan = prepared.plan().clone();
         let proof = range::verify_range(
             activity,
             context,
             &parameters,
             range,
             &version.adapter_version,
-            Some(&read_plan),
+            Some(prepared),
         )?;
         proof
             .validate()

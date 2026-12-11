@@ -3,6 +3,7 @@ use std::{
     sync::Arc,
 };
 
+use crate::source_runtime::content::SourceContent;
 use domain::structure::{BackingVersionRef, ByteRange, NativeReadTraceKind, ReadOperationNode};
 
 use super::{invalid, Executor, MemberReadFailure};
@@ -119,7 +120,8 @@ impl Executor<'_> {
         backing: &BackingVersionRef,
         range: ByteRange,
     ) -> io::Result<super::super::LeafReader> {
-        let (logical_size, store) = self.require_manifest(backing)?;
+        let (logical_size, store, content, permit, manifest_sha256) =
+            self.require_manifest(backing)?;
         let request = crate::structure_access::RegisteredAccessRequest {
             demand: domain::structure::ReadDemand::new(
                 backing.capture.source.clone(),
@@ -139,10 +141,13 @@ impl Executor<'_> {
             .map_err(io::Error::other)?,
             file_id: None,
         };
-        let mut reader = crate::structure_access::plan_registered_access(
+        let mut reader = crate::structure_access::registered::plan_registered_access_with_content(
             self.connection,
             self.root,
             request,
+            content,
+            permit,
+            manifest_sha256,
             self.cancel,
         )
         .map_err(io::Error::other)?
@@ -160,7 +165,13 @@ impl Executor<'_> {
     fn require_manifest(
         &self,
         backing: &BackingVersionRef,
-    ) -> io::Result<(u64, Arc<persistence_source::fjall::SourceStore>)> {
+    ) -> io::Result<(
+        u64,
+        Arc<persistence_source::fjall::SourceStore>,
+        SourceContent,
+        source_kernel::resource_budget::ResourcePermit,
+        String,
+    )> {
         let control = persistence_source::control::open_registered_source_db_read_only(
             self.connection,
             self.root,
@@ -169,7 +180,7 @@ impl Executor<'_> {
         .map_err(io::Error::other)?;
         let store = persistence_source::runtime::require_source_store(&control)
             .map_err(io::Error::other)?;
-        let (content, _manifest_permit) = crate::source_runtime::content::load_registered_content(
+        let (content, manifest_permit) = crate::source_runtime::content::load_registered_content(
             self.connection,
             self.root,
             &backing.capture.source,
@@ -186,6 +197,12 @@ impl Executor<'_> {
                 "physical manifest differs from the native read plan",
             ));
         }
-        Ok((content.logical_size, store))
+        Ok((
+            content.logical_size,
+            store,
+            content,
+            manifest_permit,
+            binding.manifest_sha256,
+        ))
     }
 }

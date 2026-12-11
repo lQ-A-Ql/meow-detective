@@ -12,7 +12,9 @@ use source_kernel::source_runtime::read_scope::SourceReadScope;
 use source_kernel::source_runtime::verification::{ValidatedReceipt, VerificationBatch};
 
 use super::{RegisteredAccessRequest, TargetAccessError, TargetAccessPlan};
-use crate::structure_access::read_operations::selected::{self, PreparedReadPlan};
+use crate::structure_access::read_operations::selected::{
+    self, PreparedReadPlan, RegisteredPreparedPlan,
+};
 
 pub fn plan_registered_access_with_plan(
     conn: &rusqlite::Connection,
@@ -49,11 +51,83 @@ pub fn verify_registered_access_with_plan(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn verify_registered_access_with_prepared(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    request: RegisteredAccessRequest,
+    prepared: RegisteredPreparedPlan,
+    batch: &VerificationBatch,
+    adapter_version: &str,
+    expected_sha256: Option<&str>,
+    fresh: bool,
+    cancel: &AtomicBool,
+) -> Result<Arc<ValidatedReceipt>, TargetAccessError> {
+    source_kernel::source_runtime::range_view::check_active(
+        cancel,
+        request.demand.deadline_unix_ms,
+    )?;
+    let source = &request.demand.source_revision;
+    if prepared.prepared().source != *source {
+        return Err(TargetAccessError::UnsupportedTarget);
+    }
+    let ranges = request.demand.ranges.ranges();
+    let start = ranges.first().map_or(0, |range| range.start());
+    let end = ranges.last().map_or(0, |range| range.end());
+    let range = ByteRange::new(start, end - start).map_err(std::io::Error::other)?;
+    let plan = prepared.prepared().plan.clone();
+    let root_node = plan
+        .operations
+        .iter()
+        .find(|node| node.id == plan.root_operation_id)
+        .ok_or(TargetAccessError::UnsupportedTarget)?;
+    if root_node.output_range != range {
+        return Err(TargetAccessError::UnsupportedTarget);
+    }
+    let scope = prepared.prepared().scope().clone();
+    let open_scope = scope.clone();
+    let prepared = prepared.into_prepared();
+    super::verify_registered_access_in_scope(
+        conn,
+        root,
+        &request,
+        scope,
+        Some(&plan),
+        batch,
+        adapter_version,
+        expected_sha256,
+        fresh,
+        cancel,
+        || {
+            super::open_reader(
+                conn,
+                root,
+                &request,
+                cancel,
+                &open_scope,
+                Some(prepared),
+                None,
+            )
+        },
+    )
+}
+
 pub(super) fn plan(
     conn: &rusqlite::Connection,
     root: &Path,
     request: RegisteredAccessRequest,
     selected: Option<&ReadOperationPlan>,
+    cancel: &AtomicBool,
+) -> Result<TargetAccessPlan, TargetAccessError> {
+    plan_with_content(conn, root, request, selected, None, cancel)
+}
+
+pub(super) fn plan_with_content(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    request: RegisteredAccessRequest,
+    selected: Option<&ReadOperationPlan>,
+    content: Option<super::PreparedContent>,
     cancel: &AtomicBool,
 ) -> Result<TargetAccessPlan, TargetAccessError> {
     crate::structure_access::plan::check_cancel(cancel)?;
@@ -63,10 +137,10 @@ pub(super) fn plan(
     )?;
     let scope = super::acquire_registered_scope(conn, root, &request.demand.source_revision)?;
     super::validate_target(conn, &request)?;
-    let prepared = prepare(conn, root, &request, selected, cancel)?;
+    let prepared = prepare(conn, root, scope.clone(), &request, selected, cancel)?;
     let selected_plan = prepared.as_ref().map(|prepared| prepared.plan.clone());
     let reader = scope.wrap(super::open_reader(
-        conn, root, &request, cancel, &scope, prepared,
+        conn, root, &request, cancel, &scope, prepared, content,
     )?)?;
     Ok(TargetAccessPlan {
         demand: request.demand,
@@ -126,7 +200,7 @@ pub fn verify_registered_access_with_scope(
     )?;
     let open_scope = scope.clone();
     super::validate_target(conn, &request)?;
-    let prepared = prepare(conn, root, &request, selected, cancel)?;
+    let prepared = prepare(conn, root, scope.clone(), &request, selected, cancel)?;
     let selected_plan = prepared.as_ref().map(|prepared| prepared.plan.clone());
     super::verify_registered_access_in_scope(
         conn,
@@ -139,13 +213,14 @@ pub fn verify_registered_access_with_scope(
         expected_sha256,
         fresh,
         cancel,
-        || super::open_reader(conn, root, &request, cancel, &open_scope, prepared),
+        || super::open_reader(conn, root, &request, cancel, &open_scope, prepared, None),
     )
 }
 
 fn prepare(
     conn: &rusqlite::Connection,
     root: &Path,
+    scope: SourceReadScope,
     request: &RegisteredAccessRequest,
     selected: Option<&ReadOperationPlan>,
     cancel: &AtomicBool,
@@ -177,6 +252,7 @@ fn prepare(
     if observed_file {
         let prepared = selected::observed(
             conn,
+            scope,
             &request.demand.source_revision,
             range,
             &request.demand.target_fingerprint,
@@ -197,9 +273,23 @@ fn prepare(
             if root_node.output_range != range {
                 return Err(TargetAccessError::UnsupportedTarget);
             }
-            selected::accept(conn, root, &request.demand.source_revision, plan, cancel)
+            selected::accept(
+                conn,
+                root,
+                scope,
+                &request.demand.source_revision,
+                plan,
+                cancel,
+            )
         }
-        None => selected::prepare(conn, root, &request.demand.source_revision, range, cancel),
+        None => selected::prepare(
+            conn,
+            root,
+            scope,
+            &request.demand.source_revision,
+            range,
+            cancel,
+        ),
     }
     .map_err(|error| TargetAccessError::Io(std::io::Error::other(error)))?;
     Ok(Some(prepared))
