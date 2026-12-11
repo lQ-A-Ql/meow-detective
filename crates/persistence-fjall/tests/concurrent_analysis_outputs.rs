@@ -81,3 +81,55 @@ fn workers_write_independent_artifacts_and_timeline_before_one_metric_rebuild() 
     );
     assert_eq!(timeline.cursor_revision(&snapshot).unwrap(), 1);
 }
+
+#[test]
+fn native_independent_batch_preserves_snapshots_and_commits_its_receipt_atomically() {
+    use persistence_fjall::{BatchReceiptState, KeyspaceName, WriteAction};
+    let root = tempfile::tempdir().unwrap();
+    let source = SourceStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    let before = source.database().read_snapshot();
+    let receipt = source
+        .database()
+        .write_batch_independent(
+            &[
+                WriteAction::Put {
+                    keyspace: KeyspaceName::Meta,
+                    key: b"first".to_vec(),
+                    value: b"one".to_vec(),
+                },
+                WriteAction::Put {
+                    keyspace: KeyspaceName::Meta,
+                    key: b"second".to_vec(),
+                    value: b"two".to_vec(),
+                },
+            ],
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    assert!(before.get(KeyspaceName::Meta, b"first").unwrap().is_none());
+    assert!(before.get(KeyspaceName::Meta, b"second").unwrap().is_none());
+    let after = source.database().read_snapshot();
+    assert_eq!(
+        after.get(KeyspaceName::Meta, b"first").unwrap().unwrap(),
+        b"one"
+    );
+    assert_eq!(
+        after.get(KeyspaceName::Meta, b"second").unwrap().unwrap(),
+        b"two"
+    );
+    assert_eq!(
+        source.database().batch_receipt_state(&receipt).unwrap(),
+        BatchReceiptState::Present { operation_count: 2 }
+    );
+    assert!(source
+        .database()
+        .write_batch_independent(
+            &[WriteAction::Put {
+                keyspace: KeyspaceName::CatalogRecords,
+                key: b"catalog".to_vec(),
+                value: b"entry".to_vec()
+            },],
+            PersistMode::Buffer
+        )
+        .is_err());
+}

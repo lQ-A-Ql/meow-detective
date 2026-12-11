@@ -50,7 +50,9 @@ impl TimelineRecordStore {
                 });
             }
         }
-        self.source_store.database().write_batch(&actions, mode)?;
+        self.source_store
+            .database()
+            .write_batch_independent(&actions, mode)?;
         Ok(())
     }
 

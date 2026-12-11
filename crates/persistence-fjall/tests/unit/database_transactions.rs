@@ -134,7 +134,7 @@ fn a_range_read_conflicts_with_a_concurrent_insert_in_the_range() {
         });
         ready.recv_timeout(Duration::from_secs(5)).unwrap();
         database
-            .write_batch(
+            .write_batch_independent(
                 &[WriteAction::Put {
                     keyspace: KeyspaceName::Meta,
                     key: b"input/new".to_vec(),

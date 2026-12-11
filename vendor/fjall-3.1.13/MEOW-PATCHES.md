@@ -1,0 +1,18 @@
+# Meow storage integration
+
+Upstream base: Fjall 3.1.13.
+
+`OptimisticTxDatabase::batch` uses the native atomic batch commit path and
+registers the written keys with the existing optimistic transaction oracle.
+Batch construction runs independently on caller threads. Journal commit and
+conflict-history publication share the transaction commit serialization point.
+The batch owns its database handle and has no read set.
+
+Meow uses this API for independently prepared artifact, timeline and lineage
+records. Read-dependent mutations retain `write_tx`. The storage integration
+tests under `crates/persistence-fjall/tests/` cover concurrent writers, retained
+snapshots, atomic receipts and a transaction range read conflicting with a
+native batch insert.
+
+The oracle also removes expired transaction history through its ordered prefix;
+active older snapshots continue to retain the conflict information they need.

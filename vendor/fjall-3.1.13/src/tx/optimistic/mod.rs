@@ -2,6 +2,7 @@
 // This source code is licensed under both the Apache 2.0 and MIT License
 // (found in the LICENSE-* files in the repository)
 
+mod batch;
 mod conflict_manager;
 mod keyspace;
 mod oracle;
@@ -16,6 +17,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+pub use batch::WriteBatch;
 pub use keyspace::OptimisticTxKeyspace;
 pub use write_tx::{Conflict, WriteTransaction};
 
@@ -48,6 +50,11 @@ impl Openable for OptimisticTxDatabase {
 }
 
 impl OptimisticTxDatabase {
+    /// Creates an atomic write-only batch that participates in transaction conflict detection.
+    pub fn batch(&self) -> WriteBatch {
+        WriteBatch::new(self.clone())
+    }
+
     /// Creates a new database builder to create or open a database at `path`.
     pub fn builder(path: impl AsRef<Path>) -> OptimisticTxDatabaseBuilder {
         crate::DatabaseBuilder::new(path.as_ref())
