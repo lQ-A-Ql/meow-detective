@@ -20,10 +20,14 @@ pub(super) fn build(
         | domain::DataSourceKind::LvmLogicalVolume => {}
         _ => return Err(super::derived::unsupported()),
     }
+    let scope = context
+        .resources
+        .source_scope(context.connection, context.case_root, source)
+        .map_err(super::range::target_error)?;
     let prepared = prepare_registered_read_operations(
         context.connection,
         context.case_root,
-        source,
+        scope,
         range,
         context.cancel,
     )

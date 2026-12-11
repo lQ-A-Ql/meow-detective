@@ -29,8 +29,9 @@ pub fn plan_registered_read_operations(
     range: ByteRange,
     cancel: &AtomicBool,
 ) -> Result<ReadOperationPlan, RegisteredMappingError> {
+    let scope = super::acquire_registered_scope(connection, case_root, source)?;
     Ok(
-        prepare_registered_read_operations(connection, case_root, source, range, cancel)?
+        prepare_registered_read_operations(connection, case_root, scope, range, cancel)?
             .plan()
             .clone(),
     )
@@ -39,11 +40,11 @@ pub fn plan_registered_read_operations(
 pub fn prepare_registered_read_operations(
     connection: &rusqlite::Connection,
     case_root: &Path,
-    source: &SourceRevisionRef,
+    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     range: ByteRange,
     cancel: &AtomicBool,
 ) -> Result<RegisteredPreparedPlan, RegisteredMappingError> {
-    let prepared = selected::prepared(connection, case_root, source, range, cancel)?;
+    let prepared = selected::prepared(connection, case_root, scope, range, cancel)?;
     prepared.prepared().scope().validate_full()?;
     source_kernel::source_runtime::range_view::check_active(cancel, None)?;
     Ok(prepared)

@@ -102,10 +102,14 @@ impl StructureOperation for RegisteredRangeOperation {
         {
             return Err(RuntimeError::InvalidDefinition);
         }
+        let scope = context
+            .resources
+            .source_scope(context.connection, context.case_root, &parameters.source)
+            .map_err(target_error)?;
         let prepared = prepare_registered_read_operations(
             context.connection,
             context.case_root,
-            &parameters.source,
+            scope,
             range,
             context.cancel,
         )
