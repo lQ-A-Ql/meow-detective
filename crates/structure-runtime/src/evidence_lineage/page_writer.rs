@@ -1,7 +1,7 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::{ResourceKind, StructureResourcePolicy};
-use persistence_source::analysis_results::SourcePageStorage;
+use persistence_source::analysis_results::{ReadOnlySourcePageStorage, SourcePageStorage};
 use source_kernel::resource_budget::{current_pool, ResourceError, ResourcePermit, Resources};
 
 use super::{
@@ -130,7 +130,7 @@ impl PageWriter {
         let identity = super::manifest::ManifestIdentity::new(&self.manifest)?;
         Ok(SealedPages {
             identity,
-            native: self.native,
+            native: self.native.into_read_only()?,
             manifest: self.manifest,
             _permit: self.permit,
         })
@@ -151,7 +151,7 @@ impl PageWriter {
     }
 }
 
-pub(super) struct SealedPages<Storage = SourcePageStorage> {
+pub(super) struct SealedPages<Storage = ReadOnlySourcePageStorage> {
     pub identity: super::manifest::ManifestIdentity,
     pub native: Storage,
     pub manifest: LineageManifest,

@@ -39,7 +39,6 @@ impl PreparedLineage {
     pub fn into_projection(self) -> LineagePublicationResult<RecoveredLineage> {
         let next = self.pages.manifest.last_page.clone();
         let binding = page_storage::binding_digest(&self.pages.manifest.binding)?;
-        let native = self.pages.native.into_read_only()?;
         let snapshot = self
             .snapshot
             .map(|evidence| evidence.seal_lineage_projection(binding, next.clone()))
@@ -47,7 +46,7 @@ impl PreparedLineage {
         Ok(RecoveredLineage {
             pages: super::page_writer::SealedPages {
                 identity: self.pages.identity,
-                native,
+                native: self.pages.native,
                 manifest: self.pages.manifest,
                 _permit: self.pages._permit,
             },
