@@ -5,13 +5,19 @@ import { useTranslation } from 'react-i18next';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
 import { RegistryBrowserContainer } from '@/features/registry-browser/containers/RegistryBrowserContainer';
 import { createRegistryBrowserMock, type RegistryPreviewScenario } from './client';
+import { sourceRevision } from './fixtures';
 import fixture from './data.json';
 import '@/i18n';
 import '@/styles/index.css';
 import './preview.css';
 
 if (import.meta.env.PROD || import.meta.env.MODE !== 'mock') throw new Error('Registry P0 preview is mock-dev only');
-const context = { caseId: fixture.caseId, dataSourceId: fixture.dataSourceId, sourceRevision: 'synthetic-v1' };
+const context = {
+  caseId: fixture.caseId,
+  dataSourceId: fixture.dataSourceId,
+  sourceRevision,
+  catalogGeneration: 'synthetic-catalog',
+};
 
 function Preview() {
   const { t } = useTranslation();
@@ -39,7 +45,7 @@ function Preview() {
         <RegistryBrowserContainer
           key={scenario}
           client={client}
-          context={{ ...context, sourceRevision: 'synthetic-v1' }}
+          context={context}
           initialKeyPath="Microsoft\\Windows\\CurrentVersion"
         />
       </QueryClientProvider>

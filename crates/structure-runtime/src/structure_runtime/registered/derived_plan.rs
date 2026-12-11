@@ -1,7 +1,7 @@
-use domain::structure::{
-    ByteRange, ConflictReason, MetadataFailure, ReadOperationPlan, SourceRevisionRef,
+use domain::structure::{ByteRange, ConflictReason, MetadataFailure, SourceRevisionRef};
+use evidence_access::structure_access::{
+    prepare_registered_read_operations, RegisteredMappingError, RegisteredPreparedPlan,
 };
-use evidence_access::structure_access::{plan_registered_read_operations, RegisteredMappingError};
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 
 use super::super::{ActivityDefinition, ExecutionContext, RuntimeError};
@@ -11,7 +11,7 @@ pub(super) fn build(
     context: &ExecutionContext<'_>,
     source: &SourceRevisionRef,
     range: ByteRange,
-) -> Result<ReadOperationPlan, RuntimeError> {
+) -> Result<RegisteredPreparedPlan, RuntimeError> {
     let kind = DataSourceRepo::new(context.connection)
         .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
     match kind {
@@ -20,7 +20,7 @@ pub(super) fn build(
         | domain::DataSourceKind::LvmLogicalVolume => {}
         _ => return Err(super::derived::unsupported()),
     }
-    let plan = plan_registered_read_operations(
+    let prepared = prepare_registered_read_operations(
         context.connection,
         context.case_root,
         source,
@@ -35,6 +35,7 @@ pub(super) fn build(
     let target = selector
         .identity()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
+    let plan = prepared.plan();
     let root = plan
         .operations
         .iter()
@@ -47,7 +48,7 @@ pub(super) fn build(
     {
         return Err(super::derived::conflict(ConflictReason::NativeVersion));
     }
-    Ok(plan)
+    Ok(prepared)
 }
 
 pub(super) fn mapping_error(error: RegisteredMappingError) -> RuntimeError {

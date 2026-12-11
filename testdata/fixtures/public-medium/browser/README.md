@@ -252,4 +252,4 @@ Before committing browser fixtures, ensure:
 - `testdata/fixtures/public-medium/README.md` — tier policy and naming conventions
 - `docs/parser-support-matrix.md` — per-browser support level and fixture status
 - `docs/browser-artifact-coverage.md` — browser parser design and field-level commitments
-- `docs/v2-longterm-plan.md` — V2 roadmap for browser history support
+- `docs/archive/plans/2026-06/v2-longterm-plan.md` — V2 roadmap for browser history support

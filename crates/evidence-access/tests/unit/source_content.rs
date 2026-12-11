@@ -55,14 +55,49 @@ impl EvidenceReader for ObservedReader {
     }
 }
 
+#[cfg(windows)]
+fn mark_sparse_file(file: &File) -> std::io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::{Ioctl::FSCTL_SET_SPARSE, IO::DeviceIoControl};
+
+    let mut returned = 0;
+    // SAFETY: file owns a live synchronous handle, and returned remains writable for the call.
+    let result = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        )
+    };
+    if result == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 #[test]
 fn preparation_captures_large_image_metadata_without_opening_a_content_reader() {
     let workspace = tempfile::tempdir().unwrap();
     let path = workspace.path().join("large.raw");
-    File::create(&path)
-        .unwrap()
-        .set_len(16 * 1024 * 1024 * 1024)
-        .unwrap();
+    let file = File::create(&path).unwrap();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SPARSE_FILE;
+
+        mark_sparse_file(&file).unwrap();
+        assert_ne!(
+            file.metadata().unwrap().file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE,
+            0
+        );
+    }
+    file.set_len(16 * 1024 * 1024 * 1024).unwrap();
+    drop(file);
     let opened = Arc::new(AtomicU64::new(0));
     let factory: SharedReaderFactory = Arc::new(ObservedFactory {
         inner: super::super::open_factory(&path, &DataSourceKind::Raw).unwrap(),

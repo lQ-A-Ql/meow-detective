@@ -2,11 +2,12 @@ use std::collections::BTreeSet;
 
 use domain::structure::{
     canonical_identity, ByteCoverage, ByteRange, ByteRangeSet, CapabilityIntegrity, CapabilityKind,
-    CapabilityRef, ReadDemand, ReadIntent, ReadOperationPlan, ReadVerification, SourceCaptureRef,
-    StructureGoal, StructureStage, TargetCoverage, TargetSelector, VersionSelection,
+    CapabilityRef, ReadDemand, ReadIntent, ReadVerification, SourceCaptureRef, StructureGoal,
+    StructureStage, TargetCoverage, TargetSelector, VersionSelection,
 };
 use evidence_access::structure_access::{
-    plan_registered_read_operations, verify_registered_access_with_scope, RegisteredAccessRequest,
+    prepare_registered_read_operations, verify_registered_access_with_prepared,
+    verify_registered_access_with_scope, RegisteredAccessRequest, RegisteredPreparedPlan,
     TargetAccessError,
 };
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
@@ -101,7 +102,7 @@ impl StructureOperation for RegisteredRangeOperation {
         {
             return Err(RuntimeError::InvalidDefinition);
         }
-        let selected = plan_registered_read_operations(
+        let prepared = prepare_registered_read_operations(
             context.connection,
             context.case_root,
             &parameters.source,
@@ -109,13 +110,14 @@ impl StructureOperation for RegisteredRangeOperation {
             context.cancel,
         )
         .map_err(super::derived_plan::mapping_error)?;
+        let plan = prepared.plan().clone();
         let proof = verify_range(
             activity,
             context,
             &parameters,
             range,
             VERSION,
-            Some(&selected),
+            Some(prepared),
         )?;
         let control = persistence_source::control::open_registered_source_db_read_only(
             context.connection,
@@ -132,7 +134,7 @@ impl StructureOperation for RegisteredRangeOperation {
             content_sha256: proof.receipt().output_sha256.clone(),
         };
         let mut output = range_output(activity, parameters, range, proof, integrity)?;
-        output.read_plan = Some(selected);
+        output.read_plan = Some(plan);
         Ok(output)
     }
 }
@@ -211,7 +213,7 @@ pub(super) fn verify_range(
     parameters: &RegisteredParameters,
     range: ByteRange,
     adapter_version: &str,
-    selected: Option<&ReadOperationPlan>,
+    prepared: Option<RegisteredPreparedPlan>,
 ) -> Result<
     std::sync::Arc<source_kernel::source_runtime::verification::ValidatedReceipt>,
     RuntimeError,
@@ -251,7 +253,7 @@ pub(super) fn verify_range(
         demand,
         file_id: None,
     };
-    if selected.is_none() {
+    if prepared.is_none() {
         let kind = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
             context.connection,
         )
@@ -260,23 +262,38 @@ pub(super) fn verify_range(
             return Err(RuntimeError::InvalidDefinition);
         }
     }
-    let scope = context
-        .resources
-        .source_scope(context.connection, context.case_root, &parameters.source)
-        .map_err(target_error)?;
-    let proof = verify_registered_access_with_scope(
-        context.connection,
-        context.case_root,
-        request,
-        selected,
-        scope,
-        context.batch,
-        adapter_version,
-        expected,
-        false,
-        context.cancel,
-    )
-    .map_err(target_error)?;
+    let proof = if let Some(prepared) = prepared {
+        verify_registered_access_with_prepared(
+            context.connection,
+            context.case_root,
+            request,
+            prepared,
+            context.batch,
+            adapter_version,
+            expected,
+            false,
+            context.cancel,
+        )
+        .map_err(target_error)?
+    } else {
+        let scope = context
+            .resources
+            .source_scope(context.connection, context.case_root, &parameters.source)
+            .map_err(target_error)?;
+        verify_registered_access_with_scope(
+            context.connection,
+            context.case_root,
+            request,
+            None,
+            scope,
+            context.batch,
+            adapter_version,
+            expected,
+            false,
+            context.cancel,
+        )
+        .map_err(target_error)?
+    };
     Ok(proof)
 }
 

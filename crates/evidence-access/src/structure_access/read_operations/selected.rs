@@ -10,6 +10,7 @@ use domain::structure::{
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
 };
+use source_kernel::source_runtime::read_scope::SourceReadScope;
 
 use super::{
     plan_registered_block_mapping, project_mapping, RegisteredBlockMapping, RegisteredMappingError,
@@ -27,17 +28,33 @@ pub struct RegisteredReadPlanPage {
 pub(in crate::structure_access) struct PreparedReadPlan {
     pub plan: Arc<ReadOperationPlan>,
     pub source: SourceRevisionRef,
+    scope: SourceReadScope,
     body: PreparedBody,
     _metadata: source_kernel::resource_budget::ResourcePermit,
 }
 
 enum PreparedBody {
     Detailed(Arc<RegisteredBlockMapping>),
-    Deferred {
-        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
-        cache: crate::mdraid::read_plan::MdReadPlanCache,
-    },
+    Deferred(crate::mdraid::read_plan::MdReadPlanCache),
     Observed,
+}
+
+pub struct RegisteredPreparedPlan {
+    prepared: PreparedReadPlan,
+}
+
+impl RegisteredPreparedPlan {
+    pub fn plan(&self) -> &ReadOperationPlan {
+        &self.prepared.plan
+    }
+
+    pub(in crate::structure_access) fn into_prepared(self) -> PreparedReadPlan {
+        self.prepared
+    }
+
+    pub(in crate::structure_access) fn prepared(&self) -> &PreparedReadPlan {
+        &self.prepared
+    }
 }
 
 pub(in crate::structure_access) struct PreparedReadPage {
@@ -53,9 +70,23 @@ pub(in crate::structure_access) fn reference(
         .map_err(|error| RegisteredMappingError::Io(std::io::Error::other(error)))
 }
 
+pub(in crate::structure_access) fn prepared(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    source: &SourceRevisionRef,
+    range: ByteRange,
+    cancel: &AtomicBool,
+) -> Result<RegisteredPreparedPlan, RegisteredMappingError> {
+    let scope = crate::structure_access::acquire_registered_scope(connection, root, source)?;
+    Ok(RegisteredPreparedPlan {
+        prepared: prepare(connection, root, scope, source, range, cancel)?,
+    })
+}
+
 pub(in crate::structure_access) fn prepare(
     connection: &rusqlite::Connection,
     root: &Path,
+    scope: SourceReadScope,
     source: &SourceRevisionRef,
     range: ByteRange,
     cancel: &AtomicBool,
@@ -71,7 +102,7 @@ pub(in crate::structure_access) fn prepare(
         let version =
             source_kernel::source_runtime::object_version::for_revision(connection, source)?
                 .ok_or(RegisteredMappingError::MissingVersion)?;
-        return observed(connection, source, range, &version.mapping_sha256);
+        return observed(connection, scope, source, range, &version.mapping_sha256);
     }
     if matches!(
         kind,
@@ -83,24 +114,22 @@ pub(in crate::structure_access) fn prepare(
                 .map_err(|_| RegisteredMappingError::Changed)?;
         let input = MappedCollectionInput::registered(connection, root, &capture)
             .map_err(|error| RegisteredMappingError::Io(std::io::Error::other(error)))?;
-        let scope = crate::structure_access::acquire_registered_scope(connection, root, source)?;
         return retained(
+            scope,
             source,
             Arc::new(native::entry(&input, range)?),
-            PreparedBody::Deferred {
-                scope,
-                cache: crate::mdraid::read_plan::MdReadPlanCache::default(),
-            },
+            PreparedBody::Deferred(crate::mdraid::read_plan::MdReadPlanCache::default()),
         );
     }
     let mapping = Arc::new(plan_registered_block_mapping(
         connection, source, range, cancel,
     )?);
     let plan = Arc::new(project_mapping(connection, root, &mapping, cancel)?);
-    retained(source, plan, PreparedBody::Detailed(mapping))
+    retained(scope, source, plan, PreparedBody::Detailed(mapping))
 }
 
 fn retained(
+    scope: SourceReadScope,
     source: &SourceRevisionRef,
     plan: Arc<ReadOperationPlan>,
     body: PreparedBody,
@@ -112,7 +141,7 @@ fn retained(
         PreparedBody::Detailed(mapping) => serde_json::to_vec(mapping.as_ref())
             .map_err(std::io::Error::other)?
             .len(),
-        PreparedBody::Deferred { .. } | PreparedBody::Observed => 0,
+        PreparedBody::Deferred(_) | PreparedBody::Observed => 0,
     };
     let bytes = serialized
         .checked_add(native)
@@ -130,6 +159,7 @@ fn retained(
         )
         .map_err(|error| RegisteredMappingError::Io(error.into_io()))?;
     Ok(PreparedReadPlan {
+        scope,
         source: source.clone(),
         plan,
         body,
@@ -139,6 +169,7 @@ fn retained(
 
 pub(in crate::structure_access) fn observed(
     connection: &rusqlite::Connection,
+    scope: SourceReadScope,
     source: &SourceRevisionRef,
     range: ByteRange,
     target: &str,
@@ -151,12 +182,13 @@ pub(in crate::structure_access) fn observed(
     let capture = domain::structure::SourceCaptureRef::new(source.clone(), revision.acquisition_id)
         .map_err(|_| RegisteredMappingError::Changed)?;
     let plan = source_kernel::source_runtime::native_proof::plan(capture, &version, target, range)?;
-    retained(source, Arc::new(plan), PreparedBody::Observed)
+    retained(scope, source, Arc::new(plan), PreparedBody::Observed)
 }
 
 pub(in crate::structure_access) fn accept(
     connection: &rusqlite::Connection,
     root: &Path,
+    scope: SourceReadScope,
     source: &SourceRevisionRef,
     selected: &ReadOperationPlan,
     cancel: &AtomicBool,
@@ -167,7 +199,7 @@ pub(in crate::structure_access) fn accept(
         .iter()
         .find(|node| node.id == selected.root_operation_id)
         .ok_or(RegisteredMappingError::MissingInput)?;
-    let actual = prepare(connection, root, source, node.output_range, cancel)?;
+    let actual = prepare(connection, root, scope, source, node.output_range, cancel)?;
     if actual.plan.as_ref() != selected {
         return Err(RegisteredMappingError::Changed);
     }
@@ -207,8 +239,7 @@ impl PreparedReadPlan {
                 mapping: mapping.clone(),
                 expansion: None,
             }),
-            PreparedBody::Deferred { scope, cache } => {
-                scope.validate_cached()?;
+            PreparedBody::Deferred(cache) => {
                 let mapping = Arc::new(
                     crate::structure_access::block_mapping::plan_registered_block_mapping_cached(
                         connection,
@@ -220,7 +251,6 @@ impl PreparedReadPlan {
                 );
                 let page = Arc::new(project_mapping(connection, root, &mapping, cancel)?);
                 native::validate_page(selected_root, &page)?;
-                scope.validate_cached()?;
                 let selected = reference(&self.plan)?;
                 Ok(PreparedReadPage {
                     plan: page,
@@ -240,6 +270,12 @@ impl PreparedReadPlan {
                 })
             }
         }
+    }
+}
+
+impl PreparedReadPlan {
+    pub(in crate::structure_access) fn scope(&self) -> &SourceReadScope {
+        &self.scope
     }
 }
 
@@ -273,9 +309,17 @@ pub fn expand_registered_read_operations(
             NATIVE_OPERATION_PAGE_BYTES,
         ));
     }
-    let prepared = accept(connection, root, &capture.source, selected, cancel)?;
     let scope =
         crate::structure_access::acquire_registered_scope(connection, root, &capture.source)?;
+    let prepared = accept(
+        connection,
+        root,
+        scope.clone(),
+        &capture.source,
+        selected,
+        cancel,
+    )?;
+    scope.validate_full()?;
     let range = ByteRange::new(continuation.next_start, length)?;
     let page = prepared.page(connection, root, range, cancel)?;
     scope.validate_full()?;

@@ -14,8 +14,9 @@ mod source_binding;
 pub use registered::{
     acquire_registered_scope, plan_registered_access, plan_registered_access_with_plan,
     verify_registered_access, verify_registered_access_with_plan,
-    verify_registered_access_with_scope, RegisteredAccessRequest, BTRFS_FILE_TARGET_PREFIX,
-    CEPHFS_FILE_TARGET_PREFIX, REGISTERED_READ_POLICY,
+    verify_registered_access_with_prepared, verify_registered_access_with_scope,
+    RegisteredAccessRequest, BTRFS_FILE_TARGET_PREFIX, CEPHFS_FILE_TARGET_PREFIX,
+    REGISTERED_READ_POLICY,
 };
 
 pub use block_mapping::{
@@ -34,7 +35,8 @@ pub use plan::{
     TargetAccessRequest,
 };
 pub use read_operations::{
-    expand_registered_read_operations, plan_registered_read_operations, RegisteredReadPlanPage,
+    expand_registered_read_operations, plan_registered_read_operations,
+    prepare_registered_read_operations, RegisteredPreparedPlan, RegisteredReadPlanPage,
     NATIVE_OPERATION_PAGE_BYTES,
 };
 pub(crate) use source_binding::bind_version_sources;

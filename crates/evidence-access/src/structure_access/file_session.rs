@@ -182,6 +182,7 @@ impl RegisteredFileSession {
             Some(
                 super::read_operations::selected::observed(
                     connection,
+                    self.scope.clone(),
                     &self.source,
                     range,
                     &request.demand.target_fingerprint,

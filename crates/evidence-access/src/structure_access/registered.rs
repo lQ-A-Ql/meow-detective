@@ -18,12 +18,14 @@ use source_kernel::source_runtime::{
 };
 
 use super::{TargetAccessError, TargetAccessPlan};
+use crate::source_runtime::content::SourceContent;
+use source_kernel::resource_budget::ResourcePermit;
 
 mod rbd;
 mod selection;
 pub use selection::{
     plan_registered_access_with_plan, verify_registered_access_with_plan,
-    verify_registered_access_with_scope,
+    verify_registered_access_with_prepared, verify_registered_access_with_scope,
 };
 
 pub const CEPHFS_FILE_TARGET_PREFIX: &str = "cephfs-file-v1:";
@@ -42,6 +44,29 @@ pub fn plan_registered_access(
     cancel: &AtomicBool,
 ) -> Result<TargetAccessPlan, TargetAccessError> {
     selection::plan(conn, root, request, None, cancel)
+}
+
+pub(super) fn plan_registered_access_with_content(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    request: RegisteredAccessRequest,
+    content: SourceContent,
+    permit: ResourcePermit,
+    manifest_sha256: String,
+    cancel: &AtomicBool,
+) -> Result<TargetAccessPlan, TargetAccessError> {
+    selection::plan_with_content(
+        conn,
+        root,
+        request,
+        None,
+        Some(PreparedContent {
+            content,
+            permit,
+            manifest_sha256,
+        }),
+        cancel,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -176,6 +201,7 @@ fn open_reader(
     cancel: &AtomicBool,
     scope: &SourceReadScope,
     selected: Option<super::read_operations::selected::PreparedReadPlan>,
+    content: Option<PreparedContent>,
 ) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {
     let reference = &request.demand.source_revision;
     let source_id = DataSourceId(reference.source_id.clone());
@@ -258,9 +284,16 @@ fn open_reader(
             &request.demand,
             cancel,
             selected.ok_or(TargetAccessError::UnsupportedTarget)?.plan,
+            content,
         );
     }
     Ok(factory.open_reader_with_cancel(cancel)?)
+}
+
+struct PreparedContent {
+    content: SourceContent,
+    permit: ResourcePermit,
+    manifest_sha256: String,
 }
 
 fn require_publication(
@@ -301,9 +334,18 @@ fn open_content_reader(
     demand: &ReadDemand,
     cancel: &AtomicBool,
     selected: Arc<ReadOperationPlan>,
+    prepared: Option<PreparedContent>,
 ) -> Result<Box<dyn EvidenceReader>, TargetAccessError> {
-    let (content, permit) =
-        crate::source_runtime::content::load_registered_content(conn, root, reference)?;
+    let (content, permit, manifest_sha256) = match prepared {
+        Some(prepared) => (prepared.content, prepared.permit, prepared.manifest_sha256),
+        None => {
+            let (content, permit) =
+                crate::source_runtime::content::load_registered_content(conn, root, reference)?;
+            let manifest_sha256 =
+                crate::source_runtime::content::physical_manifest_sha256(&content)?;
+            (content, permit, manifest_sha256)
+        }
+    };
     let (_, revision) =
         SourceRevisionRepo::new(conn).current(&reference.case_id, &reference.source_id)?;
     let content = Arc::new(content);
@@ -314,7 +356,6 @@ fn open_content_reader(
         acquisition_id: revision.acquisition_id.0,
         content_sha256: revision.logical_sha256,
     };
-    let manifest_sha256 = crate::source_runtime::content::physical_manifest_sha256(&content)?;
     let backing = super::source_binding::backing_version(&binding, &manifest_sha256)
         .map_err(std::io::Error::other)?;
     Ok(Box::new(super::leaf_content::LeafContentReader::new(
