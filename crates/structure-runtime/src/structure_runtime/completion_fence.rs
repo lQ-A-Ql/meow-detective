@@ -5,35 +5,28 @@ use persistence_sqlite::repositories::{
     structure_run_repo::{RunActivityUpdate, StructureRunRepo},
 };
 use rusqlite::{Transaction, TransactionBehavior};
-use source_kernel::resource_budget::{ResourceError, Resources, Workspace};
+use source_kernel::resource_budget::Workspace;
 
 use super::{
     coordinator::Coordinator, frontier::FrontierError, proof_state, ActivityDefinition,
     ActivityOutput, ActivityProof, RuntimeError, RuntimeStart,
 };
 
-impl Coordinator<'_> {
+impl<'case> Coordinator<'case> {
     pub(super) fn complete(
         &mut self,
         key: &str,
         definition: &ActivityDefinition,
         mut output: ActivityOutput,
-        permit: &Workspace,
-        workers_idle: bool,
-    ) -> Result<Option<ActivityOutput>, RuntimeError> {
+        permit: Workspace,
+        prepared: super::workers::PreparedCompletion,
+    ) -> Result<Box<PendingPublication<'case>>, RuntimeError> {
         source_kernel::source_runtime::range_view::check_active(
             self.start.cancel,
             self.start.request.resource_policy.deadline_unix_ms,
         )
         .map_err(proof_state::classify)?;
-        let publication = match self.completion_workspace(&output, permit, workers_idle) {
-            Ok(publication) => publication,
-            Err(error) if proof_state::is_admission_busy(&error) => return Ok(Some(output)),
-            Err(error) => return Err(error),
-        };
-        let _resources = publication
-            .as_ref()
-            .map(|workspace| workspace.pool().enter());
+        let _resources = permit.pool().enter();
         require_owner(&self.start, &output)?;
         output
             .validate_binding(definition)
@@ -42,26 +35,6 @@ impl Coordinator<'_> {
                 error => error,
             })?;
         self.validate_inputs(definition, &output)?;
-        if let Some(native) = &output.native {
-            native.validate_stored(
-                self.start.connection,
-                self.start.case_root,
-                self.start.cancel,
-            )?;
-        }
-        if let Some(analysis) = &output.analysis {
-            let stored = persistence_source::analysis_results::read_analysis_result(
-                self.start.case_root,
-                &analysis.source_revision,
-                &analysis.receipt.id,
-            )?;
-            if stored.receipt != analysis.receipt
-                || stored.reference != analysis.storage
-                || stored.output != analysis.details
-            {
-                return Err(RuntimeError::InvalidOutput);
-            }
-        }
         for result in &output.target_results {
             if self.results.get(&result.target_id).is_some_and(|existing| {
                 existing != result && existing.status != TargetStatus::NeedsEvidence
@@ -69,10 +42,6 @@ impl Coordinator<'_> {
                 return Err(RuntimeError::InvalidOutput);
             }
         }
-        let prepared = self
-            .capabilities
-            .prepare_batch(&output.capabilities, &mut self.frontier)
-            .map_err(publication_error)?;
         let expected = *self
             .states
             .get(key)
@@ -83,8 +52,14 @@ impl Coordinator<'_> {
             .iter()
             .filter_map(|id| self.proofs.get(id).cloned())
             .collect::<Vec<_>>();
-        let checkpoint = super::stored_output::prepare(&self.start, &output)?;
-        let lineage = super::lineage_completion::prepare(&self.start, definition, &output)?;
+        let super::workers::PreparedCompletion {
+            checkpoint,
+            lineage,
+        } = prepared;
+        let capability_batch = self
+            .capabilities
+            .prepare_batch(&output.capabilities, &mut self.frontier)
+            .map_err(publication_error)?;
         commit_success(
             &self.start,
             &self.target_control,
@@ -96,60 +71,17 @@ impl Coordinator<'_> {
             &checkpoint,
             lineage.as_ref(),
         )?;
-        let unavailable = match super::lineage_completion::drain(&self.start, lineage) {
-            Ok(()) => None,
-            Err(RuntimeError::Target(failure)) => Some(failure),
-            Err(error) => return Err(error),
-        };
-        let ids = prepared.publish();
-        self.publish_output(key, output, ids)?;
-        if let Some(failure) = unavailable {
-            self.target_control.record_unavailable(key, failure);
-        }
-        Ok(None)
-    }
-
-    fn completion_workspace(
-        &self,
-        output: &ActivityOutput,
-        permit: &Workspace,
-        workers_idle: bool,
-    ) -> Result<Option<Workspace>, RuntimeError> {
-        if matches!(output.proof.as_ref(), ActivityProof::Snapshot(_))
-            && output.native.is_none()
-            && output.analysis.is_none()
-        {
-            return Ok(None);
-        }
-        let page_bytes = self.start.request.resource_policy.page_bytes;
-        let bytes = page_bytes.checked_mul(2).ok_or(RuntimeError::Capacity)?;
-        let pool = self.resources.pool();
-        let retained = if workers_idle {
-            pool.snapshot().0.bytes
-        } else {
-            permit.pool().snapshot().0.bytes.max(page_bytes)
-        };
-        let required = retained.checked_add(bytes).ok_or(RuntimeError::Capacity)?;
-        let limit = pool.limits().bytes;
-        if required > limit {
-            return Err(proof_state::classify(
-                ResourceError::Limit {
-                    resource: ResourceKind::Bytes,
-                    required,
-                    limit,
-                }
-                .into_io(),
-            ));
-        }
-        pool.try_workspace(
-            Resources {
-                bytes,
-                ..Default::default()
-            },
-            self.start.cancel,
-        )
-        .map(Some)
-        .map_err(|error| proof_state::classify(error.into_io()))
+        drop(capability_batch);
+        self.publishing.insert(key.to_owned());
+        Ok(Box::new(PendingPublication {
+            key: key.to_owned(),
+            output,
+            lineage: lineage
+                .map(|prepared| prepared.into_projection())
+                .transpose()?,
+            permit,
+            validation: None,
+        }))
     }
 
     pub(super) fn publish_output(
@@ -183,6 +115,50 @@ impl Coordinator<'_> {
         self.proofs.insert(key.into(), output.proof);
         self.sample_window();
         Ok(())
+    }
+}
+
+pub(super) struct PendingPublication<'case> {
+    pub key: String,
+    output: ActivityOutput,
+    lineage: Option<crate::evidence_lineage::RecoveredLineage>,
+    permit: Workspace,
+    validation: Option<
+        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionExecutionCache<'case>,
+    >,
+}
+
+impl<'case> Coordinator<'case> {
+    pub(super) fn advance_publication(
+        &mut self,
+        pending: &mut Option<Box<PendingPublication<'case>>>,
+    ) -> Result<bool, RuntimeError> {
+        let publication = pending.as_mut().ok_or(RuntimeError::InvalidOutput)?;
+        let _scope = publication.permit.pool().enter();
+        let unavailable = match super::lineage_completion::drain_page(
+            &self.start,
+            &mut publication.lineage,
+            &mut publication.validation,
+        ) {
+            Ok(false) => return Ok(false),
+            Ok(true) => None,
+            Err(RuntimeError::Target(failure)) => Some(failure),
+            Err(error) => return Err(error),
+        };
+        let publication = pending.take().ok_or(RuntimeError::InvalidOutput)?;
+        self.publishing.remove(&publication.key);
+        let ids = self
+            .capabilities
+            .prepare_batch(&publication.output.capabilities, &mut self.frontier)
+            .map_err(publication_error)?
+            .publish();
+        self.publish_output(&publication.key, publication.output, ids)?;
+        self.target_control.completed(&publication.key);
+        if let Some(failure) = unavailable {
+            self.target_control
+                .record_unavailable(&publication.key, failure);
+        }
+        Ok(true)
     }
 }
 

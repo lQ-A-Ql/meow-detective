@@ -53,7 +53,8 @@ pub(super) struct SnapshotOutput {
 }
 
 pub(super) fn prepare(
-    start: &super::RuntimeStart<'_>,
+    connection: &rusqlite::Connection,
+    case_root: &std::path::Path,
     output: &ActivityOutput,
 ) -> Result<RunCheckpoint, RuntimeError> {
     let stored = match output.proof.as_ref() {
@@ -65,7 +66,9 @@ pub(super) fn prepare(
                 read_plan: output.read_plan.clone(),
             })
         }
-        ActivityProof::Snapshot(_) => StoredOutput::Snapshot(prepare_snapshot(start, output)?),
+        ActivityProof::Snapshot(_) => {
+            StoredOutput::Snapshot(prepare_snapshot(connection, case_root, output)?)
+        }
         _ => return Err(RuntimeError::InvalidOutput),
     };
     Ok(RunCheckpoint {
@@ -75,7 +78,8 @@ pub(super) fn prepare(
 }
 
 fn prepare_snapshot(
-    start: &super::RuntimeStart<'_>,
+    connection: &rusqlite::Connection,
+    case_root: &std::path::Path,
     output: &ActivityOutput,
 ) -> Result<SnapshotOutput, RuntimeError> {
     let (reference, native_kind, analysis_profile, scope) = match (&output.native, &output.analysis)
@@ -84,12 +88,11 @@ fn prepare_snapshot(
             let ActivityProof::Snapshot(proof) = output.proof.as_ref() else {
                 return Err(RuntimeError::InvalidOutput);
             };
-            let kind = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-                start.connection,
-            )
-            .source_kind(&domain::DataSourceId(
-                native.source_capture().source.source_id.clone(),
-            ))?;
+            let kind =
+                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
+                    .source_kind(&domain::DataSourceId(
+                        native.source_capture().source.source_id.clone(),
+                    ))?;
             let scope = if matches!(native, NativeActivityResult::Observation(_))
                 && matches!(
                     kind,
@@ -100,7 +103,7 @@ fn prepare_snapshot(
                 AnalysisResultScope::PublishedGeneration
             };
             let reference = write_analysis_result_with_scope(
-                start.case_root,
+                case_root,
                 proof.receipt(),
                 &native.payload()?,
                 scope,

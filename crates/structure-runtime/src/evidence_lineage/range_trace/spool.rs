@@ -145,7 +145,7 @@ impl<'a> Spool<'a> {
                 .validated_store()
                 .source_store()
                 .database()
-                .write_batch(&actions, PersistMode::Buffer)?;
+                .write_batch_independent(&actions, PersistMode::Buffer)?;
         }
         self.remaining = start;
         self.native.validate()?;
@@ -217,7 +217,7 @@ impl<'a> Spool<'a> {
             .validated_store()
             .source_store()
             .database()
-            .write_batch(&[action], PersistMode::Buffer)?;
+            .write_batch_independent(&[action], PersistMode::Buffer)?;
         Ok(())
     }
 
@@ -227,7 +227,7 @@ impl<'a> Spool<'a> {
             .validated_store()
             .source_store()
             .database()
-            .write_batch(&[action], PersistMode::Buffer)?;
+            .write_batch_independent(&[action], PersistMode::Buffer)?;
         Ok(())
     }
 

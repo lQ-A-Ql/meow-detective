@@ -4,10 +4,18 @@ use domain::structure::{ActivityState, CancellationScope, TargetFailure};
 use source_kernel::resource_budget::Workspace;
 
 use super::{
-    coordinator::Coordinator, workers::ActivityCompletion, ActivityDefinition, RuntimeError,
+    completion_fence::PendingPublication, coordinator::Coordinator, workers::ActivityCompletion,
+    ActivityDefinition, RuntimeError,
 };
 
-impl Coordinator<'_> {
+pub(super) enum CompletionStatus<'case> {
+    Finished,
+    Waiting,
+    Retry(Box<ActivityCompletion<Workspace>>),
+    Publishing(Box<PendingPublication<'case>>),
+}
+
+impl<'case> Coordinator<'case> {
     pub(super) fn restore_persisted(&mut self) -> Result<(), RuntimeError> {
         let start = super::RuntimeStart {
             connection: self.start.connection,
@@ -61,12 +69,12 @@ impl Coordinator<'_> {
     pub(super) fn accept_completion(
         &mut self,
         completion: ActivityCompletion<Workspace>,
-        workers_idle: bool,
-    ) -> Result<(bool, Option<ActivityCompletion<Workspace>>), RuntimeError> {
+    ) -> Result<CompletionStatus<'case>, RuntimeError> {
         let ActivityCompletion {
             key,
             result,
             permit,
+            preparation,
         } = completion;
         let result = match result {
             Err(error)
@@ -78,7 +86,7 @@ impl Coordinator<'_> {
             result => result,
         };
         if self.states[&key].is_terminal() {
-            return Ok((false, None));
+            return Ok(CompletionStatus::Finished);
         }
         let outcome = if self.start.cancel.load(Ordering::Acquire) {
             Err(RuntimeError::cancelled(CancellationScope::Run))
@@ -95,10 +103,10 @@ impl Coordinator<'_> {
                 self.start.request.resource_policy.deadline_unix_ms,
             ) {
                 self.fail_operation(&key, super::proof_state::classify(error))?;
-                return Ok((false, None));
+                return Ok(CompletionStatus::Finished);
             }
             self.readiness.defer_ready(key);
-            return Ok((true, None));
+            return Ok(CompletionStatus::Waiting);
         } else {
             match result {
                 Ok(output) => {
@@ -107,26 +115,34 @@ impl Coordinator<'_> {
                         .get(&key)
                         .expect("completed activity is absent")
                         .clone();
-                    match self.complete(&key, &definition, output, &permit, workers_idle) {
-                        Ok(Some(output)) => {
-                            return Ok((
-                                true,
-                                Some(ActivityCompletion {
-                                    key,
-                                    result: Ok(output),
-                                    permit,
-                                }),
-                            ));
+                    match preparation.ok_or(RuntimeError::InvalidOutput)? {
+                        Err(error) if super::proof_state::is_admission_busy(&error) => {
+                            return Ok(CompletionStatus::Retry(Box::new(ActivityCompletion {
+                                key,
+                                result: Ok(output),
+                                permit,
+                                preparation: None,
+                            })));
                         }
-                        outcome => outcome.map(|_| self.target_control.completed(&key)),
+                        Err(error) => Err(error),
+                        Ok(prepared) => {
+                            match self.complete(&key, &definition, output, permit, prepared) {
+                                Ok(publication) => {
+                                    return Ok(CompletionStatus::Publishing(publication));
+                                }
+                                Err(error) => Err(error),
+                            }
+                        }
                     }
                 }
                 Err(error) => Err(error),
             }
         };
         match outcome {
-            Ok(()) => Ok((false, None)),
-            Err(error) => self.fail_operation(&key, error).map(|()| (false, None)),
+            Ok(()) => Ok(CompletionStatus::Finished),
+            Err(error) => self
+                .fail_operation(&key, error)
+                .map(|()| CompletionStatus::Finished),
         }
     }
 

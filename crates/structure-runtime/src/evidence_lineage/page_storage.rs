@@ -1,6 +1,6 @@
 use persistence_source::{
     analysis_results::SourcePageStorage,
-    fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope},
+    fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope, WriteAction},
     runtime::SourceStorageHandle,
 };
 use sha2::{Digest, Sha256};
@@ -20,7 +20,15 @@ pub(super) fn write_page(
 ) -> LineagePublicationResult<LineagePageCursor> {
     let bytes = serde_json::to_vec(page)?;
     let digest = hex::encode(Sha256::digest(&bytes));
-    write(native, binding, PAGE_KIND, page.index, &digest, bytes)?;
+    write(
+        native,
+        binding,
+        PAGE_KIND,
+        page.index,
+        &digest,
+        bytes,
+        PersistMode::Buffer,
+    )?;
     Ok(LineagePageCursor {
         index: page.index,
         page_sha256: digest,
@@ -84,7 +92,15 @@ pub(super) fn write_manifest(
 ) -> LineagePublicationResult<()> {
     let bytes = serde_json::to_vec(manifest)?;
     let digest = hex::encode(Sha256::digest(&bytes));
-    write(native, &manifest.binding, MANIFEST_KIND, 0, &digest, bytes)
+    write(
+        native,
+        &manifest.binding,
+        MANIFEST_KIND,
+        0,
+        &digest,
+        bytes,
+        PersistMode::SyncAll,
+    )
 }
 
 pub(super) fn manifest_digest(manifest: &LineageManifest) -> LineagePublicationResult<String> {
@@ -150,6 +166,7 @@ fn write(
     index: u64,
     digest: &str,
     bytes: Vec<u8>,
+    mode: PersistMode,
 ) -> LineagePublicationResult<()> {
     let native = native.store()?;
     let source = binding.receipt.generation().source_revision();
@@ -162,11 +179,13 @@ fn write(
         }
         return Ok(());
     }
-    native.source_store().write_envelope(
-        KeyspaceName::Meta,
-        key,
-        &envelope,
-        PersistMode::SyncAll,
+    native.source_store().database().write_batch_independent(
+        &[WriteAction::Put {
+            keyspace: KeyspaceName::Meta,
+            key,
+            value: envelope.encode()?,
+        }],
+        mode,
     )?;
     Ok(())
 }

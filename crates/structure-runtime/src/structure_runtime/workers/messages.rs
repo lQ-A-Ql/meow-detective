@@ -20,6 +20,7 @@ pub struct ActivityWorkItem<P = ()> {
     pub(super) consumers: ActivityConsumers,
     pub(super) resource_pool: Option<ResourcePool>,
     pub(super) permit: P,
+    pub(super) output: Option<ActivityOutput>,
 }
 
 impl<P> ActivityWorkItem<P> {
@@ -50,6 +51,7 @@ impl<P> ActivityWorkItem<P> {
             consumers,
             resource_pool: None,
             permit,
+            output: None,
         })
     }
 
@@ -73,6 +75,11 @@ impl<P> ActivityWorkItem<P> {
         consumers.validate_work(&self.definition)?;
         self.consumers = consumers;
         Ok(self)
+    }
+
+    pub(in crate::structure_runtime) fn with_output(mut self, output: ActivityOutput) -> Self {
+        self.output = Some(output);
+        self
     }
 
     pub(super) fn validate(
@@ -103,6 +110,12 @@ pub struct ActivityCompletion<P = ()> {
     pub key: String,
     pub result: Result<ActivityOutput, RuntimeError>,
     pub permit: P,
+    pub(in crate::structure_runtime) preparation: Option<Result<PreparedCompletion, RuntimeError>>,
+}
+
+pub(in crate::structure_runtime) struct PreparedCompletion {
+    pub checkpoint: persistence_sqlite::repositories::structure_run_repo::RunCheckpoint,
+    pub lineage: Option<crate::evidence_lineage::PreparedLineage>,
 }
 
 pub enum SubmitError<P = ()> {

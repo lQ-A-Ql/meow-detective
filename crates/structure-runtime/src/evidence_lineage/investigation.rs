@@ -89,27 +89,36 @@ fn project(
         Ok(report) if report.complete => Ok(ProjectionOutcome::Completed),
         Ok(_) => Err(super::LineagePublicationError::Binding),
         Err(super::LineagePublicationError::Database(error)) => {
-            let tx = connection
-                .unchecked_transaction()
-                .map_err(persistence_sqlite::DbError::from)?;
-            let repo = EvidenceLineageRepo::new(&tx);
-            let saved = repo
-                .projection_intent(&intent.case_id, &intent.intent_id)?
-                .ok_or(super::LineagePublicationError::Binding)?;
-            repo.finish_projection_in_transaction(
-                &tx,
-                saved
-                    .claim
-                    .as_ref()
-                    .ok_or(super::LineagePublicationError::Binding)?,
-                &saved.progress,
-                projection::now_ms()?,
-                Some("investigation_write_failed"),
-            )?;
-            tx.commit().map_err(persistence_sqlite::DbError::from)?;
+            record_failure(connection, &intent.case_id, &intent.intent_id)?;
             tracing::warn!(intent_id=%intent.intent_id, %error, "Investigation projection remains pending recovery");
             Ok(ProjectionOutcome::Failed)
         }
         Err(error) => Err(error),
     }
+}
+
+pub(super) fn record_failure(
+    connection: &rusqlite::Connection,
+    case: &str,
+    intent: &str,
+) -> LineagePublicationResult<()> {
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(persistence_sqlite::DbError::from)?;
+    let repo = EvidenceLineageRepo::new(&tx);
+    let saved = repo
+        .projection_intent(case, intent)?
+        .ok_or(super::LineagePublicationError::Binding)?;
+    repo.finish_projection_in_transaction(
+        &tx,
+        saved
+            .claim
+            .as_ref()
+            .ok_or(super::LineagePublicationError::Binding)?,
+        &saved.progress,
+        projection::now_ms()?,
+        Some("investigation_write_failed"),
+    )?;
+    tx.commit().map_err(persistence_sqlite::DbError::from)?;
+    Ok(())
 }

@@ -1,0 +1,47 @@
+use super::{ActivityWorkItem, PreparedCompletion, WorkerContext};
+use crate::structure_runtime::{ActivityOutput, RuntimeError};
+
+pub(super) fn prepare<P>(
+    context: &WorkerContext<'_>,
+    item: &ActivityWorkItem<P>,
+    output: &ActivityOutput,
+    connection: &rusqlite::Connection,
+) -> Result<PreparedCompletion, RuntimeError> {
+    let _scope = item.resource_pool.as_ref().map_or_else(
+        || context.resources.enter(),
+        source_kernel::resource_budget::ResourcePool::enter,
+    );
+    output.validate_binding(&item.definition)?;
+    let cancel = item.cancel.as_ref().unwrap_or(context.cancel);
+    if let Some(native) = &output.native {
+        native.validate_stored(connection, context.case_root, cancel)?;
+    }
+    if let Some(analysis) = &output.analysis {
+        let stored = persistence_source::analysis_results::read_analysis_result(
+            context.case_root,
+            &analysis.source_revision,
+            &analysis.receipt.id,
+        )?;
+        if stored.receipt != analysis.receipt
+            || stored.reference != analysis.storage
+            || stored.output != analysis.details
+        {
+            return Err(RuntimeError::InvalidOutput);
+        }
+    }
+    let checkpoint =
+        crate::structure_runtime::stored_output::prepare(connection, context.case_root, output)?;
+    let lineage = crate::structure_runtime::lineage_completion::prepare_output(
+        connection,
+        context.case_root,
+        context.owner,
+        &item.definition,
+        output,
+        &context.request.resource_policy,
+        cancel,
+    )?;
+    Ok(PreparedCompletion {
+        checkpoint,
+        lineage,
+    })
+}

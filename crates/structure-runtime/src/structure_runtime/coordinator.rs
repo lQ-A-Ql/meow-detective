@@ -135,6 +135,7 @@ pub(crate) fn run_validated(
         waiting: BTreeMap::new(),
         proofs: BTreeMap::new(),
         states: BTreeMap::new(),
+        publishing: Default::default(),
         results: BTreeMap::new(),
         readiness: super::readiness::Readiness::default(),
         analysis_results: BTreeMap::new(),
@@ -198,6 +199,7 @@ pub(super) struct Coordinator<'a> {
     pub(super) waiting: BTreeMap<String, (String, String, String, String)>,
     pub(super) proofs: BTreeMap<String, Arc<ActivityProof>>,
     pub(super) states: BTreeMap<String, ActivityState>,
+    pub(super) publishing: std::collections::BTreeSet<String>,
     pub(super) results: BTreeMap<String, TargetResult>,
     pub(super) readiness: super::readiness::Readiness,
     pub(super) analysis_results: BTreeMap<String, super::LayerAnalysisResult>,
@@ -264,7 +266,7 @@ impl Coordinator<'_> {
         let active = self
             .states
             .iter()
-            .filter(|(_, state)| !state.is_terminal())
+            .filter(|(key, state)| !state.is_terminal() && !self.publishing.contains(*key))
             .map(|(key, _)| key.clone())
             .collect::<Vec<_>>();
         for key in active {

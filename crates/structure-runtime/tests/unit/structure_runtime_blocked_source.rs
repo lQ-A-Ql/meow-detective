@@ -83,6 +83,7 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
         waiting: BTreeMap::new(),
         proofs: BTreeMap::new(),
         states: BTreeMap::new(),
+        publishing: Default::default(),
         results: BTreeMap::new(),
         readiness: Default::default(),
         analysis_results: BTreeMap::new(),
@@ -125,11 +126,33 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
             .unwrap()
     };
     let capability = output.capabilities[0].clone();
-    assert!(runtime
-        .complete(&parent, &definition, output, &permit, true)
-        .unwrap()
-        .is_none());
-    drop(permit);
+    let preparation = {
+        let _scope = permit.pool().enter();
+        crate::structure_runtime::workers::PreparedCompletion {
+            checkpoint: crate::structure_runtime::stored_output::prepare(
+                &fixture.connection,
+                fixture.root.path(),
+                &output,
+            )
+            .unwrap(),
+            lineage: crate::structure_runtime::lineage_completion::prepare_output(
+                &fixture.connection,
+                fixture.root.path(),
+                &owner,
+                &definition,
+                &output,
+                &request.resource_policy,
+                &cancel,
+            )
+            .unwrap(),
+        }
+    };
+    let mut publication = Some(
+        runtime
+            .complete(&parent, &definition, output, permit, preparation)
+            .unwrap(),
+    );
+    while !runtime.advance_publication(&mut publication).unwrap() {}
     runtime.discover(&capability.capability.id).unwrap();
     let successor = runtime
         .dag

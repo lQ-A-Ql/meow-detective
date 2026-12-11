@@ -290,6 +290,8 @@ fn fixed_workers_complete_real_raw_ranges_with_original_receipts() {
                 .iter()
                 .find(|definition| definition.key().unwrap() == completion.key)
                 .unwrap();
+            let preparation = completion.preparation.unwrap().unwrap();
+            assert!(preparation.lineage.is_some());
             let output = completion.result.unwrap();
             output.validate(definition).unwrap();
             let receipt = output.proof.read_receipt().unwrap();

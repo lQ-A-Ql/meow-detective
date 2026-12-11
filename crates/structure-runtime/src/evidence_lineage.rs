@@ -37,6 +37,7 @@ pub use pages::{
 };
 pub use pending::{recover_pending_for_run, RunLineageRecoveryReport};
 pub use preparation::{prepare, PreparedLineage};
+pub(crate) use projection::drain_cached;
 pub use projection::{drain, LineageDrainReport};
 pub use publication::stage_in_transaction;
 pub use recovery::{recover, RecoveredLineage};

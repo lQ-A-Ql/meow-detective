@@ -1,6 +1,7 @@
 mod lifecycle;
 mod limits;
 mod messages;
+mod preparation;
 mod runner;
 
 use std::{
@@ -21,6 +22,7 @@ use source_kernel::source_runtime::verification::VerificationBatch;
 use super::{ExecutableRegistry, RuntimeError};
 
 pub use limits::WorkerPoolLimits;
+pub(super) use messages::PreparedCompletion;
 pub use messages::{ActivityCompletion, ActivityWorkItem, SubmitError};
 
 pub const MAX_COMPLETION_WAIT: Duration = Duration::from_millis(25);

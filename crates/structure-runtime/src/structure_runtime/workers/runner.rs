@@ -21,7 +21,7 @@ pub(super) fn run<P: Send>(
     };
     let mut connection = None;
     loop {
-        let item = match work.recv_timeout(MAX_COMPLETION_WAIT) {
+        let mut item = match work.recv_timeout(MAX_COMPLETION_WAIT) {
             Ok(item) => item,
             Err(RecvTimeoutError::Timeout) => {
                 if shared.stopped.load(Ordering::Acquire) || context.cancel.load(Ordering::Acquire)
@@ -32,12 +32,22 @@ pub(super) fn run<P: Send>(
             }
             Err(RecvTimeoutError::Disconnected) => break,
         };
+        let running = Running::enter(&shared);
         let result =
             if shared.stopped.load(Ordering::Acquire) || context.cancel.load(Ordering::Acquire) {
                 Err(RuntimeError::cancelled(CancellationScope::Run))
             } else {
-                execute(&context, &shared, &mut connection, &item)
+                execute(&context, &mut connection, &mut item)
             };
+        let preparation = result.as_ref().ok().map(|output| {
+            super::preparation::prepare(
+                &context,
+                &item,
+                output,
+                connection.as_ref().expect("worker connection was opened"),
+            )
+        });
+        drop(running);
         match &result {
             Err(error)
                 if !matches!(error, RuntimeError::Target(_))
@@ -62,6 +72,7 @@ pub(super) fn run<P: Send>(
             key: item.key,
             result,
             permit: item.permit,
+            preparation,
         };
         if completed.send(completion).is_err() {
             break;
@@ -71,11 +82,9 @@ pub(super) fn run<P: Send>(
 
 fn execute<P>(
     context: &WorkerContext<'_>,
-    shared: &SharedState,
     connection: &mut Option<Connection>,
-    item: &ActivityWorkItem<P>,
+    item: &mut ActivityWorkItem<P>,
 ) -> Result<ActivityOutput, RuntimeError> {
-    let _running = Running::enter(shared);
     let _resource_scope = item.resource_pool.as_ref().map_or_else(
         || context.resources.enter(),
         source_kernel::resource_budget::ResourcePool::enter,
@@ -96,20 +105,24 @@ fn execute<P>(
     if cancel.load(Ordering::Acquire) {
         return Err(RuntimeError::cancelled(CancellationScope::Target));
     }
-    let result = operation.execute(
-        &item.definition,
-        &ExecutionContext {
-            connection: connection.as_ref().expect("worker connection was opened"),
-            case_root: context.case_root,
-            request: context.request,
-            owner: context.owner,
-            batch: context.batch,
-            input_proofs: &item.input_proofs,
-            cancel,
-            consumers: &item.consumers,
-            resources: context.resources,
-        },
-    );
+    let result = if let Some(output) = item.output.take() {
+        Ok(output)
+    } else {
+        operation.execute(
+            &item.definition,
+            &ExecutionContext {
+                connection: connection.as_ref().expect("worker connection was opened"),
+                case_root: context.case_root,
+                request: context.request,
+                owner: context.owner,
+                batch: context.batch,
+                input_proofs: &item.input_proofs,
+                cancel,
+                consumers: &item.consumers,
+                resources: context.resources,
+            },
+        )
+    };
     item.consumers.require_completion(
         connection.as_ref().expect("worker connection was opened"),
         &item.definition,

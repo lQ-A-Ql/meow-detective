@@ -60,6 +60,35 @@ impl PreparedLineage {
     }
 }
 
+impl RecoveredLineage {
+    pub(crate) fn begin_investigation(&mut self) -> bool {
+        if self.investigation || !manifest::has_investigation(&self.pages.manifest) {
+            return false;
+        }
+        self.next = self.pages.manifest.last_page.clone();
+        self.completed_pages = 0;
+        self.claim = None;
+        self.snapshot = None;
+        self.investigation = true;
+        true
+    }
+
+    pub(crate) fn finish_investigation_failure(
+        &self,
+        connection: &Connection,
+    ) -> LineagePublicationResult<()> {
+        let claim = self
+            .claim
+            .as_ref()
+            .ok_or(LineagePublicationError::Binding)?;
+        super::investigation::record_failure(connection, &claim.case_id, &claim.intent_id)
+    }
+
+    pub(crate) fn is_investigation(&self) -> bool {
+        self.investigation
+    }
+}
+
 pub fn drain(
     connection: &Connection,
     recovered: &mut RecoveredLineage,
@@ -67,6 +96,27 @@ pub fn drain(
     policy: &StructureResourcePolicy,
     cancel: &AtomicBool,
     page_budget: Option<u32>,
+) -> LineagePublicationResult<LineageDrainReport> {
+    drain_cached(
+        connection,
+        recovered,
+        projection_owner,
+        policy,
+        cancel,
+        page_budget,
+        &mut None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn drain_cached<'connection>(
+    connection: &'connection Connection,
+    recovered: &mut RecoveredLineage,
+    projection_owner: &str,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+    page_budget: Option<u32>,
+    validation_cache: &mut Option<ProjectionExecutionCache<'connection>>,
 ) -> LineagePublicationResult<LineageDrainReport> {
     if !connection.is_autocommit() || page_budget == Some(0) {
         return Err(LineagePublicationError::Binding);
@@ -82,7 +132,6 @@ pub fn drain(
         return Ok(report(recovered, checkpoint));
     }
     let mut published = 0u32;
-    let mut validation_cache = None;
     while let Some(cursor) = recovered.next.clone() {
         if page_budget.is_some_and(|limit| published >= limit) {
             break;
@@ -111,7 +160,7 @@ pub fn drain(
         let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
             .map_err(persistence_sqlite::DbError::from)?;
         recovered.pages.native.store()?;
-        validation_cache = publish_page(
+        *validation_cache = publish_page(
             connection,
             &tx,
             PageProjection {

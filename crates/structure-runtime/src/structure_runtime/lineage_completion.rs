@@ -22,10 +22,15 @@ pub(super) fn recover(start: &RuntimeStart<'_>) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-pub(super) fn prepare(
-    start: &RuntimeStart<'_>,
+#[allow(clippy::too_many_arguments)]
+pub(super) fn prepare_output(
+    connection: &rusqlite::Connection,
+    root: &std::path::Path,
+    owner: &domain::structure::RunOwner,
     activity: &ActivityDefinition,
     output: &ActivityOutput,
+    policy: &domain::structure::StructureResourcePolicy,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<Option<PreparedLineage>, RuntimeError> {
     if matches!(output.proof.as_ref(), super::ActivityProof::Snapshot(_))
         && output.native.is_none()
@@ -34,16 +39,8 @@ pub(super) fn prepare(
         return Ok(None);
     }
     Ok(Some(
-        evidence_lineage::prepare(
-            start.connection,
-            start.case_root,
-            start.owner,
-            activity,
-            output,
-            &start.request.resource_policy,
-            start.cancel,
-        )
-        .map_err(classify)?,
+        evidence_lineage::prepare(connection, root, owner, activity, output, policy, cancel)
+            .map_err(classify)?,
     ))
 }
 
@@ -85,34 +82,36 @@ pub(super) fn save_checkpoint(
     Ok(())
 }
 
-pub(super) fn drain(
-    start: &RuntimeStart<'_>,
-    prepared: Option<PreparedLineage>,
-) -> Result<(), RuntimeError> {
-    let Some(prepared) = prepared else {
-        return Ok(());
+pub(super) fn drain_page<'connection>(
+    start: &RuntimeStart<'connection>,
+    prepared: &mut Option<crate::evidence_lineage::RecoveredLineage>,
+    validation: &mut Option<
+        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionExecutionCache<
+            'connection,
+        >,
+    >,
+) -> Result<bool, RuntimeError> {
+    let Some(recovered) = prepared else {
+        return Ok(true);
     };
-    let mut recovered = prepared.into_projection().map_err(classify)?;
-    let report = evidence_lineage::drain(
+    let report = match evidence_lineage::drain_cached(
         start.connection,
-        &mut recovered,
+        recovered,
         &start.owner.owner_id,
         &start.request.resource_policy,
         start.cancel,
-        None,
-    )
-    .map_err(classify)?;
-    if !report.complete {
-        return Err(RuntimeError::InvalidOutput);
-    }
-    evidence_lineage::recover_investigation_for_run(
-        start.connection,
-        start.case_root,
-        start.owner,
-        &start.request.resource_policy,
-        start.cancel,
-    )?;
-    Ok(())
+        Some(1),
+        validation,
+    ) {
+        Ok(report) => report,
+        Err(LineagePublicationError::Database(error)) if recovered.is_investigation() => {
+            recovered.finish_investigation_failure(start.connection)?;
+            tracing::warn!(%error, "Investigation projection remains pending recovery");
+            return Ok(true);
+        }
+        Err(error) => return Err(classify(error)),
+    };
+    Ok(report.complete && !recovered.begin_investigation())
 }
 
 fn classify(error: LineagePublicationError) -> RuntimeError {
