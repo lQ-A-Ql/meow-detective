@@ -1091,8 +1091,12 @@ fn delete_data_source_in_detects_precommit_tombstone_without_losing_staged_data(
                 .join("data-source-tombstones")
                 .join(&source.id.0);
             std::fs::create_dir_all(&tombstone)?;
+            let closed = persistence_source::runtime::close_source_store(&case_root, &source.id.0)
+                .unwrap()
+                .expect("source storage must release its handles before directory relocation");
             std::fs::rename(&paths.source_dir, tombstone.join("source"))?;
             std::fs::rename(&paths.staging_dir, tombstone.join("staging"))?;
+            drop(closed);
 
             let error = case_service::delete_data_source_in(conn, &case_root, &source.id.0)
                 .expect_err("pre-commit tombstone must require recovery");
