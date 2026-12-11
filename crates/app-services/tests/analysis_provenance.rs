@@ -30,7 +30,7 @@ fn evidence_summary_preserves_candidate_data_source_id_in_provenance() {
     let connection = source_connection();
     insert_source_file(&connection, "system-hive", "Windows/System32/config/SYSTEM");
 
-    let summary = get_evidence_classification_summary(&connection, DataSourcePlatform::Windows)
+    let summary = get_evidence_classification_summary(&*connection, DataSourcePlatform::Windows)
         .expect("build evidence summary");
     let category = summary
         .categories
