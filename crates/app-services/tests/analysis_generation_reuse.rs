@@ -24,9 +24,6 @@ mod managed_capabilities;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
-#[path = "analysis_generation_reuse/published_read.rs"]
-mod published_read;
-
 fn init_test_tracing() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {

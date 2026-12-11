@@ -151,6 +151,7 @@ pub fn get_source_linux_summary(
         receipt,
         "LinuxArtifacts",
     )?;
+    let catalog_scope = source.catalog_scope(case_conn, case_root)?;
     let generation = source.generation()?;
     let mut summary = get_linux_artifact_summary(&source, offset, limit)?;
     for record in &mut summary.system_configs {
@@ -162,7 +163,7 @@ pub fn get_source_linux_summary(
                 .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?,
         );
     }
-    source.scope.validate_cached()?;
+    catalog_scope.validate_cached()?;
     Ok(summary)
 }
 

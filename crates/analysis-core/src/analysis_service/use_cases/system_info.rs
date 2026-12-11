@@ -27,18 +27,20 @@ pub fn get_source_system_info(
         receipt,
         "Registry",
     )?;
+    let catalog_scope = source.catalog_scope(case_conn, case_root)?;
     let mut source_reader = runtime.bind(
-        SourceReadContext::new_published_generation(
+        SourceReadContext::new_bound(
             &source.connection,
             case_conn,
             case_root,
-            source.scope.clone(),
+            catalog_scope.clone(),
         )
         .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
     );
     let mut summary = extract_system_info_for_case(&source.connection, |file_id, max_bytes| {
         source_reader.read_file_header_by_id(file_id, max_bytes)
     });
+    catalog_scope.validate_cached()?;
     summary.result = Some(receipt.clone());
     Ok(summary)
 }

@@ -87,11 +87,11 @@ pub fn get_source_android_package_summary(
         "AndroidPackages",
     )?;
     let mut reader = runtime.bind(
-        SourceReadContext::new_published_generation(
+        SourceReadContext::new_bound(
             &source.connection,
             case_conn,
             case_root,
-            source.scope.clone(),
+            source.catalog_scope(case_conn, case_root)?,
         )
         .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
     );

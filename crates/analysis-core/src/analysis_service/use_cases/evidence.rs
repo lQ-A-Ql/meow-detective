@@ -15,13 +15,16 @@ pub fn get_source_evidence_summary(
     data_source_id: &DataSourceId,
     receipt: &ReceiptRef,
 ) -> Result<EvidenceClassificationSummaryDto, AnalysisServiceError> {
-    let source = AnalysisResultRead::open(
+    let source = AnalysisResultRead::open_for_capabilities(
         case_conn,
         case_root,
         case_id,
         data_source_id,
         receipt,
-        "Artifacts",
+        &[],
     )?;
-    get_evidence_classification_summary(&source, source.platform)
+    let catalog_scope = source.catalog_scope(case_conn, case_root)?;
+    let summary = get_evidence_classification_summary(&source, source.platform)?;
+    catalog_scope.validate_cached()?;
+    Ok(summary)
 }

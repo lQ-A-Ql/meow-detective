@@ -177,6 +177,46 @@ impl AnalysisResultRead {
         )
         .map_err(io::Error::other)
     }
+
+    pub(crate) fn catalog_scope(
+        &self,
+        case_conn: &Connection,
+        case_root: &Path,
+    ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, AnalysisServiceError>
+    {
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+            .require_current(self.scope.source())
+            .map_err(|error| match error {
+                persistence_sqlite::DbError::SourceRevisionChanged => {
+                    AnalysisServiceError::ResultRetired
+                }
+                error => error.into(),
+            })?;
+        self.connection.execute_batch("BEGIN DEFERRED")?;
+        let name = persistence_source::control::generation::generation_name(&self.connection)?;
+        let handle = persistence_source::runtime::open_source_generation_read_only(
+            case_root,
+            &self.scope.source().source_id,
+            &name,
+        )
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+        let catalog = source_kernel::source_runtime::read_scope::catalog_generation(
+            self.scope.source(),
+            &handle,
+        )?;
+        if catalog.generation() != self.scope.generation_identity() {
+            return Err(AnalysisServiceError::ResultRetired);
+        }
+        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+            case_conn,
+            case_root,
+            self.scope.source(),
+        )?;
+        if scope.generation_identity() != catalog.generation() {
+            return Err(AnalysisServiceError::ResultRetired);
+        }
+        Ok(scope)
+    }
 }
 
 impl AnalysisQuerySource for AnalysisResultRead {
