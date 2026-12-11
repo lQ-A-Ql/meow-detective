@@ -38,7 +38,7 @@ pub struct AnalysisBaseline {
     binding: SourceBinding,
     scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     case_root: PathBuf,
-    reference: Option<AnalysisResultRef>,
+    reference: Option<(AnalysisResultRef, String)>,
     categories: BTreeSet<String>,
 }
 
@@ -122,7 +122,12 @@ impl AnalysisBaseline {
         )?;
         let (reference, categories) = selected.map_or_else(
             || (None, BTreeSet::new()),
-            |(manifest, result)| (Some(result.reference), manifest.covered_categories),
+            |(manifest, result)| {
+                (
+                    Some((result.reference, manifest.generation)),
+                    manifest.covered_categories,
+                )
+            },
         );
         Ok(Self {
             store,
@@ -138,7 +143,7 @@ impl AnalysisBaseline {
     }
 
     pub fn reference(&self) -> Option<&AnalysisResultRef> {
-        self.reference.as_ref()
+        self.reference.as_ref().map(|(reference, _)| reference)
     }
 
     pub fn covered_categories(&self) -> &BTreeSet<String> {
@@ -207,7 +212,11 @@ impl AnalysisBaseline {
         &self,
         connection: &rusqlite::Connection,
     ) -> Result<bool, AnalysisServiceError> {
-        if self.reference.is_none() {
+        if self
+            .reference
+            .as_ref()
+            .is_none_or(|(_, generation)| generation != self.generation_name())
+        {
             return Ok(false);
         }
         let current_generation =

@@ -176,10 +176,13 @@ fn published_link_produces_attributed_artifact_and_canonical_timeline() {
         .as_str()
         .unwrap()
         .ends_with("notepad.exe"));
-    let events = TimelineRepo::new(&connection)
+    let (events, catalog): (Vec<_>, Vec<_>) = TimelineRepo::new(&connection)
         .query_filtered(0, 20, None, None, None)
-        .unwrap();
+        .unwrap()
+        .into_iter()
+        .partition(|event| event.parser_id.as_deref() == Some("windows.native.activity.lnk"));
     assert_eq!(events.len(), 3);
+    assert_eq!(catalog.len(), 3);
     assert!(events.iter().all(|event| {
         event.source_object_id == source.entry.id.0
             && event.parser_id.as_deref() == Some("windows.native.activity.lnk")
