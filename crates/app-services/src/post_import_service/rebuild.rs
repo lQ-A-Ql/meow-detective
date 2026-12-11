@@ -1,6 +1,7 @@
 use super::{ExecutableCapability, PostImportError, PostImportRuntime};
 use domain::timeline::query::{TimelineProjectionState, TimelineProjectionStatus};
 use domain::CaseId;
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -77,18 +78,26 @@ fn rebuild_sources(
             .map(|source| source.data_source_id)
             .collect(),
     };
+    let mut pending = VecDeque::new();
+    let capacity = source_kernel::resource_budget::default_cpu_budget();
     for source in sources {
         if cancel.load(Ordering::Acquire) {
             return Err(PostImportError::Cancelled);
         }
-        super::queue::request_and_wait(
+        if pending.len() == capacity {
+            let run = pending.pop_front().expect("timeline batch is at capacity");
+            super::waiting::wait(runtime, root, &run, cancel)?;
+        }
+        pending.push_back(super::queue::request(
             runtime,
             case,
             root,
             &source,
             ExecutableCapability::Timeline,
-            cancel,
-        )?;
+        )?);
+    }
+    for run in pending {
+        super::waiting::wait(runtime, root, &run, cancel)?;
     }
     projection_status(&conn, root, case)
 }

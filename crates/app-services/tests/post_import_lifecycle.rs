@@ -361,8 +361,9 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         }
         if kind == post_import_service::ExecutableCapability::Artifacts {
             let after_artifacts = timeline_state::read(&fixture);
-            assert_eq!(after_artifacts.count, 0);
-            assert!(after_artifacts.marker.is_none());
+            assert_eq!(after_artifacts.count, timeline_before.count);
+            assert_eq!(after_artifacts.sha256, timeline_before.sha256);
+            assert_eq!(after_artifacts.marker, timeline_before.marker);
             assert_eq!(
                 state(&fixture, CapabilityKindDto::Search),
                 CapabilityStateDto::Ready,
@@ -487,11 +488,8 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     }
     let timeline_result = persisted_timeline_result(&fixture, timeline_run.as_ref().unwrap());
     assert_eq!(timeline_result.kind, NativeProcessingKind::Timeline);
-    assert_eq!(timeline_result.details["alreadyProjected"], false);
-    assert_eq!(
-        timeline_result.details["fileActivityInsertedCount"],
-        timeline_events_before,
-    );
+    assert_eq!(timeline_result.details["alreadyProjected"], true);
+    assert_eq!(timeline_result.details["fileActivityInsertedCount"], 0,);
     assert_eq!(
         timeline_result.counts.timeline_records,
         timeline_events_before
@@ -726,6 +724,40 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
     )
     .unwrap()
     .is_none());
+    let second_root = fixture.case.case_root.clone();
+    let second_source = fixture.source.clone();
+    let second_case = fixture.case.meta.id.0.clone();
+    runtime
+        .tasks
+        .spawn_scoped_parallel(
+            "queued-source-graph-writer".into(),
+            TaskScope::data_source(
+                &second_case,
+                &second_source.0,
+                format!(
+                    "{}queued-source-graph",
+                    app_services::post_import_service::CAPABILITY_TASK_GROUP_PREFIX
+                ),
+            ),
+            TaskPriority::Background,
+            Arc::new(AtomicBool::new(false)),
+            move || {
+                let conn = source_db::open_source_db(&second_root, &second_source).unwrap();
+                persistence_sqlite::repositories::graph_repo::GraphRepo::new(&conn)
+                    .insert_nodes_batch(&[domain::GraphNode {
+                        id: "queued-source-node".into(),
+                        case_id: second_case,
+                        node_type: domain::NodeType::Artifact,
+                        label: "Queued source result".into(),
+                        summary: "Published queued source graph".into(),
+                        tags: Vec::new(),
+                        created_at: chrono::Utc::now().to_rfc3339(),
+                    }])
+                    .unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
     release.send(()).unwrap();
     for (_, result) in runtime.tasks.wait_all(Duration::from_secs(20)) {
         result.unwrap();

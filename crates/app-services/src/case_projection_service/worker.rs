@@ -86,6 +86,7 @@ fn build_latest(
                 source_kernel::resource_budget::Resources {
                     bytes: 384 * source_kernel::resource_budget::MIB,
                     workers: 1,
+                    cpu: 1,
                     ..Default::default()
                 },
                 Some(cancel),

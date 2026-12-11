@@ -97,7 +97,7 @@ pub fn schedule_case_projection(
     let worker_job = job.clone();
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = Arc::clone(&cancel);
-    let registration = runtime.tasks.spawn_scoped_heavy(
+    let registration = runtime.tasks.spawn_scoped(
         job.0.clone(),
         TaskScope::case(
             case_id,

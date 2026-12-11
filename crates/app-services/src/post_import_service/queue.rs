@@ -1,4 +1,4 @@
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::path::Path;
 
 use domain::{structure::RunState, CaseId};
 use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
@@ -127,14 +127,13 @@ pub(super) fn retry(
     Ok(RetryOutcome::Accepted)
 }
 
-pub(super) fn request_and_wait(
+pub(super) fn request(
     runtime: &PostImportRuntime,
     case: &CaseId,
     root: &Path,
     source: &str,
     kind: ExecutableCapability,
-    cancel: &AtomicBool,
-) -> Result<(), PostImportError> {
+) -> Result<persistence_sqlite::repositories::structure_run_repo::RunRecord, PostImportError> {
     let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
     let transaction =
         rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
@@ -153,12 +152,7 @@ pub(super) fn request_and_wait(
         {
             run
         }
-        previous => {
-            if runs.processing_queue_full(&case.0, 4)? {
-                return Err(PostImportError::QueueFull);
-            }
-            super::submission::prepare(&transaction, root, case, source, kind, previous)?
-        }
+        previous => super::submission::prepare(&transaction, root, case, source, kind, previous)?,
     };
     transaction
         .commit()
@@ -166,5 +160,5 @@ pub(super) fn request_and_wait(
     if run.state == RunState::Queued {
         super::submission::enqueue(runtime, root, run.clone(), TaskPriority::Interactive)?;
     }
-    super::waiting::wait(runtime, root, &run, cancel)
+    Ok(run)
 }
