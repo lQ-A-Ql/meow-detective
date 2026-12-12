@@ -150,6 +150,24 @@ fn is_analysis_name(name: &str) -> bool {
         .is_some_and(|value| uuid::Uuid::parse_str(value).is_ok())
 }
 
+pub(super) fn needs_reclamation(directory: &Path, current: &Path) -> DbResult<bool> {
+    for (index, entry) in std::fs::read_dir(directory)?.enumerate() {
+        if index == MAX_DIRECTORY_ENTRIES {
+            return Ok(true);
+        }
+        let name = entry?.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if intent::is_intent_name(name)
+            || (is_analysis_name(name) && current.file_name() != Some(name.as_ref()))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn source_identity(directory: &Path) -> DbResult<DataSourceId> {
     let source = DataSourceId(
         directory

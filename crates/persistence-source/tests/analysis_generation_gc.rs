@@ -164,6 +164,22 @@ fn an_old_sqlite_transaction_blocks_gc_before_its_first_generation_resolution() 
 }
 
 #[test]
+fn first_analysis_has_no_retired_generation_to_wait_for() {
+    let (_root, case, source) = fixture();
+    let current = generation(&source);
+    let connection = control::open_source_db(&case, &DataSourceId("source".into())).unwrap();
+    control::generation::bind_generation(
+        &connection,
+        current.file_name().unwrap().to_str().unwrap(),
+    )
+    .unwrap();
+    request_analysis_generation_gc(current.parent().unwrap()).unwrap();
+    drain_analysis_generation_gc(Duration::ZERO).unwrap();
+    assert!(current.is_dir());
+    assert!(source.database().path().is_dir());
+}
+
+#[test]
 fn queued_gc_completes_after_last_sql_and_fjall_references_close() {
     let (_root, case, source) = fixture();
     let directory = source.database().path().parent().unwrap();

@@ -39,7 +39,10 @@ pub fn request_analysis_generation_gc(source_directory: &Path) -> DbResult<()> {
     }) {
         return Err(DbError::System("generation GC worker has stopped".into()));
     }
-    let source_directory = validated_source_directory(source_directory)?;
+    let (source_directory, current) = validated_source_directory(source_directory)?;
+    if !super::analysis_gc::needs_reclamation(&source_directory, &current)? {
+        return Ok(());
+    }
     let scheduler = scheduler()?;
     if scheduler.stopped.load(Ordering::Acquire) {
         return Err(DbError::System("generation GC worker has stopped".into()));
@@ -71,7 +74,7 @@ fn enqueue_request(state: &mut State, source_directory: PathBuf) {
         });
 }
 
-fn validated_source_directory(path: &Path) -> DbResult<PathBuf> {
+fn validated_source_directory(path: &Path) -> DbResult<(PathBuf, PathBuf)> {
     let directory = std::fs::canonicalize(path)?;
     let source = directory
         .file_name()
@@ -86,11 +89,11 @@ fn validated_source_directory(path: &Path) -> DbResult<PathBuf> {
     let case_root = sources
         .parent()
         .ok_or_else(|| DbError::System("source directory has no case root".into()))?;
-    crate::control::current_source_generation_root(
+    let current = crate::control::current_source_generation_root(
         case_root,
         &domain::DataSourceId(source.into()),
     )?;
-    Ok(directory)
+    Ok((directory, current))
 }
 
 pub(crate) fn notify_generation_source_idle(source_directory: &Path) {
