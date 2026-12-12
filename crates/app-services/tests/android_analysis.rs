@@ -53,6 +53,7 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         &receipt,
     )
     .expect("read device facts");
+    assert_eq!(device.result.as_ref(), Some(&receipt));
     assert_eq!(device.model.as_deref(), Some("Pixel Test"));
     assert_eq!(device.android_version.as_deref(), Some("15"));
     assert_eq!(device.android_id.as_deref(), Some("abcdef0123456789"));
@@ -73,6 +74,7 @@ fn android_analysis_persists_standard_device_and_package_manager_metadata() {
         &runtime,
     )
     .expect("read package metadata");
+    assert_eq!(packages.result.as_ref(), Some(&receipt));
     assert_eq!(packages.total_count, 2);
     assert_eq!(packages.packages[0].package_name, "org.example.app");
     assert_eq!(packages.packages[0].version_code.as_deref(), Some("42"));

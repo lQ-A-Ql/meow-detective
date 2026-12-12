@@ -231,9 +231,14 @@ fn android_uses_its_native_device_package_records_without_host_artifact_dispatch
         .unwrap();
     assert_eq!(page.records.len() as u64, result.counts.parser_records);
     assert!(page.next_cursor.is_none());
-    assert!(serde_json::to_string(&page.records)
-        .unwrap()
-        .contains("Native Model"));
+    assert!(page.records.iter().any(|record| {
+        record.kind == "system_fact"
+            && record.payload["field"] == "model"
+            && record.payload["value"] == "Native Model"
+    }));
+    assert!(page.records.iter().any(|record| {
+        record.kind == "package" && record.payload["packageName"] == "com.native.example"
+    }));
     fixture.assert_no_phase_records();
 }
 
