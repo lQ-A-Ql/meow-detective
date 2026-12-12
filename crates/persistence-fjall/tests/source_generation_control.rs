@@ -54,6 +54,33 @@ fn controlled_seal_reports_bounded_pages_and_verifies() {
 }
 
 #[test]
+fn a_catalog_write_during_digest_prevents_sealing_the_previous_snapshot() {
+    let (root, source) = source();
+    let result = seal_source_generation_with_control(
+        &source,
+        "source",
+        "first",
+        &"a".repeat(64),
+        &AtomicBool::new(false),
+        |records, _| {
+            if records == 4096 {
+                source
+                    .write_raw(
+                        KeyspaceName::CatalogRecords,
+                        b"catalog-00000".to_vec(),
+                        b"changed".to_vec(),
+                        PersistMode::Buffer,
+                    )
+                    .unwrap();
+            }
+        },
+    );
+    assert!(matches!(result, Err(FjallStorageError::WriteConflict)));
+    assert!(!root.path().join(SOURCE_GENERATION_MANIFEST_FILE).exists());
+    assert!(!root.path().join(SOURCE_GENERATION_SEAL_FILE).exists());
+}
+
+#[test]
 fn cancelling_seal_before_completion_writes_no_markers() {
     let (root, source) = source();
     let cancel = AtomicBool::new(false);

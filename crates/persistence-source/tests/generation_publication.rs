@@ -102,6 +102,43 @@ fn publication_owns_seal_durability_and_directory_handoff() {
 }
 
 #[test]
+fn initial_in_place_seal_keeps_physical_metadata_readable() {
+    let workspace = workspace();
+    let layout = SourceBuildLayout::for_case_source(workspace.path(), "source", "first").unwrap();
+    let digest = prepare(&layout);
+    let root = layout.published_path();
+    std::fs::rename(layout.build_path(), &root).unwrap();
+    let reader = persistence_source::runtime::open_source_store_at_path(&root).unwrap();
+    let cancel = AtomicBool::new(false);
+    let publication = || GenerationPublication {
+        existing: true,
+        ..request(&layout, &root, &digest, &cancel)
+    };
+    let mut verified = false;
+    publish_generation(publication(), |update| {
+        if let GenerationProgress::Verifying { .. } = update {
+            let concurrent = persistence_source::runtime::open_source_store_at_path(&root).unwrap();
+            assert!(std::sync::Arc::ptr_eq(&concurrent, &reader));
+            verified = true;
+        }
+    })
+    .unwrap();
+    assert!(verified);
+    let manifest = persistence_source::fjall::verify_source_generation_with_control(
+        &reader,
+        "source",
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(manifest.projection_batch_digest, digest);
+    assert!(matches!(
+        publish_generation(publication(), |_| {}),
+        Err(GenerationPublicationError::InUse)
+    ));
+}
+
+#[test]
 fn cancellation_after_verification_keeps_build_unpublished() {
     let workspace = workspace();
     let layout = SourceBuildLayout::for_case_source(workspace.path(), "source", "first").unwrap();
@@ -202,6 +239,11 @@ fn close_guard_blocks_shared_opens_and_allows_exclusive_publication() {
     let guard = persistence_source::runtime::close_source_store_at_path(&root)
         .unwrap()
         .expect("no live handle must admit the close guard");
+    assert!(
+        persistence_source::runtime::close_source_store_at_path(&root)
+            .unwrap()
+            .is_none()
+    );
     assert!(matches!(
         persistence_source::runtime::ReadWriteStorageRuntime::open(&root),
         Err(persistence_source::runtime::StorageRuntimeError::SourceClosing(_)),

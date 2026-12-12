@@ -60,30 +60,13 @@ pub fn seal_source_generation_with_control(
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<String> {
-    ensure_not_cancelled(cancel)?;
-    validate_identity(source_id)?;
-    validate_identity(attempt_id)?;
-    validate_digest(projection_batch_digest)?;
-    let path = source.database().path();
-    let manifest_path = path.join(SOURCE_GENERATION_MANIFEST_FILE);
-    let seal_path = path.join(SOURCE_GENERATION_SEAL_FILE);
-    if manifest_path.exists() || seal_path.exists() {
-        let manifest =
-            verify_source_generation_with_control(source, source_id, cancel, &mut progress)?;
-        if manifest.attempt_id == attempt_id
-            && manifest.projection_batch_digest == projection_batch_digest
-        {
-            return manifest_digest(path);
-        }
-        return Err(FjallStorageError::PublicationConflict(path.to_path_buf()));
-    }
-
     write_source_generation_markers(
         source,
         source_id,
         attempt_id,
         projection_batch_digest,
         cancel,
+        false,
         &mut progress,
     )
 }
@@ -112,16 +95,13 @@ pub fn replace_source_generation_with_control(
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<String> {
-    ensure_not_cancelled(cancel)?;
-    validate_identity(source_id)?;
-    validate_identity(attempt_id)?;
-    validate_digest(projection_batch_digest)?;
     write_source_generation_markers(
         source,
         source_id,
         attempt_id,
         projection_batch_digest,
         cancel,
+        true,
         &mut progress,
     )
 }
@@ -132,9 +112,14 @@ fn write_source_generation_markers(
     attempt_id: &str,
     projection_batch_digest: &str,
     cancel: &AtomicBool,
+    replace: bool,
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<String> {
-    let epoch = source.database().immutable_epoch();
+    ensure_not_cancelled(cancel)?;
+    validate_identity(source_id)?;
+    validate_identity(attempt_id)?;
+    validate_digest(projection_batch_digest)?;
+    let sequence = source.catalog_update_sequence()?;
     let manifest = SourceGenerationManifest {
         version: SOURCE_GENERATION_VERSION,
         source_id: source_id.to_owned(),
@@ -142,16 +127,36 @@ fn write_source_generation_markers(
         immutable_data_digest: immutable_data_digest(source, cancel, progress)?,
         projection_batch_digest: projection_batch_digest.to_owned(),
     };
-    let result = write_manifest(source, &manifest, cancel)?;
-    if source.database().immutable_epoch() == epoch {
-        *source
-            .database()
-            .inner
-            .verified_catalog
-            .lock()
-            .map_err(|_| FjallStorageError::LockPoisoned)? =
-            Some((epoch, manifest.immutable_data_digest));
+    let _fence = source.catalog_update_fence(sequence)?;
+    ensure_not_cancelled(cancel)?;
+    let path = source.database().path();
+    if !replace
+        && (path.join(SOURCE_GENERATION_MANIFEST_FILE).try_exists()?
+            || path.join(SOURCE_GENERATION_SEAL_FILE).try_exists()?)
+    {
+        let (prior, digest) = read_manifest(path)?;
+        if prior.immutable_data_digest != manifest.immutable_data_digest {
+            return Err(FjallStorageError::ManifestDigestMismatch {
+                expected: prior.immutable_data_digest,
+                actual: manifest.immutable_data_digest,
+            });
+        }
+        if prior != manifest {
+            return Err(FjallStorageError::PublicationConflict(path.to_owned()));
+        }
+        return Ok(digest);
     }
+    let result = write_manifest(source, &manifest, cancel)?;
+    let mut verified = source
+        .database()
+        .inner
+        .verified_catalog
+        .lock()
+        .map_err(|_| FjallStorageError::LockPoisoned)?;
+    *verified = Some((
+        source.database().immutable_epoch(),
+        manifest.immutable_data_digest,
+    ));
     Ok(result)
 }
 
@@ -362,11 +367,6 @@ fn marker_error(error: io::Error, path: &Path, seal: bool) -> FjallStorageError 
     } else {
         FjallStorageError::Io(error)
     }
-}
-
-fn manifest_digest(path: &Path) -> Result<String> {
-    let bytes = fs::read(path.join(SOURCE_GENERATION_MANIFEST_FILE))?;
-    Ok(digest_hex(&bytes))
 }
 
 fn digest_hex(bytes: &[u8]) -> String {

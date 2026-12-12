@@ -203,6 +203,13 @@ fn close_source_directory(
         let mut registry = registry
             .lock()
             .map_err(|_| StorageRuntimeError::RegistryPoisoned)?;
+        if registry
+            .closing
+            .iter()
+            .any(|path| path.starts_with(&directory) || directory.starts_with(path))
+        {
+            return Ok(None);
+        }
         let paths = registry
             .stores
             .keys()
@@ -249,10 +256,14 @@ pub fn close_source_store_at_path(
             .lock()
             .map_err(|_| StorageRuntimeError::RegistryPoisoned)?;
         if registry
-            .opening
-            .get(&source_root)
-            .and_then(Weak::upgrade)
-            .is_some()
+            .closing
+            .iter()
+            .any(|path| path.starts_with(&source_root) || source_root.starts_with(path))
+            || registry
+                .opening
+                .get(&source_root)
+                .and_then(Weak::upgrade)
+                .is_some()
             || registry.stores.get(&source_root).is_some_and(|cached| {
                 Arc::strong_count(&cached.store) > 1 || !cached.store.is_exclusively_owned()
             })
