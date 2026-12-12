@@ -102,7 +102,7 @@ impl EvidenceLineageRepo<'_> {
                     | EvidenceKind::Finding
             )
         {
-            authority.validation.clear();
+            authority.validation.invalidate_outputs();
         }
         authority
             .validation

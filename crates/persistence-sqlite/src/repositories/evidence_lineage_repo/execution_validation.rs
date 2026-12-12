@@ -28,9 +28,10 @@ impl EvidenceLineageRepo<'_> {
         published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
         if let Some(authority) = projection.as_deref_mut() {
-            authority
-                .validation
-                .require_available(self, link.subject())?;
+            authority.validation.require_published(
+                self,
+                published.ok_or(LineageRepoError::Binding("projection published assertion"))?,
+            )?;
         } else {
             self.require_reference(link.subject())?;
         }

@@ -1,7 +1,9 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use domain::{
-    evidence_lineage::{AssertionSemanticVersion, EvidenceKind, EvidenceRef, UnavailableReason},
+    evidence_lineage::{
+        AssertionSemanticVersion, EvidenceKind, EvidenceRef, GenerationRef, UnavailableReason,
+    },
     structure::SourceRevisionRef,
 };
 
@@ -17,7 +19,11 @@ enum Requirement {
     ReceiptInputs,
 }
 
-type ValidationKey = (Requirement, String);
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum ValidationKey {
+    Reference(Requirement, String),
+    Generation(String),
+}
 
 enum Visit {
     Enter(EvidenceRef),
@@ -59,6 +65,13 @@ impl ProjectionValidation {
     pub(super) fn clear(&mut self) {
         self.completed.clear();
         self.order.clear();
+    }
+
+    pub(super) fn invalidate_outputs(&mut self) {
+        self.completed
+            .retain(|key| matches!(key, ValidationKey::Generation(_)));
+        self.order
+            .retain(|key| matches!(key, ValidationKey::Generation(_)));
     }
 
     pub(super) fn require_available(
@@ -115,7 +128,7 @@ impl ProjectionValidation {
                 }
                 Visit::Enter(reference) => reference,
             };
-            let key = (requirement, reference.canonical_id()?);
+            let key = ValidationKey::Reference(requirement, reference.canonical_id()?);
             if self.completed.contains(&key) || !active.insert(key.clone()) {
                 continue;
             }
@@ -129,7 +142,13 @@ impl ProjectionValidation {
                     vec![]
                 }
                 Requirement::Available => {
-                    repository.projection_available_inputs(&reference, published)?
+                    let generation = reference
+                        .generation()
+                        .filter(|_| reference.receipt_ref().is_none());
+                    if let Some(generation) = generation {
+                        self.require_generation(repository, generation)?;
+                    }
+                    repository.projection_available_inputs(&reference, published, generation)?
                 }
                 Requirement::ReceiptInputs => repository.projection_receipt_inputs(
                     &reference,
@@ -158,6 +177,22 @@ impl ProjectionValidation {
             }
         }
     }
+
+    fn require_generation(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_>,
+        generation: &GenerationRef,
+    ) -> LineageRepoResult<()> {
+        let key = ValidationKey::Generation(domain::structure::canonical_identity(
+            "lineage-projection-generation-v1",
+            generation,
+        )?);
+        if !self.completed.contains(&key) {
+            repository.require_generation(generation)?;
+            self.remember(key);
+        }
+        Ok(())
+    }
 }
 
 impl EvidenceLineageRepo<'_> {
@@ -165,9 +200,10 @@ impl EvidenceLineageRepo<'_> {
         &self,
         reference: &EvidenceRef,
         published: Option<&AssertionSemanticVersion>,
+        generation: Option<&GenerationRef>,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
         if reference.assertion_identity().is_none() {
-            self.require_reference(reference)?;
+            self.require_reference_with_generation(reference, generation)?;
         }
         let (gap, mut inputs) = if reference.object_version_id().is_some() {
             let (gap, parents) = self.object_availability(reference, &|_| None)?;
@@ -179,7 +215,10 @@ impl EvidenceLineageRepo<'_> {
                     .collect::<Result<Vec<_>, _>>()?,
             )
         } else {
-            (self.reference_gap(reference)?, vec![])
+            (
+                self.reference_gap_with_generation(reference, generation.is_some())?,
+                vec![],
+            )
         };
         if let Some(reason) = gap {
             return Err(if reason == UnavailableReason::RevisionChanged {
@@ -230,6 +269,12 @@ impl EvidenceLineageRepo<'_> {
         if let Some(validation) = validation {
             if reference.assertion_identity().is_some() {
                 validation.require_available(self, reference)?;
+            } else if let Some(generation) = reference
+                .generation()
+                .filter(|_| reference.receipt_ref().is_none())
+            {
+                validation.require_generation(self, generation)?;
+                self.require_reference_with_generation(reference, Some(generation))?;
             } else {
                 validation.require(self, reference, Requirement::Registered, None)?;
             }

@@ -1,10 +1,13 @@
 use rusqlite::Connection;
+use std::sync::Arc;
 
 use super::{
-    projection_execution::ExecutionBinding, projection_validation::ProjectionValidation,
-    EvidenceLineageRepo, LineageRepoError, LineageRepoResult, ProjectionClaim,
-    ProjectionExecutionAuthority, ProjectionIntent, ProjectionProgress,
+    execution_activity::ExecutionActivity, projection_execution::ExecutionBinding,
+    projection_validation::ProjectionValidation, EvidenceLineageRepo, LineageRepoError,
+    LineageRepoResult, ProjectionClaim, ProjectionExecutionAuthority, ProjectionIntent,
+    ProjectionProgress,
 };
+use crate::repositories::structure_receipt_repo::StoredStructureReceipt;
 
 pub struct ProjectionExecutionCache<'connection> {
     connection: &'connection Connection,
@@ -14,24 +17,35 @@ pub struct ProjectionExecutionCache<'connection> {
     data_version: u64,
     changes: u64,
     validation: ProjectionValidation,
+    receipt: Arc<StoredStructureReceipt>,
+    activity: Arc<ExecutionActivity>,
+    manifest_sha256: String,
 }
 
 impl ProjectionExecutionCache<'_> {
-    pub(super) fn resume(
+    pub(super) fn resume<'tx, 'connection>(
         self,
-        connection: &Connection,
-        binding: &ExecutionBinding,
+        transaction: &'tx rusqlite::Transaction<'connection>,
         intent: &ProjectionIntent,
-    ) -> LineageRepoResult<Option<ProjectionValidation>> {
+    ) -> LineageRepoResult<Option<ProjectionExecutionAuthority<'tx, 'connection>>> {
+        let connection = &**transaction;
         let data_version: u64 =
             connection.pragma_query_value(None, "data_version", |row| row.get(0))?;
         Ok((std::ptr::eq(self.connection, connection)
-            && self.binding == *binding
             && intent.claim.as_ref() == Some(&self.claim)
             && intent.progress == self.progress
+            && intent.manifest_sha256 == self.manifest_sha256
             && self.data_version == data_version
             && self.changes == connection.total_changes())
-        .then_some(self.validation))
+        .then_some(ProjectionExecutionAuthority {
+            transaction,
+            binding: self.binding,
+            claim: self.claim,
+            receipt: self.receipt,
+            activity: self.activity,
+            validation: self.validation,
+            manifest_sha256: self.manifest_sha256,
+        }))
     }
 }
 
@@ -82,6 +96,9 @@ impl ProjectionExecutionAuthority<'_, '_> {
             data_version,
             changes: connection.total_changes(),
             validation: self.validation,
+            receipt: self.receipt,
+            activity: self.activity,
+            manifest_sha256: self.manifest_sha256,
         })
     }
 }

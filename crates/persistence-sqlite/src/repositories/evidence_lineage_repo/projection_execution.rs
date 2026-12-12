@@ -28,6 +28,7 @@ pub struct ProjectionExecutionAuthority<'tx, 'connection> {
     pub(super) receipt: Arc<StoredStructureReceipt>,
     pub(super) activity: Arc<ExecutionActivity>,
     pub(super) validation: super::projection_validation::ProjectionValidation,
+    pub(super) manifest_sha256: String,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -76,6 +77,13 @@ impl EvidenceLineageRepo<'_> {
             || intent.lease_until_ms.is_none_or(|until| until <= now_ms)
         {
             return Err(LineageRepoError::LostProjectionOwner);
+        }
+        if let Some(authority) = cache
+            .map(|cache| cache.resume(transaction, &intent))
+            .transpose()?
+            .flatten()
+        {
+            return Ok(authority);
         }
         let assertion = self
             .version(&claim.case_id, &intent.assertion_version_id)?
@@ -131,16 +139,10 @@ impl EvidenceLineageRepo<'_> {
         }
         let receipt = self.projection_receipt(&binding)?;
         let dependencies = receipt.dependency_revisions().to_vec();
-        let validation = cache
-            .map(|cache| cache.resume(self.conn, &binding, &intent))
-            .transpose()?
-            .flatten()
-            .unwrap_or_else(|| {
-                super::projection_validation::ProjectionValidation::new(
-                    dependencies,
-                    transaction.total_changes(),
-                )
-            });
+        let validation = super::projection_validation::ProjectionValidation::new(
+            dependencies,
+            transaction.total_changes(),
+        );
         Ok(ProjectionExecutionAuthority {
             transaction,
             binding,
@@ -148,6 +150,7 @@ impl EvidenceLineageRepo<'_> {
             receipt: Arc::new(receipt),
             activity: projection_activity,
             validation,
+            manifest_sha256: intent.manifest_sha256,
         })
     }
 

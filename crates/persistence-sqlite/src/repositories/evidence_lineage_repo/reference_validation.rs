@@ -22,13 +22,23 @@ pub(super) fn require_current(
 
 impl EvidenceLineageRepo<'_> {
     pub(super) fn require_reference(&self, reference: &EvidenceRef) -> LineageRepoResult<()> {
+        self.require_reference_with_generation(reference, None)
+    }
+
+    pub(super) fn require_reference_with_generation(
+        &self,
+        reference: &EvidenceRef,
+        verified: Option<&GenerationRef>,
+    ) -> LineageRepoResult<()> {
         storage::require_case(self.conn, reference.case_id())?;
         if let Some(receipt) = reference.receipt_ref() {
             if !self.store_receipt(receipt)? {
                 super::receipt_validation::resolve(self.conn, receipt)?;
             }
         } else if let Some(generation) = reference.generation() {
-            self.require_generation(generation)?;
+            if verified != Some(generation) {
+                self.require_generation(generation)?;
+            }
         } else if let Some(source) = reference.source() {
             require_current(self.conn, source)?;
         }

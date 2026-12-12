@@ -211,3 +211,34 @@ fn rolled_back_projection_page_cannot_reuse_its_validation_cache() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn committed_projection_cache_rechecks_local_and_external_projection_owner_changes() {
+    for external in [false, true] {
+        let fixture = Fixture::new();
+        let projection = ProjectionFixture::new(&fixture, "cached-projection-owner");
+        let original = fixture.fact("projection-owner-input", Confidence::Candidate);
+        fixture.publish(&original);
+        let (_, cache) = prepared_page(&fixture, &projection, &original, true);
+        let other = open_existing(&fixture.directory.path().join("app.db")).unwrap();
+        let connection = if external {
+            &other
+        } else {
+            &fixture.connection
+        };
+        assert_eq!(
+            connection
+                .execute(
+                    "UPDATE lineage_projection_intents SET lease_until_ms=101
+                     WHERE case_id=?1 AND intent_id=?2",
+                    params!["case-a", projection.claim.intent_id],
+                )
+                .unwrap(),
+            1
+        );
+        let transaction = begin(&fixture.connection);
+        assert!(EvidenceLineageRepo::new(&transaction)
+            .projection_execution_authority(&transaction, &projection.claim, 102, Some(cache))
+            .is_err());
+    }
+}

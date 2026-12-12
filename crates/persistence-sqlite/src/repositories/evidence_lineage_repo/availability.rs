@@ -168,6 +168,14 @@ impl EvidenceLineageRepo<'_> {
         &self,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<Option<UnavailableReason>> {
+        self.reference_gap_with_generation(reference, false)
+    }
+
+    pub(super) fn reference_gap_with_generation(
+        &self,
+        reference: &EvidenceRef,
+        generation_verified: bool,
+    ) -> LineageRepoResult<Option<UnavailableReason>> {
         if let Some(source) = reference.source() {
             let case: Option<String> = self
                 .conn
@@ -189,7 +197,7 @@ impl EvidenceLineageRepo<'_> {
                 return Ok(Some(UnavailableReason::RevisionChanged));
             }
         }
-        if reference.receipt_ref().is_none() {
+        if reference.receipt_ref().is_none() && !generation_verified {
             if let Some(generation) = reference.generation() {
                 match self.generation_availability(generation) {
                     Ok(()) => {}

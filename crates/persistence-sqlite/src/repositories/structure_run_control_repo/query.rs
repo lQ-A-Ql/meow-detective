@@ -39,8 +39,10 @@ impl StructureRunControlRepo<'_> {
         owner
             .validate()
             .map_err(|_| RunControlError::InvalidScope)?;
-        let current: bool = self.conn.query_row(
-            "SELECT EXISTS(
+        let current: bool = self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS(
                 SELECT 1 FROM structure_runs AS run
                 JOIN structure_run_attempts AS attempt ON attempt.case_id=run.case_id
                     AND attempt.run_id=run.run_id AND attempt.attempt_id=run.current_attempt_id
@@ -48,14 +50,16 @@ impl StructureRunControlRepo<'_> {
                     AND run.owner_id=?4 AND attempt.owner_id=?4
                     AND attempt.state=run.state AND attempt.attempt_number=run.attempt_number
              )",
-            params![
-                owner.key.case_id,
-                owner.key.run_id,
-                owner.attempt_id,
-                owner.owner_id
-            ],
-            |row| row.get(0),
-        )?;
+            )?
+            .query_row(
+                params![
+                    owner.key.case_id,
+                    owner.key.run_id,
+                    owner.attempt_id,
+                    owner.owner_id
+                ],
+                |row| row.get(0),
+            )?;
         if !current {
             return Err(RunControlError::LostOwner);
         }

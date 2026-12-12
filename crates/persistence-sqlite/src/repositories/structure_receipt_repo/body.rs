@@ -12,21 +12,20 @@ impl StructureReceiptRepo<'_> {
     ) -> StructureReceiptResult<Option<StoredStructureReceipt>> {
         let raw: Option<(String, u64, String, String, String, String)> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT source_id,source_revision,attempt_id,owner_id,receipt_kind,receipt_json
                  FROM structure_receipt_bodies WHERE case_id=?1 AND receipt_id=?2",
-                params![case_id, receipt_id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                },
-            )
+            )?
+            .query_row(params![case_id, receipt_id], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            })
             .optional()?;
         raw.map(|(source_id, revision, attempt_id, owner_id, kind, json)| {
             let receipt = StoredStructureReceipt::decode(&json)?;
