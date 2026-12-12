@@ -119,45 +119,43 @@ fn write_source_generation_markers(
     validate_identity(source_id)?;
     validate_identity(attempt_id)?;
     validate_digest(projection_batch_digest)?;
-    let sequence = source.catalog_update_sequence()?;
-    let manifest = SourceGenerationManifest {
-        version: SOURCE_GENERATION_VERSION,
-        source_id: source_id.to_owned(),
-        attempt_id: attempt_id.to_owned(),
-        immutable_data_digest: immutable_data_digest(source, cancel, progress)?,
-        projection_batch_digest: projection_batch_digest.to_owned(),
-    };
-    let _fence = source.catalog_update_fence(sequence)?;
-    ensure_not_cancelled(cancel)?;
-    let path = source.database().path();
-    if !replace
-        && (path.join(SOURCE_GENERATION_MANIFEST_FILE).try_exists()?
-            || path.join(SOURCE_GENERATION_SEAL_FILE).try_exists()?)
-    {
-        let (prior, digest) = read_manifest(path)?;
-        if prior.immutable_data_digest != manifest.immutable_data_digest {
-            return Err(FjallStorageError::ManifestDigestMismatch {
-                expected: prior.immutable_data_digest,
-                actual: manifest.immutable_data_digest,
-            });
+    let epoch = source.database().immutable_epoch();
+    source.database().seal_immutable(epoch, || {
+        let manifest = SourceGenerationManifest {
+            version: SOURCE_GENERATION_VERSION,
+            source_id: source_id.to_owned(),
+            attempt_id: attempt_id.to_owned(),
+            immutable_data_digest: immutable_data_digest(source, cancel, progress)?,
+            projection_batch_digest: projection_batch_digest.to_owned(),
+        };
+        ensure_not_cancelled(cancel)?;
+        let path = source.database().path();
+        if !replace
+            && (path.join(SOURCE_GENERATION_MANIFEST_FILE).try_exists()?
+                || path.join(SOURCE_GENERATION_SEAL_FILE).try_exists()?)
+        {
+            let (prior, digest) = read_manifest(path)?;
+            if prior.immutable_data_digest != manifest.immutable_data_digest {
+                return Err(FjallStorageError::ManifestDigestMismatch {
+                    expected: prior.immutable_data_digest,
+                    actual: manifest.immutable_data_digest,
+                });
+            }
+            if prior != manifest {
+                return Err(FjallStorageError::PublicationConflict(path.to_owned()));
+            }
+            return Ok(digest);
         }
-        if prior != manifest {
-            return Err(FjallStorageError::PublicationConflict(path.to_owned()));
-        }
-        return Ok(digest);
-    }
-    let result = write_manifest(source, &manifest, cancel)?;
-    let mut verified = source
-        .database()
-        .inner
-        .verified_catalog
-        .lock()
-        .map_err(|_| FjallStorageError::LockPoisoned)?;
-    *verified = Some((
-        source.database().immutable_epoch(),
-        manifest.immutable_data_digest,
-    ));
-    Ok(result)
+        let result = write_manifest(source, &manifest, cancel)?;
+        let mut verified = source
+            .database()
+            .inner
+            .verified_catalog
+            .lock()
+            .map_err(|_| FjallStorageError::LockPoisoned)?;
+        *verified = Some((epoch, manifest.immutable_data_digest));
+        Ok(result)
+    })
 }
 
 fn write_manifest(

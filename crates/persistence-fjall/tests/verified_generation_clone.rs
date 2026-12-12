@@ -212,8 +212,12 @@ fn verified_clone_rejects_an_old_snapshot_after_its_catalog_is_replaced() {
     let snapshot = source.database().read_snapshot();
     let mut changed = record(0);
     changed.path = "/changed.txt".into();
+    drop(source);
+    let source = SourceStore::open(root.path().join("replacement"), Default::default()).unwrap();
     let catalog = CatalogRecordStore::from_source_store(source.clone());
-    catalog.upsert(&changed, PersistMode::SyncAll).unwrap();
+    catalog
+        .upsert_batch(std::slice::from_ref(&changed), PersistMode::SyncAll)
+        .unwrap();
     persistence_fjall::replace_source_generation(
         &source,
         "source",
@@ -309,11 +313,20 @@ fn corrupt_source_and_mid_copy_cancellation_never_get_a_sealed_target() {
     verify_source_generation_with_control(&source, "source", &AtomicBool::new(false), |_, _| {})
         .unwrap();
     let (corrupt_root, corrupt_source) = self::source(1);
-    let mut changed = record(0);
-    changed.size = Some(99);
-    CatalogRecordStore::from_source_store(corrupt_source.clone())
-        .upsert(&changed, PersistMode::SyncAll)
-        .unwrap();
+    let manifest = corrupt_source
+        .database()
+        .path()
+        .join(persistence_fjall::SOURCE_GENERATION_MANIFEST_FILE);
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    document["immutable_data_digest"] = serde_json::Value::String("f".repeat(64));
+    std::fs::write(&manifest, serde_json::to_vec(&document).unwrap()).unwrap();
+    drop(corrupt_source);
+    let corrupt_source = SourceStore::open(
+        corrupt_root.path().join("source"),
+        DatabaseConfig::default(),
+    )
+    .unwrap();
     assert!(matches!(
         clone_verified_generation_with_control(
             &corrupt_source,

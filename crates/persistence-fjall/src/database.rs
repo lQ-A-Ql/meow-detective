@@ -163,9 +163,8 @@ impl SourceDatabase {
                 "verified immutable data changed".into(),
             ));
         }
-        let value = seal()?;
         self.inner.immutable_sealed.store(true, Ordering::Release);
-        Ok(value)
+        seal()
     }
 
     pub fn keyspace_names(&self) -> impl Iterator<Item = KeyspaceName> + '_ {

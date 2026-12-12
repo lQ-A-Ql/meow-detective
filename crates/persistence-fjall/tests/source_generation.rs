@@ -145,23 +145,20 @@ fn source_generation_manifest_rejects_catalog_changes() {
         |_, _| {},
     )
     .unwrap();
-    source
-        .database()
-        .write_batch(
+    assert!(matches!(
+        source.database().write_batch(
             &[put(KeyspaceName::CatalogRecords, b"catalog/1", b"after")],
             PersistMode::SyncAll,
-        )
-        .unwrap();
-
-    assert!(matches!(
-        verify_source_generation_with_control(
-            &source,
-            "source-1",
-            &std::sync::atomic::AtomicBool::new(false),
-            |_, _| {}
         ),
-        Err(persistence_fjall::FjallStorageError::ManifestDigestMismatch { .. })
+        Err(persistence_fjall::FjallStorageError::InvalidEnvelope(_))
     ));
+    verify_source_generation_with_control(
+        &source,
+        "source-1",
+        &std::sync::atomic::AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
     let manifest = read_source_generation_manifest(&source, "source-1").unwrap();
     assert_eq!(manifest.attempt_id, "attempt-1");
     assert_eq!(manifest.projection_batch_digest, "b".repeat(64));

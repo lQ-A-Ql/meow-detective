@@ -54,30 +54,35 @@ fn controlled_seal_reports_bounded_pages_and_verifies() {
 }
 
 #[test]
-fn a_catalog_write_during_digest_prevents_sealing_the_previous_snapshot() {
+fn a_concurrent_catalog_write_cannot_finish_before_sealing() {
     let (root, source) = source();
-    let result = seal_source_generation_with_control(
-        &source,
-        "source",
-        "first",
-        &"a".repeat(64),
-        &AtomicBool::new(false),
-        |records, _| {
-            if records == 4096 {
-                source
-                    .write_raw(
-                        KeyspaceName::CatalogRecords,
-                        b"catalog-00000".to_vec(),
-                        b"changed".to_vec(),
-                        PersistMode::Buffer,
-                    )
-                    .unwrap();
-            }
-        },
-    );
-    assert!(matches!(result, Err(FjallStorageError::WriteConflict)));
-    assert!(!root.path().join(SOURCE_GENERATION_MANIFEST_FILE).exists());
-    assert!(!root.path().join(SOURCE_GENERATION_SEAL_FILE).exists());
+    std::thread::scope(|scope| {
+        let writer = source.clone();
+        let thread = scope.spawn(move || {
+            std::thread::yield_now();
+            writer.write_raw(
+                KeyspaceName::CatalogRecords,
+                b"catalog-00000".to_vec(),
+                b"changed".to_vec(),
+                PersistMode::Buffer,
+            )
+        });
+        seal_source_generation_with_control(
+            &source,
+            "source",
+            "first",
+            &"a".repeat(64),
+            &AtomicBool::new(false),
+            |_, _| {},
+        )
+        .unwrap();
+        assert!(matches!(
+            thread.join().unwrap(),
+            Err(FjallStorageError::InvalidEnvelope(_))
+        ));
+    });
+    assert!(root.path().join(SOURCE_GENERATION_MANIFEST_FILE).exists());
+    assert!(root.path().join(SOURCE_GENERATION_SEAL_FILE).exists());
 }
 
 #[test]
