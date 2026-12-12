@@ -868,27 +868,28 @@ fn ready_materialization_rejects_namespace_row_tampering() {
 }
 
 #[test]
-fn ready_materialization_rejects_file_catalog_tampering() {
+fn ready_materialization_rejects_file_catalog_writes() {
     let fixture = fixture();
     let result = materialize(&fixture, true);
     let source_path =
         persistence_source::control::source_db_path(fixture.root.path(), &result.data_source.id);
     let source_conn = persistence_sqlite::open_or_create_source(&source_path)
         .expect("open published source database for catalog tamper fixture");
-    assert!(
-        persistence_source::repositories::catalog_file_repo::update_catalog_parent(
-            &source_conn,
-            FILE_ENTRY_ID,
-            None,
-            &result.data_source.id.0,
-        )
-        .expect("tamper file catalog row")
-    );
+    let error = persistence_source::repositories::catalog_file_repo::update_catalog_parent(
+        &source_conn,
+        FILE_ENTRY_ID,
+        None,
+        &result.data_source.id.0,
+    )
+    .expect_err("published file catalog rejects mutation");
+    assert!(error
+        .to_string()
+        .contains("verified generation is immutable"));
     drop(source_conn);
 
-    let error = materialize_result(&fixture, true)
-        .expect_err("tampered file catalog must not be reported as ready");
-    assert!(matches!(error, CephFsSourceError::Namespace(_)));
+    let unchanged = materialize_result(&fixture, true).expect("published catalog remains valid");
+    assert_eq!(unchanged.data_source.id, result.data_source.id);
+    assert_eq!(unchanged.file_count, result.file_count);
 }
 
 #[test]

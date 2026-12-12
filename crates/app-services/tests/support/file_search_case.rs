@@ -5,11 +5,13 @@ use domain::{
     FileEntryId,
 };
 use persistence_source::control as source_db;
-use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use search::{SearchFileDocument, SearchIndex};
 use source_kernel::active_case::ActiveCase;
 use std::path::PathBuf;
+
+#[path = "search_catalog_publication.rs"]
+mod catalog_publication;
 
 pub struct SearchCase {
     pub active: ActiveCase,
@@ -98,18 +100,7 @@ impl SearchCase {
                 hash_sha256: None,
             })
             .collect::<Vec<_>>();
-        FileRepo::new(&local).insert_batch(&entries).unwrap();
-        let store = persistence_source::runtime::open_store_for_write(&local)
-            .unwrap()
-            .unwrap();
-        persistence_source::fjall::replace_source_generation(
-            &store,
-            id,
-            "search-test",
-            &"a".repeat(64),
-        )
-        .unwrap();
-        drop(store);
+        catalog_publication::publish(&local, id, &entries);
         let handle = persistence_source::runtime::open_source_read_write(
             &self.active.case_root,
             &source_id.0,
