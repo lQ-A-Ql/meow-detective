@@ -64,6 +64,28 @@ revisions are rebuilt after workers finish. Catalog writes and read-dependent
 updates retain their respective storage APIs. Fjall owns journal persistence,
 memtable updates, flushing and compaction.
 
+Native bulk sessions retain ownership until worker output, indexes, counts and
+completion markers are durable. Catalog and timeline finalization use the
+session's internal transaction entry points. Ordinary competing writes and
+catalog sealing cannot enter an active session. Failed finalization retains the
+incomplete-generation marker.
+
+Partition enumeration writes into its caller's building generation. The owning
+publication operation seals the completed catalog. Subsequent catalog edits
+clone a building generation and publish it with the existing compare-and-set
+operation.
+
+Shared source stores serialize opens by path. Global registry locks protect
+bookkeeping; database recovery, close waits and idle database destruction run
+outside those locks. Borrowed handles and snapshots keep their database owner
+alive through cache eviction and generation retirement.
+
+RAW factories retain parsed mapping tables and reopen independent file handles.
+The factory binds physical members before parsing and validates them around
+reopening. Metadata and template-handle reservations remain owned by the factory
+and borrowed readers. Native operation pages retain their output allocation
+without duplicating it and release execution capacity after page evaluation.
+
 ## Runtime completion and publication
 
 Activity workers retain the original read output while preparing its checkpoint
@@ -117,6 +139,10 @@ the existing task and run identities.
 - Affected tests use parallel Nextest. Debugger observations use WinDbg without
   production instrumentation. Debug-build timings describe regression runs;
   release throughput requires a separately controlled comparison.
+
+The [dataflow lifecycle audit](dataflow-lifecycle-audit-2026-12-12.md) documents
+the preparation, write, seal, receipt, query and retirement ownership boundaries
+and their focused verification.
 
 Focused verification records:
 
