@@ -264,12 +264,17 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
     .map(|entry| entry.file_name())
     .collect::<Vec<_>>();
     assert_eq!(page_stores, [std::ffi::OsString::from("publication-pages")]);
-    assert_eq!(
-        repository
-            .target_input_source_ids(&owner, &request.targets[0].identity().unwrap())
-            .unwrap(),
-        BTreeSet::from([capture.source.source_id.clone()])
-    );
+    let targets = request
+        .targets
+        .iter()
+        .map(|target| target.identity().unwrap())
+        .collect::<BTreeSet<_>>();
+    let sources = repository.target_input_sources(&owner, &targets).unwrap();
+    assert_eq!(sources.len(), count);
+    let expected = BTreeSet::from([capture.source.source_id.clone()]);
+    for target in targets {
+        assert_eq!(sources[&target], expected);
+    }
     if count * 2 > 4096 {
         retry_selected_after_large_history(&fixture, &request, &owner);
     }

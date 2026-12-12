@@ -126,18 +126,24 @@ fn retry_roots(
         consumers,
         &submission.resource_policy,
     )?;
-    let mut roots = BTreeSet::new();
-    for target in candidates {
-        if consumers.requested.contains(&target) {
-            roots.insert(aliases.get(&target).unwrap_or(&target).clone());
-        } else if submission.targets.is_empty() {
-            let sources =
-                StructureRunRepo::new(connection).target_input_source_ids(previous, &target)?;
-            for input in &submission.inputs {
-                if sources.contains(input.source_id()) {
-                    let id = super::preparation_inputs::input_consumer_id(input)?;
-                    roots.insert(aliases.get(&id).unwrap_or(&id).clone());
-                }
+    let mut roots = candidates
+        .intersection(&consumers.requested)
+        .map(|target| aliases.get(target).unwrap_or(target).clone())
+        .collect::<BTreeSet<_>>();
+    if submission.targets.is_empty() && !candidates.is_subset(&consumers.requested) {
+        let indirect = candidates
+            .difference(&consumers.requested)
+            .cloned()
+            .collect();
+        let sources = StructureRunRepo::new(connection)
+            .target_input_sources(previous, &indirect)?
+            .into_values()
+            .flatten()
+            .collect::<BTreeSet<_>>();
+        for input in &submission.inputs {
+            if sources.contains(input.source_id()) {
+                let id = super::preparation_inputs::input_consumer_id(input)?;
+                roots.insert(aliases.get(&id).unwrap_or(&id).clone());
             }
         }
     }

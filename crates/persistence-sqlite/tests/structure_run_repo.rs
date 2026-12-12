@@ -135,12 +135,26 @@ fn retry_input_query_selects_only_target_ancestors_and_repeated_work_members_are
                 .unwrap();
     }
     let runs = StructureRunRepo::new(&conn);
+    let selected_id = selected.activity.target_id.clone();
+    let independent_id = independent.activity.target_id.clone();
     runs.register_activities(&owner, &[parent.clone(), selected.clone(), independent])
         .unwrap();
     assert_eq!(
-        runs.target_input_source_ids(&owner, &selected.activity.target_id)
-            .unwrap(),
-        BTreeSet::from(["source-a".into(), "source-b".into()])
+        runs.target_input_sources(
+            &owner,
+            &BTreeSet::from([selected_id.clone(), independent_id.clone()]),
+        )
+        .unwrap(),
+        std::collections::BTreeMap::from([
+            (
+                selected_id,
+                BTreeSet::from(["source-a".into(), "source-b".into()])
+            ),
+            (
+                independent_id,
+                BTreeSet::from(["independent-source".into()])
+            ),
+        ])
     );
     let controls = StructureRunControlRepo::new(&conn);
     controls

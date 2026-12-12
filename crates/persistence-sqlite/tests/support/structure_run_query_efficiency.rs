@@ -8,6 +8,68 @@ use persistence_sqlite::repositories::evidence_lineage_repo::{
 use super::*;
 
 #[test]
+fn window_pages_keep_the_original_sequence_boundary_across_later_checkpoints() {
+    let connection = setup();
+    let owner = running(&connection);
+    let registration = activity(&owner, "window-view", BTreeSet::new());
+    let work = &registration.activity.work_key;
+    let repository = StructureRunRepo::new(&connection);
+    repository
+        .register_activities(&owner, std::slice::from_ref(&registration))
+        .unwrap();
+    repository
+        .save_checkpoint(&owner, work, &capability_checkpoint(0))
+        .unwrap();
+    repository
+        .transition_activity(
+            &owner,
+            RunActivityUpdate {
+                work_key: work,
+                expected: ActivityState::Pending,
+                next: ActivityState::Blocked,
+                receipt: None,
+                failure: Some(&TargetFailure::RequiredDependencyFailed),
+            },
+        )
+        .unwrap();
+    let append = |position| {
+        let transaction =
+            Transaction::new_unchecked(&connection, TransactionBehavior::Immediate).unwrap();
+        StructureRunRepo::new(&transaction)
+            .record_window_output_in_transaction(&owner, work, &json!({"position":position}))
+            .unwrap();
+        transaction.commit().unwrap();
+    };
+    let page = |cursor| {
+        repository
+            .list_window_outputs(
+                &owner.key,
+                &owner.attempt_id,
+                RunPageRequest {
+                    limit: 1,
+                    cursor,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    append(1);
+    append(2);
+    let first = page(None);
+    assert_eq!(first.entries, [json!({"position":1})]);
+    append(3);
+    let second = page(Some(first.next_cursor.unwrap()));
+    assert_eq!(second.high_water, first.high_water);
+    assert_eq!(second.entries, [json!({"position":2})]);
+    assert!(second.next_cursor.is_none());
+    let current = repository
+        .list_window_outputs(&owner.key, &owner.attempt_id, Default::default())
+        .unwrap();
+    assert_eq!(current.entries.len(), 3);
+    assert_eq!(current.entries[2], json!({"position":3}));
+}
+
+#[test]
 fn capability_role_indexing_is_bounded_by_the_current_checkpoint() {
     let mut connection = setup();
     let owner = running(&connection);

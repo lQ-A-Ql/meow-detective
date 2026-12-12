@@ -19,31 +19,34 @@ pub(super) fn input_consumer_id(input: &StructureInputRef) -> Result<String, Run
     }
 }
 
-pub(super) fn original_inputs(
-    root: &str,
+fn original_inputs(
     submission: &StructureSubmission,
     aliases: &BTreeMap<String, String>,
-) -> Result<BTreeSet<String>, RuntimeError> {
-    let mut inputs = BTreeSet::new();
+) -> Result<BTreeMap<String, BTreeSet<String>>, RuntimeError> {
+    let mut inputs = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut views = BTreeMap::new();
     for input in &submission.inputs {
         let id = input_consumer_id(input)?;
-        if id == root || aliases.get(&id).is_some_and(|alias| alias == root) {
-            inputs.insert(input.source_id().to_owned());
+        let source = input.source_id();
+        if let Some(alias) = aliases.get(&id) {
+            inputs
+                .entry(alias.clone())
+                .or_default()
+                .insert(source.into());
+        }
+        inputs.entry(id).or_default().insert(source.into());
+        if let StructureInputRef::Registered { capture } = input {
+            for kind in ["registered-source-view-v1", "native-source-view-v1"] {
+                views.insert(canonical_identity(kind, capture)?, source);
+            }
         }
     }
-    if let Some(target) = submission
-        .targets
-        .iter()
-        .find(|target| target.identity().is_ok_and(|id| id == root))
-    {
-        for input in &submission.inputs {
-            if let StructureInputRef::Registered { capture } = input {
-                if target.view_id() == canonical_identity("registered-source-view-v1", capture)?
-                    || target.view_id() == canonical_identity("native-source-view-v1", capture)?
-                {
-                    inputs.insert(input.source_id().to_owned());
-                }
-            }
+    for target in &submission.targets {
+        if let Some(source) = views.get(target.view_id()) {
+            let id = target
+                .identity()
+                .map_err(|_| RuntimeError::InvalidDefinition)?;
+            inputs.entry(id).or_default().insert((*source).into());
         }
     }
     Ok(inputs)
@@ -59,19 +62,23 @@ pub(super) fn bootstrap_consumers(
 ) -> Result<BTreeMap<String, BTreeSet<String>>, RuntimeError> {
     let mut inputs = BTreeMap::<String, BTreeSet<String>>::new();
     let repository = StructureRunRepo::new(connection);
+    let mut by_target = original_inputs(submission, aliases)?;
+    for attempt in std::iter::once(owner).chain(previous) {
+        for (target, sources) in repository.target_input_sources(attempt, &selection.target_ids)? {
+            by_target.entry(target).or_default().extend(sources);
+        }
+    }
     for target in &selection.target_ids {
-        let mut sources = original_inputs(target, submission, aliases)?;
-        sources.extend(repository.target_input_source_ids(owner, target)?);
-        if let Some(previous) = previous {
-            sources.extend(repository.target_input_source_ids(previous, target)?);
-        }
-        if sources.is_empty() && !submission.targets.is_empty() {
-            sources = selection.input_source_ids.clone();
-        }
-        for source in sources {
-            if selection.input_source_ids.contains(&source) {
-                inputs.entry(source).or_default().insert(target.clone());
-            }
+        let sources = match by_target.get(target) {
+            Some(sources) => sources,
+            None if submission.targets.is_empty() => continue,
+            None => &selection.input_source_ids,
+        };
+        for source in sources.intersection(&selection.input_source_ids) {
+            inputs
+                .entry(source.clone())
+                .or_default()
+                .insert(target.clone());
         }
     }
     Ok(inputs)

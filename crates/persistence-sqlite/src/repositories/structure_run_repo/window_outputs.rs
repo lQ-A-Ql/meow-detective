@@ -55,11 +55,15 @@ impl StructureRunRepo<'_> {
         request: RunPageRequest,
     ) -> RunRepoResult<RunPage<Value>> {
         let mut page = self.page(key, Some(attempt_id), QueryKind::WindowOutputs, request)?;
-        let mut statement = self.conn.prepare(
-            "SELECT event_sequence,checkpoint_json FROM structure_run_activity_checkpoints
-             WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3
-                AND event_sequence>?4 AND event_sequence<=?5 AND checkpoint_id LIKE 'window:%'
-             ORDER BY event_sequence LIMIT ?6",
+        let mut statement = self.conn.prepare_cached(
+            "SELECT event.sequence,checkpoint.checkpoint_json FROM structure_run_events AS event
+             CROSS JOIN structure_run_activity_checkpoints AS checkpoint
+                ON checkpoint.case_id=event.case_id AND checkpoint.run_id=event.run_id
+                AND checkpoint.attempt_id=event.attempt_id AND checkpoint.work_key=event.work_key
+                AND checkpoint.event_sequence=event.sequence
+             WHERE event.case_id=?1 AND event.run_id=?2 AND event.attempt_id=?3
+                AND event.sequence>?4 AND event.sequence<=?5 AND checkpoint.checkpoint_id LIKE 'window:%'
+             ORDER BY event.sequence LIMIT ?6",
         )?;
         let mut rows = statement.query(params![
             key.case_id,
