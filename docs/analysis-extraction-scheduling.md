@@ -158,6 +158,14 @@ Focused verification records:
 Workspace acceptance requires a completed parallel Nextest run. Focused results
 and incomplete workspace runs remain separate evidence.
 
+The workspace run at `8efab493f` completed with 6650 passed, 6 failed and
+276 skipped. The affected follow-up validates handle-free RAW mapping plans,
+new catalog generations for search updates, event-based worker synchronization,
+and publication-local reuse of validated activities, receipts and generations.
+The dated lifecycle audit records each affected batch, debugger evidence and
+the remaining publication cost boundaries. Current Debug timings do not
+establish an isolated performance improvement.
+
 ## References
 
 - [Rayon FAQ](https://github.com/rayon-rs/rayon/blob/main/FAQ.md): host-sized workers
