@@ -1,4 +1,4 @@
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::sync::atomic::AtomicBool;
 
 mod spool;
 mod support;
@@ -26,22 +26,14 @@ pub(super) fn prepare(
     connection: &rusqlite::Connection,
     activity: &ActivityDefinition,
     receipt: &VerificationReceipt,
-    root: &Path,
     cancel: &AtomicBool,
     prepared: &mut LineagePreparation,
 ) -> LineagePublicationResult<()> {
-    let Some(mut reader) = NativeTraceReader::open(root, receipt)? else {
+    let Some(mut reader) = NativeTraceReader::for_publication(prepared.native, receipt)? else {
         return Ok(());
     };
     let versions = versions::NativeVersionResolver::new(connection, receipt)?;
-    let mut spool = spool::Spool::new(
-        connection,
-        root,
-        receipt,
-        prepared,
-        reader.manifest().event_count,
-        cancel,
-    )?;
+    let mut spool = spool::Spool::new(receipt, prepared, reader.manifest().event_count, cancel)?;
     let mut cursor = Some(reader.manifest().last_page.clone());
     while let Some(page) = reader.next_page()? {
         let locator = cursor.take().ok_or(LineagePublicationError::Binding)?;

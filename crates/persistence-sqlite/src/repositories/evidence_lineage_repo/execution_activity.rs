@@ -1,4 +1,4 @@
-use domain::evidence_lineage::ExecutionEvidenceLink;
+use domain::evidence_lineage::{ExecutionEvidenceLink, ReceiptKind};
 use domain::structure::{ActivitySubject, SourceRevisionRef, TargetCoverage, WorkIdentity};
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -11,7 +11,9 @@ pub(super) struct ExecutionActivity {
     pub work: WorkIdentity,
     pub subject: ActivitySubject,
     pub requested_coverage: Option<TargetCoverage>,
-    pub parameters: serde_json::Value,
+    parameters: serde_json::Value,
+    #[serde(skip)]
+    pub range_source: Option<RangeSource>,
 }
 
 #[derive(Deserialize)]
@@ -44,7 +46,7 @@ impl EvidenceLineageRepo<'_> {
         ).optional()?;
         let (target_id, json) =
             row.ok_or(LineageRepoError::Binding("successful execution activity"))?;
-        let activity: ExecutionActivity = storage::decode(&json)?;
+        let mut activity: ExecutionActivity = storage::decode(&json)?;
         activity
             .subject
             .validate_coverage(activity.requested_coverage.as_ref())
@@ -57,37 +59,42 @@ impl EvidenceLineageRepo<'_> {
         {
             return Err(LineageRepoError::Binding("activity subject identity"));
         }
+        if link.verification().receipt().kind() == ReceiptKind::ReadVerification {
+            let parameters = if activity.parameters.is_null() {
+                self.range_producer_parameters(link, &activity, &target_id)?
+            } else {
+                activity.parameters.take()
+            };
+            activity.range_source = Some(serde_json::from_value(parameters)?);
+        }
         Ok(activity)
     }
 
-    pub(super) fn range_source(
+    fn range_producer_parameters(
         &self,
         link: &ExecutionEvidenceLink,
         activity: &ExecutionActivity,
-    ) -> LineageRepoResult<RangeSource> {
-        if !activity.parameters.is_null() {
-            return Ok(serde_json::from_value(activity.parameters.clone())?);
-        }
-        let target_id = activity
-            .subject
-            .target()
-            .ok_or(LineageRepoError::Binding("range activity selector"))?
-            .identity()
-            .map_err(|_| LineageRepoError::Invalid("activity target"))?;
-        let json: Option<String> = self.conn.query_row(
-            "SELECT definition.definition_json FROM structure_run_activity_links AS link
+        target_id: &str,
+    ) -> LineageRepoResult<serde_json::Value> {
+        let mut inputs = activity.work.input_capability_versions.iter();
+        let (Some(input), None) = (inputs.next(), inputs.next()) else {
+            return Err(LineageRepoError::Binding("range consumer input capability"));
+        };
+        let json: Option<String> = self.conn.prepare_cached(
+            "SELECT definition.definition_json FROM structure_run_capabilities AS capability
+             JOIN structure_run_activity_links AS link USING(case_id,run_id,attempt_id,work_key)
              JOIN structure_activities AS producer ON producer.case_id=link.case_id
                 AND producer.run_id=link.activity_run_id AND producer.work_key=link.work_key
              JOIN structure_run_activity_definitions AS definition ON definition.case_id=link.case_id
                 AND definition.run_id=link.run_id AND definition.work_key=link.work_key
-             WHERE link.case_id=?1 AND link.run_id=?2 AND link.attempt_id=?3
+             WHERE capability.case_id=?1 AND capability.run_id=?2 AND capability.attempt_id=?3
+                AND capability.capability_id=?7 AND capability.checkpoint_id=?5
                 AND producer.owner_id=?4 AND producer.attempt_id=?3 AND producer.state='succeeded'
-                AND producer.output_receipt=?5 AND producer.target_id=?6
-                AND json_type(definition.definition_json,'$.parameters.source')='object'
-             ORDER BY link.event_sequence LIMIT 1",
+                AND producer.output_receipt=capability.checkpoint_id AND producer.target_id=?6",
+        )?.query_row(
             params![
                 link.subject().case_id(),link.run_id(),link.attempt().attempt_id,
-                link.attempt().owner,link.verification().receipt().id(),target_id,
+                link.attempt().owner,link.verification().receipt().id(),target_id,input,
             ],
             |row| row.get(0),
         ).optional()?;
@@ -100,6 +107,6 @@ impl EvidenceLineageRepo<'_> {
                 "range consumer requested coverage",
             ));
         }
-        Ok(serde_json::from_value(producer.parameters)?)
+        Ok(producer.parameters)
     }
 }

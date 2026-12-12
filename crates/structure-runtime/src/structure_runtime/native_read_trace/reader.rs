@@ -1,7 +1,10 @@
 use std::{ops::Deref, path::Path, sync::Arc};
 
 use domain::structure::{NativeReadTraceBinding, ReadOperationPlan, VerificationReceipt};
-use persistence_source::analysis_results::ReadOnlySourcePageStorage;
+use persistence_source::{
+    analysis_results::{ReadOnlySourcePageStorage, SourcePageStorage},
+    fjall::VersionedEnvelope,
+};
 
 use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
 
@@ -12,8 +15,28 @@ use super::{
     storage, NativeTraceError, Result,
 };
 
-pub struct NativeTraceReader {
-    source: ReadOnlySourcePageStorage,
+enum TraceSource<'storage> {
+    Published(Box<ReadOnlySourcePageStorage>),
+    Preparing(&'storage SourcePageStorage),
+}
+
+impl TraceSource<'_> {
+    fn read(
+        &self,
+        receipt: &VerificationReceipt,
+        kind: &str,
+        item: &str,
+        limit: u64,
+    ) -> Result<VersionedEnvelope> {
+        match self {
+            Self::Published(source) => storage::read(source.store()?, receipt, kind, item, limit),
+            Self::Preparing(source) => storage::read(source.store()?, receipt, kind, item, limit),
+        }
+    }
+}
+
+pub struct NativeTraceReader<'storage> {
+    source: TraceSource<'storage>,
     receipt: VerificationReceipt,
     manifest: NativeTraceManifest,
     next: Option<NativeTraceCursor>,
@@ -54,21 +77,39 @@ impl Deref for VerifiedNativeTracePlan {
     }
 }
 
-impl NativeTraceReader {
+impl NativeTraceReader<'static> {
     pub fn open(root: &Path, receipt: &VerificationReceipt) -> Result<Option<Self>> {
+        Self::load(receipt, || {
+            let source = ReadOnlySourcePageStorage::open(
+                root,
+                &receipt.source_revision,
+                storage::scope(root, &receipt.source_revision)?,
+            )?;
+            source.require_range_inputs(receipt)?;
+            Ok(TraceSource::Published(Box::new(source)))
+        })
+    }
+}
+
+impl<'storage> NativeTraceReader<'storage> {
+    pub(crate) fn for_publication(
+        source: &'storage SourcePageStorage,
+        receipt: &VerificationReceipt,
+    ) -> Result<Option<Self>> {
+        Self::load(receipt, || Ok(TraceSource::Preparing(source)))
+    }
+
+    fn load(
+        receipt: &VerificationReceipt,
+        open: impl FnOnce() -> Result<TraceSource<'storage>>,
+    ) -> Result<Option<Self>> {
         receipt.validate().map_err(|_| NativeTraceError::Binding)?;
         let Some(reference) = &receipt.native_trace else {
             return Ok(None);
         };
         let reservation = reserve(reference.manifest_bytes)?;
-        let source = ReadOnlySourcePageStorage::open(
-            root,
-            &receipt.source_revision,
-            storage::scope(root, &receipt.source_revision)?,
-        )?;
-        source.require_range_inputs(receipt)?;
-        let record = storage::read(
-            source.store()?,
+        let source = open()?;
+        let record = source.read(
             receipt,
             storage::MANIFEST,
             "manifest",
@@ -113,8 +154,7 @@ impl NativeTraceReader {
             return Ok(None);
         };
         let reservation = reserve(self.manifest.page_bytes)?;
-        let record = storage::read(
-            self.source.store()?,
+        let record = self.source.read(
             &self.receipt,
             storage::PAGE,
             &cursor.index.to_string(),
@@ -191,8 +231,7 @@ impl NativeTraceReader {
             self.expanded = None;
         }
         let reservation = reserve(self.manifest.page_bytes)?;
-        let record = storage::read(
-            self.source.store()?,
+        let record = self.source.read(
             &self.receipt,
             storage::PLAN,
             digest,

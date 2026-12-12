@@ -4,7 +4,7 @@ use domain::structure::{SourceRevisionRef, VerificationReceipt};
 use persistence_source::{
     analysis_results::AnalysisResultScope,
     fjall::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope},
-    runtime::ReadOnlySourceStorageHandle,
+    runtime::SourceStorageHandle,
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -97,8 +97,8 @@ pub(super) fn validate_envelope(
     Ok(())
 }
 
-pub(super) fn read(
-    store: &ReadOnlySourceStorageHandle,
+pub(super) fn read<Mode>(
+    store: &SourceStorageHandle<Mode>,
     receipt: &VerificationReceipt,
     kind: &str,
     item: &str,

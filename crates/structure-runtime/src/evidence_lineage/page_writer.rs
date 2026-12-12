@@ -1,4 +1,4 @@
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::sync::atomic::AtomicBool;
 
 use domain::structure::{ResourceKind, StructureResourcePolicy};
 use persistence_source::analysis_results::{ReadOnlySourcePageStorage, SourcePageStorage};
@@ -14,7 +14,6 @@ use super::{
 };
 
 pub(super) struct PageWriter {
-    pub native: SourcePageStorage,
     pub manifest: LineageManifest,
     page: StoredPage,
     fact_bytes: u64,
@@ -23,7 +22,6 @@ pub(super) struct PageWriter {
 
 impl PageWriter {
     pub(super) fn new(
-        root: &Path,
         binding: LineageBinding,
         origin: LineageOrigin,
         verification: LineageVerification,
@@ -43,11 +41,6 @@ impl PageWriter {
             },
             Some(cancel),
         )?;
-        let native = SourcePageStorage::open(
-            root,
-            binding.receipt.generation().source_revision(),
-            origin.scope(),
-        )?;
         let page = StoredPage {
             binding_sha256: page_storage::binding_digest(&binding)?,
             index: 0,
@@ -55,7 +48,6 @@ impl PageWriter {
             facts: vec![],
         };
         Ok(Self {
-            native,
             manifest: LineageManifest {
                 binding,
                 page_count: 0,
@@ -72,13 +64,17 @@ impl PageWriter {
         })
     }
 
-    pub(super) fn push(&mut self, fact: PreparedFact) -> LineagePublicationResult<()> {
+    pub(super) fn push(
+        &mut self,
+        native: &SourcePageStorage,
+        fact: PreparedFact,
+    ) -> LineagePublicationResult<()> {
         let bytes = serde_json::to_vec(&fact)?.len() as u64;
         if !self.page.facts.is_empty()
             && (self.page.facts.len() >= self.manifest.page_rows as usize
                 || self.encoded_size(bytes)? > self.manifest.page_bytes)
         {
-            self.flush()?;
+            self.flush(native)?;
         }
         let required = self.encoded_size(bytes)?;
         if required > self.manifest.page_bytes {
@@ -97,12 +93,12 @@ impl PageWriter {
         Ok(())
     }
 
-    pub(super) fn flush(&mut self) -> LineagePublicationResult<()> {
+    fn flush(&mut self, native: &SourcePageStorage) -> LineagePublicationResult<()> {
         if self.page.facts.is_empty() {
             return Ok(());
         }
         let count = self.page.facts.len() as u64;
-        let cursor = page_storage::write_page(&self.native, &self.manifest.binding, &self.page)?;
+        let cursor = page_storage::write_page(native, &self.manifest.binding, &self.page)?;
         self.manifest.page_count = self
             .manifest
             .page_count
@@ -121,16 +117,19 @@ impl PageWriter {
         Ok(())
     }
 
-    pub(super) fn finish(mut self) -> LineagePublicationResult<SealedPages> {
-        self.flush()?;
+    pub(super) fn finish(
+        mut self,
+        native: SourcePageStorage,
+    ) -> LineagePublicationResult<SealedPages> {
+        self.flush(&native)?;
         if self.manifest.page_count == 0 {
             return Err(LineagePublicationError::Binding);
         }
-        page_storage::write_manifest(&self.native, &self.manifest)?;
+        page_storage::write_manifest(&native, &self.manifest)?;
         let identity = super::manifest::ManifestIdentity::new(&self.manifest)?;
         Ok(SealedPages {
             identity,
-            native: self.native.into_read_only()?,
+            native: native.into_read_only()?,
             manifest: self.manifest,
             _permit: self.permit,
         })

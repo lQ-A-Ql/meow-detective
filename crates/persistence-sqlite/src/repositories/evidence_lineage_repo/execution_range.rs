@@ -20,7 +20,10 @@ impl EvidenceLineageRepo<'_> {
         let Some(TargetCoverage::Bytes(requested)) = &activity.requested_coverage else {
             return Err(LineageRepoError::Binding("range activity coverage"));
         };
-        let source = self.range_source(link, activity)?;
+        let source = activity
+            .range_source
+            .as_ref()
+            .ok_or(LineageRepoError::Binding("range activity source"))?;
         let expected = ByteRangeSet::new(source.target_size, [range])
             .map_err(|_| LineageRepoError::Binding("range selector bounds"))?;
         let expected_coverage = if source.target_size == 0 {

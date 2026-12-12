@@ -1,8 +1,8 @@
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::sync::atomic::AtomicBool;
 
 use domain::structure::{NativeReadPlanExpansion, SourceRevisionRef, VerificationReceipt};
 use persistence_source::{
-    analysis_results::{AnalysisResultScope, SourcePageStorage},
+    analysis_results::SourcePageStorage,
     fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope, WriteAction},
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -40,7 +40,7 @@ pub(super) struct Content {
 }
 
 pub(super) struct Spool<'a> {
-    native: SourcePageStorage,
+    native: &'a SourcePageStorage,
     source: SourceRevisionRef,
     trace_id: String,
     binding_sha256: String,
@@ -72,30 +72,13 @@ impl PreparationBudget<'_, '_> {
 
 impl<'a> Spool<'a> {
     pub fn new(
-        connection: &rusqlite::Connection,
-        root: &Path,
         receipt: &VerificationReceipt,
-        prepared: &LineagePreparation,
+        prepared: &LineagePreparation<'a>,
         events: u64,
         cancel: &'a AtomicBool,
     ) -> LineagePublicationResult<Self> {
-        let kind =
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-                .source_kind(&domain::DataSourceId(
-                    receipt.source_revision.source_id.clone(),
-                ))?;
-        let scope = if matches!(
-            kind,
-            domain::DataSourceKind::Raw | domain::DataSourceKind::E01
-        ) {
-            AnalysisResultScope::VerifiedPhysical
-        } else {
-            AnalysisResultScope::PublishedGeneration
-        };
-        let native = SourcePageStorage::open(root, &receipt.source_revision, scope)?;
-        native.require_range_inputs(receipt)?;
         Ok(Self {
-            native,
+            native: prepared.native,
             source: receipt.source_revision.clone(),
             binding_sha256: page_storage::binding_digest(prepared)?,
             trace_id: receipt

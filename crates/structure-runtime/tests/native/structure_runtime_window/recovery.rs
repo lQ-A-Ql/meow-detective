@@ -21,6 +21,97 @@ use crate::runtime_report_test_ext::RuntimeReportTestExt;
 use crate::{fixture, runs};
 
 #[test]
+fn range_consumer_requires_its_own_published_capability_and_receipt() {
+    use domain::evidence_lineage::{
+        EvidenceRef, EvidenceScope, ExecutionEvidenceLink, ReceiptRef, VerificationClaim,
+        VerificationKind,
+    };
+    use persistence_sqlite::repositories::{
+        evidence_lineage_repo::{EvidenceLineageRepo, LineageRepoError},
+        structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
+    };
+
+    let fixture = fixture::Fixture::new();
+    let capture = fixture.source("range-owner", b"verified range");
+    let mut request = fixture.request(vec![capture.clone()]);
+    request.goals = [StructureGoal::RangeRead].into_iter().collect();
+    request.targets = vec![TargetSelector::Block {
+        view_id: canonical_identity("registered-source-view-v1", &capture).unwrap(),
+        range: ByteRange::new(0, 3).unwrap(),
+    }];
+    let connection = &fixture.connection;
+    let owner = runs::running(connection, &request, "range-owner", "attempt", "owner");
+    let seed =
+        registered_source_seed(connection, &capture, &source_scope_id(&request).unwrap()).unwrap();
+    let report = execute(&fixture, &request, &owner, seed);
+    assert!(report.goals_complete());
+    let consumer = StructureRunRepo::new(connection)
+        .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
+        .unwrap()
+        .entries
+        .into_iter()
+        .find(|entry| {
+            entry.registration.definition["work"]["operationId"] == "complete-block-target"
+        })
+        .unwrap()
+        .registration
+        .activity;
+    let StoredStructureReceipt::Range(receipt) = StructureReceiptRepo::new(connection)
+        .get_for_run(&owner, consumer.output_receipt.as_ref().unwrap())
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("expected a published range receipt");
+    };
+    let reference = ReceiptRef::from_verification(&receipt).unwrap();
+    let link = ExecutionEvidenceLink::new(
+        EvidenceRef::target(reference.generation().clone(), consumer.target_id).unwrap(),
+        &owner.key.run_id,
+        consumer.work_key,
+        receipt.attempt,
+        VerificationClaim::new(
+            reference,
+            VerificationKind::ContentDigest,
+            EvidenceScope::bytes(receipt.ranges).unwrap(),
+            None,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let transaction = connection.unchecked_transaction().unwrap();
+    assert!(EvidenceLineageRepo::new(&transaction)
+        .record_execution_in_transaction(&transaction, &link, "system")
+        .unwrap());
+    transaction.rollback().unwrap();
+    let transaction = connection.unchecked_transaction().unwrap();
+    assert_eq!(
+        transaction
+            .execute(
+                "DELETE FROM structure_run_capabilities
+                 WHERE case_id=?1 AND run_id=?2 AND attempt_id=?3 AND capability_id=?4",
+                rusqlite::params![
+                    owner.key.case_id,
+                    owner.key.run_id,
+                    owner.attempt_id,
+                    consumer.input_capability_ids.first().unwrap(),
+                ],
+            )
+            .unwrap(),
+        1
+    );
+    let repository = EvidenceLineageRepo::new(&transaction);
+    assert!(matches!(
+        repository.record_execution_in_transaction(&transaction, &link, "system"),
+        Err(LineageRepoError::Binding("range proof producer"))
+    ));
+    assert!(repository
+        .execution_link(&owner.key.case_id, link.id())
+        .unwrap()
+        .is_none());
+    transaction.rollback().unwrap();
+}
+
+#[test]
 fn unavailable_recovered_inputs_release_their_resident_capabilities_after_each_target_window() {
     let fixture = fixture::Fixture::new();
     let count = 25;
