@@ -69,6 +69,8 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
                 "SOFTWARE",
                 bytes.len() as u64,
             );
+            fixture::publish(&source, "source-a");
+            fixture::publish(&foreign, "source-b");
             let ctx = case.context(conn);
             let page = list_hives(
                 &registry,
@@ -268,6 +270,7 @@ fn hive_pages_reuse_one_bounded_snapshot_without_repeating_catalog_scans() {
                     bytes.len() as u64,
                 );
             }
+            fixture::publish(&source, "paged-source");
             let ctx = case.context(conn);
             instrumentation::enable();
             instrumentation::reset();

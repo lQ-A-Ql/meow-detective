@@ -22,7 +22,7 @@ fn notebook_citations_keep_full_file_identity_and_reject_changed_inputs() {
                 let path = case.temp.path().join(source);
                 std::fs::create_dir(&path).unwrap();
                 std::fs::write(path.join("same.txt"), source.as_bytes()).unwrap();
-                let source_connection = case.source(
+                let source_connection = case.building_source(
                     connection,
                     source,
                     &path,
@@ -147,7 +147,7 @@ fn notebook_citations_keep_artifact_and_timeline_record_generations() {
             let path = case.temp.path().join("results");
             std::fs::create_dir(&path).unwrap();
             std::fs::write(path.join("evidence.txt"), b"evidence").unwrap();
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "source",
                 &path,

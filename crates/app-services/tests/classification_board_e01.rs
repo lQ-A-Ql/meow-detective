@@ -53,7 +53,7 @@ fn liuyang_classification_board_uses_magic_bytes() {
     let mut paths = HashMap::new();
     let case = evidence_case::EvidenceCase::new();
     let connection = case.active.connection().unwrap();
-    let conn = case.source(
+    let conn = case.building_source(
         &connection,
         "classification",
         &fixture,
@@ -69,14 +69,17 @@ fn liuyang_classification_board_uses_magic_bytes() {
             .expect("selected file metadata");
         let id = format!("file:{index}");
         paths.insert(id.clone(), *path);
-        evidence_case::entry(
+        evidence_case::entry_with_metadata(
             &conn,
             "classification",
             &id,
             &format!("[P3]/{path}"),
             node.size,
+            domain::EntryType::File,
+            None,
         );
     }
+    evidence_case::publish_source(&conn, "classification");
     let reference = case.file_reference(&connection, "ds:classification:file:0");
     let generation = reference.generation().unwrap();
 

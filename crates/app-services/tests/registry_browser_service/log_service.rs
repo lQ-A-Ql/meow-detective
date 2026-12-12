@@ -57,6 +57,8 @@ fn recovered_sessions_bind_exact_source_logs_and_keep_base_bytes_separate() {
                 "SOFTWARE.LOG1",
                 a.len() as u64,
             );
+            fixture::publish(&source, "source-a");
+            fixture::publish(&foreign, "source-b");
             let ctx = case.context(conn);
             let base_session = open_hive(
                 &registry,
@@ -243,6 +245,7 @@ fn dirty_hive_without_logs_fails_and_clean_hive_keeps_original_snapshot() {
                 domain::DataSourceKind::LogicalDirectory,
             );
             fixture::entry(&source, "source", "hive", "SOFTWARE", dirty.len() as u64);
+            fixture::publish(&source, "source");
             let ctx = case.context(conn);
             let request = || RegistryHiveOpenRequest {
                 file_ref: case.file_reference(conn, "source", "hive"),

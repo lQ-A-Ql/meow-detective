@@ -20,6 +20,9 @@ use std::{
 };
 crate::native_source_test_support!();
 
+#[path = "../../../../persistence-source/tests/support/catalog_successor.rs"]
+mod successor;
+
 struct Fixture {
     registry: RegistryBrowserRegistry,
     preview: Arc<evidence_access::file_service::PreviewRuntimeRegistry>,
@@ -170,19 +173,7 @@ impl Fixture {
                 .unwrap();
             std::fs::write(PathBuf::from(path).join(&entry.path), bytes).unwrap();
         }
-        FileRepo::new(&self.source_conn)
-            .insert_batch(&[entry])
-            .unwrap();
-        let store = persistence_source::runtime::open_store_for_write(&self.source_conn)
-            .unwrap()
-            .unwrap();
-        persistence_source::fjall::replace_source_generation(
-            &store,
-            "source",
-            "registry-log-input",
-            &"c".repeat(64),
-        )
-        .unwrap();
+        successor::replace_file(&self.source_conn, &entry);
     }
 
     fn log_scope(
@@ -284,18 +275,7 @@ fn stale_catalog_reference_is_rejected_before_hive_bytes_are_read() {
         .unwrap()
         .unwrap();
     entry.archive = true;
-    repository.insert_batch(&[entry]).unwrap();
-    let store = persistence_source::runtime::open_store_for_write(&fixture.source_conn)
-        .unwrap()
-        .unwrap();
-    persistence_source::fjall::replace_source_generation(
-        &store,
-        "source",
-        "catalog-replaced",
-        &"b".repeat(64),
-    )
-    .unwrap();
-    drop(store);
+    successor::replace_file(&fixture.source_conn, &entry);
     let current = evidence_access::source_runtime::content::acquire_catalog_scope(
         &fixture.conn,
         &fixture.root,

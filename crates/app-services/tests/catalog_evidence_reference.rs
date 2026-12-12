@@ -1,3 +1,6 @@
+#[path = "../../persistence-source/tests/support/catalog_successor.rs"]
+mod successor;
+
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
@@ -29,7 +32,7 @@ fn catalog_reference_opens_and_extracts_the_browsed_file() {
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("first.txt"), b"first version").unwrap();
     let connection = case.active.connection().unwrap();
-    let source = case.source(
+    let source = case.building_source(
         &connection,
         "source",
         &directory,
@@ -104,7 +107,7 @@ fn identical_local_ids_in_two_sources_read_and_extract_their_own_real_bytes() {
         let directory = case.temp.path().join(source_id);
         std::fs::create_dir(&directory).unwrap();
         std::fs::write(directory.join("report.txt"), expected).unwrap();
-        let source = case.source(
+        let source = case.building_source(
             &connection,
             source_id,
             &directory,
@@ -191,7 +194,7 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
     let path = directory.join("report.txt");
     std::fs::write(&path, b"first version").unwrap();
     let connection = case.active.connection().unwrap();
-    let source = case.source(
+    let source = case.building_source(
         &connection,
         "source",
         &directory,
@@ -302,7 +305,7 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
     std::fs::write(directory.join("first.txt"), b"first version").unwrap();
     std::fs::write(directory.join("second.txt"), b"newer version").unwrap();
     let connection = case.active.connection().unwrap();
-    let source = case.source(
+    let source = case.building_source(
         &connection,
         "source",
         &directory,
@@ -314,7 +317,13 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
     let count = persistence_source::repositories::file_repo::FileRepo::new(&source)
         .count_all()
         .unwrap();
-    fixture::entry(&source, "source", "file", "second.txt", 13);
+    let mut replacement = persistence_source::repositories::file_repo::FileRepo::new(&source)
+        .find_by_id(&domain::FileEntryId("file".into()))
+        .unwrap()
+        .unwrap();
+    replacement.path = "second.txt".into();
+    replacement.name = "second.txt".into();
+    successor::replace_file(&source, &replacement);
     assert_eq!(
         persistence_source::repositories::file_repo::FileRepo::new(&source)
             .count_all()
@@ -392,7 +401,7 @@ fn file_open_rejects_another_case_and_a_non_file_reference() {
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("note.txt"), b"evidence").unwrap();
     let connection = case.active.connection().unwrap();
-    let source = case.source(
+    let source = case.building_source(
         &connection,
         "source",
         &directory,

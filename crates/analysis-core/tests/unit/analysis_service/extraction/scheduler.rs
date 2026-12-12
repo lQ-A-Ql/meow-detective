@@ -327,10 +327,12 @@ fn completed_results_retain_their_capacity_until_ordered_application() {
         max_in_flight_items: 2,
         max_in_flight_bytes: 8,
     };
-    let mut state = CoordinatorState::default();
-    state.submitted = 2;
-    state.in_flight_items = 2;
-    state.in_flight_bytes = 8;
+    let mut state = CoordinatorState {
+        submitted: 2,
+        in_flight_items: 2,
+        in_flight_bytes: 8,
+        ..CoordinatorState::default()
+    };
     let mut applied = Vec::new();
     let mut apply = |output: &mut Vec<usize>, value| {
         output.push(value);

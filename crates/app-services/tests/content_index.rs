@@ -27,7 +27,7 @@ fn setup() -> fixture::EvidenceCase {
     ];
     case.active
         .with_conn(|conn| {
-            let source = case.source(
+            let source = case.building_source(
                 conn,
                 "source",
                 &evidence,
@@ -35,9 +35,25 @@ fn setup() -> fixture::EvidenceCase {
             );
             for (id, path, bytes) in files {
                 std::fs::write(evidence.join(path), &bytes).unwrap();
-                fixture::entry(&source, "source", id, path, bytes.len() as u64);
+                fixture::entry_with_metadata(
+                    &source,
+                    "source",
+                    id,
+                    path,
+                    bytes.len() as u64,
+                    EntryType::File,
+                    None,
+                );
             }
-            fixture::entry(&source, "source", "f", "missing.txt", 20);
+            fixture::entry_with_metadata(
+                &source,
+                "source",
+                "f",
+                "missing.txt",
+                20,
+                EntryType::File,
+                None,
+            );
             fixture::entry_with_metadata(
                 &source,
                 "source",
@@ -47,6 +63,7 @@ fn setup() -> fixture::EvidenceCase {
                 EntryType::Directory,
                 None,
             );
+            fixture::publish_source(&source, "source");
             ArtifactRepo::new(&source)
                 .insert_batch(
                     &[Artifact {

@@ -159,13 +159,16 @@ pub fn entry(conn: &rusqlite::Connection, source: &str, id: &str, path: &str, si
             hash_sha256: None,
         }])
         .unwrap();
+}
+
+pub fn publish(conn: &rusqlite::Connection, source: &str) {
     let store = persistence_source::runtime::require_source_store(conn).unwrap();
     let key = persistence_source::fjall::encode_key(
         "projection",
         &[persistence_source::fjall::KeyPart::Text(source.into())],
     )
     .unwrap();
-    store
+    let receipt = store
         .write_envelope(
             persistence_source::fjall::KeyspaceName::Meta,
             key,
@@ -180,11 +183,13 @@ pub fn entry(conn: &rusqlite::Connection, source: &str, id: &str, path: &str, si
             persistence_source::fjall::PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::fjall::seal_source_generation_with_control(
         &store,
         source,
         "registry-browser-fixture",
-        &"a".repeat(64),
+        &hex::encode(receipt.batch_digest),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_, _| {},
     )
     .unwrap();
 }

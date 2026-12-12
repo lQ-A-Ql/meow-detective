@@ -14,6 +14,26 @@ pub fn enumerate_partition_parallel_with_readers(
     cancel: Option<&AtomicBool>,
     deadline_unix_ms: Option<u64>,
 ) -> DbResult<super::EnumerationStats> {
+    enumerate_partition(
+        conn,
+        placeholder_id,
+        WalkReader::Prepared { readers },
+        Some(root_name),
+        progress,
+        cancel,
+        deadline_unix_ms,
+    )
+}
+
+pub(super) fn enumerate_partition(
+    conn: &Connection,
+    placeholder_id: &FileEntryId,
+    reader: WalkReader<'_>,
+    root_name: Option<&str>,
+    progress: Option<&dyn Fn(u32)>,
+    cancel: Option<&AtomicBool>,
+    deadline_unix_ms: Option<u64>,
+) -> DbResult<super::EnumerationStats> {
     let token = AtomicBool::new(false);
     let cancel = cancel.unwrap_or(&token);
     catalog_walk::check_control(cancel, deadline_unix_ms)?;
@@ -24,8 +44,18 @@ pub fn enumerate_partition_parallel_with_readers(
     let partition = repo
         .find_partition_index_by_id(placeholder_id)?
         .ok_or_else(|| DbError::System("Partition identity is missing".into()))?;
-    root.name = root_name.into();
-    root.path.clear();
+    let root_path = match &reader {
+        WalkReader::Borrowed(filesystem) => {
+            let node = filesystem.root()?;
+            super::partition_roots::apply_real_root_metadata(&mut root, &node, root_name);
+            node.path
+        }
+        WalkReader::Prepared { .. } => {
+            root.name = root_name.expect("prepared partitions have a name").into();
+            root.path.clear();
+            String::new()
+        }
+    };
     let database = conn
         .path()
         .ok_or_else(|| DbError::System("Catalog requires a workspace database".into()))?;
@@ -46,13 +76,13 @@ pub fn enumerate_partition_parallel_with_readers(
         WalkSettings {
             source: &root.data_source_id,
             root: root.id.clone(),
-            root_path: String::new(),
+            root_path,
             workspace,
             cancel,
             deadline_unix_ms,
             progress: Some(&callback),
         },
-        WalkReader::Prepared { readers },
+        reader,
         |walker| {
             repository
                 .replace_subtree_streamed(

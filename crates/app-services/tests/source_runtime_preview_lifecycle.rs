@@ -29,7 +29,7 @@ fn open_preview() -> OpenedPreview {
     let (scope, handle, reference) = case
         .active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "source",
                 &directory,

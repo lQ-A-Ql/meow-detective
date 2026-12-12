@@ -119,7 +119,7 @@ fn content_binding_and_task_commit_together_and_reuse_the_original_dispatch() {
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("file.txt"), b"verified content").unwrap();
     let connection = case.active.connection().unwrap();
-    let source = case.source(
+    let source = case.building_source(
         &connection,
         "source",
         &directory,

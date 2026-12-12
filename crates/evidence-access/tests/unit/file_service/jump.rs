@@ -1,4 +1,5 @@
 use super::*;
+use crate::tests::successor;
 use domain::{evidence_lineage::EvidenceRef, file_catalog::FileJumpRequest};
 use domain::{EntryType, FileEntryId};
 
@@ -24,8 +25,7 @@ fn jump_preserves_missing_parent_cycles_and_depth_limits() {
     assert_eq!(context.row_offset, 0);
 
     directory.parent_id = Some(directory.id.clone());
-    repo.insert_batch(std::slice::from_ref(&directory)).unwrap();
-    fixture.seal();
+    successor::replace_file(connection, &directory);
     let generation = fixture.catalog_generation();
     let request = FileJumpRequest {
         file_ref: EvidenceRef::file(generation.clone(), directory.id.clone()).unwrap(),
@@ -39,8 +39,7 @@ fn jump_preserves_missing_parent_cycles_and_depth_limits() {
 
     let mut child = sort_entry("child", EntryType::File, false, false, false, None);
     child.parent_id = Some(FileEntryId("missing-directory".into()));
-    repo.insert_batch(std::slice::from_ref(&child)).unwrap();
-    fixture.seal();
+    successor::replace_file(connection, &child);
     let generation = fixture.catalog_generation();
     assert!(matches!(
         get_file_jump_context(

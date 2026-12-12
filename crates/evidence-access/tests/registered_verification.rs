@@ -9,6 +9,8 @@ mod operation_session;
 mod registered_lvm;
 #[path = "support/registered_md.rs"]
 mod registered_md;
+#[path = "../../persistence-source/tests/support/catalog_successor.rs"]
+pub mod successor;
 #[path = "support/registered_verification.rs"]
 mod support;
 use evidence_access as evidence;
@@ -430,30 +432,23 @@ fn changed_catalog_generation_rejects_old_readers_without_affecting_other_source
         &domain::DataSourceId("first".into()),
     )
     .unwrap();
-    let store = persistence_source::runtime::open_store_for_write(&control)
-        .unwrap()
-        .unwrap();
-    let receipt = store
-        .write_envelope(
-            persistence_source::fjall::KeyspaceName::CatalogRecords,
-            b"changed-catalog".to_vec(),
-            &persistence_source::fjall::VersionedEnvelope::new(
-                "catalog_record",
-                1,
-                "changed",
-                "first",
-                1,
-                b"actual changed directory content".to_vec(),
-            ),
-            persistence_source::fjall::PersistMode::SyncAll,
-        )
-        .unwrap();
-    seal(
-        &control,
-        "first",
-        "catalog-change",
-        &hex::encode(receipt.batch_digest),
-    );
+    successor::publish(&control, |store| {
+        store
+            .write_envelope(
+                persistence_source::fjall::KeyspaceName::CatalogRecords,
+                b"changed-catalog".to_vec(),
+                &persistence_source::fjall::VersionedEnvelope::new(
+                    "catalog_record",
+                    1,
+                    "changed",
+                    "first",
+                    1,
+                    b"actual changed directory content".to_vec(),
+                ),
+                persistence_source::fjall::PersistMode::SyncAll,
+            )
+            .unwrap();
+    });
     assert!(old.validate_cached().is_err());
     other.validate_cached().unwrap();
 }
@@ -471,30 +466,23 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
             &domain::DataSourceId("source".into()),
         )
         .unwrap();
-        let store = persistence_source::runtime::open_store_for_write(&control)
-            .unwrap()
-            .unwrap();
-        let written = store
-            .write_envelope(
-                persistence_source::fjall::KeyspaceName::CatalogRecords,
-                b"changed-catalog".to_vec(),
-                &persistence_source::fjall::VersionedEnvelope::new(
-                    "catalog_record",
-                    1,
-                    "changed",
-                    "source",
-                    1,
-                    b"new catalog entry".to_vec(),
-                ),
-                persistence_source::fjall::PersistMode::SyncAll,
-            )
-            .unwrap();
-        seal(
-            &control,
-            "source",
-            "replacement",
-            &hex::encode(written.batch_digest),
-        );
+        successor::publish(&control, |store| {
+            store
+                .write_envelope(
+                    persistence_source::fjall::KeyspaceName::CatalogRecords,
+                    b"changed-catalog".to_vec(),
+                    &persistence_source::fjall::VersionedEnvelope::new(
+                        "catalog_record",
+                        1,
+                        "changed",
+                        "source",
+                        1,
+                        b"new catalog entry".to_vec(),
+                    ),
+                    persistence_source::fjall::PersistMode::SyncAll,
+                )
+                .unwrap();
+        });
         assert!(old.validate_cached().is_err());
         let scope = SourceReadScope::acquire(fixture.root.path(), &source).unwrap();
         let demand = demand(

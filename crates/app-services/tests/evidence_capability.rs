@@ -32,7 +32,7 @@ fn evidence_service_reads_and_closes_one_session() {
 
     case.active
         .with_conn(|conn| {
-            let source = case.source(
+            let source = case.building_source(
                 conn,
                 "source-a",
                 &evidence,
@@ -119,7 +119,7 @@ fn session_reuses_its_source_scope_and_rejects_same_size_replacements() {
     );
     case.active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "source",
                 &evidence,
@@ -187,7 +187,7 @@ fn logical_session_rejects_rewritten_bytes_without_a_database_change() {
     );
     case.active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "source",
                 &evidence,
@@ -239,7 +239,7 @@ fn real_viewer_ranges_round_trip_protobuf_at_three_chunk_sizes() {
     let request = wire::OpenFileHandleRequest {
         file_ref: Some(
             transport::evidence_reference::to_proto(
-                &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+                &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             )
             .unwrap(),
         ),
@@ -319,7 +319,7 @@ fn real_viewer_eof_round_trip_preserves_offsets_above_javascript_integer_precisi
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -357,7 +357,7 @@ fn rejected_expected_binding_releases_the_new_session_and_preserves_existing_ses
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -375,7 +375,7 @@ fn rejected_expected_binding_releases_the_new_session_and_preserves_existing_ses
     let request = wire::OpenFileHandleRequest {
         file_ref: Some(
             transport::evidence_reference::to_proto(
-                &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+                &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             )
             .unwrap(),
         ),
@@ -429,7 +429,7 @@ fn unchanged_logical_file_reopens_with_its_original_binding() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -442,7 +442,7 @@ fn unchanged_logical_file_reopens_with_its_original_binding() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             Some(&opened.binding),
         )
         .unwrap();
@@ -478,7 +478,7 @@ fn rewritten_logical_file_rejects_original_binding_after_close_and_restored_mtim
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -501,7 +501,7 @@ fn rewritten_logical_file_rejects_original_binding_after_close_and_restored_mtim
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             Some(&opened.binding),
         )
         .unwrap_err();
@@ -522,7 +522,7 @@ fn rewritten_archive_rejects_original_binding_after_close_and_restored_mtime() {
     std::fs::write(&path, &compressed).unwrap();
     case.active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "viewer-archive",
                 &path,
@@ -594,7 +594,7 @@ fn real_viewer_range_failures_round_trip_without_removing_the_live_session() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -660,7 +660,7 @@ fn closing_a_real_session_allows_its_existing_lease_to_finish() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -708,7 +708,7 @@ fn idle_real_session_expires_and_ended_status_has_a_bounded_lifetime() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -756,7 +756,7 @@ fn real_session_capacity_reclaims_the_old_handle_and_keeps_its_leased_read_valid
                 &connection,
                 &case.active.case_root,
                 &case.active.meta.id,
-                &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+                &case.file_reference(&connection, "ds:viewer-source:note.bin"),
                 None,
             )
             .unwrap()
@@ -792,7 +792,7 @@ fn real_session_capacity_reclaims_the_old_handle_and_keeps_its_leased_read_valid
             },
         )
         .unwrap();
-    assert_eq!(current.file_id, "ds:viewer-source:viewer-file");
+    assert_eq!(current.file_id, "ds:viewer-source:note.bin");
     assert_eq!(current.size, 8);
     assert_eq!(current.source_revision, second.binding.capture().source);
     assert_eq!(current.range.raw_bytes, b"evidence");
@@ -817,7 +817,7 @@ fn real_session_status_does_not_disclose_handles_from_another_case() {
             &connection,
             &case.active.case_root,
             &case.active.meta.id,
-            &case.file_reference(&connection, "ds:viewer-source:viewer-file"),
+            &case.file_reference(&connection, "ds:viewer-source:note.bin"),
             None,
         )
         .unwrap();
@@ -850,7 +850,7 @@ fn logical_case(bytes: &[u8]) -> fixture::EvidenceCase {
     std::fs::write(evidence.join("note.bin"), bytes).unwrap();
     case.active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "viewer-source",
                 &evidence,
@@ -859,7 +859,7 @@ fn logical_case(bytes: &[u8]) -> fixture::EvidenceCase {
             fixture::entry(
                 &source,
                 "viewer-source",
-                "viewer-file",
+                "note.bin",
                 "note.bin",
                 bytes.len() as u64,
             );

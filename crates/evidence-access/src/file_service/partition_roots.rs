@@ -1,8 +1,7 @@
 use crate::datasource_service;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_core::FsNode;
-use persistence_source::fjall::{CatalogRecordStore, CatalogStreamError};
-use persistence_source::repositories::file_repo::{file_record, FileRepo};
+use persistence_source::repositories::{catalog_file_repo::CatalogFileRepo, file_repo::FileRepo};
 use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;
@@ -41,13 +40,8 @@ pub fn insert_partition_placeholder_root(
         hash_sha256: None,
     };
 
-    let tx = conn.unchecked_transaction()?;
-    {
-        let repo = FileRepo::new(&tx);
-        repo.insert_batch_unchecked(&[root_entry])?;
-        repo.set_partition_index_by_id(&root_id, partition_index)?;
-    }
-    tx.commit()?;
+    CatalogFileRepo::new(conn)
+        .insert_batch_with_partition_index_in_transaction(&[root_entry], partition_index)?;
     Ok(root_id)
 }
 
@@ -89,120 +83,18 @@ pub fn replace_placeholder_root_with_real_and_cancel(
     cancel_token: Option<&AtomicBool>,
     deadline_unix_ms: Option<u64>,
 ) -> DbResult<super::EnumerationStats> {
-    let root = fs.root()?;
-    replace_placeholder_native(
+    super::parallel_enumeration::enumerate_partition(
         conn,
         placeholder_id,
-        fs,
+        super::catalog_walk::WalkReader::Borrowed(fs),
         root_name_override,
         progress_fn,
-        (cancel_token, deadline_unix_ms),
-        &root,
+        cancel_token,
+        deadline_unix_ms,
     )
 }
 
-fn replace_placeholder_native(
-    conn: &Connection,
-    placeholder_id: &FileEntryId,
-    fs: &dyn evidence_core::FileSystemReader,
-    root_name_override: Option<&str>,
-    progress_fn: Option<&dyn Fn(u32)>,
-    control: (Option<&AtomicBool>, Option<u64>),
-    root: &FsNode,
-) -> DbResult<super::EnumerationStats> {
-    let (cancel_token, deadline_unix_ms) = control;
-    let source_id = persistence_source::control::identity::source_id(conn)?
-        .ok_or_else(|| persistence_sqlite::DbError::System("source identity is missing".into()))?;
-    let source = persistence_source::runtime::require_source_store(conn)?;
-    let manifest = persistence_source::fjall::read_source_generation_manifest(&source, &source_id)
-        .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let repository = CatalogRecordStore::from_source_store((*source).clone());
-    let mut root_entry = FileRepo::new(conn)
-        .find_by_id(placeholder_id)?
-        .ok_or_else(|| {
-            persistence_sqlite::DbError::System("Partition placeholder root not found".to_string())
-        })?;
-    let partition_index = root_entry
-        .parent_id
-        .is_none()
-        .then(|| FileRepo::new(conn).find_partition_index_by_id(placeholder_id))
-        .transpose()?
-        .flatten()
-        .ok_or_else(|| {
-            persistence_sqlite::DbError::System(format!(
-                "Partition placeholder '{}' is missing partition_index",
-                placeholder_id.0
-            ))
-        })?;
-    apply_real_root_metadata(&mut root_entry, root, root_name_override);
-    let root_record = file_record(&root_entry);
-    let database = conn.path().ok_or_else(|| {
-        persistence_sqlite::DbError::System("Catalog database path is missing".into())
-    })?;
-    let workspace = std::path::Path::new(database).parent().ok_or_else(|| {
-        persistence_sqlite::DbError::System("Catalog workspace is missing".into())
-    })?;
-    let cancel = AtomicBool::new(false);
-    let callback = |entries, _| {
-        if let Some(progress) = progress_fn {
-            progress(super::catalog_walk::progress_percent(entries))
-        }
-    };
-    let (_, stats) = super::catalog_walk::with_catalog_walk(
-        super::catalog_walk::WalkSettings {
-            source: &root_entry.data_source_id,
-            root: root_entry.id.clone(),
-            root_path: root.path.clone(),
-            workspace,
-            cancel: cancel_token.unwrap_or(&cancel),
-            deadline_unix_ms,
-            progress: Some(&callback),
-        },
-        super::catalog_walk::WalkReader::Borrowed(fs),
-        |walker| {
-            repository
-                .replace_subtree_streamed(
-                    &source_id,
-                    &root_record,
-                    u32::try_from(partition_index).map_err(|_| {
-                        persistence_sqlite::DbError::System(
-                            "partition index exceeds Fjall range".into(),
-                        )
-                    })?,
-                    persistence_source::fjall::PersistMode::SyncAll,
-                    || {
-                        walker.next_batch().map(|batch| {
-                            batch.map(|entries| {
-                                entries
-                                    .into_iter()
-                                    .map(|entry| file_record(&entry))
-                                    .collect()
-                            })
-                        })
-                    },
-                )
-                .map_err(|error| match error {
-                    CatalogStreamError::Storage(error) => {
-                        persistence_sqlite::DbError::System(error.to_string())
-                    }
-                    CatalogStreamError::Producer(error) => error,
-                })
-        },
-    )?;
-    persistence_source::fjall::replace_source_generation(
-        &source,
-        &source_id,
-        &format!("partition-{}", Uuid::new_v4()),
-        &manifest.projection_batch_digest,
-    )
-    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    if let Some(progress) = progress_fn {
-        progress(100)
-    }
-    Ok(stats)
-}
-
-fn apply_real_root_metadata(
+pub(super) fn apply_real_root_metadata(
     entry: &mut FileEntry,
     root: &FsNode,
     root_name_override: Option<&str>,

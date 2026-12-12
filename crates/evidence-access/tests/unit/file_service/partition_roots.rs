@@ -188,8 +188,6 @@ fn replace_placeholder_rolls_back_root_update_and_children_on_insert_failure() {
         "supported",
     )
     .unwrap();
-    fixture.seal();
-
     let result = replace_placeholder_root_with_real(
         &fixture.connection,
         &placeholder,
@@ -198,6 +196,7 @@ fn replace_placeholder_rolls_back_root_update_and_children_on_insert_failure() {
         None,
     );
     assert!(result.is_err());
+    fixture.seal();
 
     let existing = FileRepo::new(&fixture.connection)
         .find_by_id(&placeholder)
@@ -237,8 +236,6 @@ fn replace_placeholder_materializes_partition_index_for_entire_subtree() {
         "supported",
     )
     .unwrap();
-    fixture.seal();
-
     replace_placeholder_root_with_real(
         &fixture.connection,
         &placeholder,
@@ -247,6 +244,7 @@ fn replace_placeholder_materializes_partition_index_for_entire_subtree() {
         None,
     )
     .unwrap();
+    fixture.seal();
 
     let mut entries = Vec::new();
     FileRepo::new(&fixture.connection)
@@ -299,7 +297,6 @@ fn unsupported_placeholder_stays_persisted_and_is_labeled_in_tree() {
         "queued",
     )
     .unwrap();
-    fixture.seal();
     replace_placeholder_root_with_real(
         &fixture.connection,
         &supported,
@@ -308,6 +305,7 @@ fn unsupported_placeholder_stays_persisted_and_is_labeled_in_tree() {
         None,
     )
     .unwrap();
+    fixture.seal();
 
     let tree = get_file_tree_real_with_visibility(
         &fixture.connection,

@@ -196,6 +196,7 @@ fn persist_outcome_for_test(
     capability: AnalysisCapability,
     outcome: ExtractionOutcome,
 ) -> Result<(), AnalysisServiceError> {
+    crate::analysis_service::tests::reseal_source_generation(connection);
     let source_id =
         crate::analysis_service::extraction::output_persistence::resolve_output_data_source_id(
             connection,
@@ -229,6 +230,7 @@ fn persist_plugin_outcome_for_test(
     outcome: ExtractionOutcome,
     producer_ids: &[String],
 ) -> Result<(), AnalysisServiceError> {
+    crate::analysis_service::tests::reseal_source_generation(connection);
     let source_id =
         crate::analysis_service::extraction::output_persistence::resolve_output_data_source_id(
             connection,
@@ -328,21 +330,8 @@ fn source_connection() -> SourceFixture {
             [],
         )
         .expect("register source database owner");
-    let runtime =
-        persistence_source::runtime::ReadWriteStorageRuntime::open(source_dir.join("source.fjall"))
-            .expect("open source runtime");
-    let handle = runtime.source();
-    let store = handle.source_store().clone();
-    persistence_source::fjall::seal_source_generation_with_control(
-        &store,
-        "source-linux",
-        "fixture",
-        &"a".repeat(64),
-        &AtomicBool::new(false),
-        |_, _| {},
-    )
-    .expect("seal fixture generation");
-    drop(store);
+    persistence_source::runtime::ReadWriteStorageRuntime::open(source_dir.join("source.fjall"))
+        .expect("open source runtime");
     SourceFixture {
         _root: root,
         connection,
@@ -454,7 +443,6 @@ fn insert_file(connection: &Connection, file: FileEntry) {
     FileRepo::new(connection)
         .insert_batch(&[file])
         .expect("insert native file catalog entry");
-    reseal_native_generation(connection);
 }
 
 fn publish_catalog_change(connection: &Connection, file: FileEntry) {
@@ -531,20 +519,6 @@ fn insert_partitioned_file(connection: &Connection, file: FileEntry, partition: 
         partition,
     )
     .expect("insert partitioned native file catalog entry");
-    reseal_native_generation(connection);
-}
-
-fn reseal_native_generation(connection: &Connection) {
-    let store = persistence_source::runtime::open_store_for_write(connection)
-        .expect("open source store")
-        .expect("configured source store");
-    persistence_source::fjall::replace_source_generation(
-        &store,
-        "source-linux",
-        "fixture-reseal",
-        &"a".repeat(64),
-    )
-    .expect("reseal fixture generation");
 }
 
 fn file_entry(id: &str, path: &str, size: u64, encrypted: bool) -> FileEntry {

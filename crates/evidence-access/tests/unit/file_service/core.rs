@@ -678,15 +678,9 @@ fn seed_ds_with_partition_name(conn: &Connection, ds_id: &str, index: u32, name:
         params![ds_id, image.to_str().unwrap()],
     )
     .unwrap();
-    let database_path: String = conn
-        .query_row("PRAGMA database_list", [], |row| row.get(2))
-        .unwrap();
-    let case_root = std::path::Path::new(&database_path)
-        .parent()
-        .and_then(std::path::Path::parent)
-        .and_then(std::path::Path::parent)
-        .expect("case database parent");
-    let storage = persistence_source::runtime::open_source_read_write(case_root, ds_id).unwrap();
+    let storage =
+        persistence_source::runtime::open_source_for_build(conn, &DataSourceId(ds_id.into()))
+            .unwrap();
     let snapshot = storage.snapshot();
     let mut records = storage
         .partition_list_by_source(

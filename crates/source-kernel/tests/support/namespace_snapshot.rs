@@ -1,4 +1,6 @@
 use super::kernel;
+#[path = "../../../persistence-source/tests/support/catalog_successor.rs"]
+pub mod successor;
 use std::{collections::BTreeSet, path::PathBuf};
 
 use chrono::Utc;
@@ -114,10 +116,7 @@ impl Fixture {
         let mut replacement = entry(0, None, false);
         replacement.data_source_id = DataSourceId(self.source.source_id.clone());
         replacement.size = Some(128);
-        FileRepo::new(&control)
-            .insert_batch_unchecked(&[replacement])
-            .unwrap();
-        let digest = seal(&control, &self.source.source_id, "revision-replacement");
+        let digest = successor::replace_file(&control, &replacement);
         let (_, mut content) = SourceRevisionRepo::new(&self.case)
             .current(&self.source.case_id, &self.source.source_id)
             .unwrap();

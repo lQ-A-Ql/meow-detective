@@ -1,4 +1,6 @@
 use crate::{fixture, layers, namespace_processing};
+#[path = "../../../persistence-source/tests/support/catalog_successor.rs"]
+mod successor;
 
 use namespace_processing::validate_namespace_for_processing;
 use std::sync::atomic::AtomicBool;
@@ -40,7 +42,7 @@ fn repeated_namespace_processing_reuses_verified_immutable_catalog_without_pagin
 }
 
 #[test]
-fn changed_catalog_cannot_authorize_namespace_processing_with_its_previous_manifest() {
+fn published_catalog_replacement_invalidates_the_previous_namespace_proof() {
     let fixture = fixture::Fixture::new();
     let source = layers::logical_source(
         &fixture,
@@ -52,31 +54,27 @@ fn changed_catalog_cannot_authorize_namespace_processing_with_its_previous_manif
         &domain::DataSourceId("namespace".into()),
     )
     .unwrap();
-    let store = persistence_source::runtime::open_store_for_write(&control)
-        .unwrap()
-        .unwrap();
-    let key = persistence_source::fjall::encode_key(
-        "catalog.record",
-        &[
-            persistence_source::fjall::KeyPart::Text("namespace".into()),
-            persistence_source::fjall::KeyPart::Text("namespace-file-0".into()),
-        ],
-    )
-    .unwrap();
-    store
-        .write_raw(
-            persistence_source::fjall::KeyspaceName::CatalogRecords,
-            key,
-            b"corrupt catalog bytes".to_vec(),
-            persistence_source::fjall::PersistMode::SyncAll,
-        )
-        .unwrap();
-    assert!(validate_namespace_for_processing(
+    let first = validate_namespace_for_processing(
         fixture.root.path(),
         &source.source,
-        &AtomicBool::new(false)
+        &AtomicBool::new(false),
     )
-    .is_err());
+    .unwrap();
+    let mut entry = persistence_source::repositories::file_repo::FileRepo::new(&control)
+        .find_by_id(&domain::FileEntryId("namespace-file-0".into()))
+        .unwrap()
+        .unwrap();
+    entry.archive = true;
+    successor::replace_file(&control, &entry);
+    assert!(first.validate().is_err());
+    let second = validate_namespace_for_processing(
+        fixture.root.path(),
+        &source.source,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    second.validate().unwrap();
+    assert_ne!(first.receipt().target_id, second.receipt().target_id);
 }
 
 #[test]

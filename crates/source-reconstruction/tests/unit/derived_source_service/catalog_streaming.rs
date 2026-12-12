@@ -52,7 +52,6 @@ fn catalog_stream_digest_is_stable_and_tracks_parent_metadata() {
     ];
     let repo = persistence_source::repositories::file_repo::FileRepo::new(&fixture.connection);
     repo.insert_batch(&rows).unwrap();
-    fixture.seal();
     let first =
         catalog_manifest::summarize_source_connection(&fixture.connection, source.clone()).unwrap();
     let reordered = NativeSourceFixture::new(&fixture.source_id, "case-1");
@@ -88,6 +87,7 @@ fn catalog_stream_digest_is_stable_and_tracks_parent_metadata() {
         &source.id.0,
     )
     .unwrap();
+    fixture.seal();
     let orphaned =
         catalog_manifest::summarize_source_connection(&fixture.connection, source).unwrap();
     assert_ne!(renamed.catalog_digest, orphaned.catalog_digest);

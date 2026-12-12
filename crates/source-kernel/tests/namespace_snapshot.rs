@@ -8,7 +8,7 @@ mod analysis_generation;
 use std::{collections::BTreeSet, time::Duration};
 
 use domain::structure::{NamespaceFilter, NamespaceOrdering};
-use persistence_source::{fjall, repositories::file_repo::FileRepo};
+use persistence_source::fjall;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_kernel::source_runtime::namespace_snapshot::{
     FileNamespaceSnapshot, NamespaceSnapshotError, UnsupportedNamespaceFeature,
@@ -498,15 +498,12 @@ fn catalog_or_manifest_changes_reject_pages_bound_to_the_original_snapshot() {
     let control = fixture.control();
     let mut added = entry(3, None, false);
     added.data_source_id = domain::DataSourceId(fixture.source.source_id.clone());
-    FileRepo::new(&control)
-        .insert_batch_unchecked(&[added])
-        .unwrap();
+    fixture::successor::replace_file(&control, &added);
     assert!(matches!(
         namespace.page(Some(&cursor)),
         Err(NamespaceSnapshotError::SourceInvalidated)
     ));
     drop(namespace);
-    fixture::seal(&control, &fixture.source.source_id, "catalog-replacement");
     let mut namespace = open(&fixture, 1);
     let cursor = namespace.page(None).unwrap().next_cursor.unwrap();
     fixture::seal(

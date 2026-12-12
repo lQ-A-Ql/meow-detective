@@ -16,7 +16,7 @@ fn search_scans_the_supplied_file_reference_and_closes_its_session() {
     );
     case.active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "source",
                 &evidence,
@@ -59,7 +59,7 @@ fn search_rejects_another_catalog_generation_before_creating_a_session() {
     );
     case.active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "source",
                 &evidence,

@@ -51,7 +51,7 @@ macro_rules! native_source_test_support {
                         source_id: source_id.to_owned(),
                         source_dir,
                     };
-                    fixture.refresh_generation();
+                    mark_source_projection_complete(&fixture.connection, source_id);
                     fixture
                 }
 

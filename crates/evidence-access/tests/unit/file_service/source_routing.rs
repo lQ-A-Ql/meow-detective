@@ -91,17 +91,6 @@ fn seed_source_db(case_conn: &rusqlite::Connection, case_root: &Path, data_sourc
             hash_sha256: None,
         }])
         .unwrap();
-    let store = persistence_source::runtime::open_store_for_write(&conn)
-        .unwrap()
-        .unwrap();
-    persistence_source::fjall::replace_source_generation(
-        &store,
-        data_source_id,
-        "source-routing-fixture",
-        &"a".repeat(64),
-    )
-    .unwrap();
-    drop(store);
     test_support::mark_source_projection_complete(&conn, data_source_id);
     persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
         .bind(

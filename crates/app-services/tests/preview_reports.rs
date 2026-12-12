@@ -40,7 +40,7 @@ fn real_image_session_returns_original_reports_and_preserves_the_opened_binding(
     let service = service();
     case.active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "source",
                 &path,
@@ -116,7 +116,7 @@ fn nonimage_session_preserves_the_original_unsupported_report_without_touching_e
     let service = service();
     case.active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "source",
                 &path,

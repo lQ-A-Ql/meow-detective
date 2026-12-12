@@ -24,7 +24,7 @@ fn add_source(
     let actual = source_root.join(path);
     std::fs::create_dir_all(actual.parent().unwrap()).unwrap();
     std::fs::write(&actual, &bytes).unwrap();
-    let source = case.source(
+    let source = case.building_source(
         connection,
         source_id,
         &source_root,

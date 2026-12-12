@@ -42,6 +42,7 @@ fn with_hive(
                 "SOFTWARE",
                 bytes.len() as u64,
             );
+            fixture::publish(&source, "budget-source");
             let context = case.context(connection);
             let registry = RegistryBrowserRegistry::default();
             let session = open_hive(

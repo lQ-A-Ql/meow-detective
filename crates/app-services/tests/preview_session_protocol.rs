@@ -18,7 +18,7 @@ fn text_document_and_media_commands_reuse_the_opened_source_binding() {
     );
     case.active
         .with_conn(|connection| {
-            let source = case.source(
+            let source = case.building_source(
                 connection,
                 "source",
                 &evidence,

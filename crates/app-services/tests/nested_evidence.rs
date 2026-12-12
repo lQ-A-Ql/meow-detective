@@ -78,7 +78,7 @@ fn setup() -> fixture::EvidenceCase {
     std::fs::write(evidence.join("child.vhd"), &bytes).unwrap();
     case.active
         .with_conn(|conn| {
-            let source = case.source(
+            let source = case.building_source(
                 conn,
                 "parent",
                 &evidence,

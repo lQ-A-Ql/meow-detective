@@ -90,7 +90,6 @@ fn setup() -> TestDb {
         None,
     )
     .unwrap();
-    test_support::mark_source_projection_complete(&conn, &source_id.0);
     TestDb { _root: root, conn }
 }
 
@@ -122,7 +121,6 @@ fn insert_fstab(conn: &Connection, source: &str, index: u32, path: &str, text: &
         index as usize,
     )
     .unwrap();
-    test_support::mark_source_projection_complete(conn, source);
 }
 
 fn resolve(conn: &Connection, text: &str) -> Vec<LinuxRootMount> {
@@ -239,15 +237,9 @@ fn fstab_is_source_scoped_case_sensitive_and_requires_complete_bytes() {
 #[test]
 fn lvm_escaped_mapper_name_is_matched_against_stored_vg_and_lv_names() {
     let conn = setup();
-    let database_path: String = conn
-        .query_row("PRAGMA database_list", [], |row| row.get(2))
-        .unwrap();
-    let case_root = std::path::Path::new(&database_path)
-        .parent()
-        .and_then(std::path::Path::parent)
-        .and_then(std::path::Path::parent)
-        .expect("source database case root");
-    let storage = persistence_source::runtime::open_source_read_write(case_root, "source").unwrap();
+    let storage =
+        persistence_source::runtime::open_source_for_build(&conn, &DataSourceId("source".into()))
+            .unwrap();
     let snapshot = storage.snapshot();
     let mut partitions = storage
         .partition_list_by_source(

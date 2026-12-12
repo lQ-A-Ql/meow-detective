@@ -106,6 +106,9 @@ pub(crate) fn run_analysis_extraction_with_plugin_loader(
     file_reader: impl FnMut(&EvidenceCandidate, usize) -> CandidateReadResult,
     plugin_loader: &dyn Fn() -> PluginLoadReport,
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
+    if input.connection.path().is_some_and(|path| !path.is_empty()) {
+        super::reseal_source_generation(input.connection);
+    }
     run_analysis_extraction_with_source_and_progress(
         input.connection,
         input.case_id,

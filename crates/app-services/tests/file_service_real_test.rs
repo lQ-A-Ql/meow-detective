@@ -1,6 +1,9 @@
 use app_services::case_service;
 use app_services::evidence::EvidenceService;
 use domain::evidence_io::FileRangeRequest;
+#[path = "../../persistence-source/tests/support/catalog_successor.rs"]
+mod successor;
+
 use domain::file_catalog::FileRowsRequest;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
@@ -694,13 +697,12 @@ fn catalog_traversal_is_rejected_before_opening_file_handle() {
             let global_file_id = persistence_source::control::GlobalFileId::parse(
                 &domain::FileEntryId(file_id.clone()),
             )?;
-            persistence_source::repositories::catalog_file_repo::update_catalog_path(
-                &source_conn,
-                &global_file_id.local_id.0,
-                "../outside.txt",
-                &global_file_id.data_source_id.0,
-            )?;
-            publish_source(&source_conn, &source_id);
+            let mut entry =
+                persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
+                    .find_by_id(&global_file_id.local_id)?
+                    .unwrap();
+            entry.path = "../outside.txt".into();
+            successor::replace_file(&source_conn, &entry);
             let file = file_service::get_file_metadata_for_case(
                 conn,
                 &active.case_root,
@@ -761,9 +763,11 @@ fn encrypted_file_export_fails_before_creating_destination() {
                 })?;
             let file_id = record.id.clone();
             record.encrypted = Some(true);
-            catalog
-                .upsert_batch(&[record], PersistMode::SyncAll)
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            successor::publish(&source_conn, |target| {
+                persistence_source::fjall::CatalogRecordStore::from_source_store(target.clone())
+                    .upsert(&record, PersistMode::SyncAll)
+                    .unwrap();
+            });
             let global_file_id = persistence_source::control::GlobalFileId::new(
                 source_id.clone(),
                 domain::FileEntryId(file_id),

@@ -9,6 +9,7 @@ use crate::file_service::{
     source_read::MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES,
     FileServiceError,
 };
+use crate::tests::successor;
 use domain::evidence_io::FileRangeRequest;
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
@@ -117,9 +118,11 @@ fn set_native_encryption(fixture: &NativeSourceFixture, id: &str, encrypted: Opt
         .unwrap()
         .unwrap();
     record.encrypted = encrypted;
-    repository
-        .upsert(&record, persistence_source::fjall::PersistMode::SyncAll)
-        .unwrap();
+    successor::publish(&fixture.connection, |target| {
+        persistence_source::fjall::CatalogRecordStore::from_source_store(target.clone())
+            .upsert(&record, persistence_source::fjall::PersistMode::SyncAll)
+            .unwrap();
+    });
 }
 
 fn insert_native_partition(fixture: &NativeSourceFixture, index: u32, filesystem: &str) {
@@ -166,13 +169,11 @@ fn insert_native_partition(fixture: &NativeSourceFixture, index: u32, filesystem
         )
         .unwrap();
     drop(store);
-    let case_root = fixture
-        .source_dir
-        .parent()
-        .and_then(std::path::Path::parent)
-        .unwrap();
-    let storage =
-        persistence_source::runtime::open_source_read_write(case_root, &fixture.source_id).unwrap();
+    let storage = persistence_source::runtime::open_source_for_build(
+        &fixture.connection,
+        &DataSourceId(fixture.source_id.clone()),
+    )
+    .unwrap();
     storage
         .partition_projection_publish(&fixture.source_id)
         .unwrap();
@@ -1258,8 +1259,6 @@ fn setup_e01_preview_routing_case(
         Some(false),
         partition_index.and_then(|value| u32::try_from(value).ok()),
     );
-    fixture.seal();
-
     let partitions =
         [2u32, 4u32].map(
             |partition_index| persistence_source::fjall::PartitionRecord {
@@ -1285,13 +1284,9 @@ fn setup_e01_preview_routing_case(
                 filesystem_uuid: None,
             },
         );
-    let case_root = fixture
-        .source_dir
-        .parent()
-        .and_then(std::path::Path::parent)
-        .unwrap();
     let storage =
-        persistence_source::runtime::open_source_read_write(case_root, &data_source_id.0).unwrap();
+        persistence_source::runtime::open_source_for_build(&fixture.connection, &data_source_id)
+            .unwrap();
     storage
         .partition_replace_by_source(
             &data_source_id.0,
@@ -1302,6 +1297,7 @@ fn setup_e01_preview_routing_case(
     storage
         .partition_projection_publish(&data_source_id.0)
         .unwrap();
+    fixture.seal();
 
     (fixture, FileEntryId(file_id.to_string()))
 }
@@ -1333,9 +1329,11 @@ fn preview_descriptor_uses_persisted_partition_index() {
         .unwrap()
         .unwrap();
     record.partition_index = Some(2);
-    catalog
-        .upsert(&record, persistence_source::fjall::PersistMode::SyncAll)
-        .unwrap();
+    successor::publish(&fixture.connection, |target| {
+        persistence_source::fjall::CatalogRecordStore::from_source_store(target.clone())
+            .upsert(&record, persistence_source::fjall::PersistMode::SyncAll)
+            .unwrap();
+    });
     assert!(!descriptor_is_fresh(
         &fixture.connection,
         &file_id,

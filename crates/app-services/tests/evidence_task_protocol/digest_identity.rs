@@ -156,13 +156,21 @@ fn same_algorithm_digest_from_another_file_cannot_complete_the_prepared_task() {
     std::fs::create_dir(&evidence).unwrap();
     std::fs::write(evidence.join("first.bin"), b"first-data").unwrap();
     std::fs::write(evidence.join("second.bin"), b"other-data").unwrap();
-    let source = case.source(
+    let source = case.building_source(
         &connection,
         "files",
         &evidence,
         DataSourceKind::LogicalDirectory,
     );
-    fixture::entry(&source, "files", "first", "first.bin", 10);
+    fixture::entry_with_metadata(
+        &source,
+        "files",
+        "first",
+        "first.bin",
+        10,
+        domain::EntryType::File,
+        None,
+    );
     fixture::entry(&source, "files", "second", "second.bin", 10);
     let first = plan(
         &case,

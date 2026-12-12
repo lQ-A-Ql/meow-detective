@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
 use super::*;
+#[path = "../../../../persistence-source/tests/support/catalog_successor.rs"]
+mod successor;
 use crate::derived_source_service::catalog_manifest::persist_current_source_manifest;
 use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
 use domain::structure::{AcquisitionId, SourceRevisionContent};
@@ -978,16 +980,15 @@ fn catalog_recovery_rejects_file_tree_drift_without_deleting_source() {
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
     let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
         .expect("open source database");
-    let store = persistence_source::runtime::open_store_for_write(&source_connection)
-        .unwrap()
-        .unwrap();
-    persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone())
-        .delete(
-            &source.id.0,
-            "file",
-            persistence_source::fjall::PersistMode::SyncAll,
-        )
-        .unwrap();
+    successor::publish(&source_connection, |store| {
+        persistence_source::fjall::CatalogRecordStore::from_source_store(store.clone())
+            .delete(
+                &source.id.0,
+                "file",
+                persistence_source::fjall::PersistMode::SyncAll,
+            )
+            .unwrap();
+    });
     persistence_source::control::checkpoint_source_db(&source_connection)
         .expect("checkpoint source database");
     drop(source_connection);
@@ -1065,20 +1066,15 @@ fn catalog_recovery_rejects_partition_drift_without_deleting_source() {
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
     let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
         .expect("open source database");
-    let storage =
-        persistence_source::runtime::open_source_for_build(&source_connection, &source.id)
-            .expect("open Fjall source storage");
-    storage
-        .partition_replace_by_source(
-            &source.id.0,
-            &[],
-            persistence_source::fjall::PersistMode::Buffer,
-        )
-        .expect("delete partition inventory");
-    storage
-        .partition_projection_publish(&source.id.0)
-        .expect("publish empty partition inventory");
-    drop(storage);
+    successor::publish(&source_connection, |store| {
+        persistence_source::fjall::PartitionRecordStore::from_source_store(store.clone())
+            .replace_by_source(
+                &source.id.0,
+                &[],
+                persistence_source::fjall::PersistMode::Buffer,
+            )
+            .expect("delete partition inventory");
+    });
 
     let error = reuse_existing_catalog(
         &connection,
@@ -1285,14 +1281,15 @@ fn catalog_recovery_rejects_changed_partition_uuid_metadata() {
         .unwrap();
     let mut record = records.records.pop().expect("partition record");
     record.gpt_partition_uuid = Some("00112233-4455-6677-8899-aabbccddeeff".into());
-    storage
-        .partition_replace_by_source(
-            &source.id.0,
-            &[record],
-            persistence_source::fjall::PersistMode::Buffer,
-        )
-        .unwrap();
-    storage.partition_projection_publish(&source.id.0).unwrap();
+    successor::publish(&source_connection, |store| {
+        persistence_source::fjall::PartitionRecordStore::from_source_store(store.clone())
+            .replace_by_source(
+                &source.id.0,
+                &[record],
+                persistence_source::fjall::PersistMode::Buffer,
+            )
+            .unwrap();
+    });
     drop(storage);
     let error = reuse_existing_catalog(
         &connection,

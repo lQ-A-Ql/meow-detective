@@ -103,7 +103,6 @@ fn setup_case_db() -> (Connection, TempDir, DataSourceId) {
     DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&case.id, &source)
         .unwrap();
-    reseal_source_generation(&source_connection);
     (source_connection, tmp, ds_id)
 }
 
@@ -111,21 +110,31 @@ fn insert_files(connection: &Connection, files: &[FileEntry]) {
     FileRepo::new(connection)
         .insert_batch(files)
         .expect("insert native catalog files");
-    reseal_source_generation(connection);
 }
 
-fn reseal_source_generation(connection: &Connection) {
+pub(crate) fn reseal_source_generation(connection: &Connection) {
     let store = persistence_source::runtime::open_store_for_write(connection)
         .expect("open native source store")
         .expect("native source store is configured");
     let source_id = persistence_source::control::identity::source_id(connection)
         .expect("read source identity")
         .expect("source identity is configured");
-    persistence_source::fjall::replace_source_generation(
+    if store
+        .database()
+        .path()
+        .join(persistence_source::fjall::SOURCE_GENERATION_SEAL_FILE)
+        .try_exists()
+        .unwrap()
+    {
+        return;
+    }
+    persistence_source::fjall::seal_source_generation_with_control(
         &store,
         &source_id,
         "analysis-fixture",
         &"a".repeat(64),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_, _| {},
     )
     .expect("seal native source generation");
 }

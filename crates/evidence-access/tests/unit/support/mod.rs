@@ -84,25 +84,24 @@ macro_rules! native_source_test_support {
                             },
                         )
                         .expect("register native source");
-                    let fixture = Self {
+                    persistence_source::runtime::open_store_for_write(&connection)
+                        .expect("initialize source storage").expect("configured source");
+                    Self {
                         _root: root,
                         connection,
                         source_id: source_id.to_owned(),
                         source_dir,
-                    };
-                    fixture.refresh_generation();
-                    fixture
+                    }
                 }
 
                 pub(crate) fn insert_files(&self, files: &[FileEntry]) {
                     persistence_source::repositories::file_repo::FileRepo::new(&self.connection)
                         .insert_batch(files)
                         .expect("insert native catalog records");
-                    self.refresh_generation();
                 }
 
                 pub(crate) fn seal(&self) {
-                    self.refresh_generation();
+                    mark_source_projection_complete(&self.connection, &self.source_id);
                 }
 
                 pub(crate) fn catalog_generation(&self) -> domain::evidence_lineage::GenerationRef {
@@ -121,9 +120,6 @@ macro_rules! native_source_test_support {
                         .unwrap().generation_ref().unwrap()
                 }
 
-                fn refresh_generation(&self) {
-                    mark_source_projection_complete(&self.connection, &self.source_id);
-                }
             }
 
             impl Deref for NativeSourceFixture {
@@ -143,9 +139,7 @@ macro_rules! native_source_test_support {
                     .expect("configured native source store");
                 let key = persistence_source::fjall::encode_key(
                     "projection",
-                    &[persistence_source::fjall::KeyPart::Text(
-                        source_id.to_owned(),
-                    )],
+                    &[persistence_source::fjall::KeyPart::Text(source_id.to_owned())],
                 )
                 .expect("encode projection key");
                 let marker = persistence_source::fjall::VersionedEnvelope::new(
@@ -164,11 +158,13 @@ macro_rules! native_source_test_support {
                         persistence_source::fjall::PersistMode::SyncAll,
                     )
                     .expect("mark source projection complete");
-                persistence_source::fjall::replace_source_generation(
+                persistence_source::fjall::seal_source_generation_with_control(
                     &store,
                     source_id,
                     "fixture",
                     &hex::encode(receipt.batch_digest),
+                    &std::sync::atomic::AtomicBool::new(false),
+                    |_, _| {},
                 )
                 .expect("seal native source fixture");
             }

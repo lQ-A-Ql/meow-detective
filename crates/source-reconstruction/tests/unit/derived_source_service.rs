@@ -288,8 +288,6 @@ fn catalog_digest_ignores_materialized_partition_routing_hints() {
             catalog_file(&source, "file-0", "root-0", "boot/grub.cfg", "grub.cfg"),
         ])
         .expect("insert catalog rows");
-    fixture.seal();
-
     let before =
         catalog_manifest::summarize_source_connection(&fixture.connection, source.clone()).unwrap();
     for id in ["root-0", "file-0"] {
@@ -308,6 +306,7 @@ fn catalog_digest_ignores_materialized_partition_routing_hints() {
         )
         .unwrap();
     }
+    fixture.seal();
     let after = catalog_manifest::summarize_source_connection(&fixture.connection, source).unwrap();
 
     assert_eq!(before.file_count, after.file_count);

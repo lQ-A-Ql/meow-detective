@@ -47,6 +47,18 @@ impl EvidenceCase {
         path: &Path,
         kind: DataSourceKind,
     ) -> rusqlite::Connection {
+        let local = self.building_source(conn, id, path, kind);
+        publish_source(&local, id);
+        local
+    }
+
+    pub fn building_source(
+        &self,
+        conn: &rusqlite::Connection,
+        id: &str,
+        path: &Path,
+        kind: DataSourceKind,
+    ) -> rusqlite::Connection {
         let source = DataSource {
             id: DataSourceId(id.into()),
             name: id.into(),
@@ -98,12 +110,12 @@ impl EvidenceCase {
             )
             .unwrap();
         }
-        publish_source(&local, &source.id);
         local
     }
 }
 pub fn entry(conn: &rusqlite::Connection, source: &str, id: &str, path: &str, size: u64) {
     entry_with_metadata(conn, source, id, path, size, EntryType::File, None);
+    publish_source(conn, source);
 }
 
 pub fn entry_with_metadata(
@@ -149,20 +161,13 @@ pub fn entry_with_metadata(
             .set_partition_index_by_id(&FileEntryId(id.to_string()), partition_index as usize)
             .unwrap();
     }
-    publish_source(conn, &DataSourceId(source.to_string()));
 }
 
-fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
+pub fn publish_source(conn: &rusqlite::Connection, id: &str) {
+    let source_id = DataSourceId(id.into());
     let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::replace_source_generation(
-        &store,
-        &source_id.0,
-        "fixture",
-        &"a".repeat(64),
-    )
-    .unwrap();
     let key = persistence_source::fjall::encode_key(
         "projection",
         &[persistence_source::fjall::KeyPart::Text(
@@ -178,7 +183,7 @@ fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
         1,
         source_id.0.as_bytes().to_vec(),
     );
-    store
+    let receipt = store
         .write_envelope(
             persistence_source::fjall::KeyspaceName::Meta,
             key,
@@ -186,4 +191,13 @@ fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
             persistence_source::fjall::PersistMode::SyncAll,
         )
         .unwrap();
+    persistence_source::fjall::seal_source_generation_with_control(
+        &store,
+        id,
+        "fixture",
+        &hex::encode(receipt.batch_digest),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
 }

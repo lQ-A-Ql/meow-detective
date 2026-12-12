@@ -18,6 +18,8 @@ use source_kernel::source_db;
 
 #[path = "support/query_identity.rs"]
 mod query_identity;
+#[path = "../../persistence-source/tests/support/catalog_successor.rs"]
+mod successor;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
@@ -479,20 +481,22 @@ fn case_metrics_and_search_coverage_use_published_fjall_counts() {
                 &source_id,
             )?;
 
+            successor::publish(&source_conn, |target| {
+                persistence_source::fjall::CatalogRecordStore::from_source_store(target.clone())
+                    .upsert_batch(
+                        &[
+                            catalog_record("fjall-file-1"),
+                            catalog_record("fjall-file-2"),
+                        ],
+                        PersistMode::Buffer,
+                    )
+                    .unwrap();
+            });
             let fjall = persistence_source::runtime::open_source_read_write(
                 &active.case_root,
                 &source_id.0,
             )
             .map_err(service_error)?;
-            fjall
-                .catalog_upsert_batch(
-                    &[
-                        catalog_record("fjall-file-1"),
-                        catalog_record("fjall-file-2"),
-                    ],
-                    PersistMode::Buffer,
-                )
-                .map_err(service_error)?;
             fjall
                 .timeline_upsert_batch(
                     &[
