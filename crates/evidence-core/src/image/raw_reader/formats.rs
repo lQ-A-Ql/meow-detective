@@ -20,36 +20,36 @@ pub(crate) fn vhdx_guid(data1: u32, data2: u16, data3: u16, data4: [u8; 8]) -> [
 }
 
 #[derive(Debug)]
-pub(crate) enum Backend {
+pub(crate) enum Backend<Handle = File> {
     Flat {
-        file: File,
+        file: Handle,
         path: PathBuf,
         base_offset: u64,
     },
     DynamicVhd {
-        file: File,
+        file: Handle,
         path: PathBuf,
         table_offset: u64,
         block_size: u64,
         bat: Arc<[u32]>,
-        parent: Option<Box<Backend>>,
+        parent: Option<Box<Backend<Handle>>>,
     },
     Qcow2 {
-        file: File,
+        file: Handle,
         path: PathBuf,
         cluster_bits: u32,
         virtual_size: u64,
         l1: Arc<[u64]>,
-        parent: Option<Box<Backend>>,
+        parent: Option<Box<Backend<Handle>>>,
     },
     Vhdx {
-        file: File,
+        file: Handle,
         path: PathBuf,
         block_size: u64,
         chunk_ratio: u64,
         virtual_size: u64,
         bat: Arc<[u64]>,
-        parent: Option<Box<Backend>>,
+        parent: Option<Box<Backend<Handle>>>,
     },
 }
 

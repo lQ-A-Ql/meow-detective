@@ -5,7 +5,7 @@ impl super::RawImageReader {
         backend_bytes(&self.backend)
     }
 }
-fn backend_bytes(backend: &Backend) -> u64 {
+pub(super) fn backend_bytes<Handle>(backend: &Backend<Handle>) -> u64 {
     let (bytes, parent) = match backend {
         Backend::Flat { .. } => return 4096,
         Backend::DynamicVhd { bat, parent, .. } => (bat.len() * 4, parent),

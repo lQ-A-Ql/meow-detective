@@ -28,10 +28,10 @@ fn reopen_backend(backend: &Backend) -> io::Result<Backend> {
     copy_backend(backend, &|_, path| File::open(path))
 }
 
-fn copy_backend(
-    backend: &Backend,
-    open: &impl Fn(&File, &Path) -> io::Result<File>,
-) -> io::Result<Backend> {
+pub(super) fn copy_backend<From, To>(
+    backend: &Backend<From>,
+    open: &impl Fn(&From, &Path) -> io::Result<To>,
+) -> io::Result<Backend<To>> {
     Ok(match backend {
         Backend::Flat {
             file,

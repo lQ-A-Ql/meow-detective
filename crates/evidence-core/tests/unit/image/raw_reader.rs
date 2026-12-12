@@ -275,10 +275,17 @@ fn reopened_vmdk_uses_parsed_extent_mapping_without_reading_the_descriptor_again
         .map(|index| (index % 251) as u8)
         .collect::<Vec<_>>();
     let descriptor = write_flat_vmdk(dir.path(), "disk-flat.vmdk", &expected);
-    let original = RawImageReader::open(&descriptor).unwrap();
+    let plan = RawImageReader::open(&descriptor).unwrap().into_open_plan();
     std::fs::remove_file(&descriptor).unwrap();
-    let mut reopened = original.re_open().unwrap();
-    drop(original);
+    let mut reopened = plan.re_open().unwrap();
+    let mut independent = plan.re_open().unwrap();
+    let mut first = [0u8; 32];
+    reopened.read_exact(&mut first).unwrap();
+    let mut second = [0u8; 32];
+    independent.read_exact(&mut second).unwrap();
+    assert_eq!(first, second);
+    reopened.seek(SeekFrom::Start(0)).unwrap();
+    drop(plan);
     let mut bytes = Vec::new();
     reopened.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, expected);

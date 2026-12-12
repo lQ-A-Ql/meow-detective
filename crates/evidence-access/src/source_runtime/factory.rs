@@ -277,7 +277,8 @@ fn raw_factory(
                 Ok(())
             }
         }
-    })?;
+    })?
+    .into_open_plan();
     let size = template.info().size;
     let snapshot =
         super::snapshot::SourceSnapshot::merged(&members.into_values().collect::<Vec<_>>());
@@ -315,7 +316,6 @@ fn raw_factory(
             .shrink(crate::resource_budget::Resources {
                 bytes: metadata_bytes,
                 metadata: metadata_bytes,
-                handles,
                 ..Default::default()
             })
             .map_err(crate::resource_budget::ResourceError::into_io)?,

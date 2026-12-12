@@ -18,7 +18,9 @@ fn raw_factory_keeps_independent_handles_and_releases_every_reader_permit() {
         .map(|index| (index % 251) as u8)
         .collect::<Vec<_>>();
     std::fs::write(&path, &expected).unwrap();
+    let initial = global_pool().snapshot().0;
     let factory = open_factory(&path, &DataSourceKind::Raw).unwrap();
+    assert_eq!(global_pool().snapshot().0.handles, initial.handles);
     let workspace = global_pool()
         .bounded_scope(
             Resources {
