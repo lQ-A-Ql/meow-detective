@@ -30,7 +30,7 @@ pub(super) struct OperationReader {
     info: ReaderInfo,
     position: u64,
     page_start: u64,
-    page: Vec<u8>,
+    page: Arc<Vec<u8>>,
     scope: source_kernel::source_runtime::read_scope::SourceReadScope,
     page_permit: Option<source_kernel::resource_budget::ResourcePermit>,
     page_trace: Option<(String, u64)>,
@@ -71,7 +71,7 @@ impl OperationReader {
             },
             position: 0,
             page_start: 0,
-            page: vec![],
+            page: Arc::default(),
             scope,
             page_permit: None,
             page_trace: None,
@@ -88,7 +88,7 @@ impl OperationReader {
         deadline: Option<u64>,
     ) -> io::Result<()> {
         evidence_core::reader::check_read_control(cancel, deadline)?;
-        self.page = Vec::new();
+        self.page = Arc::default();
         self.page_permit = None;
         self.page_trace = None;
         let permit = source_kernel::resource_budget::global_pool()
@@ -113,13 +113,19 @@ impl OperationReader {
             .map_err(mapping_io)?;
         self.trace.plan(&self.selected.plan, range)?;
         let (bytes, producer) = self.execute_page(&page, range, cancel, deadline)?;
-        self.page = bytes.as_ref().clone();
-        self.page_trace = producer;
-        if self.page.len() as u64 != range.length() {
+        if bytes.len() as u64 != range.length() {
             return Err(invalid("native operation output is incomplete"));
         }
+        let retained = permit
+            .shrink(source_kernel::resource_budget::Resources {
+                bytes: bytes.capacity() as u64,
+                ..Default::default()
+            })
+            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+        self.page = bytes;
+        self.page_trace = producer;
         self.page_start = range.start();
-        self.page_permit = Some(permit);
+        self.page_permit = Some(retained);
         Ok(())
     }
 
@@ -293,7 +299,7 @@ impl EvidenceReader for OperationReader {
     }
     fn configure_fresh_read(&mut self) {
         self.fresh = true;
-        self.page.clear();
+        self.page = Arc::default();
         self.page_permit = None;
         self.page_trace = None;
         for opened in self.readers.values_mut() {

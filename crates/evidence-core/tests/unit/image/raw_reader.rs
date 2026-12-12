@@ -268,6 +268,45 @@ fn multiple_clones_hold_separate_positions() {
     assert_eq!(clone_b.len(), reader.len());
 }
 
+#[test]
+fn reopened_vmdk_uses_parsed_extent_mapping_without_reading_the_descriptor_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let expected = (0..1024)
+        .map(|index| (index % 251) as u8)
+        .collect::<Vec<_>>();
+    let descriptor = write_flat_vmdk(dir.path(), "disk-flat.vmdk", &expected);
+    let original = RawImageReader::open(&descriptor).unwrap();
+    std::fs::remove_file(&descriptor).unwrap();
+    let mut reopened = original.re_open().unwrap();
+    drop(original);
+    let mut bytes = Vec::new();
+    reopened.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, expected);
+}
+
+#[test]
+fn backing_scope_is_required_before_the_extent_is_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let descriptor = write_flat_vmdk(dir.path(), "disk-flat.vmdk", &[0x5a; 512])
+        .canonicalize()
+        .unwrap();
+    let extent = dir.path().join("disk-flat.vmdk").canonicalize().unwrap();
+    let mut bound = Vec::new();
+    let result = RawImageReader::open_with_backing_scope(&descriptor, &mut |path| {
+        bound.push(path.to_path_buf());
+        if path == extent {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "extent scope rejected",
+            ))
+        } else {
+            Ok(())
+        }
+    });
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(bound, vec![descriptor, extent]);
+}
+
 fn write_flat_vmdk(dir: &Path, extent_name: &str, data: &[u8]) -> PathBuf {
     assert!(data.len().is_multiple_of(512));
     std::fs::write(dir.join(extent_name), data).expect("write extent");

@@ -1,6 +1,6 @@
 use super::formats::{
-    clone_backend, open_dynamic_vhd, open_qcow2, open_vhdx, read_qcow_backing_path,
-    read_vhd_footer, read_vhd_parent_name, read_vhdx_parent_path, resolve_vhd_parent_path,
+    open_dynamic_vhd, open_qcow2, open_vhdx, read_qcow_backing_path, read_vhd_footer,
+    read_vhd_parent_name, read_vhdx_parent_path, resolve_vhd_parent_path,
 };
 use super::*;
 use std::fs::File;
@@ -12,21 +12,33 @@ const MAX_CHAIN_DEPTH: usize = 16;
 impl RawImageReader {
     /// Opens a raw image or a supported monolithic-flat VMDK descriptor.
     pub fn open(path: &Path) -> io::Result<Self> {
-        Self::open_with_depth(path, 0)
+        Self::open_with_backing_scope(path, &mut |_| Ok(()))
     }
 
-    fn open_with_depth(path: &Path, depth: usize) -> io::Result<Self> {
+    pub fn open_with_backing_scope(
+        path: &Path,
+        bind: &mut dyn FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        Self::open_with_depth(path, 0, bind)
+    }
+
+    fn open_with_depth(
+        path: &Path,
+        depth: usize,
+        bind: &mut dyn FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<Self> {
         if depth > MAX_CHAIN_DEPTH {
             return Err(invalid_data("virtual disk parent chain is too deep"));
         }
+        bind(path)?;
         reject_split_raw_member(path)?;
         if let Some(vhd) = read_vhd_footer(path)? {
-            return open_vhd_source(path, vhd, depth);
+            return open_vhd_source(path, vhd, depth, bind);
         }
-        if let Some(reader) = open_virtual_source(path, depth)? {
+        if let Some(reader) = open_virtual_source(path, depth, bind)? {
             return Ok(reader);
         }
-        open_raw_or_vmdk(path)
+        open_raw_or_vmdk(path, bind)
     }
 
     pub fn path(&self) -> &Path {
@@ -44,28 +56,19 @@ impl RawImageReader {
     pub fn backing_paths(&self) -> &[PathBuf] {
         &self.backing_paths
     }
-
-    pub fn try_clone(&self) -> io::Result<Self> {
-        Ok(Self {
-            backend: clone_backend(&self.backend)?,
-            info: self.info.clone(),
-            cursor: self.cursor,
-            metrics: Default::default(),
-            backing_paths: self.backing_paths.clone(),
-        })
-    }
 }
 
 fn open_vhd_source(
     path: &Path,
     vhd: super::formats::VhdFooter,
     depth: usize,
+    bind: &mut dyn FnMut(&Path) -> io::Result<()>,
 ) -> io::Result<RawImageReader> {
     let file = File::open(path)?;
     let physical_len = file.metadata()?.len();
     if vhd.disk_type == 3 {
         return Ok(RawImageReader {
-            backend: open_dynamic_vhd(file, &vhd, None)?,
+            backend: open_dynamic_vhd(file, path, &vhd, None)?,
             info: ReaderInfo {
                 path: path.to_path_buf(),
                 size: vhd.virtual_size,
@@ -79,13 +82,13 @@ fn open_vhd_source(
     if vhd.disk_type == 4 {
         let parent_name = read_vhd_parent_name(path)?;
         let parent_path = resolve_vhd_parent_path(path, &parent_name)?;
-        let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1)?;
+        let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1, bind)?;
         if parent_reader.len() < vhd.virtual_size {
             return Err(invalid_data("VHD parent is smaller than child"));
         }
         let parent_paths = parent_reader.backing_paths.clone();
         return Ok(RawImageReader {
-            backend: open_dynamic_vhd(file, &vhd, Some(Box::new(parent_reader.backend)))?,
+            backend: open_dynamic_vhd(file, path, &vhd, Some(Box::new(parent_reader.backend)))?,
             info: ReaderInfo {
                 path: path.to_path_buf(),
                 size: vhd.virtual_size,
@@ -110,6 +113,7 @@ fn open_vhd_source(
     Ok(RawImageReader {
         backend: Backend::Flat {
             file,
+            path: path.to_path_buf(),
             base_offset: 0,
         },
         info: ReaderInfo {
@@ -123,10 +127,14 @@ fn open_vhd_source(
     })
 }
 
-fn open_virtual_source(path: &Path, depth: usize) -> io::Result<Option<RawImageReader>> {
+fn open_virtual_source(
+    path: &Path,
+    depth: usize,
+    bind: &mut dyn FnMut(&Path) -> io::Result<()>,
+) -> io::Result<Option<RawImageReader>> {
     let (qcow_parent, qcow_parent_paths) = match read_qcow_backing_path(path)? {
         Some(parent_path) => {
-            let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1)?;
+            let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1, bind)?;
             let parent_paths = parent_reader.backing_paths.clone();
             (Some(Box::new(parent_reader.backend)), parent_paths)
         }
@@ -149,7 +157,7 @@ fn open_virtual_source(path: &Path, depth: usize) -> io::Result<Option<RawImageR
     }
     let (vhdx_parent, vhdx_parent_paths) = match read_vhdx_parent_path(path)? {
         Some(parent_path) => {
-            let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1)?;
+            let parent_reader = RawImageReader::open_with_depth(&parent_path, depth + 1, bind)?;
             let parent_paths = parent_reader.backing_paths.clone();
             (Some(Box::new(parent_reader.backend)), parent_paths)
         }
@@ -173,10 +181,14 @@ fn open_virtual_source(path: &Path, depth: usize) -> io::Result<Option<RawImageR
     Ok(None)
 }
 
-fn open_raw_or_vmdk(path: &Path) -> io::Result<RawImageReader> {
+fn open_raw_or_vmdk(
+    path: &Path,
+    bind: &mut dyn FnMut(&Path) -> io::Result<()>,
+) -> io::Result<RawImageReader> {
     let descriptor = read_vmdk_descriptor(path)?;
     let (backend, logical_len, kind, backing_paths) = match descriptor {
         Some((extent, sector_count)) => {
+            bind(&extent)?;
             let file = File::open(&extent)?;
             let extent_len = file.metadata()?.len();
             let logical_len = sector_count
@@ -193,6 +205,7 @@ fn open_raw_or_vmdk(path: &Path) -> io::Result<RawImageReader> {
             (
                 Backend::Flat {
                     file,
+                    path: extent.clone(),
                     base_offset: 0,
                 },
                 logical_len,
@@ -212,6 +225,7 @@ fn open_raw_or_vmdk(path: &Path) -> io::Result<RawImageReader> {
             (
                 Backend::Flat {
                     file,
+                    path: path.to_path_buf(),
                     base_offset: 0,
                 },
                 metadata.len(),

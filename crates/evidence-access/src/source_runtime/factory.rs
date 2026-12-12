@@ -265,51 +265,69 @@ fn raw_factory(
 ) -> io::Result<SharedReaderFactory> {
     let parse = super::resources::raw_parse(Some(cancel))?;
     let path = path.canonicalize()?;
-    let template = evidence_core::RawImageReader::open(&path)?;
+    let mut members = std::collections::BTreeMap::<_, super::snapshot::SourceSnapshot>::new();
+    let template = evidence_core::RawImageReader::open_with_backing_scope(&path, &mut |path| {
+        let path = path.canonicalize()?;
+        match members.entry(path) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.get().validate(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let snapshot =
+                    super::snapshot::SourceSnapshot::capture(std::slice::from_ref(entry.key()))?;
+                entry.insert(snapshot);
+                Ok(())
+            }
+        }
+    })?;
     let size = template.info().size;
-    let snapshot = super::snapshot::SourceSnapshot::capture(template.backing_paths())?;
+    let snapshot =
+        super::snapshot::SourceSnapshot::merged(&members.into_values().collect::<Vec<_>>());
+    snapshot.validate()?;
     let handles = template.backing_paths().len() as u64;
-    let reader_bytes = template
+    let mapping_bound = template
         .metadata_bytes()
         .saturating_mul(2)
         .saturating_add(1024 * 1024);
-    if reader_bytes > 192 * crate::resource_budget::MIB {
+    if mapping_bound > 192 * crate::resource_budget::MIB {
         return Err(crate::resource_budget::ResourceError::Limit {
             resource: domain::structure::ResourceKind::Bytes,
-            required: reader_bytes,
+            required: mapping_bound,
             limit: 192 * crate::resource_budget::MIB,
         }
         .into_io());
     }
-    let metadata_bytes = snapshot.metadata_bytes().max(65536);
+    let metadata_bytes = snapshot
+        .metadata_bytes()
+        .saturating_add(template.metadata_bytes())
+        .max(65536);
+    let reader_bytes = snapshot
+        .metadata_bytes()
+        .saturating_add(handles * 4096)
+        .saturating_add(1024 * 1024);
     let readers = if template.info().kind == "raw" {
         usize::MAX
     } else {
         1
     };
-    drop(template);
-    let metadata = Arc::new(
+    let template = Arc::new(template);
+    let metadata = Arc::new((
+        Arc::clone(&template),
         parse
             .shrink(crate::resource_budget::Resources {
                 bytes: metadata_bytes,
                 metadata: metadata_bytes,
+                handles,
                 ..Default::default()
             })
             .map_err(crate::resource_budget::ResourceError::into_io)?,
-    );
+    ));
     let metadata_identity = Some(snapshot.metadata_identity());
     let route = super::resources::ResourceRoute::default();
     let opener_snapshot = snapshot.clone();
     Ok(Arc::new(OpenFactory {
         opener: move |_: &AtomicBool, _| {
             opener_snapshot.validate()?;
-            let reader = evidence_core::RawImageReader::open(&path)?;
-            if reader.info().size != size {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    super::SourceInvalidated,
-                ));
-            }
+            let reader = template.re_open()?;
+            opener_snapshot.validate()?;
             Ok(reader)
         },
         validator: Box::new(move || snapshot.validate()),

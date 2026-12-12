@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 mod parent;
 const MAX_VHDX_BAT_BYTES: u64 = 16 * 1024 * 1024;
@@ -22,28 +23,32 @@ pub(crate) fn vhdx_guid(data1: u32, data2: u16, data3: u16, data4: [u8; 8]) -> [
 pub(crate) enum Backend {
     Flat {
         file: File,
+        path: PathBuf,
         base_offset: u64,
     },
     DynamicVhd {
         file: File,
+        path: PathBuf,
         table_offset: u64,
         block_size: u64,
-        bat: Vec<u32>,
+        bat: Arc<[u32]>,
         parent: Option<Box<Backend>>,
     },
     Qcow2 {
         file: File,
+        path: PathBuf,
         cluster_bits: u32,
         virtual_size: u64,
-        l1: Vec<u64>,
+        l1: Arc<[u64]>,
         parent: Option<Box<Backend>>,
     },
     Vhdx {
         file: File,
+        path: PathBuf,
         block_size: u64,
         chunk_ratio: u64,
         virtual_size: u64,
-        bat: Vec<u64>,
+        bat: Arc<[u64]>,
         parent: Option<Box<Backend>>,
     },
 }
@@ -54,7 +59,9 @@ pub(crate) fn read_backend(
     buf: &mut [u8],
 ) -> io::Result<usize> {
     match backend {
-        Backend::Flat { file, base_offset } => read_flat(file, *base_offset, offset, buf),
+        Backend::Flat {
+            file, base_offset, ..
+        } => read_flat(file, *base_offset, offset, buf),
         Backend::DynamicVhd {
             file,
             block_size,
@@ -311,70 +318,9 @@ pub(crate) struct VhdFooter {
     pub(crate) data_offset: u64,
 }
 
-pub(crate) fn clone_backend(backend: &Backend) -> io::Result<Backend> {
-    Ok(match backend {
-        Backend::Flat { file, base_offset } => Backend::Flat {
-            file: file.try_clone()?,
-            base_offset: *base_offset,
-        },
-        Backend::DynamicVhd {
-            file,
-            table_offset,
-            block_size,
-            bat,
-            parent,
-        } => Backend::DynamicVhd {
-            file: file.try_clone()?,
-            table_offset: *table_offset,
-            block_size: *block_size,
-            bat: bat.clone(),
-            parent: parent
-                .as_ref()
-                .map(|value| clone_backend(value))
-                .transpose()?
-                .map(Box::new),
-        },
-        Backend::Qcow2 {
-            file,
-            cluster_bits,
-            virtual_size,
-            l1,
-            parent,
-        } => Backend::Qcow2 {
-            file: file.try_clone()?,
-            cluster_bits: *cluster_bits,
-            virtual_size: *virtual_size,
-            l1: l1.clone(),
-            parent: parent
-                .as_ref()
-                .map(|value| clone_backend(value))
-                .transpose()?
-                .map(Box::new),
-        },
-        Backend::Vhdx {
-            file,
-            block_size,
-            chunk_ratio,
-            virtual_size,
-            bat,
-            parent,
-        } => Backend::Vhdx {
-            file: file.try_clone()?,
-            block_size: *block_size,
-            chunk_ratio: *chunk_ratio,
-            virtual_size: *virtual_size,
-            bat: bat.clone(),
-            parent: parent
-                .as_ref()
-                .map(|value| clone_backend(value))
-                .transpose()?
-                .map(Box::new),
-        },
-    })
-}
-
 pub(crate) fn open_dynamic_vhd(
     mut file: File,
+    path: &Path,
     footer: &VhdFooter,
     parent: Option<Box<Backend>>,
 ) -> io::Result<Backend> {
@@ -411,9 +357,11 @@ pub(crate) fn open_dynamic_vhd(
         .0
         .iter()
         .map(|v| u32::from_be_bytes(*v))
-        .collect();
+        .collect::<Vec<_>>()
+        .into();
     Ok(Backend::DynamicVhd {
         file,
+        path: path.to_path_buf(),
         table_offset,
         block_size,
         bat,
@@ -440,7 +388,15 @@ pub(crate) fn open_qcow2(
             return Err(invalid_data("invalid QCOW v1 geometry"));
         }
         return Ok(Some((
-            read_qcow_l1(file, virtual_size, cluster_bits, l2_bits, l1_offset, parent)?,
+            read_qcow_l1(
+                file,
+                path,
+                virtual_size,
+                cluster_bits,
+                l2_bits,
+                l1_offset,
+                parent,
+            )?,
             virtual_size,
         )));
     }
@@ -473,10 +429,12 @@ pub(crate) fn open_qcow2(
         .0
         .iter()
         .map(|v| u64::from_be_bytes(*v))
-        .collect();
+        .collect::<Vec<_>>()
+        .into();
     Ok(Some((
         Backend::Qcow2 {
             file,
+            path: path.to_path_buf(),
             cluster_bits,
             virtual_size,
             l1,
@@ -488,6 +446,7 @@ pub(crate) fn open_qcow2(
 
 fn read_qcow_l1(
     mut file: File,
+    path: &Path,
     virtual_size: u64,
     cluster_bits: u32,
     l2_bits: u32,
@@ -508,9 +467,11 @@ fn read_qcow_l1(
         .0
         .iter()
         .map(|v| u64::from_be_bytes(*v))
-        .collect();
+        .collect::<Vec<_>>()
+        .into();
     Ok(Backend::Qcow2 {
         file,
+        path: path.to_path_buf(),
         cluster_bits,
         virtual_size,
         l1,
@@ -541,10 +502,11 @@ pub(crate) fn open_vhdx(
     Ok(Some((
         Backend::Vhdx {
             file,
+            path: path.to_path_buf(),
             block_size,
             chunk_ratio,
             virtual_size,
-            bat,
+            bat: bat.into(),
             parent,
         },
         virtual_size,

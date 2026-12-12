@@ -116,6 +116,11 @@ fn opens_qcow2_sparse_image_with_zero_unallocated_cluster() {
     reader.read_exact(&mut output).unwrap();
     assert_eq!(&output[..5], b"hello");
     assert!(output[512..].iter().all(|value| *value == 0));
+    let mut reopened = reader.re_open().unwrap();
+    drop(reader);
+    let mut repeated = vec![0; 1024];
+    reopened.read_exact(&mut repeated).unwrap();
+    assert_eq!(repeated, output);
 }
 
 #[test]
@@ -144,6 +149,11 @@ fn opens_qcow2_with_relative_backing_file() {
     reader.read_exact(&mut output).unwrap();
     assert_eq!(&output, b"parent payload");
     assert_eq!(reader.backing_paths().len(), 2);
+    let mut reopened = reader.re_open().unwrap();
+    drop(reader);
+    let mut repeated = vec![0; 14];
+    reopened.read_exact(&mut repeated).unwrap();
+    assert_eq!(repeated, output);
 }
 
 #[test]

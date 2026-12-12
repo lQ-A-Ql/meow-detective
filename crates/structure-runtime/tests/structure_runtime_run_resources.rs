@@ -103,9 +103,15 @@ fn actual_raw_readers_hold_run_and_global_resources_until_the_final_reader_drops
     let pool = run.pool();
     let factory = factory(&run, &path, &cancel);
     assert!(pool.snapshot().0.metadata > 0);
+    let template_handles = pool.snapshot().0.handles;
+    assert_eq!(template_handles, 1);
     let mut reader = factory.open_reader().unwrap();
     assert_eq!(pool.snapshot().0.readers, 1);
-    assert_eq!(pool.snapshot().0.handles, 1);
+    assert_eq!(pool.snapshot().0.handles, template_handles + 1);
+    assert_eq!(
+        global_pool().snapshot().0.handles,
+        baseline.handles + template_handles + 1
+    );
     assert_eq!(global_pool().snapshot().0.readers, baseline.readers + 1);
     assert!(
         matches!(factory.open_reader(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
@@ -477,16 +483,17 @@ fn actual_raw_handle_limit_waits_and_resumes_after_the_last_borrowed_reader_rele
     let pool = run.pool();
     let factory = factory(&run, &path, &cancel);
     let first = factory.open_reader().unwrap();
+    let remaining_handles = u64::from(policy.handles) - pool.snapshot().0.handles;
     let handles = pool
         .acquire(
             Resources {
-                handles: 31,
+                handles: remaining_handles,
                 ..Default::default()
             },
             None,
         )
         .unwrap();
-    let files = (0..31)
+    let files = (0..remaining_handles)
         .map(|_| File::open(&path).unwrap())
         .collect::<Vec<_>>();
     let (started, waiting) = std::sync::mpsc::sync_channel(0);

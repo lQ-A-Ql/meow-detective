@@ -15,7 +15,15 @@ const BUFFER_BYTES: usize = 1024 * 1024;
 type ReadBuffer = io::Result<(Vec<u8>, usize)>;
 
 pub(super) fn buffer_bytes(demand: &ReadDemand) -> u64 {
-    BUFFER_BYTES as u64 * if pipelined(demand) { 2 } else { 1 }
+    if pipelined(demand) {
+        2 * BUFFER_BYTES as u64
+    } else {
+        serial_buffer_bytes(demand) as u64
+    }
+}
+
+fn serial_buffer_bytes(demand: &ReadDemand) -> usize {
+    demand.ranges.covered_bytes().min(BUFFER_BYTES as u64) as usize
 }
 
 fn pipelined(demand: &ReadDemand) -> bool {
@@ -118,7 +126,7 @@ fn serial(
 ) -> io::Result<(String, u64)> {
     let mut digest = Sha256::new();
     let mut count_total = 0;
-    let mut bytes = vec![0; BUFFER_BYTES];
+    let mut bytes = vec![0; serial_buffer_bytes(demand)];
     loop {
         let count = view.read(&mut bytes)?;
         if count == 0 {
