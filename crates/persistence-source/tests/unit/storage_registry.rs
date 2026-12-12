@@ -1,0 +1,68 @@
+use super::*;
+
+fn insert(registry: &mut Registry, root: &Path, index: u64) -> PathBuf {
+    let path = root.join(index.to_string());
+    let store =
+        persistence_fjall::open_shared_source_store(&path, DatabaseConfig::default()).unwrap();
+    let path = store.database().path().to_owned();
+    registry.stores.insert(
+        path.clone(),
+        CachedStore {
+            store,
+            last_used: index,
+        },
+    );
+    path
+}
+
+#[test]
+fn eviction_transfers_database_ownership_until_the_caller_releases_retired_stores() {
+    let root = tempfile::tempdir().unwrap();
+    let mut registry = Registry::default();
+    let oldest = insert(&mut registry, root.path(), 0);
+    for index in 1..=MAX_CACHED_SOURCE_STORES as u64 {
+        insert(&mut registry, root.path(), index);
+    }
+    let retired = take_idle_stores(&mut registry);
+    assert_eq!(registry.stores.len(), MAX_CACHED_SOURCE_STORES);
+    assert_eq!(retired.len(), 1);
+    assert_eq!(retired[0].store.database().path(), oldest);
+    assert!(!registry.stores.contains_key(&oldest));
+    assert!(persistence_fjall::close_shared_source_stores_under(&oldest)
+        .unwrap()
+        .is_none());
+    drop(registry);
+    drop(retired);
+    assert!(persistence_fjall::close_shared_source_stores_under(&oldest)
+        .unwrap()
+        .is_some());
+}
+
+#[test]
+fn eviction_retains_borrowed_stores_and_snapshots_and_selects_oldest_idle_owners() {
+    let root = tempfile::tempdir().unwrap();
+    let mut registry = Registry::default();
+    let borrowed_path = insert(&mut registry, root.path(), 0);
+    let borrowed = Arc::clone(&registry.stores[&borrowed_path].store);
+    let snapshot_path = insert(&mut registry, root.path(), 1);
+    let snapshot = registry.stores[&snapshot_path]
+        .store
+        .database()
+        .read_snapshot();
+    for index in 2..8 {
+        insert(&mut registry, root.path(), index);
+    }
+    let retired = take_idle_stores(&mut registry);
+    assert_eq!(registry.stores.len(), MAX_CACHED_SOURCE_STORES);
+    assert_eq!(retired.len(), 4);
+    for (retired, index) in retired.iter().zip(2..6) {
+        assert_eq!(
+            retired.store.database().path().file_name().unwrap(),
+            index.to_string().as_str()
+        );
+    }
+    assert!(registry.stores.contains_key(&borrowed_path));
+    assert!(registry.stores.contains_key(&snapshot_path));
+    drop(snapshot);
+    drop(borrowed);
+}

@@ -120,7 +120,9 @@ pub(super) fn open_store(
         if let Some(cached) = registry.stores.get_mut(&source_root) {
             cached.last_used = last_used;
             let store = Arc::clone(&cached.store);
-            evict_idle_stores(&mut registry);
+            let retired = take_idle_stores(&mut registry);
+            drop(registry);
+            drop(retired);
             return Ok(store);
         }
         if let Some(lock) = registry.opening.get(&source_root).and_then(Weak::upgrade) {
@@ -152,7 +154,9 @@ pub(super) fn open_store(
         if let Some(cached) = registry.stores.get_mut(&source_root) {
             cached.last_used = last_used;
             let store = Arc::clone(&cached.store);
-            evict_idle_stores(&mut registry);
+            let retired = take_idle_stores(&mut registry);
+            drop(registry);
+            drop(retired);
             return Ok(store);
         }
     }
@@ -170,7 +174,9 @@ pub(super) fn open_store(
             last_used,
         },
     );
-    evict_idle_stores(&mut registry);
+    let retired = take_idle_stores(&mut registry);
+    drop(registry);
+    drop(retired);
     Ok(store)
 }
 
@@ -315,19 +321,35 @@ fn canonicalize_or_resolve(path: &Path) -> Result<PathBuf, StorageRuntimeError> 
     }
 }
 
-fn evict_idle_stores(registry: &mut Registry) {
-    while registry.stores.len() > MAX_CACHED_SOURCE_STORES {
-        let victim = registry
-            .stores
-            .iter()
-            .filter(|(_, cached)| {
-                Arc::strong_count(&cached.store) == 1 && cached.store.is_exclusively_owned()
-            })
-            .min_by_key(|(_, cached)| cached.last_used)
-            .map(|(path, _)| path.clone());
-        let Some(victim) = victim else {
-            return;
-        };
-        registry.stores.remove(&victim);
+fn take_idle_stores(registry: &mut Registry) -> Vec<CachedStore> {
+    let count = registry
+        .stores
+        .len()
+        .saturating_sub(MAX_CACHED_SOURCE_STORES);
+    if count == 0 {
+        return Vec::new();
     }
+    let mut candidates = registry
+        .stores
+        .iter()
+        .filter(|(_, cached)| {
+            Arc::strong_count(&cached.store) == 1 && cached.store.is_exclusively_owned()
+        })
+        .map(|(path, cached)| (cached.last_used, path.clone()))
+        .collect::<Vec<_>>();
+    candidates.sort_unstable();
+    candidates
+        .into_iter()
+        .take(count)
+        .map(|(_, path)| {
+            registry
+                .stores
+                .remove(&path)
+                .expect("selected store exists")
+        })
+        .collect()
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/storage_registry.rs"]
+mod tests;
