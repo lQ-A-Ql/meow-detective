@@ -27,7 +27,7 @@ impl<'case> Coordinator<'case> {
         )
         .map_err(proof_state::classify)?;
         let _resources = permit.pool().enter();
-        require_owner(&self.start, &output)?;
+        require_owner(self.start.owner, &self.start.request.case_id, &output)?;
         output
             .validate_binding(definition)
             .map_err(|error| match error {
@@ -172,10 +172,14 @@ pub(super) fn publication_error(error: FrontierError) -> RuntimeError {
     }
 }
 
-fn require_owner(start: &RuntimeStart<'_>, output: &ActivityOutput) -> Result<(), RuntimeError> {
-    if output.proof.attempt().attempt_id != start.owner.attempt_id
-        || output.proof.attempt().owner != start.owner.owner_id
-        || output.proof.source_revision().case_id != start.request.case_id
+pub(super) fn require_owner(
+    owner: &RunOwner,
+    case_id: &str,
+    output: &ActivityOutput,
+) -> Result<(), RuntimeError> {
+    if output.proof.attempt().attempt_id != owner.attempt_id
+        || output.proof.attempt().owner != owner.owner_id
+        || output.proof.source_revision().case_id != case_id
     {
         return Err(RuntimeError::InvalidOutput);
     }
@@ -303,7 +307,7 @@ fn commit_success(
     .map_err(proof_state::classify)?;
     let transaction = Transaction::new_unchecked(start.connection, TransactionBehavior::Immediate)
         .map_err(persistence_sqlite::DbError::from)?;
-    require_owner(start, output)?;
+    require_owner(start.owner, &start.request.case_id, output)?;
     for input in inputs {
         input.validate().map_err(proof_state::classify)?;
     }
@@ -342,7 +346,7 @@ fn commit_success(
     if let Some(analysis) = &output.analysis {
         analysis.publish_processing(&transaction, owner)?;
     }
-    require_owner(start, output)?;
+    require_owner(start.owner, &start.request.case_id, output)?;
     source_kernel::source_runtime::range_view::check_active(
         start.cancel,
         start.request.resource_policy.deadline_unix_ms,
