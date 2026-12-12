@@ -48,6 +48,7 @@ impl RecordSpool {
         source: &str,
         prefix: &str,
         limits: &SegmentLimits,
+        cancel: &std::sync::atomic::AtomicBool,
         mut producer: F,
     ) -> Result<Self, TimelineStreamError<E>>
     where
@@ -60,7 +61,11 @@ impl RecordSpool {
         let mut records = 0u64;
         {
             let mut writer = BufWriter::new(file.as_file_mut());
-            while let Some(batch) = producer().map_err(TimelineStreamError::Producer)? {
+            loop {
+                crate::source_store::ensure_not_cancelled(cancel)?;
+                let Some(batch) = producer().map_err(TimelineStreamError::Producer)? else {
+                    break;
+                };
                 if batch.is_empty() {
                     return Err(TimelineStreamError::Storage(
                         FjallStorageError::InvalidEnvelope(
@@ -69,6 +74,7 @@ impl RecordSpool {
                     ));
                 }
                 for record in batch {
+                    crate::source_store::ensure_not_cancelled(cancel)?;
                     validate_replacement_record(&record, source, prefix)
                         .map_err(TimelineStreamError::Storage)?;
                     let write_bytes = TimelineRecordStore::record_storage_cost(&record)

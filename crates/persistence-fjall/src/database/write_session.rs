@@ -46,6 +46,18 @@ pub struct SourceWriteSession {
 
 impl SourceDatabase {
     pub fn begin_write_session(&self, config: WriteSessionConfig) -> Result<SourceWriteSession> {
+        self.start_session(config, false)
+    }
+
+    pub(crate) fn begin_catalog_session(&self) -> Result<SourceWriteSession> {
+        self.start_session(WriteSessionConfig::default(), true)
+    }
+
+    fn start_session(
+        &self,
+        config: WriteSessionConfig,
+        catalog: bool,
+    ) -> Result<SourceWriteSession> {
         config.validate()?;
         let _permit = self
             .inner
@@ -53,6 +65,11 @@ impl SourceDatabase {
             .write()
             .map_err(|_| FjallStorageError::LockPoisoned)?;
         self.ensure_regular_write()?;
+        if catalog && self.inner.immutable_sealed.load(Ordering::Acquire) {
+            return Err(FjallStorageError::InvalidEnvelope(
+                "verified generation is immutable".into(),
+            ));
+        }
         let marker = self.path().join(NATIVE_WRITE_INCOMPLETE_FILE);
         let file = std::fs::OpenOptions::new()
             .write(true)

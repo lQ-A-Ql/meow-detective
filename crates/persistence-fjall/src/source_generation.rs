@@ -121,6 +121,7 @@ fn write_source_generation_markers(
     validate_digest(projection_batch_digest)?;
     let epoch = source.database().immutable_epoch();
     source.database().seal_immutable(epoch, || {
+        let path = source.database().path();
         let manifest = SourceGenerationManifest {
             version: SOURCE_GENERATION_VERSION,
             source_id: source_id.to_owned(),
@@ -129,10 +130,8 @@ fn write_source_generation_markers(
             projection_batch_digest: projection_batch_digest.to_owned(),
         };
         ensure_not_cancelled(cancel)?;
-        let path = source.database().path();
-        if !replace
-            && (path.join(SOURCE_GENERATION_MANIFEST_FILE).try_exists()?
-                || path.join(SOURCE_GENERATION_SEAL_FILE).try_exists()?)
+        if path.join(SOURCE_GENERATION_MANIFEST_FILE).try_exists()?
+            || path.join(SOURCE_GENERATION_SEAL_FILE).try_exists()?
         {
             let (prior, digest) = read_manifest(path)?;
             if prior.immutable_data_digest != manifest.immutable_data_digest {
@@ -141,10 +140,15 @@ fn write_source_generation_markers(
                     actual: manifest.immutable_data_digest,
                 });
             }
-            if prior != manifest {
+            if prior == manifest {
+                return Ok(digest);
+            }
+            if !replace
+                || prior.source_id != manifest.source_id
+                || prior.version != manifest.version
+            {
                 return Err(FjallStorageError::PublicationConflict(path.to_owned()));
             }
-            return Ok(digest);
         }
         let result = write_manifest(source, &manifest, cancel)?;
         let mut verified = source
@@ -172,13 +176,11 @@ fn write_manifest(
     let digest = digest_hex(&bytes);
     ensure_not_cancelled(cancel)?;
     write_atomic(&manifest_path, &bytes)?;
-    ensure_not_cancelled(cancel)?;
     write_atomic(
         &seal_path,
         format!("source-generation-v1\n{digest}\n").as_bytes(),
     )?;
     sync_directory(path)?;
-    ensure_not_cancelled(cancel)?;
     Ok(digest)
 }
 
@@ -348,9 +350,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    if path.exists() {
-        fs::remove_file(path)?;
-    }
     fs::rename(&temporary_path, path)?;
     Ok(())
 }

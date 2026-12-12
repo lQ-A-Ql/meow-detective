@@ -213,6 +213,13 @@ fn published_source_generation_reopens_and_verifies() {
     )
     .unwrap();
     assert_eq!(manifest.attempt_id, "attempt-1");
+    assert!(matches!(
+        published.database().write_batch(
+            &[put(KeyspaceName::CatalogRecords, b"catalog/1", b"changed")],
+            PersistMode::SyncAll,
+        ),
+        Err(persistence_fjall::FjallStorageError::InvalidEnvelope(_))
+    ));
     let receipt = published
         .database()
         .write_batch(

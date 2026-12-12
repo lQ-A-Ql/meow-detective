@@ -49,9 +49,17 @@ impl TimelineRecordStore {
             max_bytes: limits.max_bytes.min(config.batch_bytes as u64 / 3),
             max_records: limits.max_records.min(4096),
         };
-        let mut staged = RecordSpool::stage(self, source, prefix, &limits, producer)?;
-        write_marker(self, source, identity, TimelineProjectionState::Building, 0)?;
-        let session = self.source_store.database().begin_write_session(config)?;
+        let mut staged = RecordSpool::stage(self, source, prefix, &limits, cancel, producer)?;
+        crate::source_store::ensure_not_cancelled(cancel)?;
+        let mut session = self.source_store.database().begin_write_session(config)?;
+        session.write_transaction(PersistMode::SyncAll, |_| {
+            let (key, value) = marker(source, identity, TimelineProjectionState::Building, 0)?;
+            Ok(vec![WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key,
+                value,
+            }])
+        })?;
         let deleted = delete_existing(self, source, prefix, cancel, &session)?;
         let inserted = staged.records;
         let mut reader = staged.reader().peekable();
@@ -71,15 +79,19 @@ impl TimelineRecordStore {
                 insertion_actions(self, &snapshot, records)
             },
         )?;
-        let native_writes = session.finish()?;
-        self.rebuild_count_indexes_with_control(source, mode, cancel, |_| {})?;
-        write_marker(
-            self,
+        let rebuild = self.prepare_count_rebuild(source, cancel, |_| {})?;
+        let (key, value) = marker(
             source,
             identity,
             TimelineProjectionState::Complete,
             inserted,
         )?;
+        session.write_streamed(mode, |current, stream| {
+            rebuild(current, stream)?;
+            stream.put(KeyspaceName::Meta, key, value);
+            Ok(())
+        })?;
+        let native_writes = session.finish()?;
         Ok(SegmentedReplaceOutcome {
             inserted_records: inserted,
             deleted_records: deleted,
@@ -188,22 +200,13 @@ fn record_route(record: &TimelineRecord) -> u64 {
     hasher.finish()
 }
 
-fn write_marker(
-    store: &TimelineRecordStore,
+fn marker(
     source: &str,
     identity: &str,
     state: TimelineProjectionState,
     inserted: u64,
-) -> Result<()> {
+) -> Result<(Vec<u8>, Vec<u8>)> {
     let payload = TimelineProjectionStatePayload::new(state, identity, inserted, 0, 0, None);
     let (key, envelope) = timeline_projection_marker_envelope(source, &payload)?;
-    store.source_store.database().write_batch(
-        &[WriteAction::Put {
-            keyspace: KeyspaceName::Meta,
-            key,
-            value: envelope.encode()?,
-        }],
-        PersistMode::SyncAll,
-    )?;
-    Ok(())
+    Ok((key, envelope.encode()?))
 }

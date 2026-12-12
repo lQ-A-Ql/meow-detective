@@ -3,7 +3,7 @@ use super::{
 };
 use crate::{
     record_metrics, FjallStorageError, KeyspaceName, NativeWriteReport, PersistMode, Result,
-    ScanDirection, SourceReadSnapshot, VersionedEnvelope, WriteAction, WriteSessionConfig,
+    ScanDirection, SourceReadSnapshot, SourceWriteSession, VersionedEnvelope, WriteAction,
 };
 use std::{
     collections::BTreeMap,
@@ -18,17 +18,15 @@ impl CatalogRecordStore {
         cancel: &AtomicBool,
         producer: impl FnMut() -> Result<Option<Vec<FileEntryRecord>>>,
     ) -> Result<NativeWriteReport> {
-        self.source_store.database().write_batch(
-            &[WriteAction::Delete {
+        crate::source_store::ensure_not_cancelled(cancel)?;
+        let marker = super::browse_counts::marker(source)?;
+        let mut session = self.source_store.database().begin_catalog_session()?;
+        session.write_transaction(PersistMode::Buffer, |_| {
+            Ok(vec![WriteAction::Delete {
                 keyspace: KeyspaceName::Meta,
-                key: super::browse_counts::marker(source)?,
-            }],
-            PersistMode::Buffer,
-        )?;
-        let session = self
-            .source_store
-            .database()
-            .begin_write_session(WriteSessionConfig::default())?;
+                key: marker,
+            }])
+        })?;
         session.run(
             cancel,
             producer,
@@ -42,9 +40,8 @@ impl CatalogRecordStore {
                 self.parallel_actions(&snapshot, source, records)
             },
         )?;
-        let report = session.finish()?;
-        self.rebuild_parallel_metrics(source, cancel)?;
-        Ok(report)
+        self.rebuild_parallel_metrics(&mut session, source, cancel)?;
+        session.finish()
     }
 
     fn parallel_actions(
@@ -93,8 +90,13 @@ impl CatalogRecordStore {
         Ok(actions)
     }
 
-    fn rebuild_parallel_metrics(&self, source: &str, cancel: &AtomicBool) -> Result<()> {
-        self.clear_browse_counts(source, cancel)?;
+    fn rebuild_parallel_metrics(
+        &self,
+        session: &mut SourceWriteSession,
+        source: &str,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
+        self.clear_browse_counts(session, source, cancel)?;
         let snapshot = self.read_snapshot();
         let mut cursor = None;
         let mut count = 0u64;
@@ -138,42 +140,44 @@ impl CatalogRecordStore {
                     });
                 }
             }
-            self.source_store
-                .database()
-                .write_transaction(PersistMode::Buffer, |latest| {
-                    super::browse_counts::append(latest, &mut actions, browse_deltas)?;
-                    Ok(actions)
-                })?;
+            session.write_transaction(PersistMode::Buffer, |latest| {
+                super::browse_counts::append(latest, &mut actions, browse_deltas)?;
+                Ok(actions)
+            })?;
             cursor = page.next_cursor;
             if cursor.is_none() {
                 break;
             }
         }
         drop(snapshot);
-        self.source_store
-            .database()
-            .write_transaction(PersistMode::SyncAll, |snapshot| {
-                let mut actions = Vec::new();
-                for (domain, next) in [("catalog", count), ("catalog.files", files)] {
-                    let old = record_metrics::count(snapshot, domain, Some(source))?;
-                    let total = record_metrics::count(snapshot, domain, None)?
-                        .checked_sub(old)
-                        .and_then(|total| total.checked_add(next))
-                        .ok_or_else(|| {
-                            FjallStorageError::InvalidEnvelope("catalog count overflow".into())
-                        })?;
-                    record_metrics::set(&mut actions, domain, None, total)?;
-                    record_metrics::set(&mut actions, domain, Some(source), next)?;
-                }
-                record_metrics::advance(snapshot, &mut actions, "catalog")?;
-                super::browse_counts::mark(&mut actions, source)?;
-                super::path_lookup::mark(&mut actions, source)?;
-                Ok(actions)
-            })?;
+        crate::source_store::ensure_not_cancelled(cancel)?;
+        session.write_transaction(PersistMode::Buffer, |snapshot| {
+            let mut actions = Vec::new();
+            for (domain, next) in [("catalog", count), ("catalog.files", files)] {
+                let old = record_metrics::count(snapshot, domain, Some(source))?;
+                let total = record_metrics::count(snapshot, domain, None)?
+                    .checked_sub(old)
+                    .and_then(|total| total.checked_add(next))
+                    .ok_or_else(|| {
+                        FjallStorageError::InvalidEnvelope("catalog count overflow".into())
+                    })?;
+                record_metrics::set(&mut actions, domain, None, total)?;
+                record_metrics::set(&mut actions, domain, Some(source), next)?;
+            }
+            record_metrics::advance(snapshot, &mut actions, "catalog")?;
+            super::browse_counts::mark(&mut actions, source)?;
+            super::path_lookup::mark(&mut actions, source)?;
+            Ok(actions)
+        })?;
         Ok(())
     }
 
-    fn clear_browse_counts(&self, source: &str, cancel: &AtomicBool) -> Result<()> {
+    fn clear_browse_counts(
+        &self,
+        session: &mut SourceWriteSession,
+        source: &str,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
         let prefix = super::browse_counts::source_prefix(source)?;
         loop {
             crate::source_store::ensure_not_cancelled(cancel)?;
@@ -195,9 +199,7 @@ impl CatalogRecordStore {
                     key: entry.key,
                 })
                 .collect::<Vec<_>>();
-            self.source_store
-                .database()
-                .write_batch(&actions, PersistMode::Buffer)?;
+            session.write_transaction(PersistMode::Buffer, |_| Ok(actions))?;
         }
     }
 }

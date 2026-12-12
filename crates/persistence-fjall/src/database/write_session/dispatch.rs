@@ -76,7 +76,9 @@ fn produce<T: NativeWriteInput>(
                     limit: session.config.batch_bytes,
                 });
             }
-            if bytes[worker].saturating_add(weight) > session.config.batch_bytes / 3 {
+            if !groups[worker].is_empty()
+                && bytes[worker].saturating_add(weight) > session.config.batch_bytes / 3
+            {
                 senders[worker]
                     .send(std::mem::take(&mut groups[worker]))
                     .map_err(|_| FjallStorageError::WriteWorkerTerminated)?;

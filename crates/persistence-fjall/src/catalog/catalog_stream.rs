@@ -37,7 +37,7 @@ impl CatalogRecordStore {
             )
             .into());
         }
-        let ((inserted, _), _) =
+        let (inserted, _) =
             self.source_store
                 .database()
                 .write_streamed(mode, |snapshot, writer| {
@@ -99,7 +99,7 @@ impl CatalogRecordStore {
                     for action in actions {
                         stream_action(writer, action);
                     }
-                    Ok::<(u64, ()), CatalogStreamError<E>>((inserted, ()))
+                    Ok::<_, CatalogStreamError<E>>(inserted)
                 })?;
         Ok(inserted)
     }

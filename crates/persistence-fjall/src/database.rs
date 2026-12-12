@@ -117,6 +117,10 @@ impl SourceDatabase {
         })?;
         let keyspaces = open_keyspaces(&inner)?.into_iter().collect();
         record_database_open();
+        let sealed = catalog.is_some()
+            || path
+                .join(crate::source_generation::SOURCE_GENERATION_SEAL_FILE)
+                .try_exists()?;
         Ok(Self {
             inner: Arc::new(DatabaseState {
                 engine: inner,
@@ -125,7 +129,7 @@ impl SourceDatabase {
                 immutable_epoch: AtomicU64::new(0),
                 analysis_epoch: AtomicU64::new(0),
                 lifecycle: RwLock::new(()),
-                immutable_sealed: AtomicBool::new(catalog.is_some()),
+                immutable_sealed: AtomicBool::new(sealed),
                 session_active: AtomicBool::new(false),
                 session_failed: AtomicBool::new(false),
                 catalog,
@@ -163,8 +167,9 @@ impl SourceDatabase {
                 "verified immutable data changed".into(),
             ));
         }
+        let result = seal()?;
         self.inner.immutable_sealed.store(true, Ordering::Release);
-        seal()
+        Ok(result)
     }
 
     pub fn keyspace_names(&self) -> impl Iterator<Item = KeyspaceName> + '_ {

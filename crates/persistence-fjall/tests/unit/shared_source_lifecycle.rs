@@ -2,6 +2,42 @@ use super::*;
 use crate::{KeyspaceName, PersistMode};
 
 #[test]
+fn independent_sources_open_while_another_source_waits_for_its_path_owner() {
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("first");
+    let second = directory.path().join("second");
+    std::fs::create_dir(&first).unwrap();
+    let first = first.canonicalize().unwrap();
+    let opening = Arc::new(Mutex::new(()));
+    SHARED_STORES
+        .get_or_init(|| Mutex::new(SharedStores::default()))
+        .lock()
+        .unwrap()
+        .opening
+        .insert(first.clone(), Arc::downgrade(&opening));
+    let guard = opening.lock().unwrap();
+    let (ready, received) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let blocked =
+            scope.spawn(|| open_shared_source_store(&first, DatabaseConfig::default()).unwrap());
+        let independent = scope.spawn(|| {
+            let store = open_shared_source_store(&second, DatabaseConfig::default()).unwrap();
+            ready.send(store).unwrap();
+        });
+        let result = received.recv_timeout(std::time::Duration::from_secs(5));
+        drop(guard);
+        let first_store = blocked.join().unwrap();
+        independent.join().unwrap();
+        let second_store = result.expect("an unrelated source does not wait for the first path");
+        assert_ne!(
+            first_store.database().path(),
+            second_store.database().path()
+        );
+        assert!(close_shared_source_stores_under(&first).unwrap().is_none());
+    });
+}
+
+#[test]
 fn shared_close_signal_completes_after_the_final_snapshot_releases_the_engine() {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-workspaces/shared-source-lifecycle");

@@ -241,9 +241,12 @@ fn source_id_must_be_a_single_path_component() {
 #[test]
 fn read_only_source_reuses_an_active_write_handle() {
     let root = tempdir().unwrap();
-    prepare_source(root.path(), "source-shared");
-    let writable = open_source_read_write(root.path(), "source-shared").unwrap();
-    let readonly = open_source_read_only(root.path(), "source-shared").unwrap();
+    let id = domain::DataSourceId("source-shared".into());
+    let control = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+    let writable = persistence_source::runtime::open_source_for_build(&control, &id).unwrap();
+    let readonly = ReadOnlyStorageRuntime::open(writable.source_root())
+        .unwrap()
+        .source();
     let record = FileEntryRecord {
         id: "shared-file".to_owned(),
         parent_id: None,
@@ -270,6 +273,20 @@ fn read_only_source_reuses_an_active_write_handle() {
     writable
         .catalog_upsert(&record, PersistMode::SyncData)
         .unwrap();
+    persistence_fjall::seal_source_generation_with_control(
+        writable.source_store(),
+        &id.0,
+        "shared",
+        &"a".repeat(64),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
+    let mut changed = record.clone();
+    changed.size = Some(2);
+    writable
+        .catalog_upsert(&changed, PersistMode::SyncData)
+        .expect_err("catalog writes are rejected after sealing");
     let snapshot = readonly.snapshot();
     assert_eq!(
         readonly
@@ -361,8 +378,11 @@ fn incomplete_analysis_projection_hides_fjall_source_data_until_complete() {
 #[test]
 fn source_facade_reads_and_writes_catalog_records_with_keyset_pages() {
     let root = tempdir().unwrap();
-    prepare_source(root.path(), "source-catalog");
-    let source = open_source_read_write(root.path(), "source-catalog").unwrap();
+    let id = domain::DataSourceId("source-catalog".into());
+    let control = persistence_source::control::open_source_db(root.path(), &id).unwrap();
+    let path = persistence_source::control::bound_source_generation_root(&control, &id).unwrap();
+    let runtime = ReadWriteStorageRuntime::open(path).unwrap();
+    let source = runtime.source();
     let record = FileEntryRecord {
         id: "file-1".to_owned(),
         parent_id: Some("root".to_owned()),

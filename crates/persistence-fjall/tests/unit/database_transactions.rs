@@ -2,6 +2,76 @@ use super::*;
 use std::{sync::mpsc, time::Duration};
 
 #[test]
+fn native_finalization_retains_exclusive_session_until_durable_finish() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = SourceDatabase::open(directory.path(), DatabaseConfig::default()).unwrap();
+    let mut session = database
+        .begin_write_session(WriteSessionConfig::default())
+        .unwrap();
+    session
+        .write_transaction(PersistMode::Buffer, |_| {
+            assert!(matches!(
+                database.ensure_regular_write(),
+                Err(FjallStorageError::WriteSessionBusy)
+            ));
+            assert!(matches!(
+                database.seal_immutable(0, || Ok(())),
+                Err(FjallStorageError::WriteSessionBusy)
+            ));
+            Ok(vec![WriteAction::Put {
+                keyspace: KeyspaceName::Meta,
+                key: b"complete".to_vec(),
+                value: vec![1],
+            }])
+        })
+        .unwrap();
+    assert!(database.path().join(NATIVE_WRITE_INCOMPLETE_FILE).is_file());
+    assert!(matches!(
+        database.write_batch(&[], PersistMode::Buffer),
+        Err(FjallStorageError::WriteSessionBusy)
+    ));
+    session.finish().unwrap();
+    assert!(!database.path().join(NATIVE_WRITE_INCOMPLETE_FILE).exists());
+    assert_eq!(
+        database
+            .read_snapshot()
+            .get(KeyspaceName::Meta, b"complete")
+            .unwrap(),
+        Some(vec![1])
+    );
+    database.seal_immutable(0, || Ok(())).unwrap();
+}
+
+#[test]
+fn failed_finalization_cannot_finish_or_reopen_as_complete() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = SourceDatabase::open(directory.path(), DatabaseConfig::default()).unwrap();
+    let mut session = database
+        .begin_write_session(WriteSessionConfig::default())
+        .unwrap();
+    assert!(session
+        .write_streamed(PersistMode::Buffer, |_, writer| {
+            writer.put(KeyspaceName::Meta, b"partial".to_vec(), vec![1]);
+            Err(FjallStorageError::Cancelled)
+        })
+        .is_err());
+    assert!(matches!(
+        session.finish(),
+        Err(FjallStorageError::WriteSessionFailed)
+    ));
+    assert!(database
+        .read_snapshot()
+        .get(KeyspaceName::Meta, b"partial")
+        .unwrap()
+        .is_none());
+    drop(database);
+    assert!(matches!(
+        SourceDatabase::open(directory.path(), DatabaseConfig::default()),
+        Err(FjallStorageError::WriteSessionFailed)
+    ));
+}
+
+#[test]
 fn four_transaction_planners_run_concurrently() {
     let directory = tempfile::tempdir().unwrap();
     let database = SourceDatabase::open(directory.path(), DatabaseConfig::default()).unwrap();

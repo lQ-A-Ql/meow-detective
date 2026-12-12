@@ -1,7 +1,8 @@
 use super::{adjust_count_deltas, count_schema_marker_action, COUNT_FAMILY};
 use crate::{
-    database::WriteStream, encode_key, FjallStorageError, KeyPart, KeyspaceName, PersistMode,
-    Result, ScanDirection, SourceReadSnapshot, TimelineRecordStore, WriteAction,
+    database::{TransactionReadView, WriteStream},
+    encode_key, FjallStorageError, KeyPart, KeyspaceName, PersistMode, Result, ScanDirection,
+    SourceReadSnapshot, TimelineRecordStore, WriteAction,
 };
 use std::{
     collections::HashMap,
@@ -18,16 +19,26 @@ impl TimelineRecordStore {
         source_id: &str,
         mode: PersistMode,
         cancel: &AtomicBool,
-        mut progress: impl FnMut(u64),
+        progress: impl FnMut(u64),
     ) -> Result<()> {
+        let rebuild = self.prepare_count_rebuild(source_id, cancel, progress)?;
+        self.source_store.database().write_streamed(mode, rebuild)?;
+        Ok(())
+    }
+
+    pub(in crate::timeline) fn prepare_count_rebuild<'a>(
+        &'a self,
+        source_id: &'a str,
+        cancel: &'a AtomicBool,
+        mut progress: impl FnMut(u64),
+    ) -> Result<impl FnOnce(&TransactionReadView, &mut WriteStream<'_>) -> Result<()> + 'a> {
         ensure_not_cancelled(cancel)?;
         let snapshot = self.read_snapshot();
         let revision = self.cursor_revision(&snapshot)?;
         let deltas = collect_counts(self, &snapshot, source_id, cancel, &mut progress)?;
         ensure_not_cancelled(cancel)?;
-        self.source_store
-            .database()
-            .write_streamed(mode, |current, stream| {
+        Ok(
+            move |current: &TransactionReadView, stream: &mut WriteStream<'_>| {
                 ensure_not_cancelled(cancel)?;
                 if self.cursor_revision(current)? != revision {
                     return Err(FjallStorageError::InvalidEnvelope(
@@ -56,8 +67,8 @@ impl TimelineRecordStore {
                     next.to_be_bytes().to_vec(),
                 );
                 ensure_not_cancelled(cancel)
-            })?;
-        Ok(())
+            },
+        )
     }
 }
 

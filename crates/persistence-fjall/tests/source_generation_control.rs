@@ -56,10 +56,12 @@ fn controlled_seal_reports_bounded_pages_and_verifies() {
 #[test]
 fn a_concurrent_catalog_write_cannot_finish_before_sealing() {
     let (root, source) = source();
+    let barrier = std::sync::Barrier::new(2);
     std::thread::scope(|scope| {
         let writer = source.clone();
+        let start = &barrier;
         let thread = scope.spawn(move || {
-            std::thread::yield_now();
+            start.wait();
             writer.write_raw(
                 KeyspaceName::CatalogRecords,
                 b"catalog-00000".to_vec(),
@@ -73,7 +75,11 @@ fn a_concurrent_catalog_write_cannot_finish_before_sealing() {
             "first",
             &"a".repeat(64),
             &AtomicBool::new(false),
-            |_, _| {},
+            |records, _| {
+                if records == 4096 {
+                    barrier.wait();
+                }
+            },
         )
         .unwrap();
         assert!(matches!(
@@ -83,6 +89,58 @@ fn a_concurrent_catalog_write_cannot_finish_before_sealing() {
     });
     assert!(root.path().join(SOURCE_GENERATION_MANIFEST_FILE).exists());
     assert!(root.path().join(SOURCE_GENERATION_SEAL_FILE).exists());
+}
+
+#[test]
+fn cancelled_replacement_preserves_the_original_seal_and_rejects_parallel_ingestion() {
+    let (root, source) = source();
+    let cancel = AtomicBool::new(false);
+    let digest = seal_source_generation_with_control(
+        &source,
+        "source",
+        "initial",
+        &"a".repeat(64),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    let result = persistence_fjall::replace_source_generation_with_control(
+        &source,
+        "source",
+        "new",
+        &"b".repeat(64),
+        &cancel,
+        |_, _| cancel.store(true, Ordering::Release),
+    );
+    assert!(matches!(result, Err(FjallStorageError::Cancelled)));
+    assert_eq!(
+        persistence_fjall::source_generation_manifest_digest(root.path()).unwrap(),
+        digest
+    );
+    cancel.store(false, Ordering::Release);
+    let catalog = persistence_fjall::CatalogRecordStore::from_source_store(source.clone());
+    let result = catalog.upsert_parallel("source", &cancel, || panic!("sealed input was consumed"));
+    assert!(matches!(result, Err(FjallStorageError::InvalidEnvelope(_))));
+    assert!(matches!(
+        source.write_raw(
+            KeyspaceName::CatalogRecords,
+            b"other".to_vec(),
+            vec![1],
+            PersistMode::Buffer
+        ),
+        Err(FjallStorageError::InvalidEnvelope(_))
+    ));
+    source
+        .write_raw(
+            KeyspaceName::Meta,
+            b"analysis".to_vec(),
+            vec![1],
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    let manifest =
+        verify_source_generation_with_control(&source, "source", &cancel, |_, _| {}).unwrap();
+    assert_eq!(manifest.attempt_id, "initial");
 }
 
 #[test]
