@@ -2,7 +2,6 @@ use std::{
     io,
     path::Path,
     sync::{atomic::AtomicBool, Arc},
-    time::Duration,
 };
 
 use crossbeam_channel::{bounded, Receiver, Sender};
@@ -107,9 +106,7 @@ impl NativeReadTraceSink for ObservedSession {
         self.inner.complete(attempt, outcome)?;
         if let Some(observed) = observed {
             self.started.send(observed).map_err(io::Error::other)?;
-            self.released
-                .recv_timeout(Duration::from_secs(20))
-                .map_err(io::Error::other)?;
+            self.released.recv().map_err(io::Error::other)?;
         }
         Ok(())
     }

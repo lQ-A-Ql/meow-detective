@@ -334,6 +334,7 @@ fn real_worker_read_allows_another_case_connection_to_commit_before_completion()
         let mut pool =
             ActivityWorkerPool::start(scope, context(&fixture, &prepared, &batch, &cancel), 1)
                 .unwrap();
+        let read_control = resume;
         pool.try_submit(
             ActivityWorkItem::new(
                 prepared.definitions[0].clone(),
@@ -344,14 +345,13 @@ fn real_worker_read_allows_another_case_connection_to_commit_before_completion()
             .unwrap(),
         )
         .unwrap();
-        let read = observed
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap_or_else(|error| {
-                let outcome = pool
-                    .poll()
-                    .map(|completion| completion.map(|completion| completion.result.err()));
-                panic!("worker read trace was not observed: {error}; completion: {outcome:?}")
-            });
+        let read = crossbeam_channel::select! {
+            recv(observed) -> read => read.expect("worker read observer disconnected"),
+            recv(pool.completed.as_ref().unwrap()) -> completion => {
+                let outcome = completion.map(|completion| completion.result.err());
+                panic!("worker completed before its actual leaf read: {outcome:?}");
+            }
+        };
         assert!(read.thread_name.starts_with("structure-activity-"));
         assert_eq!(read.bytes_read, 4096);
         assert_eq!(read.stored_bytes, 4096);
@@ -373,7 +373,7 @@ fn real_worker_read_allows_another_case_connection_to_commit_before_completion()
         assert!(writer.is_autocommit());
         assert!(pool.poll().unwrap().is_none());
         assert_eq!(batch.stats().unwrap().verified_bytes, 0);
-        resume.send(()).unwrap();
+        read_control.send(()).unwrap();
         let completion = receive(&mut pool, 1).pop().unwrap();
         let output = completion.result.unwrap();
         output.validate(&prepared.definitions[0]).unwrap();
