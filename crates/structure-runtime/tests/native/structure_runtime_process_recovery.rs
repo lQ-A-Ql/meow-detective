@@ -40,6 +40,10 @@ struct Outcome {
 }
 
 fn child(path: &Path, interruption: &str) -> std::process::ExitStatus {
+    let _source_ownership =
+        persistence_source::runtime::close_case_source_stores(path.parent().unwrap())
+            .unwrap()
+            .expect("the parent must release every source before the recovery child starts");
     Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -315,13 +319,6 @@ fn an_actual_process_exit_resumes_namespace_pages_from_the_original_previous_rec
         .map(|name| (name.as_str(), b"actual acquired file".as_slice()))
         .collect::<Vec<_>>();
     let input = fixture.observed_directory_with_files("namespace-process", &files);
-    let closed = persistence_source::runtime::close_source_store(
-        fixture.root.path(),
-        &input.capture.source.source_id,
-    )
-    .unwrap()
-    .unwrap();
-    drop(closed);
     let mut request = fixture.request(vec![input.capture]);
     request.resource_policy.page_rows = 8;
     let owner = fixture.running(&request, "namespace-process");
