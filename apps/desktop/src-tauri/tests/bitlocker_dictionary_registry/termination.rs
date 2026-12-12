@@ -49,8 +49,11 @@ fn registered_dictionary_worker_failure_is_reconciled_after_task_manager_complet
             }
         );
         release.wait();
+        manager
+            .wait_for_group_prefix("case", &task_id, &std::sync::atomic::AtomicBool::new(false))
+            .unwrap();
         assert_eq!(
-            manager.wait_task(&task_id, Duration::from_secs(5)).unwrap(),
+            manager.wait_task(&task_id, Duration::ZERO).unwrap(),
             Err("Task panicked".into())
         );
         let current = registry
