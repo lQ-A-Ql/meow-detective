@@ -318,8 +318,7 @@ fn parse_candidate(
         capability,
         input,
     } = prepared;
-    let scoped_log_time = linux_log_time.for_candidate(&candidate);
-    let linux_log_time = &scoped_log_time;
+    let linux_log_time = &linux_log_time.for_candidate(&candidate);
     if ensure_not_cancelled(cancel_token).is_err() {
         return CandidateCompletion {
             candidate,
@@ -358,14 +357,14 @@ fn parse_candidate(
         PreparedCandidateInput::Plugin {
             primary,
             companions,
-        } => {
-            // Plugins that only know the host wall clock mark their events;
-            // convert them with the resolved host timezone before merge.
-            let mut plugin_outcome =
-                extract_plugin_candidate(&candidate, &primary, &companions, plugins);
-            linux_log_time.convert_marked_local_events(&mut plugin_outcome.outcome.timeline_events);
-            persist_candidate_outcome(output, plugin_outcome.outcome, plugin_outcome.failures)
-        }
+        } => completion::persist_plugin(
+            &candidate,
+            &primary,
+            &companions,
+            plugins,
+            linux_log_time,
+            output,
+        ),
         PreparedCandidateInput::Bytes(bytes) if candidate.category == "EventLogs" => {
             match super::evtx::extract_evtx_candidate(&candidate, &bytes) {
                 Ok(outcome) => persist_candidate_outcome(output, outcome, Vec::new()),
@@ -395,15 +394,14 @@ fn parse_candidate(
             cancel_token,
         ),
     };
-    let kind = if ensure_not_cancelled(cancel_token).is_err() {
-        CandidateCompletionKind::Cancelled
-    } else {
-        kind
-    };
     CandidateCompletion {
         candidate,
         capability,
-        kind,
+        kind: if ensure_not_cancelled(cancel_token).is_err() {
+            CandidateCompletionKind::Cancelled
+        } else {
+            kind
+        },
     }
 }
 

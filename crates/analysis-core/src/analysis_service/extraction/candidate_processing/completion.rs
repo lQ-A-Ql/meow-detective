@@ -1,5 +1,18 @@
 use super::*;
 
+pub(super) fn persist_plugin(
+    candidate: &EvidenceCandidate,
+    primary: &[u8],
+    companions: &[ArtifactCompanion],
+    plugins: &[&PluginExtractor],
+    log_time: &LinuxLogTimeContext,
+    output: &StreamingGeneration,
+) -> CandidateCompletionKind {
+    let mut result = extract_plugin_candidate(candidate, primary, companions, plugins);
+    log_time.convert_marked_local_events(&mut result.outcome.timeline_events);
+    persist_candidate_outcome(output, result.outcome, result.failures)
+}
+
 pub(super) fn extract_bytes(
     candidate: &EvidenceCandidate,
     bytes: &[u8],

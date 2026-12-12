@@ -120,9 +120,14 @@ pub(super) fn parse(
         }
     };
     if capability.key == PLUGIN_CAPABILITY_KEY {
-        let mut result = extract_plugin_candidate(candidate, &primary, &companions, plugins);
-        log_time.convert_marked_local_events(&mut result.outcome.timeline_events);
-        return persist_candidate_outcome(output, result.outcome, result.failures);
+        return completion::persist_plugin(
+            candidate,
+            &primary,
+            &companions,
+            plugins,
+            log_time,
+            output,
+        );
     }
     super::browser_preparation::parse(candidate, &primary, &companions, browser, output, cancel)
 }
