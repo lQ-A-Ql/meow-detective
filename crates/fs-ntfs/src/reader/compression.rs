@@ -78,7 +78,13 @@ impl crate::NtfsReader {
         let mut physical = Vec::new();
         let mut covered = first_vcn;
         let mut sparse = false;
-        for (vcn, run) in &layout.runs {
+        let first = layout
+            .runs
+            .partition_point(|(vcn, run)| *vcn + run.cluster_count <= first_vcn);
+        for (vcn, run) in &layout.runs[first..] {
+            if *vcn >= last_vcn {
+                break;
+            }
             let end = vcn
                 .checked_add(run.cluster_count)
                 .ok_or_else(|| invalid_fs_data("compressed run VCN overflow"))?;
@@ -149,10 +155,12 @@ fn compression_runs(
                 "compressed stream contains a resident extent",
             ));
         };
-        if attr_flags & 1 == 0 || exponent.is_some_and(|value| value != *compression_unit_exp) {
+        if attr_flags & 1 == 0 {
             return Err(invalid_fs_data("inconsistent NTFS compression attributes"));
         }
-        exponent = Some(*compression_unit_exp);
+        if *lowest_vcn == 0 {
+            exponent = Some(*compression_unit_exp);
+        }
         let mut vcn = *lowest_vcn;
         for run in extent_runs {
             runs.push((vcn, run));
@@ -162,8 +170,10 @@ fn compression_runs(
         }
         mapped_clusters = vcn;
     }
+    let exponent =
+        exponent.ok_or_else(|| invalid_fs_data("compressed stream has no initial extent"))?;
     let unit_clusters = 1u64
-        .checked_shl(u32::from(exponent.unwrap_or(0)))
+        .checked_shl(u32::from(exponent))
         .filter(|value| *value > 1)
         .ok_or_else(|| invalid_fs_data("invalid NTFS compression unit exponent"))?;
     let unit_bytes = unit_clusters

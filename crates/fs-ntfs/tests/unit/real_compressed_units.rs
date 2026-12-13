@@ -4,6 +4,44 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn compression_unit_geometry_comes_from_the_initial_extent() {
+    let extents = [compressed_extent(0, 4), compressed_extent(16, 0)];
+    let layout = compression_runs(&extents, 4096).unwrap();
+    assert_eq!(layout.unit_clusters, 16);
+    assert_eq!(layout.unit_bytes, 65536);
+    assert_eq!(layout.mapped_clusters, 32);
+    assert_eq!(layout.runs.len(), 2);
+}
+
+#[test]
+fn compression_geometry_requires_an_initial_extent_and_consistent_flags() {
+    assert!(compression_runs(&[compressed_extent(16, 0)], 4096).is_err());
+    assert!(compression_runs(&[compressed_extent(0, 0)], 4096).is_err());
+    let mut continuation = compressed_extent(16, 0);
+    let DataAttributeExtent::NonResident { attr_flags, .. } = &mut continuation else {
+        unreachable!();
+    };
+    *attr_flags = 0;
+    assert!(compression_runs(&[compressed_extent(0, 4), continuation], 4096).is_err());
+}
+
+fn compressed_extent(lowest_vcn: u64, compression_unit_exp: u16) -> DataAttributeExtent {
+    DataAttributeExtent::NonResident {
+        lowest_vcn,
+        highest_vcn: lowest_vcn + 15,
+        allocated_size: 32 * 4096,
+        real_size: 32 * 4096,
+        initialized_size: 32 * 4096,
+        attr_flags: 1,
+        compression_unit_exp,
+        runs: vec![DataRun {
+            lcn: Some(100 + lowest_vcn as i64),
+            cluster_count: 16,
+        }],
+    }
+}
+
+#[test]
 #[ignore = "requires FORENSICS_E01_FIXTURE, FORENSICS_NTFS_VOLUME_OFFSET, FORENSICS_COMPRESSED_RECORD_IDS and FORENSICS_CODEC_REPORT"]
 fn real_compressed_units_are_checked_by_independent_decoders() {
     let fixture = std::env::var("FORENSICS_E01_FIXTURE").expect("set FORENSICS_E01_FIXTURE");
