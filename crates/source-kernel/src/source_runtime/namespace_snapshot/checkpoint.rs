@@ -23,7 +23,7 @@ pub(super) struct PageReceipt {
     source: SourceRevisionRef,
     manifest: SourceGenerationManifest,
     cursor_binding: String,
-    expires_unix_ms: i64,
+    expires_unix_ms: Option<i64>,
     input: CursorState,
     page: NamespaceSnapshotPage,
     next: Option<CursorState>,

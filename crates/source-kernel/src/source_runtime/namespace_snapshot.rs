@@ -27,7 +27,6 @@ pub const FILE_NAMESPACE_ORDERING_ID: &str = "file-namespace-native-v1";
 pub const FILE_NAMESPACE_PROJECTION: &str = "file-entry";
 pub const MAX_NAMESPACE_PAGE_ROWS: u32 = 512;
 pub const MAX_NAMESPACE_PAGE_BYTES: u64 = 16 * 1024 * 1024;
-pub const DEFAULT_NAMESPACE_CURSOR_TTL: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -67,14 +66,7 @@ impl FileNamespaceSnapshot {
         root_id: Option<&str>,
         page_bytes: u64,
     ) -> Result<Self, NamespaceSnapshotError> {
-        Self::open_with_cursor_ttl(
-            case_root,
-            source,
-            query,
-            root_id,
-            page_bytes,
-            DEFAULT_NAMESPACE_CURSOR_TTL,
-        )
+        Self::open_with_lifetime(case_root, source, query, root_id, page_bytes, None)
     }
 
     pub fn open_with_cursor_ttl(
@@ -85,8 +77,26 @@ impl FileNamespaceSnapshot {
         page_bytes: u64,
         cursor_ttl: Duration,
     ) -> Result<Self, NamespaceSnapshotError> {
+        Self::open_with_lifetime(
+            case_root,
+            source,
+            query,
+            root_id,
+            page_bytes,
+            Some(cursor_ttl),
+        )
+    }
+
+    fn open_with_lifetime(
+        case_root: &Path,
+        source: SourceRevisionRef,
+        query: NamespaceQuery,
+        root_id: Option<&str>,
+        page_bytes: u64,
+        cursor_ttl: Option<Duration>,
+    ) -> Result<Self, NamespaceSnapshotError> {
         query::validate(&query, root_id, page_bytes)?;
-        if cursor_ttl.is_zero() {
+        if cursor_ttl.is_some_and(|ttl| ttl.is_zero()) {
             return Err(NamespaceSnapshotError::InvalidQuery);
         }
         let SnapshotInputs {

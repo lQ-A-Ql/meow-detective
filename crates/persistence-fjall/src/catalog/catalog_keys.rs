@@ -6,6 +6,20 @@ use crate::{
     keyspaces::KeyspaceName,
 };
 
+impl FileEntryRecord {
+    pub fn record_cursor(&self) -> Result<Vec<u8>> {
+        record_key(&self.data_source_id, &self.id)
+    }
+
+    pub fn parent_cursor(&self, directories_only: bool) -> Result<Vec<u8>> {
+        if directories_only {
+            directory_key(self)
+        } else {
+            parent_key(self)
+        }
+    }
+}
+
 pub(crate) fn decode_record(envelope: VersionedEnvelope) -> Result<FileEntryRecord> {
     if envelope.record_kind != super::RECORD_KIND
         || envelope.schema_version != super::SCHEMA_VERSION

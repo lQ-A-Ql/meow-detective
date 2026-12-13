@@ -40,8 +40,8 @@ impl Default for CursorState {
 
 pub(super) struct CursorBook {
     binding: String,
-    expires: Instant,
-    expires_unix_ms: i64,
+    expires: Option<Instant>,
+    expires_unix_ms: Option<i64>,
     start: CursorState,
     issued: BTreeMap<String, (CursorState, usize)>,
     order: VecDeque<String>,
@@ -57,21 +57,29 @@ impl CursorBook {
         snapshot_id: &str,
         query_sha256: &str,
         ordering: &NamespaceOrdering,
-        ttl: Duration,
+        ttl: Option<Duration>,
         byte_limit: u64,
     ) -> Result<Self, NamespaceSnapshotError> {
-        if ttl.is_zero() {
+        if ttl.is_some_and(|ttl| ttl.is_zero()) {
             return Err(NamespaceSnapshotError::InvalidQuery);
         }
-        let expires = Instant::now()
-            .checked_add(ttl)
-            .ok_or(NamespaceSnapshotError::Overflow)?;
-        let ttl_ms =
-            i64::try_from(ttl.as_millis()).map_err(|_| NamespaceSnapshotError::Overflow)?;
-        let expires_unix_ms = chrono::Utc::now()
-            .timestamp_millis()
-            .checked_add(ttl_ms)
-            .ok_or(NamespaceSnapshotError::Overflow)?;
+        let expires = ttl
+            .map(|ttl| {
+                Instant::now()
+                    .checked_add(ttl)
+                    .ok_or(NamespaceSnapshotError::Overflow)
+            })
+            .transpose()?;
+        let expires_unix_ms = ttl
+            .map(|ttl| {
+                let ttl_ms =
+                    i64::try_from(ttl.as_millis()).map_err(|_| NamespaceSnapshotError::Overflow)?;
+                chrono::Utc::now()
+                    .timestamp_millis()
+                    .checked_add(ttl_ms)
+                    .ok_or(NamespaceSnapshotError::Overflow)
+            })
+            .transpose()?;
         let binding = canonical_identity(
             "file-namespace-cursor-scope-v1",
             &(
@@ -98,7 +106,10 @@ impl CursorBook {
     }
 
     pub(super) fn validate_time(&self) -> Result<(), NamespaceSnapshotError> {
-        if Instant::now() >= self.expires {
+        if self
+            .expires
+            .is_some_and(|expires| Instant::now() >= expires)
+        {
             return Err(NamespaceSnapshotError::CursorExpired);
         }
         Ok(())
@@ -119,23 +130,27 @@ impl CursorBook {
         }
     }
 
-    pub(super) fn receipt_binding(&self) -> (&str, i64) {
+    pub(super) fn receipt_binding(&self) -> (&str, Option<i64>) {
         (&self.binding, self.expires_unix_ms)
     }
 
     pub(super) fn resume(
         &mut self,
         binding: String,
-        expires_unix_ms: i64,
+        expires_unix_ms: Option<i64>,
         state: CursorState,
     ) -> Result<(), NamespaceSnapshotError> {
-        let remaining = expires_unix_ms
-            .checked_sub(chrono::Utc::now().timestamp_millis())
-            .filter(|remaining| *remaining > 0)
-            .ok_or(NamespaceSnapshotError::CursorExpired)?;
-        self.expires = Instant::now()
-            .checked_add(Duration::from_millis(remaining as u64))
-            .ok_or(NamespaceSnapshotError::Overflow)?;
+        self.expires = expires_unix_ms
+            .map(|expires| {
+                let remaining = expires
+                    .checked_sub(chrono::Utc::now().timestamp_millis())
+                    .filter(|remaining| *remaining > 0)
+                    .ok_or(NamespaceSnapshotError::CursorExpired)?;
+                Instant::now()
+                    .checked_add(Duration::from_millis(remaining as u64))
+                    .ok_or(NamespaceSnapshotError::Overflow)
+            })
+            .transpose()?;
         self.binding = binding;
         self.expires_unix_ms = expires_unix_ms;
         self.start = state.clone();

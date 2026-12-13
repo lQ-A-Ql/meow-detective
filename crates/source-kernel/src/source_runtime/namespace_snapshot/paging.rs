@@ -1,6 +1,6 @@
 use domain::structure::canonical_identity_digest as digest;
 use domain::FileEntry;
-use persistence_source::fjall::{CatalogPage, ScanDirection};
+use persistence_source::{fjall::ScanDirection, runtime::StorageRuntimeError};
 
 use super::{
     cursor::{CursorState, Position, CURSOR_TOKEN_LENGTH},
@@ -67,11 +67,7 @@ fn read_many(
     if let IndexedQuery::Files { prefix } = &owner.indexed {
         return read_file_page(owner, position, prefix.as_deref());
     }
-    let (entry, next) = read_one(owner, position)?;
-    Ok(match entry {
-        Some(entry) => vec![(entry, next)],
-        None => vec![],
-    })
+    read_catalog_page(owner, position)
 }
 
 fn serialized_page_bytes(
@@ -93,10 +89,10 @@ fn serialized_page_bytes(
     Ok((serde_json::to_vec(&empty)?.len() + entries_bytes + count.saturating_sub(1)) as u64)
 }
 
-fn read_one(
+fn read_catalog_page(
     owner: &FileNamespaceSnapshot,
     position: &Position,
-) -> Result<(Option<FileEntry>, Option<Position>), NamespaceSnapshotError> {
+) -> Result<Vec<(FileEntry, Option<Position>)>, NamespaceSnapshotError> {
     let source = &owner.scope.source().source_id;
     let key = match position {
         Position::Start => None,
@@ -104,25 +100,23 @@ fn read_one(
         Position::Path { .. } => return Err(NamespaceSnapshotError::InvalidCatalog),
     };
     let page = match &owner.indexed {
-        IndexedQuery::Empty => return Ok((None, None)),
+        IndexedQuery::Empty => return Ok(vec![]),
         IndexedQuery::Single { id } => {
             let entry = owner
                 .native
                 .catalog_get(&owner.snapshot, source, id)?
                 .ok_or(NamespaceSnapshotError::MissingEntry)?;
-            return Ok((
-                Some(persistence_source::repositories::file_repo::file_entry(
-                    entry,
-                )),
+            return Ok(vec![(
+                persistence_source::repositories::file_repo::file_entry(entry),
                 None,
-            ));
+            )]);
         }
         IndexedQuery::All => owner.native.catalog_list_all(
             &owner.snapshot,
             source,
             key,
             ScanDirection::Forward,
-            1,
+            owner.page_rows,
         )?,
         IndexedQuery::Children {
             parent,
@@ -133,7 +127,7 @@ fn read_one(
             Some(parent),
             key,
             ScanDirection::Forward,
-            1,
+            owner.page_rows,
         )?,
         IndexedQuery::Children {
             parent,
@@ -144,31 +138,39 @@ fn read_one(
             Some(parent),
             key,
             ScanDirection::Forward,
-            1,
+            owner.page_rows,
         )?,
         IndexedQuery::Files { .. } => return Err(NamespaceSnapshotError::InvalidCatalog),
     };
-    catalog_record(page, source)
-}
-
-fn catalog_record(
-    page: CatalogPage,
-    source: &str,
-) -> Result<(Option<FileEntry>, Option<Position>), NamespaceSnapshotError> {
-    let mut records = page.records.into_iter();
-    let record = records.next();
-    if records.next().is_some()
-        || record
-            .as_ref()
-            .is_some_and(|entry| entry.data_source_id != source)
-        || record.is_none() && page.next_cursor.is_some()
+    if page.records.len() > owner.page_rows || page.records.is_empty() && page.next_cursor.is_some()
     {
         return Err(NamespaceSnapshotError::InvalidCatalog);
     }
-    Ok((
-        record.map(persistence_source::repositories::file_repo::file_entry),
-        page.next_cursor.map(Position::Key),
-    ))
+    let eof = page.next_cursor.is_none();
+    let mut result = Vec::with_capacity(page.records.len());
+    for record in page.records {
+        if record.data_source_id != *source {
+            return Err(NamespaceSnapshotError::InvalidCatalog);
+        }
+        let key = match &owner.indexed {
+            IndexedQuery::All => record.record_cursor(),
+            IndexedQuery::Children {
+                directories_only, ..
+            } => record.parent_cursor(*directories_only),
+            _ => return Err(NamespaceSnapshotError::InvalidCatalog),
+        }
+        .map_err(StorageRuntimeError::Source)?;
+        result.push((
+            persistence_source::repositories::file_repo::file_entry(record),
+            Some(Position::Key(key)),
+        ));
+    }
+    if eof {
+        if let Some((_, next)) = result.last_mut() {
+            *next = None;
+        }
+    }
+    Ok(result)
 }
 
 fn read_file_page(

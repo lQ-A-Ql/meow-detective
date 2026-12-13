@@ -41,7 +41,10 @@ fn catalogs_of_1_512_4096_and_4097_nonempty_entries_have_complete_keyset_pages()
         let mut ordinal = 0;
         let mut pages = 0;
         loop {
+            fjall::instrumentation::enable();
+            fjall::instrumentation::reset();
             let page = namespace.page(cursor.as_deref()).unwrap();
+            assert!(fjall::instrumentation::snapshot().scan_calls <= 8);
             assert_eq!(page.first_ordinal, ordinal);
             assert_eq!(page.snapshot_id, namespace.snapshot_id());
             assert_eq!(page.query_sha256, namespace.query_sha256());
@@ -523,6 +526,16 @@ fn persisted_checkpoint_resumes_after_the_original_snapshot_is_released() {
     let mut original = open(&fixture, 512);
     let first = original.page(None).unwrap();
     let checkpoint = original.checkpoint(&first).unwrap();
+    let native = persistence_source::runtime::open_source_read_only(
+        fixture.root.path(),
+        &fixture.source.source_id,
+    )
+    .unwrap();
+    let address = artifact_storage::ObjectAddress::parse(&checkpoint.receipt_sha256).unwrap();
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&native.artifacts().read(&address).unwrap()).unwrap();
+    assert!(receipt["expiresUnixMs"].is_null());
+    drop(native);
     assert_eq!(checkpoint.next_ordinal, 512);
     assert_eq!(checkpoint.last_page_sha256, first.page_sha256);
     let second = original.page(first.next_cursor.as_deref()).unwrap();

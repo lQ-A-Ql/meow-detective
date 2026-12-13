@@ -16,17 +16,26 @@ impl FileRepo<'_> {
             let catalog =
                 persistence_fjall::CatalogRecordStore::from_source_store((*store).clone());
             let snapshot = catalog.read_snapshot();
-            let mut after = None;
+            let mut cursor = None;
             loop {
                 persistence_sqlite::read_operation::ensure_active()?;
                 let page = catalog
-                    .list_by_id(&snapshot, &owner, after.as_deref(), 512)
+                    .list_all(
+                        &snapshot,
+                        &owner,
+                        cursor.as_deref(),
+                        persistence_fjall::ScanDirection::Forward,
+                        512,
+                    )
                     .map_err(|error| DbError::System(error.to_string()))?;
                 for record in page.records {
-                    after = Some(record.id.clone());
+                    if record.data_source_id != owner {
+                        return Err(DbError::System("source catalog owner mismatch".into()));
+                    }
                     visit(crate::detail::file_entry(record))?;
                 }
-                if page.next_cursor.is_none() {
+                cursor = page.next_cursor;
+                if cursor.is_none() {
                     return Ok(());
                 }
             }

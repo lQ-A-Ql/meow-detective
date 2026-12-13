@@ -17,34 +17,47 @@ fn member_inventory_reads_source_catalog_without_writing_it() {
         .unwrap();
     persistence_source::control::generation::configure_source_fjall(&connection, &database_path)
         .unwrap();
-    FileRepo::new(&connection)
-        .insert_batch(&[FileEntry {
-            id: FileEntryId("file-manifest".to_string()),
-            parent_id: None,
-            data_source_id: source_id.clone(),
-            path: "[P2]\\etc\\kubernetes\\manifests\\kube-apiserver.yaml".to_string(),
-            name: "kube-apiserver.yaml".to_string(),
-            entry_type: EntryType::File,
-            size: Some(42),
-            ext: Some("yaml".to_string()),
-            deleted: false,
-            hidden: false,
-            system: false,
-            encrypted: false,
-            read_only: true,
-            archive: false,
-            unix_mode: Some(0o600),
-            created_at: None,
-            modified_at: None,
-            accessed_at: None,
-            changed_at: None,
-            hash_sha256: None,
-        }])
-        .unwrap();
+    let manifest = FileEntry {
+        id: FileEntryId("file-manifest".to_string()),
+        parent_id: None,
+        data_source_id: source_id.clone(),
+        path: "[P2]\\etc\\kubernetes\\manifests\\kube-apiserver.yaml".to_string(),
+        name: "kube-apiserver.yaml".to_string(),
+        entry_type: EntryType::File,
+        size: Some(42),
+        ext: Some("yaml".to_string()),
+        deleted: false,
+        hidden: false,
+        system: false,
+        encrypted: false,
+        read_only: true,
+        archive: false,
+        unix_mode: Some(0o600),
+        created_at: None,
+        modified_at: None,
+        accessed_at: None,
+        changed_at: None,
+        hash_sha256: None,
+    };
+    let mut entries = (0..512)
+        .map(|index| FileEntry {
+            id: FileEntryId(format!("other-{index}")),
+            path: format!("/other/{index}"),
+            name: index.to_string(),
+            ..manifest.clone()
+        })
+        .collect::<Vec<_>>();
+    entries.push(manifest);
+    FileRepo::new(&connection).insert_batch(&entries).unwrap();
 
+    let measurement =
+        persistence_source::fjall::instrumentation::ProcessMeasurement::start().unwrap();
     let inventory = discover_kubernetes_member_artifacts(&connection, &source_id).unwrap();
+    let counters = measurement.snapshot();
+    assert!(counters.point_reads < 10, "{counters:?}");
+    assert_eq!(counters.write_batches, 0);
     assert_eq!(inventory.data_source_id, source_id);
-    assert_eq!(inventory.scanned_entries, 1);
+    assert_eq!(inventory.scanned_entries, 513);
     assert_eq!(inventory.artifacts.len(), 1);
     assert_eq!(inventory.artifacts[0].file_id.0, "file-manifest");
 }

@@ -46,6 +46,9 @@ pub(super) fn prepare(
             )?;
         }
     }
+    if submission.import_options.is_some() {
+        return Ok(seeds.into_values().collect());
+    }
     let captures = request
         .source_scope
         .iter()
