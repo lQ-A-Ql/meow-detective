@@ -71,7 +71,6 @@ impl EvidenceLineageRepo<'_> {
                 "snapshot lineage evidence receipt",
             ));
         }
-        self.require_snapshot_checkpoint(link, evidence)?;
         match claim.kind() {
             VerificationKind::NamespaceCoverage => {
                 require_namespace_claim(link, &subject, evidence)?;
@@ -153,7 +152,7 @@ impl EvidenceLineageRepo<'_> {
             .require_fact(version.definition())
     }
 
-    fn require_snapshot_checkpoint(
+    pub(super) fn require_snapshot_checkpoint(
         &self,
         link: &ExecutionEvidenceLink,
         evidence: &SnapshotExecutionEvidence,

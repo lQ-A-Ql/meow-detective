@@ -1,6 +1,132 @@
 use super::*;
 use persistence_sqlite::repositories::evidence_lineage_repo::ProjectionExecutionCache;
 use persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageFact;
+use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
+
+#[test]
+fn projection_reuses_snapshot_checkpoint_until_local_or_external_changes() {
+    for external in [false, true] {
+        let mut fixture = Fixture::new();
+        let projection = ProjectionFixture::with_snapshot_checkpoint(
+            &fixture,
+            "snapshot-checkpoint",
+            Some("catalog"),
+        );
+        let StoredStructureReceipt::Snapshot(receipt) =
+            StructureReceiptRepo::new(&fixture.connection)
+                .get_native("case-a", projection.link.verification().receipt().id())
+                .unwrap()
+                .unwrap()
+        else {
+            panic!("snapshot receipt required");
+        };
+        let payload: String = fixture
+            .connection
+            .query_row(
+                "SELECT content_json FROM source_revisions WHERE source_id=?1 AND revision=?2",
+                params![fixture.source.source_id, fixture.source.revision],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let evidence = SnapshotExecutionEvidence::native(
+            &receipt,
+            "catalog",
+            &serde_json::from_str(&payload).unwrap(),
+        )
+        .unwrap();
+        let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = reads.clone();
+        fixture
+            .connection
+            .authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
+                if matches!(
+                    context.action,
+                    rusqlite::hooks::AuthAction::Read {
+                        table_name: "structure_run_activity_checkpoints",
+                        column_name: "checkpoint_json",
+                        ..
+                    }
+                ) {
+                    observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                rusqlite::hooks::Authorization::Allow
+            }))
+            .unwrap();
+        let transaction = begin(&fixture.connection);
+        let repository = EvidenceLineageRepo::new(&transaction);
+        let mut authority = repository
+            .projection_execution_authority(&transaction, &projection.claim, 101, None)
+            .unwrap();
+        for position in 0..8 {
+            let version = fixture.fact(&format!("snapshot-fact-{position}"), Confidence::Candidate);
+            repository
+                .publish_projection_execution_in_transaction(
+                    &transaction,
+                    &publication(
+                        &version,
+                        LineageRelationKind::Observation,
+                        HeadExpectation::Absent,
+                    ),
+                    &projection.link(&version),
+                    Some(&evidence),
+                    &mut authority,
+                )
+                .unwrap();
+        }
+        assert_eq!(reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+        let cache = authority
+            .complete_page(
+                &fixture.connection,
+                &projection.claim,
+                &ProjectionProgress {
+                    completed_items: 1,
+                    cursor: Some("next".into()),
+                },
+                2,
+                101,
+                100_000,
+            )
+            .unwrap();
+        transaction.commit().unwrap();
+        let other = open_existing(&fixture.directory.path().join("app.db")).unwrap();
+        let mutation = if external {
+            &other
+        } else {
+            &fixture.connection
+        };
+        mutation
+            .execute(
+                "DELETE FROM structure_run_activity_checkpoints
+             WHERE case_id='case-a' AND checkpoint_id=?1",
+                [&receipt.id],
+            )
+            .unwrap();
+        let transaction = begin(&fixture.connection);
+        let repository = EvidenceLineageRepo::new(&transaction);
+        let mut authority = repository
+            .projection_execution_authority(&transaction, &projection.claim, 102, Some(cache))
+            .unwrap();
+        let version = fixture.fact("snapshot-checkpoint-removed", Confidence::Candidate);
+        assert!(matches!(
+            repository.publish_projection_execution_in_transaction(
+                &transaction,
+                &publication(
+                    &version,
+                    LineageRelationKind::Observation,
+                    HeadExpectation::Absent
+                ),
+                &projection.link(&version),
+                Some(&evidence),
+                &mut authority,
+            ),
+            Err(LineageRepoError::NotFound("snapshot output checkpoint")),
+        ));
+        assert!(repository
+            .version("case-a", version.identity().version_id())
+            .unwrap()
+            .is_none());
+    }
+}
 
 #[test]
 fn projection_page_failure_reverts_earlier_facts_even_if_the_caller_commits() {

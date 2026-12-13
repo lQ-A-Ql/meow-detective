@@ -270,6 +270,15 @@ fn metadata_receipt(
     owner: &RunOwner,
     subject: ActivitySubject,
 ) -> (SnapshotAnalysisReceipt, String) {
+    metadata_receipt_with_checkpoint(fixture, owner, subject, None)
+}
+
+fn metadata_receipt_with_checkpoint(
+    fixture: &Fixture,
+    owner: &RunOwner,
+    subject: ActivitySubject,
+    native_kind: Option<&str>,
+) -> (SnapshotAnalysisReceipt, String) {
     let metadata: String = fixture
         .connection
         .query_row(
@@ -365,7 +374,7 @@ fn metadata_receipt(
             attempt_id: owner.attempt_id.clone(),
             owner: owner.owner_id.clone(),
         },
-        "source-revision-metadata/1".into(),
+        "source-revision-metadata".into(),
         "metadata-analysis/1".into(),
     )
     .unwrap();
@@ -378,6 +387,24 @@ fn metadata_receipt(
     StructureReceiptRepo::new(&fixture.connection)
         .insert_in_transaction(&scope, &StoredStructureReceipt::Snapshot(receipt.clone()))
         .unwrap();
+    if let Some(kind) = native_kind {
+        runs.save_checkpoint_in_transaction(
+            owner,
+            &work_key,
+            &persistence_sqlite::repositories::structure_run_repo::RunCheckpoint {
+                checkpoint_id: receipt.id.clone(),
+                payload: json!({
+                    "nativeKind":kind,
+                    "reference":{
+                        "receiptId":receipt.id,
+                        "sourceId":receipt.source_revision.source_id,
+                        "outputSha256":receipt.output_sha256,
+                    },
+                }),
+            },
+        )
+        .unwrap();
+    }
     runs.transition_activity_in_transaction(
         owner,
         RunActivityUpdate {

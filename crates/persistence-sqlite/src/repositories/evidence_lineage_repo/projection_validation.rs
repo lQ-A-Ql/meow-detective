@@ -7,7 +7,9 @@ use domain::{
     structure::SourceRevisionRef,
 };
 
-use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
+use super::{
+    storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult, SnapshotExecutionEvidence,
+};
 mod memo;
 use memo::ValidationMemo;
 
@@ -41,6 +43,7 @@ enum Visit {
 pub(super) struct ProjectionValidation {
     dependencies: Vec<SourceRevisionRef>,
     memo: ValidationMemo,
+    snapshot_checkpoint: Option<(Option<String>, Option<String>)>,
     changes: u64,
 }
 
@@ -49,6 +52,7 @@ impl ProjectionValidation {
         Self {
             dependencies,
             memo: ValidationMemo::new(MAX_VALIDATED_REFERENCES, MAX_PENDING_REFERENCES),
+            snapshot_checkpoint: None,
             changes,
         }
     }
@@ -70,6 +74,29 @@ impl ProjectionValidation {
 
     pub(super) fn clear(&mut self) {
         self.memo.clear();
+        self.snapshot_checkpoint = None;
+    }
+
+    pub(super) fn require_snapshot_checkpoint(
+        &mut self,
+        repository: &EvidenceLineageRepo<'_>,
+        link: &domain::evidence_lineage::ExecutionEvidenceLink,
+        evidence: &SnapshotExecutionEvidence,
+    ) -> LineageRepoResult<()> {
+        if !self
+            .snapshot_checkpoint
+            .as_ref()
+            .is_some_and(|(kind, profile)| {
+                kind == &evidence.native_kind && profile == &evidence.analysis_profile
+            })
+        {
+            repository.require_snapshot_checkpoint(link, evidence)?;
+            self.snapshot_checkpoint = Some((
+                evidence.native_kind.clone(),
+                evidence.analysis_profile.clone(),
+            ));
+        }
+        Ok(())
     }
 
     pub(super) fn invalidate_output(&mut self, subject: &EvidenceRef) -> LineageRepoResult<()> {

@@ -17,18 +17,23 @@ struct ProjectionFixture {
 
 impl ProjectionFixture {
     fn new(fixture: &Fixture, name: &str) -> Self {
+        Self::with_snapshot_checkpoint(fixture, name, None)
+    }
+
+    fn with_snapshot_checkpoint(fixture: &Fixture, name: &str, native_kind: Option<&str>) -> Self {
         let owner = running(&fixture.connection, name);
         let source = SourceRevisionRepo::new(&fixture.connection)
             .find_revision(&fixture.source)
             .unwrap()
             .unwrap();
-        let (receipt, work_key) = metadata_receipt(
+        let (receipt, work_key) = metadata_receipt_with_checkpoint(
             fixture,
             &owner,
             ActivitySubject::Source {
                 capture: SourceCaptureRef::new(fixture.source.clone(), source.acquisition_id)
                     .unwrap(),
             },
+            native_kind,
         );
         let activity = StructureActivityRepo::new(&fixture.connection)
             .get("case-a", &owner.activity_run_id().unwrap(), &work_key)

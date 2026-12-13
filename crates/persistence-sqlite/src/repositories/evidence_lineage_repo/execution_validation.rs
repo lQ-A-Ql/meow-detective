@@ -24,7 +24,7 @@ impl EvidenceLineageRepo<'_> {
         &self,
         link: &ExecutionEvidenceLink,
         evidence: Option<&SnapshotExecutionEvidence>,
-        projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
+        mut projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
         published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
         if projection.is_none() {
@@ -75,6 +75,16 @@ impl EvidenceLineageRepo<'_> {
             self.require_current_execution_owner(link)?;
         }
         self.require_claim_receipt(link, &receipt, activity.as_ref(), evidence, published)?;
+        if let (StoredStructureReceipt::Snapshot(_), Some(evidence)) = (receipt.as_ref(), evidence)
+        {
+            if let Some(authority) = projection.as_mut() {
+                authority
+                    .validation
+                    .require_snapshot_checkpoint(self, link, evidence)?;
+            } else {
+                self.require_snapshot_checkpoint(link, evidence)?;
+            }
+        }
         if projection.is_none() {
             self.require_receipt_inputs(link, receipt.dependency_revisions())?;
         }
