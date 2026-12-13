@@ -1,13 +1,7 @@
-use std::{
-    ops::Deref,
-    path::Path,
-    sync::{atomic::AtomicBool, Arc},
-};
+use std::{ops::Deref, path::Path, sync::atomic::AtomicBool};
 
-use domain::evidence_lineage::{
-    AssertionSemanticVersion, LineageRelationKind, ReceiptRef, VerificationKind,
-};
-use domain::structure::{RunOwner, StructureResourcePolicy, TargetCoverage};
+use domain::evidence_lineage::ReceiptRef;
+use domain::structure::{RunOwner, StructureResourcePolicy};
 use persistence_source::analysis_results::SourcePageStorage;
 use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
 
@@ -156,24 +150,8 @@ fn binding(
 }
 
 impl LineagePreparation<'_> {
-    pub(super) fn push(
-        &mut self,
-        version: AssertionSemanticVersion,
-        relation: LineageRelationKind,
-        verification: VerificationKind,
-        coverage: Option<Arc<TargetCoverage>>,
-        record: Option<serde_json::Value>,
-    ) -> LineagePublicationResult<()> {
-        self.writer.push(
-            self.native,
-            PreparedFact {
-                version,
-                relation,
-                verification,
-                coverage: coverage.map(Arc::unwrap_or_clone),
-                record,
-            },
-        )
+    pub(super) fn push_fact(&mut self, fact: PreparedFact) -> LineagePublicationResult<()> {
+        self.writer.push(self.native, fact)
     }
 
     pub(super) fn page_rows(&self) -> usize {

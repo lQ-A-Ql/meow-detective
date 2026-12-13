@@ -1,15 +1,12 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
-use domain::evidence_lineage::{
-    Confidence, EvidenceRef, EvidenceScope, LineageRelationKind, VerificationKind,
-};
+use domain::evidence_lineage::EvidenceRef;
 use persistence_source::{fjall::TimelineParentKind, runtime::open_source_read_only};
 use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
 
 use super::{
-    definition::{append, Fact},
-    preparation::LineagePreparation,
-    LineagePublicationError, LineagePublicationResult,
+    preparation::LineagePreparation, timeline_batch::TimelineBatch, LineagePublicationError,
+    LineagePublicationResult,
 };
 
 pub(super) fn prepare(
@@ -26,7 +23,7 @@ pub(super) fn prepare(
         source_kernel::resource_budget::Resources {
             bytes: prepared
                 .page_bytes()
-                .checked_mul(3)
+                .checked_mul(4)
                 .and_then(|bytes| bytes.checked_add(8 * 1024 * 1024))
                 .ok_or(LineagePublicationError::Binding)?,
             handles: 12,
@@ -54,8 +51,9 @@ pub(super) fn prepare(
             prepared.page_rows(),
             prepared.page_bytes(),
         )?;
-        for record in &page.records {
-            let parent = match parents.require(record)? {
+        let mut inputs = Vec::with_capacity(page.records.len());
+        for record in page.records {
+            let parent = match parents.require(&record)? {
                 TimelineParentKind::File => EvidenceRef::file(
                     generation.clone(),
                     domain::FileEntryId(record.source_object_id.clone()),
@@ -66,39 +64,24 @@ pub(super) fn prepare(
                 )?,
                 TimelineParentKind::SourceRevision => EvidenceRef::source_revision(source.clone())?,
             };
-            let raw = serde_json::to_value(record)?;
-            let digest = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(&raw)?);
+            inputs.push((record, parent));
+        }
+        let completed = TimelineBatch {
+            binding: prepared,
+            generation: &generation,
+            processing_kind: &result.details["kind"],
+            cancel,
+            deadline_unix_ms: prepared.deadline_unix_ms(),
+        }
+        .prepare(inputs)?;
+        for fact in completed {
             evidence.begin_membership_page();
-            evidence.timeline_record(&raw)?;
-            append(
-                prepared,
-                Fact {
-                    subject: EvidenceRef::timeline(
-                        generation.clone(),
-                        domain::TimelineEventId(record.id.clone()),
-                    )?,
-                    predicate: "native-timeline-record",
-                    native_identity: None,
-                    scope: EvidenceScope::subject(),
-                    inputs: vec![parent.clone()],
-                    support_groups: vec![],
-                    native_versions: vec![],
-                    confidence: Confidence::Candidate,
-                    rule: "native-timeline-parent-v1",
-                    relation: LineageRelationKind::ContentDependency,
-                    verification: VerificationKind::MetadataAnalysis,
-                    coverage: None,
-                    payload: serde_json::json!({
-                        "recordSha256":digest, "sourceObjectId":record.source_object_id,
-                        "processingKind":result.details["kind"],
-                        "eventParserId":record.parser_id,"eventParserVersion":record.parser_version,
-                        "parentKind":parent.kind(),
-                        "sourceEventReason":(parent.kind() == domain::evidence_lineage::EvidenceKind::SourceRevision)
-                            .then_some("producer identifies the source revision"),
-                    }),
-                    record: Some(raw),
-                },
+            evidence.timeline_record(
+                fact.record
+                    .as_ref()
+                    .ok_or(LineagePublicationError::Binding)?,
             )?;
+            prepared.push_fact(fact)?;
         }
         cursor = page.next_cursor;
         if cursor.is_none() {

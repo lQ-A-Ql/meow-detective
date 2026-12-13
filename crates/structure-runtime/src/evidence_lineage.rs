@@ -26,6 +26,7 @@ mod recovery_manifest;
 mod recovery_state;
 mod source_metadata;
 mod timeline;
+mod timeline_batch;
 mod topology;
 mod topology_projection;
 

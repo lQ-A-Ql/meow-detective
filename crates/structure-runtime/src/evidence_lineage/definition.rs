@@ -28,14 +28,21 @@ pub(super) fn append(
     prepared: &mut LineagePreparation,
     fact: Fact,
 ) -> LineagePublicationResult<()> {
-    let version = semantic_version(prepared, &fact)?;
-    prepared.push(
+    prepared.push_fact(prepare(prepared, fact)?)
+}
+
+pub(super) fn prepare(
+    binding: &LineageBinding,
+    fact: Fact,
+) -> LineagePublicationResult<super::pages::PreparedFact> {
+    let version = semantic_version(binding, &fact)?;
+    Ok(super::pages::PreparedFact {
         version,
-        fact.relation,
-        fact.verification,
-        fact.coverage,
-        fact.record,
-    )
+        relation: fact.relation,
+        verification: fact.verification,
+        coverage: fact.coverage.map(Arc::unwrap_or_clone),
+        record: fact.record,
+    })
 }
 
 pub(super) fn semantic_version(

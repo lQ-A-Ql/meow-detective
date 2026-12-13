@@ -72,23 +72,17 @@ pub(super) fn prepare(
             spool.require_content(*dependency)?;
         }
         if let Some(fact) = content.aggregate {
-            prepared.push(
-                fact.version,
-                fact.relation,
-                fact.verification,
-                None,
-                fact.record,
-            )?;
+            prepared.push_fact(super::super::pages::PreparedFact {
+                coverage: None,
+                ..fact
+            })?;
         }
         if content.emit {
             let fact = content.fact;
-            prepared.push(
-                fact.version,
-                fact.relation,
-                fact.verification,
-                None,
-                fact.record,
-            )?;
+            prepared.push_fact(super::super::pages::PreparedFact {
+                coverage: None,
+                ..fact
+            })?;
         }
     }
     spool.validate()?;

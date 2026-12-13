@@ -7074,6 +7074,7 @@ dependencies = [
  "persistence-sqlite",
  "petgraph",
  "rand 0.8.7",
+ "rayon",
  "rusqlite",
  "serde",
  "serde_json",
