@@ -106,7 +106,9 @@ impl EvidenceLineageRepo<'_> {
                     | EvidenceKind::Finding
             )
         {
-            authority.validation.invalidate_outputs();
+            authority
+                .validation
+                .invalidate_output(&publication.version.definition().subject)?;
         }
         authority
             .validation

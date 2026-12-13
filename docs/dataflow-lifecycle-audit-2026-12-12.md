@@ -97,6 +97,14 @@ Timeline 准备沿同一原生快照的 `timeline.object` 索引读取父对象�
 
 WinDbg 通过当前函数入口跟踪单线程 Runtime 用例，观察到两个 Timeline 准备范围，其中非空范围消费三条事件，两个范围内 `CatalogRecordStore::contains` 和 `ArtifactRecordStore::contains` 均为零次；用例通过。日志为 `.codex-tmp/timeline-parent-accepted.log`，可执行文件 SHA-256 为 `D2FD7F5C2621E14C4B6ABA7C6007222644A65EE91E5A02C982B42391190FFC4A`。Linux E01 真实样本的吞吐及完整生命周期仍待后续单来源限时验收。
 
+## 投影验证缓存失效
+
+`ProjectionValidation` 使用有界的 `ValidationMemo` 保存引用结果、直接依赖和反向消费者。新增内容依赖输出时，只使该主体的可用性结果和全部传递消费者失效；Registered、ReceiptInputs 和代次结果分别保留各自语义。普通发布和外部修改仍由事务变化数量、`data_version`、claim、进度及清单身份检查清理旧结果。
+
+条目最多 4096 项，关系最多 16384 项。容量淘汰同时移除全部消费者，无法完整保存依赖关系的结果不进入缓存。每次待完成验证保存条目的创建序号，淘汰后重建的同名条目无法接受早期遍历的完成结果。旧的无参数 `invalidate_outputs` 全量清除分支及独立的完成集合和队列已删除。
+
+56 项受影响谱系仓储及缓存测试全部通过，执行 48.832 秒；其中 6 项内存状态测试覆盖传递失效、循环依赖、容量淘汰、关系上限、过期完成结果和无关证明保留。5 项真实 Runtime 用例全部通过，执行 15.024 秒，覆盖单线程与多线程 Timeline、来源替换、调查发布失败恢复及 MD/LVM 父证据。相关 Clippy 使用 `-D warnings` 通过，格式、模块大小、函数长度及测试目录检查通过。真实样本中的加速比例尚未验证。
+
 ## 已确认问题与修复
 
 ### 构建与发布状态混用

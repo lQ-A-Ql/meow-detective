@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 
 use domain::{
     evidence_lineage::{
@@ -8,6 +8,8 @@ use domain::{
 };
 
 use super::{storage, EvidenceLineageRepo, LineageRepoError, LineageRepoResult};
+mod memo;
+use memo::ValidationMemo;
 
 const MAX_VALIDATED_REFERENCES: usize = 4096;
 const MAX_PENDING_REFERENCES: usize = 16384;
@@ -33,13 +35,12 @@ pub(super) enum PublicationValidation<'a> {
 
 enum Visit {
     Enter(EvidenceRef),
-    Complete(ValidationKey),
+    Complete(ValidationKey, Option<u64>),
 }
 
 pub(super) struct ProjectionValidation {
     dependencies: Vec<SourceRevisionRef>,
-    completed: BTreeSet<ValidationKey>,
-    order: VecDeque<ValidationKey>,
+    memo: ValidationMemo,
     changes: u64,
 }
 
@@ -47,8 +48,7 @@ impl ProjectionValidation {
     pub(super) fn new(dependencies: Vec<SourceRevisionRef>, changes: u64) -> Self {
         Self {
             dependencies,
-            completed: BTreeSet::new(),
-            order: VecDeque::new(),
+            memo: ValidationMemo::new(MAX_VALIDATED_REFERENCES, MAX_PENDING_REFERENCES),
             changes,
         }
     }
@@ -69,15 +69,15 @@ impl ProjectionValidation {
     }
 
     pub(super) fn clear(&mut self) {
-        self.completed.clear();
-        self.order.clear();
+        self.memo.clear();
     }
 
-    pub(super) fn invalidate_outputs(&mut self) {
-        self.completed
-            .retain(|key| matches!(key, ValidationKey::Generation(_)));
-        self.order
-            .retain(|key| matches!(key, ValidationKey::Generation(_)));
+    pub(super) fn invalidate_output(&mut self, subject: &EvidenceRef) -> LineageRepoResult<()> {
+        self.memo.invalidate(&ValidationKey::Reference(
+            Requirement::Available,
+            subject.canonical_id()?,
+        ));
+        Ok(())
     }
 
     pub(super) fn require_available(
@@ -127,15 +127,15 @@ impl ProjectionValidation {
         let mut active = BTreeSet::new();
         while let Some(visit) = pending.pop() {
             let reference = match visit {
-                Visit::Complete(key) => {
+                Visit::Complete(key, ordinal) => {
                     active.remove(&key);
-                    self.remember(key);
+                    self.memo.complete(&key, ordinal);
                     continue;
                 }
                 Visit::Enter(reference) => reference,
             };
             let key = ValidationKey::Reference(requirement, reference.canonical_id()?);
-            if self.completed.contains(&key) || !active.insert(key.clone()) {
+            if self.memo.contains(&key) || !active.insert(key.clone()) {
                 continue;
             }
             if active.len() > MAX_VALIDATED_REFERENCES {
@@ -167,21 +167,15 @@ impl ProjectionValidation {
             {
                 return Err(LineageRepoError::Limit("projection pending references"));
             }
-            pending.push(Visit::Complete(key));
+            let dependencies = children
+                .iter()
+                .map(|child| Ok(ValidationKey::Reference(requirement, child.canonical_id()?)))
+                .collect::<LineageRepoResult<BTreeSet<_>>>()?;
+            let ordinal = self.memo.track(key.clone(), dependencies);
+            pending.push(Visit::Complete(key, ordinal));
             pending.extend(children.into_iter().rev().map(Visit::Enter));
         }
         Ok(())
-    }
-
-    fn remember(&mut self, key: ValidationKey) {
-        if self.completed.insert(key.clone()) {
-            self.order.push_back(key);
-        }
-        while self.completed.len() > MAX_VALIDATED_REFERENCES {
-            if let Some(expired) = self.order.pop_front() {
-                self.completed.remove(&expired);
-            }
-        }
     }
 
     fn require_generation(
@@ -193,9 +187,10 @@ impl ProjectionValidation {
             "lineage-projection-generation-v1",
             generation,
         )?);
-        if !self.completed.contains(&key) {
+        if !self.memo.contains(&key) {
             repository.require_generation(generation)?;
-            self.remember(key);
+            let ordinal = self.memo.track(key.clone(), BTreeSet::new());
+            self.memo.complete(&key, ordinal);
         }
         Ok(())
     }
