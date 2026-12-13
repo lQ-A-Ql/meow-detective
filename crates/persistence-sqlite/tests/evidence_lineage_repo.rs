@@ -47,6 +47,8 @@ mod projection_validation;
 mod publication_inputs;
 #[path = "support/lineage_query_efficiency.rs"]
 mod query_efficiency;
+#[path = "support/lineage_sealed_pages.rs"]
+mod sealed_pages;
 #[path = "support/lineage_version_replay.rs"]
 mod version_replay;
 use sha2::{Digest, Sha256};

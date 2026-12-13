@@ -136,7 +136,7 @@ pub(crate) fn drain_cached<'connection>(
             break;
         }
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        let page = page_storage::read_page(
+        let verified = page_storage::read_page(
             recovered.pages.native.store()?,
             &recovered.pages.manifest,
             &cursor,
@@ -144,8 +144,9 @@ pub(crate) fn drain_cached<'connection>(
         let snapshot_page = recovered
             .snapshot
             .as_mut()
-            .map(|snapshot| snapshot.page(&page))
+            .map(|snapshot| snapshot.page(&verified))
             .transpose()?;
+        let page = verified.page();
         let evidence = snapshot_page.as_ref().map(|page| page.evidence());
         let next = page.previous.clone();
         let completed = recovered
@@ -170,7 +171,7 @@ pub(crate) fn drain_cached<'connection>(
                     .ok_or(LineagePublicationError::Binding)?,
                 investigation: recovered.investigation,
             },
-            &page,
+            page,
             evidence,
             validation_cache.take(),
             &progress,

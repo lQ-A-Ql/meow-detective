@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{LineageRepoError, LineageRepoResult, SnapshotExecutionEvidence};
+mod verified;
+pub use verified::VerifiedLineagePage;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -125,14 +127,10 @@ impl SnapshotExecutionEvidence {
 impl SnapshotProjectionEvidence {
     pub fn page<'a>(
         &'a mut self,
-        page: &SealedLineagePage,
+        verified: &VerifiedLineagePage,
     ) -> LineageRepoResult<SnapshotProjectionPage<'a>> {
-        let digest = hex::encode(Sha256::digest(serde_json::to_vec(page)?));
-        if self.next.as_ref()
-            != Some(&SealedLineageCursor {
-                index: page.index,
-                page_sha256: digest,
-            })
+        let page = verified.page();
+        if self.next.as_ref() != Some(verified.cursor())
             || page.binding_sha256 != self.binding_sha256
         {
             return Err(LineageRepoError::Binding("sealed lineage page chain"));

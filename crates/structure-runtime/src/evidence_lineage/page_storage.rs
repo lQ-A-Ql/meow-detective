@@ -3,6 +3,7 @@ use persistence_source::{
     fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope, WriteAction},
     runtime::SourceStorageHandle,
 };
+use persistence_sqlite::repositories::evidence_lineage_repo::VerifiedLineagePage;
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -39,7 +40,7 @@ pub(super) fn read_page<Mode>(
     native: &SourceStorageHandle<Mode>,
     manifest: &LineageManifest,
     cursor: &LineagePageCursor,
-) -> LineagePublicationResult<StoredPage> {
+) -> LineagePublicationResult<VerifiedLineagePage> {
     Ok(read_at(native, manifest, cursor.index, Some(&cursor.page_sha256))?.1)
 }
 
@@ -48,7 +49,7 @@ fn read_at<Mode>(
     manifest: &LineageManifest,
     index: u64,
     expected_digest: Option<&str>,
-) -> LineagePublicationResult<(LineagePageCursor, StoredPage)> {
+) -> LineagePublicationResult<(LineagePageCursor, VerifiedLineagePage)> {
     let key = key(&manifest.binding, PAGE_KIND, index)?;
     let record = native
         .read_envelope(&native.snapshot(), KeyspaceName::Meta, &key)?
@@ -59,31 +60,22 @@ fn read_at<Mode>(
         || record.source_id != source.source_id
         || record.revision != source.revision
         || expected_digest.is_some_and(|digest| record.record_id != digest)
-        || hex::encode(Sha256::digest(&record.payload)) != record.record_id
-        || record.payload.len() as u64 > manifest.page_bytes
     {
         return Err(LineagePublicationError::Binding);
     }
-    let page: StoredPage = serde_json::from_slice(&record.payload)?;
-    if page.index != index
-        || page.index >= manifest.page_count
-        || page.facts.len() as u64 > u64::from(manifest.page_rows)
-        || page.binding_sha256 != binding_digest(&manifest.binding)?
-        || (page.index == 0) != page.previous.is_none()
-        || page
-            .previous
-            .as_ref()
-            .is_some_and(|previous| previous.index.checked_add(1) != Some(page.index))
-    {
-        return Err(LineagePublicationError::Binding);
-    }
-    Ok((
-        LineagePageCursor {
-            index,
-            page_sha256: record.record_id,
-        },
-        page,
-    ))
+    let cursor = LineagePageCursor {
+        index,
+        page_sha256: record.record_id,
+    };
+    let page = VerifiedLineagePage::decode(
+        &record.payload,
+        &cursor,
+        &binding_digest(&manifest.binding)?,
+        manifest.page_count,
+        manifest.page_rows,
+        manifest.page_bytes,
+    )?;
+    Ok((cursor, page))
 }
 
 pub(super) fn write_manifest(
@@ -148,7 +140,7 @@ pub(super) fn read_index<Mode>(
     native: &SourceStorageHandle<Mode>,
     manifest: &LineageManifest,
     index: u64,
-) -> LineagePublicationResult<(LineagePageCursor, StoredPage)> {
+) -> LineagePublicationResult<(LineagePageCursor, VerifiedLineagePage)> {
     read_at(native, manifest, index, None)
 }
 

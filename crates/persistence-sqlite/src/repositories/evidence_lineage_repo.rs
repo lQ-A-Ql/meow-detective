@@ -45,7 +45,7 @@ pub use records::{
 pub use report_publication::{ReportPublication, ReportSourceBinding};
 pub use sealed_pages::{
     SealedLineageCursor, SealedLineageFact, SealedLineagePage, SnapshotProjectionEvidence,
-    SnapshotProjectionPage,
+    SnapshotProjectionPage, VerifiedLineagePage,
 };
 pub use snapshot_evidence::{AnalysisRecordSetVerifier, SnapshotExecutionEvidence};
 
