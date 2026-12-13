@@ -181,7 +181,7 @@ fn availability_operations(
     (available, count)
 }
 
-fn begin_counting(connection: &mut Connection) -> Arc<AtomicU64> {
+pub(super) fn begin_counting(connection: &mut Connection) -> Arc<AtomicU64> {
     let operations = Arc::new(AtomicU64::new(0));
     let counter = operations.clone();
     connection
@@ -196,7 +196,7 @@ fn begin_counting(connection: &mut Connection) -> Arc<AtomicU64> {
     operations
 }
 
-fn finish_counting(connection: &mut Connection, operations: &AtomicU64) -> u64 {
+pub(super) fn finish_counting(connection: &mut Connection, operations: &AtomicU64) -> u64 {
     connection
         .progress_handler(0, None::<fn() -> bool>)
         .unwrap();

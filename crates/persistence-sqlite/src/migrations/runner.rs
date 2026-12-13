@@ -270,6 +270,13 @@ pub(super) const MIGRATIONS: &[(&str, &str)] = &[
         "0096_evidence_task_input",
         include_str!("scripts/0096_evidence_task_input.sql"),
     ),
+    (
+        "0097_lineage_recovery_lookup",
+        concat!(
+            include_str!("scripts/0097_lineage_recovery_lookup.sql"),
+            include_str!("scripts/0090_lineage_projection_execution.sql"),
+        ),
+    ),
 ];
 
 pub use super::case_graph::{

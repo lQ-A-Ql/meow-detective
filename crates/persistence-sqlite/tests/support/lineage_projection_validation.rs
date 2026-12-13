@@ -1,6 +1,8 @@
 use super::*;
 #[path = "lineage_projection_cache.rs"]
 mod cache_tests;
+#[path = "lineage_projection_recovery_efficiency.rs"]
+mod recovery_efficiency;
 use persistence_sqlite::repositories::{
     evidence_lineage_repo::{
         ProjectionClaim, ProjectionExecutionAuthority, NATIVE_EXECUTION_PROJECTION,

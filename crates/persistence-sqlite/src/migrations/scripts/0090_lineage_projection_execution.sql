@@ -22,17 +22,18 @@ WHEN NOT EXISTS (
             (run.current_attempt_id=NEW.attempt_id AND run.owner_id=NEW.owner_id)
             OR EXISTS (
                 SELECT 1 FROM lineage_projection_intents AS intent
-                JOIN provenance_assertion_versions AS assertion ON assertion.case_id=intent.case_id
+                CROSS JOIN provenance_assertion_versions AS assertion ON assertion.case_id=intent.case_id
                     AND assertion.version_id=intent.assertion_version_id
-                JOIN lineage_evidence_refs AS manifest_ref ON manifest_ref.case_id=assertion.case_id
-                    AND json_extract(manifest_ref.reference_json,'$.identity.versionId')=assertion.version_id
-                JOIN execution_evidence_links AS original ON original.case_id=intent.case_id
+                CROSS JOIN lineage_evidence_refs AS manifest_ref ON manifest_ref.case_id=assertion.case_id
+                    AND CAST(json_extract(manifest_ref.reference_json,'$.identity.versionId') AS TEXT)=assertion.version_id
+                CROSS JOIN execution_evidence_links AS original ON original.case_id=intent.case_id
                     AND original.subject_ref_id=manifest_ref.ref_id
                     AND original.run_id=NEW.run_id AND original.attempt_id=NEW.attempt_id
                     AND original.owner_id=NEW.owner_id AND original.work_key=NEW.work_key
                     AND original.receipt_key=NEW.receipt_key
                 WHERE intent.case_id=NEW.case_id AND intent.projection='native-execution-facts-v1'
                     AND intent.state='running'
+                    AND json_extract(manifest_ref.reference_json,'$.identity.versionId') IS NOT NULL
                     AND json_extract(assertion.version_json,'$.definition.predicate')='sealed-native-execution-facts'
             )
         )

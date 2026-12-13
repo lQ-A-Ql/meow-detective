@@ -202,6 +202,37 @@ fn begin(conn: &Connection) -> Transaction<'_> {
 }
 
 fn running(conn: &Connection, run_id: &str) -> RunOwner {
+    use domain::structure::{
+        ReadPriority, StructureGoal, StructureInputRef, StructureResourcePolicy,
+        StructureSubmission, VersionSelection,
+    };
+    let (source, content) = SourceRevisionRepo::new(conn)
+        .current("case-a", "source-a")
+        .unwrap();
+    let submission = StructureSubmission {
+        case_id: "case-a".into(),
+        inputs: vec![StructureInputRef::Registered {
+            capture: SourceCaptureRef::new(source, content.acquisition_id).unwrap(),
+        }],
+        targets: vec![],
+        version_selection: VersionSelection::Current,
+        goals: BTreeSet::from([StructureGoal::Inventory]),
+        analysis_profiles: BTreeSet::new(),
+        adapter_hints: BTreeSet::new(),
+        import_options: None,
+        resource_policy: StructureResourcePolicy {
+            bytes: 1024 * 1024,
+            readers: 1,
+            handles: 2,
+            cpu: 1,
+            io_domains: 1,
+            priority: ReadPriority::Normal,
+            deadline_unix_ms: None,
+            active_work_items: 16,
+            page_rows: 16,
+            page_bytes: 4096,
+        },
+    };
     let owner = RunOwner {
         key: RunKey {
             case_id: "case-a".into(),
@@ -215,8 +246,8 @@ fn running(conn: &Connection, run_id: &str) -> RunOwner {
         client_request_key: format!("{run_id}-submission"),
         request: RunRequestEnvelope::from_json(
             "structure-submission-v1",
-            "a".repeat(64),
-            r#"{"caseId":"case-a","targets":[],"goals":["inventory"]}"#,
+            submission.fingerprint().unwrap(),
+            &serde_json::to_string(&submission).unwrap(),
         )
         .unwrap(),
         engine_version: "structure-runtime-v1".into(),
