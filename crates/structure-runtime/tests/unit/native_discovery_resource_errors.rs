@@ -1,0 +1,39 @@
+use super::*;
+use source_kernel::resource_budget::{ResourcePool, Resources};
+
+#[test]
+fn collection_lvm_contention_returns_to_runtime_admission() {
+    let pool = ResourcePool::new(Resources {
+        bytes: 4096,
+        ..Default::default()
+    });
+    let occupied = pool
+        .acquire(
+            Resources {
+                bytes: 4096,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let error = pool
+        .acquire(
+            Resources {
+                bytes: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .err()
+        .unwrap();
+    let runtime = collection_error(
+        evidence_access::datasource_service::CollectionPlanError::Lvm(fs_lvm::LvmError::Io(
+            error.into_io(),
+        )),
+    );
+    assert!(super::super::super::proof_state::is_admission_busy(
+        &runtime
+    ));
+    drop(occupied);
+    assert_eq!(pool.snapshot().0, Resources::default());
+}

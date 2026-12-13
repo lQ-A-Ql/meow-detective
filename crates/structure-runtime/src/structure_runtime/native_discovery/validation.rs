@@ -89,6 +89,9 @@ pub(super) fn collection_error(
         }
         CollectionPlanError::Cancelled => cancelled(),
         CollectionPlanError::Content(error) => super::inputs::identity_error(error),
+        CollectionPlanError::Lvm(fs_lvm::LvmError::Io(error)) => {
+            super::super::proof_state::classify(error)
+        }
         CollectionPlanError::MdRaid(error) => md_error(error.into()),
         CollectionPlanError::Btrfs(error) => btrfs_error(error),
         CollectionPlanError::MemberMismatch | CollectionPlanError::DuplicateIdentity => conflict(),
@@ -151,3 +154,7 @@ pub(super) fn btrfs_error(error: evidence_access::btrfs_pool::BtrfsSourceError) 
 fn cancelled() -> RuntimeError {
     RuntimeError::cancelled(domain::structure::CancellationScope::Target)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/native_discovery_resource_errors.rs"]
+mod tests;
