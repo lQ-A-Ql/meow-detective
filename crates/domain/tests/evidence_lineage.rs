@@ -60,6 +60,12 @@ fn references_round_trip_with_existing_typed_identities() {
     let mut identities = BTreeSet::new();
     for reference in &references {
         reference.validate().unwrap();
+        let expected = domain::structure::canonical_identity("evidence-ref-v1", reference).unwrap();
+        assert_eq!(reference.canonical_id().unwrap(), expected);
+        let restored: EvidenceRef =
+            serde_json::from_value(serde_json::to_value(reference).unwrap()).unwrap();
+        assert_eq!(restored.canonical_id().unwrap(), expected);
+        assert_eq!(reference.clone().canonical_id().unwrap(), expected);
         round_trip(reference);
         assert!(identities.insert(reference.canonical_id().unwrap()));
     }

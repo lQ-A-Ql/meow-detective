@@ -121,6 +121,23 @@ Rayon 按有界通道处理页面分组，结果按输入顺序收集。原线�
 
 最终 8 项受影响并行 Nextest 全部通过，执行 18.988 秒。CPU 配额为 1、2、8 时，128 条事实的版本身份、完整编码字节、主记录顺序、16 条记录页面字节及前页摘要完全一致；占用部分 CPU、取消和截止时间后许可全部释放。真实 Runtime 验证覆盖单线程与多线程 Timeline、Linux 跨活动页面、MD/LVM 制品父证据和读取缓存；另外 6 项生产链路用例通过，执行 21.003 秒，其中包括调查发布失败恢复与来源替换。Clippy 使用 `-D warnings` 通过，格式、模块大小、函数长度及测试目录检查通过。真实 E01 样本每来源 30 分钟的完整生命周期验收仍待执行。
 
+## 2026-12-14 真实样本限时验收
+
+提交 `5e754ca14` 的 Debug 构建在 2026-12-14 04:23:29（Asia/Shanghai）同时启动 Windows 和 Linux E01 用例。编译耗时 3 分 18 秒，独立于执行上限。Nextest 分别在 1800.616 秒和 1800.381 秒终止两个用例，完整生命周期未通过。样本执行期间生产代码没有增加探针。
+
+| 来源 | 保留输出目录 | 已完成业务活动 | 未完成发布 |
+|---|---|---|---|
+| Windows | `.codex-tmp/encapsulation-implementation/windows-1c03e740-5c84-4911-a847-7e52ef8dd911` | 9 项活动均为 succeeded | Timeline 86/171 页；Namespace 33/381 页；Timeline 调查投影尚未开始 |
+| Linux | `.codex-tmp/encapsulation-implementation/linux-be8d2607-5785-461e-af28-2f96e0a1856d` | 21 项活动均为 succeeded | Timeline 调查投影 34/72 页；Namespace 66/290 页；Timeline 规范投影已完成 |
+
+阶段状态由终止后的案件数据库只读查询取得。运行尚未完成，提取、报告、重新打开和删除没有进入本轮验收，不能用活动 succeeded 代替运行确认及生命周期完成。
+
+最终 WinDbg 记录为 `.codex-tmp/optimized-linux-final-publication.log` 和 `.codex-tmp/optimized-windows-final-publication.log`。Linux 主线程命中关系写入中的 `EvidenceRef::canonical_id` 与规范身份序列化；Windows 主线程命中 `ProjectionValidation::require_published` 经 `output_assertions` 读取关系。Namespace 准备仍在单活动线程进行事实计算。一次资源拒绝从谱系准备进入 `ResourceError::into_io`，日志未展开错误值，不据此确定具体资源种类。当前可执行文件 SHA-256 为 `3A757434C4BD229EC403778B2AED4ABED8DA041B70306AE2567262127351D842`。
+
+静态审计确认 `EvidenceRef` 的全部数据字段私有，构造和反序列化均执行验证，公开访问只返回不可变借用。引用现在于构造时计算一次规范身份，并与对象一起保存；后续身份读取复用该字符串。旧的每次身份读取都重新验证、构造规范树、编码和计算摘要的路径已经删除。缓存字段不参加序列化，全部引用类型的身份与原算法一致。
+
+36 项领域用例全部通过，执行 0.283 秒；53 项谱系仓储用例全部通过，执行 47.676 秒；5 项真实 Runtime 用例全部通过，执行 15.461 秒。领域 Clippy 使用 `-D warnings` 通过，格式及结构检查通过。该修复发生于本轮限时样本之后，尚无真实样本加速比例。后续需继续审阅页面发布中的身份计算、关系编码和验证工作量，并使用保留案件的限时恢复分别验证发布阶段。
+
 ## 已确认问题与修复
 
 ### 构建与发布状态混用

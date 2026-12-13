@@ -23,7 +23,7 @@ pub enum EvidenceKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
-pub struct EvidenceRef(EvidenceRefRecord);
+pub struct EvidenceRef(EvidenceRefRecord, #[serde(skip)] String);
 
 impl EvidenceRef {
     pub fn source_revision(
@@ -222,8 +222,7 @@ impl EvidenceRef {
     }
 
     pub fn canonical_id(&self) -> Result<String, EvidenceLineageError> {
-        self.validate()?;
-        Ok(canonical_identity("evidence-ref-v1", self)?)
+        Ok(self.1.clone())
     }
 
     pub fn validate(&self) -> Result<(), EvidenceLineageError> {
@@ -259,8 +258,9 @@ impl EvidenceRef {
     }
 
     fn checked(record: EvidenceRefRecord) -> Result<Self, EvidenceLineageError> {
-        let value = Self(record);
+        let mut value = Self(record, String::new());
         value.validate()?;
+        value.1 = canonical_identity("evidence-ref-v1", &value.0)?;
         Ok(value)
     }
 }
