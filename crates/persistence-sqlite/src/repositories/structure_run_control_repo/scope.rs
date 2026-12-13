@@ -78,7 +78,8 @@ impl StructureRunControlRepo<'_> {
     }
 
     fn target_complete(&self, owner: &RunOwner, id: &str) -> RunControlResult<bool> {
-        if StructureRunRepo::new(self.conn)
+        let repository = StructureRunRepo::new(self.conn);
+        if repository
             .goal_results(&owner.key, &owner.attempt_id)?
             .iter()
             .any(|result| result.consumer_id == id && result.status != TargetStatus::Verified)
@@ -117,10 +118,19 @@ impl StructureRunControlRepo<'_> {
         if failed {
             return Ok(false);
         }
+        if repository.target_lineage_pending(owner, id)? {
+            return Ok(false);
+        }
         if let Some(target) =
             StructureRunRepo::new(self.conn).get_target(&owner.key, &owner.attempt_id, id)?
         {
             return Ok(target.status == TargetStatus::Verified);
+        }
+        let attempt = repository
+            .get_attempt(&owner.key, &owner.attempt_id)?
+            .ok_or(RunControlError::InvalidRecord)?;
+        if attempt.state == domain::structure::RunState::Interrupted {
+            return Ok(false);
         }
         self.source_complete(owner, id)
     }

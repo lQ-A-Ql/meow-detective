@@ -133,6 +133,9 @@ pub fn accept(phase: &str) {
             .unwrap();
         assert_eq!(count, 0);
     }
+    if phase == "after_case_commit" {
+        assert_retry_selection(&case.connection, &scenario, true);
+    }
     if committed {
         let original = case.root.path().join("input-0.raw");
         std::fs::rename(&original, original.with_extension("unavailable")).unwrap();
@@ -187,7 +190,68 @@ pub fn accept(phase: &str) {
             stored.registration.activity.output_receipt,
             activity.registration.activity.output_receipt
         );
+        assert!(!runs
+            .activity_lineage_pending(&scenario.owner, &work)
+            .unwrap());
+        if phase == "after_case_commit" {
+            assert_retry_selection(&case.connection, &scenario, false);
+        }
     }
+}
+
+fn assert_retry_selection(connection: &rusqlite::Connection, scenario: &Scenario, pending: bool) {
+    let runs = StructureRunRepo::new(connection);
+    let key = scenario.activity.key().unwrap();
+    let target = scenario.activity.subject.identity().unwrap();
+    assert_eq!(
+        runs.activity_lineage_pending(&scenario.owner, &key)
+            .unwrap(),
+        pending
+    );
+    assert_eq!(
+        runs.target_lineage_pending(&scenario.owner, &target)
+            .unwrap(),
+        pending
+    );
+    let transaction = connection.unchecked_transaction().unwrap();
+    runs.transition_in_transaction(
+        &scenario.owner,
+        domain::structure::RunState::Running,
+        domain::structure::RunState::Interrupted,
+    )
+    .unwrap();
+    let next = RunOwner {
+        key: scenario.owner.key.clone(),
+        attempt_id: "pending-lineage-retry".into(),
+        owner_id: "pending-lineage-owner".into(),
+    };
+    persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+        connection,
+    )
+    .retry_in_transaction(
+        &scenario.owner,
+        domain::structure::RunState::Interrupted,
+        &next,
+        &persistence_sqlite::repositories::structure_run_control_repo::RunControlScope::Run,
+        "pending-lineage-selection",
+    )
+    .unwrap();
+    let selection =
+        structure_runtime::structure_runtime::target_control::prepare_attempt_selection(
+            connection,
+            &next,
+            &domain::structure::StructureSubmission::from_registered(&scenario.request).unwrap(),
+        )
+        .unwrap();
+    assert!(!selection.target_ids.is_empty());
+    assert_eq!(
+        selection.input_source_ids,
+        std::collections::BTreeSet::from([scenario.request.source_scope[0]
+            .source
+            .source_id
+            .clone()])
+    );
+    transaction.rollback().unwrap();
 }
 
 fn facts(connection: &rusqlite::Connection) -> Vec<(String, String)> {

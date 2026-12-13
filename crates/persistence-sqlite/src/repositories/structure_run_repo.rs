@@ -14,6 +14,7 @@ mod goal_results;
 mod inventory_reuse;
 mod job_query;
 mod lifecycle;
+mod lineage_progress;
 mod pagination;
 mod processing_query;
 mod records;

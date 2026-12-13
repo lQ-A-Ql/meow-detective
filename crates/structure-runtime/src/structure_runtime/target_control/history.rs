@@ -81,11 +81,12 @@ pub(super) fn retry_candidates(
             break;
         }
     }
-    if !content
+    if (!content
         && matches!(
             attempt.state,
             RunState::Cancelled | RunState::Interrupted | RunState::Failed
-        )
+        ))
+        || (attempt.state == RunState::Interrupted && selected.is_empty())
     {
         selected.extend(consumers.requested.iter().cloned());
     }
@@ -101,6 +102,7 @@ fn requires_retry(
         || repository
             .activity_unavailability(&owner.key, &owner.attempt_id, &activity.work_key)?
             .is_some()
+        || repository.activity_lineage_pending(owner, &activity.work_key)?
     {
         return Ok(true);
     }
