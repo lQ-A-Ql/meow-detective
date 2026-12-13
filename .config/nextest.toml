@@ -3,6 +3,16 @@ max-threads = 6
 
 [[profile.default.overrides]]
 filter = '''
+    package(=app-services) & (
+        binary(=real_sample_e01_lifecycle_acceptance)
+        | binary(=real_sample_recovery_lifecycle)
+        | binary(=real_sample_case_lifecycle_acceptance)
+    )
+'''
+slow-timeout = { period = "60s", terminate-after = 30, grace-period = "0s" }
+
+[[profile.default.overrides]]
+filter = '''
     (package(=app-services) & (
         binary(=btrfs_collection_import_native)
         | binary(=btrfs_large_namespace_native)

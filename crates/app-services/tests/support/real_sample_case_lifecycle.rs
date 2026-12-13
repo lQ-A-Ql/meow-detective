@@ -1,0 +1,134 @@
+use app_services::{case_service, search_service};
+use domain::DataSourceId;
+use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, ledger_repo::LedgerRepo};
+use serde_json::{json, Value};
+use source_kernel::active_case::ActiveCase;
+use std::{path::Path, time::Instant};
+
+#[path = "real_sample_evidence_export.rs"]
+mod evidence_export;
+#[path = "real_sample_report_export.rs"]
+mod report_export;
+
+pub fn run(active: ActiveCase, source: &DataSourceId, output: &Path, original: &Value) -> Value {
+    let started = Instant::now();
+    let root = active.case_root.canonicalize().unwrap();
+    assert!(root.starts_with(output.canonicalize().unwrap()));
+    let case_id = active.meta.id.clone();
+    let extraction = evidence_export::run(&active, source, output);
+    let reports = report_export::run(&active, source, output);
+    close(active);
+    eprintln!("REAL_SAMPLE_LIFECYCLE reopening");
+    let reopened = case_service::open_case(&root).unwrap();
+    assert_eq!(reopened.meta.id, case_id);
+    let checks = {
+        let connection = reopened.connection().unwrap();
+        super::query_checks::run(&connection, &root, &case_id, source)
+    };
+    assert_eq!(checks["allRequiredPassed"], true);
+    assert_eq!(
+        checks["storageCountsAndRevisions"],
+        original["storageCountsAndRevisions"]
+    );
+    let ledger = {
+        let connection = reopened.connection().unwrap();
+        let history = app_services::report::get_report_history(&connection, &case_id.0).unwrap();
+        assert_eq!(history.len(), reports.as_array().unwrap().len());
+        LedgerRepo::new(&connection)
+            .verify(Some(&case_id.0))
+            .unwrap()
+    };
+    assert!(
+        ledger.valid,
+        "ledger verification failed: {:?}",
+        ledger.first_error
+    );
+    eprintln!("REAL_SAMPLE_LIFECYCLE deleting_source");
+    {
+        let connection = reopened.connection().unwrap();
+        search_service::clear_case_file_search_cache(&case_id.0).unwrap();
+        source_kernel::source_runtime::invalidate_case(&case_id.0);
+        app_services::evidence::clear_e01_reader_cache_for_case(&case_id.0);
+        case_service::delete_data_source_in(&connection, &root, &source.0).unwrap();
+        assert!(DataSourceRepo::new(&connection)
+            .find_by_case(&case_id)
+            .unwrap()
+            .iter()
+            .all(|entry| entry.id != *source));
+        assert!(!root.join("sources").join(&source.0).exists());
+    }
+    close(reopened);
+    eprintln!("REAL_SAMPLE_LIFECYCLE deleting_case");
+    case_service::delete_case_in(&root).unwrap();
+    assert!(!root.exists());
+    assert!(case_service::open_case(&root).is_err());
+    json!({
+        "status":"passed", "caseId":case_id.0, "sourceId":source.0,
+        "extraction":extraction, "reports":reports, "reopenedQueries":checks,
+        "ledgerEntries":ledger.entry_count, "ledgerHead":ledger.head_hash,
+        "sourceDeleted":true, "caseDeleted":true, "elapsedMs":started.elapsed().as_millis()
+    })
+}
+
+pub fn select_source(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    case_id: &domain::CaseId,
+) -> DataSourceId {
+    let registered = DataSourceRepo::new(connection)
+        .find_by_case(case_id)
+        .unwrap();
+    let mut candidates = Vec::new();
+    for source in registered {
+        let control = persistence_source::control::open_registered_source_db_read_only(
+            connection, root, &source.id,
+        )
+        .unwrap();
+        assert_eq!(
+            persistence_source::control::identity::source_id(&control).unwrap(),
+            Some(source.id.0.clone())
+        );
+        let state = DataSourceRepo::new(connection)
+            .find_storage(&source.id)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            state.import_state.as_str(),
+            "ready" | "ready_metadata"
+        ));
+        if state.import_state == "ready" {
+            let handle =
+                persistence_source::runtime::open_source_read_only(root, &source.id.0).unwrap();
+            let count = handle
+                .catalog_file_count(&handle.snapshot(), &source.id.0)
+                .unwrap();
+            if count > 0 {
+                candidates.push((count, source.id.0));
+            }
+        }
+    }
+    let (_, source) = candidates
+        .into_iter()
+        .max()
+        .expect("completed import has no file catalog");
+    DataSourceId(source)
+}
+
+fn close(active: ActiveCase) {
+    eprintln!("REAL_SAMPLE_LIFECYCLE closing");
+    let root = active.case_root.clone();
+    let case_id = active.meta.id.0.clone();
+    {
+        let connection = active.connection().unwrap();
+        let drain = case_service::close_case_drain(&connection, &case_id, 5000).unwrap();
+        assert!(drain.fully_drained);
+        assert!(drain.pending_jobs.is_empty());
+    }
+    search_service::clear_case_file_search_cache(&case_id).unwrap();
+    source_kernel::source_runtime::invalidate_case(&case_id);
+    app_services::evidence::clear_e01_reader_cache_for_case(&case_id);
+    evidence_access::lvm::clear_mapping_cache();
+    drop(active);
+    let closed = persistence_source::runtime::close_case_source_stores(&root).unwrap();
+    assert!(closed.is_some(), "case storage still has a borrowed owner");
+}

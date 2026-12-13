@@ -73,7 +73,7 @@
 
 ## 真实样本告警与错误
 
-2026-11-25 核对 `artifacts/native-fjall-e01-final/22705b42-906b-46a0-b158-bff2fb1a94a5` 的全部分析结果。五个样本共有 803 项告警，其中 Windows 1 的 330 项失败已经包含在告警中。诊断入口位于 `app-services/tests/real_sample_performance_acceptance.rs`，名称为 `retained_source_warning_diagnostic`，要求显式案件、来源、输出目录和候选路径。每次私有样本诊断最多 15 分钟。
+2026-11-25 核对 `artifacts/native-fjall-e01-final/22705b42-906b-46a0-b158-bff2fb1a94a5` 的全部分析结果。五个样本共有 803 项告警，其中 Windows 1 的 330 项失败已经包含在告警中。诊断入口位于 `app-services/tests/real_sample_e01_lifecycle_acceptance.rs`，名称为 `retained_source_warning_diagnostic`，要求显式案件、来源、输出目录和候选路径。Nextest 为该目标的每项单来源测试设置 30 分钟执行上限。
 
 | 问题 | 证据与修复条件 |
 |---|---|

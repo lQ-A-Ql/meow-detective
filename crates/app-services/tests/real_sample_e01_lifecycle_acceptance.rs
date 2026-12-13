@@ -26,8 +26,12 @@ use std::{
 
 #[path = "support/real_sample_analysis_diagnostic.rs"]
 mod analysis_diagnostic;
+#[path = "support/real_sample_case_lifecycle.rs"]
+mod case_lifecycle;
 #[path = "support/real_sample_chromium_metadata.rs"]
 mod chromium_metadata;
+#[path = "support/real_sample_completion.rs"]
+mod completion;
 #[path = "support/real_sample_input_diagnostic.rs"]
 mod input_diagnostic;
 #[path = "support/real_sample_query_checks.rs"]
@@ -263,10 +267,10 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         })
         .unwrap();
     let after = input_metadata(&fixture);
-    let required_passed = summary["sourceCount"] == 1
+    let required_passed = summary["sourceCount"].as_u64().unwrap() > 0
         && summary["state"] == "ready"
         && summary["platform"] == platform.as_storage_str()
-        && summary["failedCount"] == 0
+        && summary["failedCount"] == summary["completion"]["corruptInputs"]
         && before == after_import
         && before == after
         && queries["allRequiredPassed"] == true
@@ -297,12 +301,12 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
         "evidence metadata changed during import"
     );
     assert_eq!(before, after, "evidence metadata changed during acceptance");
-    assert_eq!(summary["sourceCount"], 1);
+    assert!(summary["sourceCount"].as_u64().unwrap() > 0);
     assert_eq!(summary["state"], "ready");
     assert_eq!(summary["platform"], platform.as_storage_str());
     assert_eq!(
-        summary["failedCount"], 0,
-        "analysis failures; report retained"
+        summary["failedCount"], summary["completion"]["corruptInputs"],
+        "unaccounted analysis failures; report retained"
     );
     assert_eq!(
         report["queries"]["allRequiredPassed"], true,
@@ -319,6 +323,9 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
             > 0,
         "artifact extraction must produce real records"
     );
+    let lifecycle = case_lifecycle::run(active, &source_id, &output, &queries);
+    write_report(&output.join("lifecycle.json"), &lifecycle);
+    assert_eq!(before, input_metadata(&fixture));
 }
 
 fn run_import(
@@ -337,7 +344,7 @@ fn run_import(
             .with_import_events(sink.clone())
             .with_processing_progress(sink.clone())
             .with_import_profiler(profiler.clone());
-        let outcome = unified_import::execute_terminal(
+        let imported = unified_import::execute_terminal(
             connection, &active.meta.id, &active.case_root, config, &job,
             unified_import::ImportSettings {
                 cancel: &cancel,
@@ -346,9 +353,13 @@ fn run_import(
                 capabilities: &capabilities,
             },
         )?;
-        let counts = outcome.job;
+        let current = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(connection)
+            .get(&imported.owner.key).unwrap().unwrap();
+        let completion = completion::require_confirmed_completion(connection, &active.case_root, &current);
+        let counts = imported.job;
         let sources = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?;
-        let source = sources.first().expect("import must register a source");
+        let selected = case_lifecycle::select_source(connection, &active.case_root, &active.meta.id);
+        let source = sources.iter().find(|source| source.id == selected).unwrap();
         let storage = DataSourceRepo::new(connection).find_storage(&source.id)?.unwrap();
         let source_conn = source_db::open_registered_source_db_read_only(connection, &active.case_root, &source.id)?;
         let owner = persistence_source::control::identity::source_id(&source_conn)?.unwrap();
@@ -359,7 +370,8 @@ fn run_import(
             "sourceCount":sources.len(), "state":storage.import_state, "platform":storage.platform,
             "sourceOwner":owner, "sourceDatabase":source_path, "warningCount":counts.warning_count,
             "skippedCount":counts.skipped_count, "failedCount":counts.failed_count,
-            "workersRequested":2, "analysisMode":"metadataOnly", "deferLinuxArtifacts":false
+            "workersRequested":2, "analysisMode":"metadataOnly", "deferLinuxArtifacts":false,
+            "completion":completion
         })))
     })
 }

@@ -107,11 +107,20 @@ NTFS 导入使用 `scripts/run-import-profile.ps1`；固定可执行文件对比
 
 真实 E01、RAW、PVE 等私有样本保持显式 opt-in。私有路径、文件名、hash 和原始日志存放在本地输出或受控 CI artifact。公开生成 fixture 的通过结果不替代真实大镜像验收。
 
-`real_sample_performance_acceptance` 提供 Windows/Linux E01 的完整导入与查询验收。分别设置 `FORENSICS_PERF_WINDOWS_E01` 或 `FORENSICS_PERF_LINUX_E01`，并设置独立的 `FORENSICS_PERF_OUTPUT`；`TEMP`、`TMP` 必须位于该输出目录内。测试使用默认自动分析流程和两个 worker，保留案件及 JSON 报告，逐项验证文件列表、Timeline/Artifact facets 与分页、文件搜索和预览。
+`real_sample_e01_lifecycle_acceptance` 提供 Windows/Linux E01 的案件生命周期验收。分别设置 `FORENSICS_PERF_WINDOWS_E01` 或 `FORENSICS_PERF_LINUX_E01`，并设置独立的 `FORENSICS_PERF_OUTPUT`；`TEMP`、`TMP` 必须位于该输出目录内。测试使用默认自动分析流程和两个 worker，逐项验证文件列表、Timeline/Artifact facets 与分页、文件搜索、预览、提取字节及 SHA-256、四种格式的已确认回执报告、导出覆盖冲突、案件关闭和重新打开、ledger、来源删除及案件删除。导入产生派生来源时检查每个来源的控制数据库所有者和完成状态，并选择文件数量最多的已发布目录执行文件验收。
+
+失败时保留案件及阶段报告。全部验证通过后删除本次创建的案件，输出目录继续保留输入元数据、导入及查询记录、提取文件、已保存报告和 `lifecycle.json`。删除目标必须位于本次测试输出目录内。独立测试目标 `real_sample_case_lifecycle_acceptance` 接收显式 `FORENSICS_LIFECYCLE_CASE_ROOT`、`FORENSICS_LIFECYCLE_RUN_ID` 和 `FORENSICS_PERF_OUTPUT`，用于已完成真实导入案件的后续生命周期验证；案件路径必须位于指定输出目录内。
+
+`real_sample_recovery_lifecycle` 另接收显式 `FORENSICS_LIFECYCLE_RUN_ID`，通过生产运行控制服务恢复保留案件，验证原任务与提交请求保持一致。运行成功后继续执行相同的提取、报告、关闭、重新打开及删除验收，生成恢复回执和 `lifecycle.json`。
+
+这三个测试目标中的每项单来源测试均受 `.config/nextest.toml` 的 30 分钟执行上限约束，每隔 60 秒报告耗时，达到上限立即终止。编译时间单独记录。固定二进制辅助脚本 `run-progress-real-samples.ps1` 的默认上限同样为 30 分钟，参数只接受 1 至 30 分钟。超时或人工终止均保留未完成状态及已有案件，不能登记为生命周期通过，也不自动重新执行。
+
+真实样本的损坏输入逐项保留在完成记录中。所有活动必须成功，读取失败和可重试错误必须为零；`Partial` 只允许由实际记录的损坏制品导致，数量须与处理结果完全一致，目标报告只允许分析目标具有 `IncompleteOutput`。生命周期验收继续使用已确认的部分结果回执，输出中保留运行状态及损坏数量。
 
 ```powershell
-cargo test -p app-services --test real_sample_performance_acceptance windows_real_sample_performance_acceptance -- --ignored --exact --nocapture
-cargo test -p app-services --test real_sample_performance_acceptance linux_real_sample_performance_acceptance -- --ignored --exact --nocapture
+cargo nextest run -p app-services --test real_sample_e01_lifecycle_acceptance --run-ignored only -E 'test(=windows_real_sample_performance_acceptance) | test(=linux_real_sample_performance_acceptance)' --build-jobs 2 --no-tests fail --no-fail-fast
+
+cargo nextest run -p app-services --test real_sample_case_lifecycle_acceptance --run-ignored only --build-jobs 2 --no-tests fail
 ```
 
 报告区分 `passed`、`passedWithWarnings` 和 `failed`，记录自动分析警告、可重试失败、构建模式、进程内存及查询结构计数。查询测量排除独立 oracle 校验；检测到后台任务或源版本变化时，测量无效。E01 分段文件大小与修改时间的前后校验只证明元数据保持相同，不能替代完整内容摘要。

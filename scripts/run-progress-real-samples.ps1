@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory = $true)][string]$TestBinary,
     [string[]]$WindowsFixtures = @(),
     [string[]]$LinuxFixtures = @(),
-    [ValidateRange(1, 15)][int]$TimeoutMinutes = 15,
+    [ValidateRange(1, 30)][int]$TimeoutMinutes = 30,
     [string]$OutputRoot = "artifacts/task-progress-acceptance"
 )
 
