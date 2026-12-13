@@ -26,7 +26,7 @@ fn actual_timeline_events_keep_unique_file_parents_and_exact_record_set_receipts
         .goals
         .insert(domain::structure::StructureGoal::Analyze);
     request.analysis_profiles.insert("native-import".into());
-    request.resource_policy.page_rows = 1;
+    request.resource_policy.page_rows = 512;
     request.resource_policy.cpu = 2;
     let owner = case.running(&request, "timeline-parent");
     let mut registry = ExecutableRegistry::new(16).unwrap();

@@ -1,12 +1,12 @@
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::{collections::HashSet, path::Path, sync::atomic::AtomicBool};
 
 use domain::evidence_lineage::{
     Confidence, EvidenceRef, EvidenceScope, LineageRelationKind, VerificationKind,
 };
 use domain::{ArtifactId, FileEntryId};
 use persistence_source::{
-    fjall::{ArtifactRecord, FjallStorageError, SourceReadSnapshot},
-    runtime::{open_source_read_only, ReadOnlySourceStorageHandle, StorageRuntimeError},
+    fjall::{ArtifactRecord, FjallStorageError},
+    runtime::{open_source_read_only, StorageRuntimeError},
 };
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     EvidenceLineageRepo, SnapshotExecutionEvidence,
@@ -144,16 +144,18 @@ fn artifacts(
                 }
                 error => LineagePublicationError::Storage(error),
             })?;
-        for record in page.records {
-            append_artifact(
-                prepared,
-                evidence,
-                &record,
-                &catalog,
-                &catalog_snapshot,
-                result,
-                version.as_ref(),
-            )?;
+        let mut checked_files = HashSet::new();
+        for record in &page.records {
+            if let Some(id) = record.source_object_id.as_deref() {
+                if checked_files.insert(id)
+                    && catalog
+                        .catalog_get(&catalog_snapshot, &result.source_revision.source_id, id)?
+                        .is_none()
+                {
+                    return Err(LineagePublicationError::Binding);
+                }
+            }
+            append_artifact(prepared, evidence, record, result, version.as_ref())?;
         }
         cursor = page.next_cursor;
         if cursor.is_none() {
@@ -167,8 +169,6 @@ fn append_artifact(
     prepared: &mut LineagePreparation,
     evidence: &mut SnapshotExecutionEvidence,
     record: &ArtifactRecord,
-    catalog: &ReadOnlySourceStorageHandle,
-    snapshot: &SourceReadSnapshot,
     result: &LayerAnalysisResult,
     version: Option<&domain::structure::StorageObjectVersion>,
 ) -> LineagePublicationResult<()> {
@@ -180,12 +180,6 @@ fn append_artifact(
     let generation = prepared.receipt.generation().clone();
     let mut inputs = vec![EvidenceRef::source_revision(source.clone())?];
     if let Some(id) = &record.source_object_id {
-        if catalog
-            .catalog_get(snapshot, &source.source_id, id)?
-            .is_none()
-        {
-            return Err(LineagePublicationError::Binding);
-        }
         inputs.push(EvidenceRef::file(
             generation.clone(),
             FileEntryId(id.clone()),

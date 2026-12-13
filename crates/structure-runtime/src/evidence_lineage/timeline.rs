@@ -1,9 +1,12 @@
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::{collections::HashMap, path::Path, sync::atomic::AtomicBool};
 
 use domain::evidence_lineage::{
     Confidence, EvidenceRef, EvidenceScope, LineageRelationKind, VerificationKind,
 };
-use persistence_source::runtime::open_source_read_only;
+use persistence_source::{
+    fjall::SourceReadSnapshot,
+    runtime::{open_source_read_only, ReadOnlySourceStorageHandle},
+};
 use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
 
 use super::{
@@ -45,29 +48,20 @@ pub(super) fn prepare(
             prepared.page_rows(),
             prepared.page_bytes(),
         )?;
-        for record in page.records {
-            let file = catalog.catalog_get(
-                &catalog_snapshot,
-                &source.source_id,
-                &record.source_object_id,
-            )?;
-            let artifact =
-                native.artifact_get(&snapshot, &source.source_id, &record.source_object_id)?;
-            let parent = match (file, artifact) {
-                (Some(_), None) => EvidenceRef::file(
-                    generation.clone(),
-                    domain::FileEntryId(record.source_object_id.clone()),
-                )?,
-                (None, Some(_)) => EvidenceRef::artifact(
-                    generation.clone(),
-                    domain::ArtifactId(record.source_object_id.clone()),
-                )?,
-                (None, None) if record.source_object_id == source.source_id => {
-                    EvidenceRef::source_revision(source.clone())?
-                }
-                _ => return Err(LineagePublicationError::Binding),
+        let mut parents = HashMap::new();
+        for record in &page.records {
+            let parent = match parents.entry(record.source_object_id.as_str()) {
+                std::collections::hash_map::Entry::Occupied(parent) => parent.into_mut(),
+                std::collections::hash_map::Entry::Vacant(parent) => parent.insert(resolve_parent(
+                    &native,
+                    &snapshot,
+                    &catalog,
+                    &catalog_snapshot,
+                    &generation,
+                    &record.source_object_id,
+                )?),
             };
-            let raw = serde_json::to_value(&record)?;
+            let raw = serde_json::to_value(record)?;
             let digest = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(&raw)?);
             evidence.begin_membership_page();
             evidence.timeline_record(&raw)?;
@@ -76,7 +70,7 @@ pub(super) fn prepare(
                 Fact {
                     subject: EvidenceRef::timeline(
                         generation.clone(),
-                        domain::TimelineEventId(record.id),
+                        domain::TimelineEventId(record.id.clone()),
                     )?,
                     predicate: "native-timeline-record",
                     native_identity: None,
@@ -107,4 +101,29 @@ pub(super) fn prepare(
         }
     }
     Ok(())
+}
+
+fn resolve_parent(
+    native: &ReadOnlySourceStorageHandle,
+    snapshot: &SourceReadSnapshot,
+    catalog: &ReadOnlySourceStorageHandle,
+    catalog_snapshot: &SourceReadSnapshot,
+    generation: &domain::evidence_lineage::GenerationRef,
+    object_id: &str,
+) -> LineagePublicationResult<EvidenceRef> {
+    let source = generation.source_revision();
+    let file = catalog.catalog_get(catalog_snapshot, &source.source_id, object_id)?;
+    let artifact = native.artifact_get(snapshot, &source.source_id, object_id)?;
+    Ok(match (file, artifact) {
+        (Some(_), None) => {
+            EvidenceRef::file(generation.clone(), domain::FileEntryId(object_id.into()))?
+        }
+        (None, Some(_)) => {
+            EvidenceRef::artifact(generation.clone(), domain::ArtifactId(object_id.into()))?
+        }
+        (None, None) if object_id == source.source_id => {
+            EvidenceRef::source_revision(source.clone())?
+        }
+        _ => return Err(LineagePublicationError::Binding),
+    })
 }
