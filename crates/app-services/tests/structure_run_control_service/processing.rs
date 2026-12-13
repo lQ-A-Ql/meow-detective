@@ -110,6 +110,32 @@ fn incomplete_native_processing_allows_exact_source_retry_after_a_complete_catal
             .created
     );
     assert_eq!(controls.snapshot(&next).unwrap().selection, Some(selection));
+    let retried = execute_structure_run(StructureRunExecution {
+        connection: &fixture.connection,
+        case_root: fixture.root.path(),
+        active_case_id: &fixture.case_id,
+        owner: &next,
+        cancel: &Arc::new(AtomicBool::new(false)),
+        capabilities: &capabilities,
+    })
+    .unwrap();
+    assert_eq!(retried, RunState::Partial);
+    let runs = StructureRunRepo::new(&fixture.connection);
+    let targets = |owner: &RunOwner| {
+        runs.list_targets(&owner.key, &owner.attempt_id, Default::default())
+            .unwrap()
+            .entries
+    };
+    let original = targets(previous);
+    assert_eq!(original.len(), 1);
+    assert_eq!(
+        original[0].status,
+        domain::structure::TargetStatus::Verified
+    );
+    assert!(targets(&next).is_empty());
+    assert!(persisted_processing(&fixture, &next)
+        .iter()
+        .any(|row| row.0 == "process-artifacts"));
     assert_eq!(
         StructureRunRepo::new(&fixture.connection)
             .get(&previous.key)

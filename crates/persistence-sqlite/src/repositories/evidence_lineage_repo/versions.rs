@@ -46,9 +46,11 @@ impl EvidenceLineageRepo<'_> {
         let relation = storage::tag(&publication.relation)?;
         let prior: Option<(String, String, u64)> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT version_json,relation_kind,ledger_sequence FROM provenance_assertion_versions
                  WHERE case_id=?1 AND version_id=?2",
+            )?
+            .query_row(
                 params![identity.case_id(), identity.version_id()],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )

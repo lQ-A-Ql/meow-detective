@@ -1,5 +1,5 @@
 use domain::structure::{
-    CapabilityKind, StructureStage, TargetCoverage, TargetSelector, VersionSelection,
+    CapabilityKind, StructureGoal, StructureStage, TargetCoverage, TargetSelector, VersionSelection,
 };
 
 use super::{
@@ -107,12 +107,16 @@ impl StructureOperation for NamespaceOperation {
                     target,
                 )
             });
-        BindingPage::definitions(
+        let page = BindingPage::definitions(
             activities,
             position,
             limit,
             context.request.resource_policy.page_bytes,
-        )
+        )?;
+        if inventory_already_published(context, &page.decision)? {
+            return Ok(not_matched());
+        }
+        Ok(page)
     }
 
     fn execute(
@@ -122,4 +126,39 @@ impl StructureOperation for NamespaceOperation {
     ) -> Result<ActivityOutput, RuntimeError> {
         super::namespace_execution::execute(activity, context)
     }
+}
+
+fn inventory_already_published(
+    context: &BindingContext<'_>,
+    decision: &BindingDecision,
+) -> Result<bool, RuntimeError> {
+    let request = context.request;
+    if !request.targets.is_empty()
+        || !request.goals.contains(&StructureGoal::Inventory)
+        || !request
+            .goals
+            .iter()
+            .all(|goal| matches!(goal, StructureGoal::Inventory | StructureGoal::Analyze))
+    {
+        return Ok(false);
+    }
+    let (Some(queries), BindingDecision::Bound(definitions)) = (context.source_queries, decision)
+    else {
+        return Ok(false);
+    };
+    let [definition] = definitions.as_slice() else {
+        return Ok(false);
+    };
+    let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+        queries.connection,
+    );
+    Ok(runs.has_published_inventory(
+        queries.owner,
+        &definition.key()?,
+        &definition.definition_digest()?,
+        &definition
+            .subject
+            .identity()
+            .map_err(|_| RuntimeError::InvalidDefinition)?,
+    )?)
 }

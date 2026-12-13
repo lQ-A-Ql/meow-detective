@@ -24,15 +24,10 @@ impl EvidenceLineageRepo<'_> {
         &self,
         link: &ExecutionEvidenceLink,
         evidence: Option<&SnapshotExecutionEvidence>,
-        mut projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
+        projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
         published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
-        if let Some(authority) = projection.as_deref_mut() {
-            authority.validation.require_published(
-                self,
-                published.ok_or(LineageRepoError::Binding("projection published assertion"))?,
-            )?;
-        } else {
+        if projection.is_none() {
             self.require_reference(link.subject())?;
         }
         let (receipt, activity, validate_dependencies) =
@@ -80,11 +75,7 @@ impl EvidenceLineageRepo<'_> {
             self.require_current_execution_owner(link)?;
         }
         self.require_claim_receipt(link, &receipt, activity.as_ref(), evidence, published)?;
-        if let Some(authority) = projection {
-            authority
-                .validation
-                .require_receipt_inputs(self, link.subject())?;
-        } else {
+        if projection.is_none() {
             self.require_receipt_inputs(link, receipt.dependency_revisions())?;
         }
         Ok(())

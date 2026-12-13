@@ -74,11 +74,9 @@ pub(super) fn number(value: u64) -> LineageRepoResult<i64> {
 
 pub(super) fn require_case(conn: &Connection, case_id: &str) -> LineageRepoResult<()> {
     text(case_id)?;
-    let exists: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM cases WHERE id=?1)",
-        [case_id],
-        |row| row.get(0),
-    )?;
+    let exists: bool = conn
+        .prepare_cached("SELECT EXISTS(SELECT 1 FROM cases WHERE id=?1)")?
+        .query_row([case_id], |row| row.get(0))?;
     if !exists {
         return Err(LineageRepoError::NotFound("case"));
     }
