@@ -55,13 +55,18 @@ pub(crate) fn decode_compressed_chunk(
                 format!("deflate decode failed: {error}"),
             )
         })?;
-    if status != flate2::Status::StreamEnd
-        || decoded.len() != context.expected_size
-        || decoder.total_in() != raw.len() as u64
-    {
+    let consumed = decoder.total_in();
+    let stored = raw.len() as u64;
+    if status != flate2::Status::StreamEnd || decoded.len() != context.expected_size {
         return Err(context.error(
             io::ErrorKind::InvalidData,
             format!("deflate output length was {}", decoded.len()),
+        ));
+    }
+    if consumed != stored && consumed.div_ceil(16) * 16 != stored {
+        return Err(context.error(
+            io::ErrorKind::InvalidData,
+            format!("deflate consumed {consumed} of {stored} bytes; trailing data exceeds chunk alignment"),
         ));
     }
     Ok(decoded)
@@ -78,18 +83,20 @@ pub(crate) fn read_uncompressed_chunk(
             "raw chunk checksum length overflows u64",
         )
     })?;
-    if context.stored_size != data_length && context.stored_size != checksummed_length {
+    let checksummed = context.stored_size == checksummed_length
+        || context.stored_size == checksummed_length.div_ceil(16) * 16;
+    if context.stored_size != data_length && !checksummed {
         return Err(context.error(
             io::ErrorKind::InvalidData,
             format!(
-                "raw stored length must be {data_length} bytes without a checksum or {checksummed_length} bytes with a checksum"
+                "raw stored length must be {data_length} bytes without a checksum or {checksummed_length} bytes with a checksum and optional chunk alignment"
             ),
         ));
     }
     let mut bytes = read_stored_bytes(file, context, context.stored_size)?;
-    if context.stored_size == checksummed_length {
+    if checksummed {
         let expected = u32::from_le_bytes(
-            bytes[context.expected_size..]
+            bytes[context.expected_size..context.expected_size + 4]
                 .try_into()
                 .expect("four-byte checksum"),
         );

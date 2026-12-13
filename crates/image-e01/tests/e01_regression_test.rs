@@ -61,6 +61,20 @@ fn read_mid_image_block() {
 }
 
 #[test]
+#[ignore = "requires FORENSICS_E01_FIXTURE and FORENSICS_E01_PREFIX_ORACLE exported by libewf"]
+fn real_e01_prefix_matches_libewf() {
+    let oracle = std::fs::read(
+        std::env::var_os("FORENSICS_E01_PREFIX_ORACLE").expect("explicit libewf oracle required"),
+    )
+    .unwrap();
+    assert_eq!(oracle.len(), 65536);
+    let mut reader = E01Reader::open(&real_e01_path()).unwrap();
+    let mut bytes = vec![0; oracle.len()];
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, oracle);
+}
+
+#[test]
 #[ignore = "requires FORENSICS_E01_FIXTURE real E01 tests"]
 fn read_vmware_boot_offsets_concurrently() {
     use std::sync::Arc;

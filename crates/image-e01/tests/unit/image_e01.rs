@@ -362,6 +362,72 @@ fn compressed_chunk_length_error_contains_forensic_context() {
 }
 
 #[test]
+fn compressed_chunks_accept_bounded_alignment_padding_and_validate_the_zlib_checksum() {
+    let expected = vec![0; 32768];
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&expected).unwrap();
+    let encoded = encoder.finish().unwrap();
+    let mut padded = encoded.clone();
+    padded.resize(encoded.len().div_ceil(16) * 16, 0xa7);
+    let mut context = crate::chunk::ChunkReadContext {
+        index: 1,
+        segment: 0,
+        offset: 0,
+        stored_size: padded.len() as u64,
+        expected_size: expected.len(),
+        codec: "deflate",
+    };
+    let mut decoder = flate2::Decompress::new(true);
+    assert_eq!(
+        crate::chunk::decode_compressed_chunk(&mut decoder, &padded, &context).unwrap(),
+        expected
+    );
+    padded.extend_from_slice(&[0; 16]);
+    context.stored_size = padded.len() as u64;
+    assert!(crate::chunk::decode_compressed_chunk(&mut decoder, &padded, &context).is_err());
+    context.stored_size = encoded.len() as u64;
+    let mut corrupted = encoded.clone();
+    let checksum = corrupted.len() - 1;
+    corrupted[checksum] ^= 1;
+    assert!(crate::chunk::decode_compressed_chunk(&mut decoder, &corrupted, &context).is_err());
+    assert!(
+        crate::chunk::decode_compressed_chunk(&mut decoder, &encoded[..checksum], &context)
+            .is_err()
+    );
+}
+
+#[test]
+fn uncompressed_chunk_alignment_preserves_the_data_checksum() {
+    let path = temporary_chunk_path("aligned-raw");
+    let expected = vec![0x41; 512];
+    let mut stored = expected.clone();
+    stored.extend_from_slice(&crate::checksum::adler32(&expected).to_le_bytes());
+    stored.resize(stored.len().div_ceil(16) * 16, 0xa7);
+    std::fs::write(&path, &stored).unwrap();
+    let context = crate::chunk::ChunkReadContext {
+        index: 1,
+        segment: 0,
+        offset: 0,
+        stored_size: stored.len() as u64,
+        expected_size: expected.len(),
+        codec: "raw",
+    };
+    assert_eq!(
+        crate::chunk::read_uncompressed_chunk(&mut std::fs::File::open(&path).unwrap(), &context)
+            .unwrap(),
+        expected
+    );
+    stored[512] ^= 1;
+    std::fs::write(&path, &stored).unwrap();
+    assert!(crate::chunk::read_uncompressed_chunk(
+        &mut std::fs::File::open(&path).unwrap(),
+        &context
+    )
+    .is_err());
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn source_chunk_short_read_is_distinct_from_decode_failure() {
     let path = temporary_chunk_path("source-short-read");
     std::fs::write(&path, [0x42; 4]).unwrap();
