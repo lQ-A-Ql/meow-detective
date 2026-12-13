@@ -70,15 +70,10 @@ pub fn write_analysis_result_with_scope(
     output: &Value,
     scope: AnalysisResultScope,
 ) -> Result<AnalysisResultRef, AnalysisResultError> {
-    receipt.validate()?;
-    validate_receipt_id(&receipt.id)?;
-    verify_output(receipt, output)?;
+    validate_write(receipt, output)?;
     let source = AnalysisSource::acquire(case_root, &receipt.source_revision, scope, true)?;
     source.require_receipt_inputs(receipt)?;
-    let directory = source.write_page_directory()?;
-    let reference = storage::write(&directory, receipt, output)?;
-    source.require_receipt_inputs(receipt)?;
-    Ok(reference)
+    SourcePageStorage::from_source(source)?.write_validated_result(receipt, output)
 }
 
 pub fn read_analysis_result(
@@ -103,9 +98,23 @@ pub fn read_analysis_result_with_scope(
     validate_receipt_id(receipt_id)?;
     let source = AnalysisSource::acquire(case_root, source, scope, false)?;
     let directory = source.read_page_directory()?;
-    let result = storage::read(&directory, source.revision(), receipt_id)?;
+    let runtime = crate::runtime::ReadOnlyStorageRuntime::open(directory)?;
+    let result = storage::read(
+        runtime.source().source_store(),
+        source.revision(),
+        receipt_id,
+    )?;
     source.require_read_receipt(&result.receipt)?;
     Ok(result)
+}
+
+fn validate_write(
+    receipt: &SnapshotAnalysisReceipt,
+    output: &Value,
+) -> Result<(), AnalysisResultError> {
+    receipt.validate()?;
+    validate_receipt_id(&receipt.id)?;
+    verify_output(receipt, output)
 }
 
 #[derive(Debug, thiserror::Error)]

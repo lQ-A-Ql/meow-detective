@@ -536,6 +536,51 @@ fn sealed_page_reader_retains_the_prepared_store_and_source_lease() {
 }
 
 #[test]
+fn owned_result_pages_reuse_the_database_and_reject_revoked_source_access() {
+    use persistence_source::analysis_results::{AnalysisResultScope, SourcePageStorage};
+
+    let fixture = Fixture::new();
+    let source = fixture.source("owned-pages");
+    let output = json!({"count": 2, "names": ["first", "second"]});
+    let receipt = fixture.receipt(&source, &output, "owned-page-attempt");
+    let pages = SourcePageStorage::open(
+        fixture.root.path(),
+        &source,
+        AnalysisResultScope::PublishedGeneration,
+    )
+    .unwrap();
+    let path = pages.store().unwrap().source_root().to_owned();
+    persistence_source::fjall::instrumentation::enable();
+    persistence_source::fjall::instrumentation::reset();
+    let reference = pages.write_result(&receipt, &output).unwrap();
+    let saved = pages.read_result(&receipt.id).unwrap();
+    let reader = pages.into_read_only().unwrap();
+    let reopened = reader.read_result(&receipt.id).unwrap();
+    let counters = persistence_source::fjall::instrumentation::snapshot();
+    persistence_source::fjall::instrumentation::disable();
+    assert_eq!(counters.database_opens, 0);
+    assert_eq!(saved, reopened);
+    assert_eq!(saved.reference, reference);
+    assert_eq!(saved.output, output);
+    assert!(
+        persistence_source::runtime::close_source_store_at_path(&path)
+            .unwrap()
+            .is_none()
+    );
+    domain::structure::revoke_source_generation(&source.case_id, &source.source_id);
+    assert!(matches!(
+        reader.read_result(&receipt.id),
+        Err(AnalysisResultError::SourceChanged)
+    ));
+    drop(reader);
+    assert!(
+        persistence_source::runtime::close_source_store_at_path(&path)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
 fn concurrent_identical_results_reuse_one_immutable_record() {
     let fixture = Fixture::new();
     let source = fixture.source("source-a");

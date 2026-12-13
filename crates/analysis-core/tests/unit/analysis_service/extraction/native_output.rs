@@ -4,7 +4,7 @@ use crate::analysis_service::extraction::state::{
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId, TimelineEvent, TimelineEventId};
 use persistence_source::fjall::{
-    ArtifactRecordStore, DatabaseConfig, PersistMode, SourceStore, TimelineRecordStore,
+    ArtifactRecordStore, PersistMode, SourceStore, TimelineRecordStore,
 };
 use rusqlite::Connection;
 use std::collections::BTreeMap;
@@ -128,7 +128,7 @@ fn publication_and_projection_request_commit_together() {
         persistence_source::publication::case_projection::requested(&transaction)
             .unwrap()
             .as_deref(),
-        Some(staged.name.as_str())
+        Some(staged.name())
     );
     drop(transaction);
     drop(publication);
@@ -155,7 +155,7 @@ fn publication_and_projection_request_commit_together() {
         persistence_source::publication::case_projection::requested(&connection)
             .unwrap()
             .as_deref(),
-        Some(staged.name.as_str())
+        Some(staged.name())
     );
     let current = persistence_source::runtime::require_source_store(&connection).unwrap();
     let artifacts = ArtifactRecordStore::from_source_store((*current).clone());
@@ -228,18 +228,16 @@ fn analysis_generation_replacement_preserves_previous_source_until_commit() {
         &[replacement],
     )
     .unwrap();
-    let staged_path = root.path().join("case/sources/source-1").join(&staged.name);
+    let staged_path = root
+        .path()
+        .join("case/sources/source-1")
+        .join(staged.name());
     let old = ArtifactRecordStore::from_source_store(source.clone());
     assert!(old
         .get(&old.read_snapshot(), "source-1", "old")
         .unwrap()
         .is_some());
-    let staged_store = SourceStore::open(
-        root.path().join("case/sources/source-1").join(&staged.name),
-        DatabaseConfig::default(),
-    )
-    .unwrap();
-    let staged_artifacts = ArtifactRecordStore::from_source_store(staged_store.clone());
+    let staged_artifacts = ArtifactRecordStore::from_source_store(staged.source_store().clone());
     assert!(staged_artifacts
         .get(&staged_artifacts.read_snapshot(), "source-1", "old")
         .unwrap()
@@ -248,7 +246,7 @@ fn analysis_generation_replacement_preserves_previous_source_until_commit() {
         .get(&staged_artifacts.read_snapshot(), "source-1", "new")
         .unwrap()
         .is_some());
-    drop(staged_store);
+    drop(staged_artifacts);
     drop(staged);
     assert!(!staged_path.exists());
 }

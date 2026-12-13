@@ -17,12 +17,6 @@ pub(super) struct AnalysisArtifactRow {
     pub(super) attrs: BTreeMap<String, Value>,
 }
 
-pub(super) fn count_analysis_artifacts(
-    conn: &dyn AnalysisQuerySource,
-) -> Result<u64, AnalysisServiceError> {
-    Ok(conn.artifacts().count()?)
-}
-
 pub(super) fn count_artifacts_by_type(
     conn: &dyn AnalysisQuerySource,
     artifact_type: &str,

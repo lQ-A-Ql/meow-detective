@@ -1,7 +1,6 @@
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::VerificationReceipt;
-use persistence_source::analysis_results::write_analysis_result;
 use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
     structure_namespace_checkpoint_repo::{NamespacePageCommit, StructureNamespaceCheckpointRepo},
@@ -63,7 +62,9 @@ pub(super) fn advance(
         });
     }
     let proof = session.seal(&output)?;
-    let reference = write_analysis_result(root, proof.receipt(), &output)?;
+    let reference = run
+        .page_storage(root)?
+        .write_result(proof.receipt(), &output)?;
     let commit = NamespacePageCommit {
         first_ordinal: page.first_ordinal,
         object_count: page.entries.len() as u64,

@@ -105,6 +105,7 @@ fn deserialize_platform<'de, D: serde::Deserializer<'de>>(
 }
 
 pub(crate) struct WorkOutput {
+    pub generation: Option<persistence_source::fjall::SourceReadHandle>,
     pub counts: NativeProcessingCounts,
     pub diagnostics: Vec<String>,
     pub details: serde_json::Value,
@@ -113,6 +114,7 @@ pub(crate) struct WorkOutput {
 impl WorkOutput {
     pub fn new(details: serde_json::Value) -> Self {
         Self {
+            generation: None,
             counts: NativeProcessingCounts::default(),
             diagnostics: Vec::new(),
             details,

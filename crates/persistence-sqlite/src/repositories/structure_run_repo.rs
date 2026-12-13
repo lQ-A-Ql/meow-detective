@@ -11,6 +11,7 @@ mod definitions;
 mod dependencies;
 mod events;
 mod goal_results;
+mod inventory_reuse;
 mod job_query;
 mod lifecycle;
 mod pagination;

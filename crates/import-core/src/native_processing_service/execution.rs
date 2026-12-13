@@ -61,6 +61,11 @@ fn finish_result(
     plugin_policy: Option<String>,
 ) -> Result<NativeProcessingResult, NativeProcessingError> {
     let generation = persistence_source::control::generation::generation_name(&input.source)?;
+    if output.generation.as_ref().is_some_and(|owner| {
+        owner.path().file_name().and_then(|name| name.to_str()) != Some(generation.as_str())
+    }) {
+        return Err(NativeProcessingError::GenerationChanged);
+    }
     let native_handle = persistence_source::runtime::open_source_generation_read_only(
         request.case_root,
         &input.source_id.0,

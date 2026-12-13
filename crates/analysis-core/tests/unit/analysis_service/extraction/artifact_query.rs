@@ -45,7 +45,7 @@ fn fjall_queries_read_nested_payload_and_every_page() {
     ArtifactRepo::new(&conn)
         .insert_batch(&records, "case", "source")
         .unwrap();
-    assert_eq!(count_analysis_artifacts(&conn).unwrap(), 1301);
+    assert_eq!(ArtifactRepo::new(&conn).count().unwrap(), 1301);
     let page = query_artifact_rows(&conn, &["BrowserHistory"], 1024, 277).unwrap();
     assert_eq!(page.len(), 277);
     assert_eq!(page.first().unwrap().id, "a1024");
@@ -226,7 +226,7 @@ fn unconditional_counts_read_only_persisted_counts() {
         .is_err());
     instrumentation::enable();
     instrumentation::reset();
-    assert_eq!(count_analysis_artifacts(&conn).unwrap(), 1_009);
+    assert_eq!(ArtifactRepo::new(&conn).count().unwrap(), 1_009);
     let counters = instrumentation::snapshot();
     assert_eq!(counters.scan_entries, 0);
     assert_eq!(counters.point_reads, 1);

@@ -1,4 +1,3 @@
-use super::artifact_query::count_analysis_artifacts;
 use super::{ExtractionOutcome, PluginExtractFailure};
 use crate::analysis_service::candidates::{EvidenceCandidate, LinuxCatalogMetadata};
 use crate::analysis_service::capability::{
@@ -333,19 +332,19 @@ impl ExtractionState {
 
     pub(super) fn into_dto(
         self,
-        conn: &Connection,
+        artifact_count: u64,
         generated_at: String,
-    ) -> Result<AnalysisExtractionRunDto, AnalysisServiceError> {
+    ) -> AnalysisExtractionRunDto {
         let status = extraction_status(
             self.scanned_count,
             &self.warnings,
             self.retryable_failure_count,
         );
-        Ok(AnalysisExtractionRunDto {
+        AnalysisExtractionRunDto {
             status,
             scanned_count: self.scanned_count,
             checkpoint_hit_count: self.checkpoint_hit_count,
-            artifact_count: count_analysis_artifacts(conn)?,
+            artifact_count,
             timeline_event_count: self.timeline_event_count,
             sections: self
                 .sections
@@ -355,7 +354,7 @@ impl ExtractionState {
             generated_at,
             warnings: self.warnings,
             diagnostic_counts: self.diagnostic_counts,
-        })
+        }
     }
 
     fn record_observation(&mut self, capability: AnalysisCapability, outcome: ExtractionOutcome) {

@@ -9,7 +9,7 @@ use persistence_source::fjall::{
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLockWriteGuard};
+use std::sync::Arc;
 use uuid::Uuid;
 mod replacement;
 use replacement::delete_replacements;
@@ -17,74 +17,15 @@ pub(super) mod baseline;
 mod baseline_cleanup;
 mod candidate;
 mod metadata;
-
-pub struct StagedGeneration {
-    pub name: String,
-    parent_generation: String,
-    metadata: metadata::MetadataPublication,
-    path: PathBuf,
-    committed: bool,
-}
-
-#[must_use = "Keep the publication guard until the control transaction commits"]
-pub struct GenerationPublicationGuard<'a> {
-    _fence: RwLockWriteGuard<'a, ()>,
-}
-
-impl StagedGeneration {
-    pub fn commit(&mut self) {
-        self.committed = true;
-    }
-
-    pub fn bind(
-        &self,
-        conn: &rusqlite::Transaction<'_>,
-    ) -> Result<GenerationPublicationGuard<'_>, AnalysisServiceError> {
-        let publication = GenerationPublicationGuard {
-            _fence: self.metadata.fence()?,
-        };
-        persistence_source::control::generation::bind_generation_if_current(
-            conn,
-            &self.parent_generation,
-            &self.name,
-        )?;
-        persistence_source::publication::case_projection::request_in_transaction(conn, &self.name)?;
-        Ok(publication)
-    }
-
-    fn create(
-        layout: &persistence_source::fjall::SourceBuildLayout,
-        metadata: metadata::MetadataPublication,
-    ) -> Result<Self, AnalysisServiceError> {
-        let path = layout.build_path();
-        let parent = path.parent().ok_or_else(|| {
-            AnalysisServiceError::Other("analysis build directory has no parent".into())
-        })?;
-        std::fs::create_dir_all(parent)?;
-        std::fs::create_dir(&path)?;
-        Ok(Self {
-            name: format!("source.fjall.build.{}", layout.attempt_id()),
-            parent_generation: metadata.generation_name()?.to_owned(),
-            path,
-            metadata,
-            committed: false,
-        })
-    }
-}
-
-impl Drop for StagedGeneration {
-    fn drop(&mut self) {
-        if !self.committed {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
-}
+mod staged;
+use staged::PendingGeneration;
+pub use staged::{GenerationPublicationGuard, StagedGeneration};
 
 pub(super) struct StreamingGeneration {
     // Release the database before the staging guard removes its directory.
     store: SourceStore,
     original: Option<OriginalRecords>,
-    staged: StagedGeneration,
+    staged: PendingGeneration,
     source_id: String,
     verified_clone: persistence_source::fjall::VerifiedGenerationClone,
     wrote_artifacts: AtomicBool,
@@ -318,8 +259,7 @@ impl StreamingGeneration {
             .seal(&store, &staged.name, cancel)
             .map_err(clone_error)?;
         progress(0, 0);
-        drop(store);
-        Ok(staged)
+        Ok(StagedGeneration::new(staged, store))
     }
 }
 
@@ -344,7 +284,7 @@ pub(super) fn begin_streaming(
     let attempt = format!("analysis-{}", Uuid::new_v4());
     let layout = SourceCaseLayout::from_published_store(&source, source_id, &attempt)?;
     let (metadata, snapshot) = metadata::MetadataPublication::capture(Arc::new(source.clone()))?;
-    let staged = StagedGeneration::create(&layout, metadata)?;
+    let staged = PendingGeneration::create(&layout, metadata)?;
     let snapshot = Arc::new(snapshot);
     let (store, verified_clone) =
         persistence_source::fjall::clone_verified_generation_with_control(
@@ -390,7 +330,7 @@ pub(super) fn stage(
     )
     .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     let (metadata, snapshot) = metadata::MetadataPublication::capture(Arc::new(source.clone()))?;
-    let staged = StagedGeneration::create(&layout, metadata)?;
+    let staged = PendingGeneration::create(&layout, metadata)?;
     let (store, verified_clone) =
         persistence_source::fjall::clone_verified_generation_with_control(
             &source,
@@ -411,8 +351,7 @@ pub(super) fn stage(
     verified_clone
         .seal(&store, &attempt, &AtomicBool::new(false))
         .map_err(clone_error)?;
-    drop(store);
-    Ok(staged)
+    Ok(StagedGeneration::new(staged, store))
 }
 
 pub(super) fn clone_error(error: FjallStorageError) -> AnalysisServiceError {

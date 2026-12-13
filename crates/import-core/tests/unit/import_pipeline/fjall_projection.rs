@@ -68,7 +68,7 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
         &fixture.cancel,
     )
     .unwrap();
-    let bound_generation = staged.name.clone();
+    let bound_generation = staged.name().to_owned();
     let transaction =
         rusqlite::Transaction::new_unchecked(&control, rusqlite::TransactionBehavior::Immediate)
             .unwrap();

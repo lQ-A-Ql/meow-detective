@@ -48,6 +48,7 @@ use self::discovery::{
 use self::finalization::load_run_plugins;
 use self::observations::{record_preload_warnings, register_candidates};
 pub struct AnalysisExtractionExecution {
+    pub(crate) output: persistence_source::fjall::SourceReadHandle,
     pub dto: AnalysisExtractionRunDto,
     pub retryable_failure_count: u64,
     pub discovery_elapsed_ms: u64,
@@ -67,6 +68,10 @@ pub struct AnalysisExtractionExecution {
 }
 
 impl AnalysisExtractionExecution {
+    pub fn output_read_handle(&self) -> persistence_source::fjall::SourceReadHandle {
+        self.output.clone()
+    }
+
     pub fn plugin_policy_identity(&self) -> String {
         crate::analysis_service::plugin_identity::policy_for_modules(
             self.plugin_loads.iter().map(|plugin| plugin.module.clone()),

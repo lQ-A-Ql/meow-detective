@@ -4,7 +4,9 @@ use domain::structure::{
     canonical_identity_digest, NamespaceCoverageManifest, SnapshotAnalysisReceipt,
     VerificationReceipt,
 };
-use persistence_source::analysis_results::{read_analysis_result, AnalysisResultRef};
+use persistence_source::analysis_results::{
+    AnalysisResultRef, AnalysisResultScope, ReadOnlySourcePageStorage,
+};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use source_kernel::{
@@ -39,7 +41,7 @@ struct PageBody {
 
 pub struct NativeNamespacePages<'a> {
     result: &'a NativeNamespaceResult,
-    root: &'a Path,
+    storage: ReadOnlySourcePageStorage,
     cancel: &'a AtomicBool,
     deadline_unix_ms: Option<u64>,
     receipt: Option<String>,
@@ -81,7 +83,11 @@ impl<'a> NativeNamespacePages<'a> {
             .map_err(|error| super::super::proof_state::classify(std::io::Error::other(error)))?;
         Ok(Self {
             result,
-            root,
+            storage: ReadOnlySourcePageStorage::open(
+                root,
+                &result.capture.source,
+                AnalysisResultScope::PublishedGeneration,
+            )?,
             cancel,
             deadline_unix_ms,
             receipt: result.checkpoint.output_receipt.clone(),
@@ -116,7 +122,7 @@ impl<'a> NativeNamespacePages<'a> {
         if self.remaining == 0 {
             return Err(RuntimeError::InvalidOutput);
         }
-        let stored = read_analysis_result(self.root, &self.result.capture.source, id)?;
+        let stored = self.storage.read_result(id)?;
         if serde_json::to_vec(&stored.output)
             .map_err(|_| RuntimeError::InvalidOutput)?
             .len() as u64

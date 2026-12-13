@@ -2,6 +2,7 @@ mod registered_range_paging;
 mod structure_analysis_inputs;
 mod structure_layer_analysis;
 mod structure_lineage_process_recovery;
+mod structure_namespace_inventory_reuse;
 mod structure_native_catalog_probe;
 mod structure_native_physical_scope;
 mod structure_runtime_batch_one;

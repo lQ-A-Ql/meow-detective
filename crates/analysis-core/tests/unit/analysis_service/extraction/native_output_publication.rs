@@ -26,7 +26,7 @@ fn publication_rejects_same_generation_metadata_updates_deletions_and_insertions
         let generation =
             super::super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
         let staged = generation.seal(&cancel, |_, _| {}).unwrap();
-        let staged_path = staged.path.clone();
+        let staged_path = staged.source_store().database().path().to_owned();
         let new_key = encode_key("partition.runtime", &[KeyPart::Text("source-1".into())]).unwrap();
         let expected_key = if change == "insert" {
             new_key.clone()
@@ -102,7 +102,7 @@ fn publication_keeps_the_metadata_fence_through_the_control_transaction() {
         )
         .unwrap();
     let staged = generation.seal(&cancel, |_, _| {}).unwrap();
-    let expected = staged.name.clone();
+    let expected = staged.name().to_owned();
     commit_analysis_control(&connection, &mut ExtractionState::new(&[]), staged).unwrap();
     assert_eq!(
         persistence_source::control::generation::generation_name(&connection).unwrap(),
@@ -165,4 +165,49 @@ fn a_real_metadata_writer_waits_for_the_final_sqlite_and_fjall_publication_guard
     completion.recv_timeout(Duration::from_secs(30)).unwrap();
     writer.join().unwrap();
     staged.commit();
+}
+
+#[test]
+fn sealed_generation_reuses_the_live_database_through_publication_and_counting() {
+    let (_root, connection, _source) = setup();
+    let cancel = AtomicBool::new(false);
+    let generation =
+        super::super::begin_streaming(&connection, "source-1", &cancel, |_| {}).unwrap();
+    generation
+        .write_batch(
+            &[artifact("retained-output", "object", "linux.web.current")],
+            &[],
+        )
+        .unwrap();
+    generation.rebuild_derived_metrics(&cancel, |_| {}).unwrap();
+    let staged = generation.seal(&cancel, |_, _| {}).unwrap();
+    let path = staged.source_store().database().path().to_owned();
+    let mut state = ExtractionState::new(&[]);
+    persistence_source::fjall::instrumentation::enable();
+    persistence_source::fjall::instrumentation::reset();
+    let published = commit_analysis_control(&connection, &mut state, staged).unwrap();
+    let count = crate::analysis_service::extraction::output_persistence::output_artifact_count(
+        &connection,
+        &published,
+    )
+    .unwrap();
+    let current = persistence_source::runtime::require_source_store(&connection).unwrap();
+    let counters = persistence_source::fjall::instrumentation::snapshot();
+    persistence_source::fjall::instrumentation::disable();
+    assert_eq!(counters.database_opens, 0);
+    assert_eq!(count, 2);
+    let records = ArtifactRecordStore::from_source_store((*current).clone());
+    assert_eq!(
+        records
+            .count(&current.database().read_snapshot(), Some("source-1"))
+            .unwrap(),
+        2
+    );
+    assert_eq!(current.database().path(), path);
+    assert_eq!(
+        state
+            .into_dto(count, "2026-12-13T00:00:00Z".into())
+            .artifact_count,
+        2
+    );
 }

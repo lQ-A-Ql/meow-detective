@@ -2,7 +2,10 @@ use std::path::Path;
 
 use domain::structure::{SnapshotAnalysisReceipt, SourceRevisionRef, VerificationReceipt};
 
-use super::{source::AnalysisSource, AnalysisResultError, AnalysisResultScope};
+use super::{
+    source::AnalysisSource, storage, AnalysisResult, AnalysisResultError, AnalysisResultRef,
+    AnalysisResultScope,
+};
 use crate::runtime::{ReadWriteSourceStorageHandle, ReadWriteStorageRuntime};
 
 mod read_only;
@@ -20,6 +23,10 @@ impl SourcePageStorage {
         scope: AnalysisResultScope,
     ) -> Result<Self, AnalysisResultError> {
         let source = AnalysisSource::acquire(case_root, source, scope, true)?;
+        Self::from_source(source)
+    }
+
+    pub(super) fn from_source(source: AnalysisSource) -> Result<Self, AnalysisResultError> {
         let directory = source.write_page_directory()?;
         let store = ReadWriteStorageRuntime::open(directory)?.source();
         source.validate(true)?;
@@ -39,6 +46,38 @@ impl SourcePageStorage {
 
     pub fn validate(&self) -> Result<(), AnalysisResultError> {
         self.source.validate(true)
+    }
+
+    pub fn write_result(
+        &self,
+        receipt: &SnapshotAnalysisReceipt,
+        output: &serde_json::Value,
+    ) -> Result<AnalysisResultRef, AnalysisResultError> {
+        super::validate_write(receipt, output)?;
+        self.source.require_receipt_inputs(receipt)?;
+        self.write_validated_result(receipt, output)
+    }
+
+    pub(super) fn write_validated_result(
+        &self,
+        receipt: &SnapshotAnalysisReceipt,
+        output: &serde_json::Value,
+    ) -> Result<AnalysisResultRef, AnalysisResultError> {
+        let reference = storage::write(self.store.source_store(), receipt, output)?;
+        self.source.require_receipt_inputs(receipt)?;
+        Ok(reference)
+    }
+
+    pub fn read_result(&self, receipt_id: &str) -> Result<AnalysisResult, AnalysisResultError> {
+        super::validate_receipt_id(receipt_id)?;
+        self.source.validate(true)?;
+        let result = storage::read(
+            self.store.source_store(),
+            self.source.revision(),
+            receipt_id,
+        )?;
+        self.source.require_read_receipt(&result.receipt)?;
+        Ok(result)
     }
 
     pub fn require_snapshot_inputs(

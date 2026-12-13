@@ -42,7 +42,9 @@ pub(super) fn try_reuse(
     ensure_not_cancelled(request.cancel)?;
     let persistence_started = Instant::now();
     let failures = state.retryable_failure_count;
-    let dto = state.into_dto(request.conn, Utc::now().to_rfc3339())?;
+    let output = persistence_source::runtime::require_source_store(request.conn)?;
+    let count = super::super::output_persistence::output_artifact_count(request.conn, &output)?;
+    let dto = state.into_dto(count, Utc::now().to_rfc3339());
     progress.report_work(
         AnalysisWorkStageDto::ResultBuilding,
         persistence_started,
@@ -56,6 +58,7 @@ pub(super) fn try_reuse(
         progress.fail(failures);
     }
     Ok(Some(AnalysisExtractionExecution {
+        output: output.database().read_handle(),
         dto,
         retryable_failure_count: failures,
         discovery_elapsed_ms: elapsed_millis(request.discovery_started),

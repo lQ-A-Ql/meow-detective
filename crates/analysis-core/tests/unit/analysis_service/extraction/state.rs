@@ -20,9 +20,10 @@ fn informational_warning_without_candidates_reports_not_found() {
         capability,
         "timezone not determined, timestamps interpreted as UTC".into(),
     );
-    let dto = state
-        .into_dto(&fixture.connection, "2026-11-29T00:00:00Z".into())
-        .unwrap();
+    let dto = state.into_dto(
+        stored_count(&fixture.connection),
+        "2026-11-29T00:00:00Z".into(),
+    );
     assert_eq!(dto.status, AnalysisParseStatusDto::NotFound);
     assert_eq!(dto.sections[0].status, AnalysisParseStatusDto::NotFound);
     assert_eq!(dto.warnings.len(), 1);
@@ -38,9 +39,10 @@ fn actual_read_failure_without_candidates_reports_failed() {
     let mut state = ExtractionState::new(&[capability]);
     state.record_retryable_failure(capability, error.to_string());
     assert_eq!(state.retryable_failure_count, 1);
-    let dto = state
-        .into_dto(&fixture.connection, "2026-11-29T00:00:00Z".into())
-        .unwrap();
+    let dto = state.into_dto(
+        stored_count(&fixture.connection),
+        "2026-11-29T00:00:00Z".into(),
+    );
     assert_eq!(dto.status, AnalysisParseStatusDto::Failed);
     assert_eq!(dto.sections[0].status, AnalysisParseStatusDto::Failed);
 }
@@ -129,9 +131,7 @@ fn checkpoint_replay_preserves_section_counts_and_warnings() {
     };
 
     state.replay_complete(capability, &scan);
-    let dto = state
-        .into_dto(conn, "2026-07-18T00:00:00Z".to_string())
-        .expect("build replay DTO");
+    let dto = state.into_dto(stored_count(conn), "2026-07-18T00:00:00Z".to_string());
 
     assert_eq!(dto.scanned_count, 1);
     assert_eq!(dto.checkpoint_hit_count, 1);
@@ -152,9 +152,7 @@ fn clean_checkpoint_replay_counts_the_scanned_candidate() {
     let mut state = ExtractionState::new(&[capability]);
 
     state.replay_clean(capability);
-    let dto = state
-        .into_dto(conn, "2026-07-18T00:00:00Z".to_string())
-        .expect("build replay DTO");
+    let dto = state.into_dto(stored_count(conn), "2026-07-18T00:00:00Z".to_string());
 
     assert_eq!(dto.scanned_count, 1);
     assert_eq!(dto.checkpoint_hit_count, 1);
@@ -186,9 +184,10 @@ fn stored_plugin_result(family: &str) -> AnalysisExtractionRunDto {
         },
         Vec::new(),
     );
-    state
-        .into_dto(&source.connection, "2026-11-13T00:00:00Z".into())
-        .unwrap()
+    state.into_dto(
+        stored_count(&source.connection),
+        "2026-11-13T00:00:00Z".into(),
+    )
 }
 
 #[test]
@@ -235,11 +234,17 @@ fn failed_plugin_increments_retryable_count_without_creating_a_checkpoint() {
     assert_eq!(state.take_plugin_failures().len(), 1);
     assert_eq!(
         state
-            .into_dto(&source.connection, "2026-11-13T00:00:00Z".into())
-            .unwrap()
+            .into_dto(
+                stored_count(&source.connection),
+                "2026-11-13T00:00:00Z".into()
+            )
             .status,
         AnalysisParseStatusDto::Partial
     );
+}
+
+fn stored_count(connection: &Connection) -> u64 {
+    ArtifactRepo::new(connection).count().unwrap()
 }
 
 #[test]

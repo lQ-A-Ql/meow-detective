@@ -2,7 +2,9 @@ use std::path::Path;
 
 use domain::structure::{SourceRevisionRef, VerificationReceipt};
 
-use crate::analysis_results::{source::AnalysisSource, AnalysisResultError, AnalysisResultScope};
+use crate::analysis_results::{
+    source::AnalysisSource, storage, AnalysisResult, AnalysisResultError, AnalysisResultScope,
+};
 use crate::runtime::{ReadOnlySourceStorageHandle, ReadOnlyStorageRuntime};
 
 impl super::SourcePageStorage {
@@ -36,6 +38,18 @@ impl ReadOnlySourcePageStorage {
     pub fn store(&self) -> Result<&ReadOnlySourceStorageHandle, AnalysisResultError> {
         self.source.validate(true)?;
         Ok(&self.store)
+    }
+
+    pub fn read_result(&self, receipt_id: &str) -> Result<AnalysisResult, AnalysisResultError> {
+        super::super::validate_receipt_id(receipt_id)?;
+        self.source.validate(true)?;
+        let result = storage::read(
+            self.store.source_store(),
+            self.source.revision(),
+            receipt_id,
+        )?;
+        self.source.require_read_receipt(&result.receipt)?;
+        Ok(result)
     }
 
     pub fn require_range_inputs(

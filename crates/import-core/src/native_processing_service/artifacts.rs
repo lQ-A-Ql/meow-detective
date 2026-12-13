@@ -63,6 +63,7 @@ pub(super) fn execute(
         });
     }
     let mut output = WorkOutput::new(super::artifact_metrics::output(&execution)?);
+    output.generation = Some(execution.output_read_handle());
     output.counts.scanned_inputs = execution.dto.scanned_count;
     output.counts.checkpoint_hits = execution.dto.checkpoint_hit_count;
     output.counts.retryable_failures = execution.retryable_failure_count;

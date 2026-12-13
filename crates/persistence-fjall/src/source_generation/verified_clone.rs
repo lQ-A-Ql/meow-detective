@@ -111,7 +111,7 @@ pub fn clone_verified_generation_with_control(
         expected_source,
         &manifest.immutable_data_digest,
     )?;
-    let target = SourceStore::open(path, config)?;
+    let target = (*crate::open_shared_source_store(path, config)?).clone();
     copy_keyspaces(source, snapshot, &target, false, cancel, progress)?;
     let verified = VerifiedGenerationClone {
         target: Arc::downgrade(&target.database().inner),

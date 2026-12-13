@@ -103,13 +103,13 @@ pub(super) fn materialize(
     );
     drop(store);
     let mut generation = super::progress::prepare_generation(conn, &source, cancel, progress)?;
-    let store = open_prepared_generation(conn, &source, &generation.name)?;
+    let store = generation.source_store().clone();
     let transaction =
         rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
     let publication = generation
         .bind(&transaction)
         .map_err(|error| TimelineProjectionError::Other(error.to_string()))?;
-    let timeline = TimelineRecordStore::from_source_store((*store).clone());
+    let timeline = TimelineRecordStore::from_source_store(store.clone());
     let meta = TimelineProjectionRepo::new(&transaction);
     let mut timings = TimelineWriteTimings::default();
     let outcome = if file_done {
@@ -117,7 +117,7 @@ pub(super) fn materialize(
     } else {
         let outcome = stream_file_events(
             &timeline,
-            CatalogRecordStore::from_source_store((*store).clone()),
+            CatalogRecordStore::from_source_store(store.clone()),
             FileEventStream {
                 source: &source,
                 platform,
@@ -165,21 +165,6 @@ pub(super) fn materialize(
         graph_started.elapsed().as_millis(),
         policy,
     )
-}
-
-fn open_prepared_generation(
-    conn: &Connection,
-    source: &str,
-    generation: &str,
-) -> Result<std::sync::Arc<persistence_source::fjall::SourceStore>, TimelineProjectionError> {
-    let root = persistence_source::control::bound_source_generation_root(
-        conn,
-        &domain::DataSourceId(source.into()),
-    )?
-    .with_file_name(generation);
-    Ok(persistence_source::runtime::open_source_store_at_path(
-        root,
-    )?)
 }
 
 fn completed_input(

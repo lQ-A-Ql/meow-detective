@@ -4,7 +4,9 @@ use domain::structure::{
     canonical_identity, ByteRange, NamespaceQuery, SourceRevisionRef, StructureAttemptRef,
     StructureResourcePolicy,
 };
-use persistence_source::analysis_results::{read_analysis_result, AnalysisResultRef};
+use persistence_source::analysis_results::{
+    AnalysisResultRef, AnalysisResultScope, SourcePageStorage,
+};
 use persistence_sqlite::repositories::structure_namespace_checkpoint_repo::{
     NamespaceCheckpointRecord, StructureNamespaceCheckpointRepo,
 };
@@ -37,6 +39,7 @@ pub struct NamespaceRun {
     namespace: FileNamespaceSnapshot,
     checkpoint: NamespaceCheckpointRecord,
     last_output: Option<AnalysisResultRef>,
+    pages: Option<SourcePageStorage>,
 }
 
 #[derive(Debug, Clone)]
@@ -107,16 +110,17 @@ impl NamespaceRun {
             namespace,
             checkpoint,
             last_output: None,
+            pages: None,
         };
         result.restore(root)?;
         Ok(result)
     }
 
     fn restore(&mut self, root: &Path) -> Result<(), NamespaceRunError> {
-        let Some(receipt) = &self.checkpoint.output_receipt else {
+        let Some(receipt) = self.checkpoint.output_receipt.clone() else {
             return Ok(());
         };
-        let stored = read_analysis_result(root, &self.request.source, receipt)?;
+        let stored = self.page_storage(root)?.read_result(&receipt)?;
         if stored.receipt.target_id != self.checkpoint.target_id
             || stored.receipt.attempt != self.request.attempt
             || stored.receipt.input_capability_ids
@@ -158,6 +162,17 @@ impl NamespaceRun {
             &resume,
         )?;
         Ok(())
+    }
+
+    fn page_storage(&mut self, root: &Path) -> Result<&SourcePageStorage, NamespaceRunError> {
+        match &mut self.pages {
+            Some(pages) => Ok(pages),
+            slot @ None => Ok(slot.insert(SourcePageStorage::open(
+                root,
+                &self.request.source,
+                AnalysisResultScope::PublishedGeneration,
+            )?)),
+        }
     }
 
     pub fn advance(

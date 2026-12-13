@@ -28,7 +28,7 @@ fn verify_publication(records: bool) {
             )
             .unwrap();
         let staged = stage(&root, &connection, records);
-        let staged_path = staged.path.clone();
+        let staged_path = staged.source_store().database().path().to_owned();
         let source_path = source.database().path().to_owned();
         let changed = if change == "insert" {
             encode_key("partition.runtime", &[KeyPart::Text("source-1".into())]).unwrap()

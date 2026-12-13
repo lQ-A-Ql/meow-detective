@@ -31,6 +31,7 @@ pub(super) fn complete_empty_run(
     crate::analysis_service::cancellation::ensure_not_cancelled(cancel_token)?;
     let persistence_started = Instant::now();
     let mut state = ExtractionState::new(selected);
+    let mut committed = None;
     if let Some(baseline) = baseline {
         if !baseline.permits_checkpoints(conn)? {
             let source = super::super::output_persistence::resolve_output_data_source_id(conn)?;
@@ -42,10 +43,17 @@ pub(super) fn complete_empty_run(
                 |_| {},
             )?;
             let staged = output.seal(cancel_token, |_, _| {})?;
-            super::super::output_persistence::commit_analysis_control(conn, &mut state, staged)?;
+            committed = Some(super::super::output_persistence::commit_analysis_control(
+                conn, &mut state, staged,
+            )?);
         }
     }
-    let dto = state.into_dto(conn, Utc::now().to_rfc3339())?;
+    let output = match committed {
+        Some(output) => output,
+        None => (*persistence_source::runtime::require_source_store(conn)?).clone(),
+    };
+    let count = super::super::output_persistence::output_artifact_count(conn, &output)?;
+    let dto = state.into_dto(count, Utc::now().to_rfc3339());
     progress_reporter.report_work(
         super::AnalysisWorkStageDto::ResultBuilding,
         persistence_started,
@@ -55,6 +63,7 @@ pub(super) fn complete_empty_run(
     );
     progress_reporter.complete();
     Ok(AnalysisExtractionExecution {
+        output: output.database().read_handle(),
         dto,
         retryable_failure_count: 0,
         discovery_elapsed_ms: super::elapsed_millis(discovery_started),

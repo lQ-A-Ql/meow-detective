@@ -1,11 +1,10 @@
-use std::path::Path;
-
 use domain::structure::{SnapshotAnalysisReceipt, SourceRevisionRef};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope};
-use crate::runtime::{ReadOnlyStorageRuntime, ReadWriteStorageRuntime};
+use crate::fjall::{
+    encode_key, KeyPart, KeyspaceName, PersistMode, SourceStore, VersionedEnvelope,
+};
 
 use super::{
     sha256, verify_output, AnalysisResult, AnalysisResultError, AnalysisResultRef, StoredPayload,
@@ -24,7 +23,7 @@ struct ResultManifest {
 }
 
 pub(super) fn write(
-    directory: &Path,
+    store: &SourceStore,
     receipt: &SnapshotAnalysisReceipt,
     output: &Value,
 ) -> Result<AnalysisResultRef, AnalysisResultError> {
@@ -52,10 +51,7 @@ pub(super) fn write(
             ))
         })
         .collect::<Result<Vec<_>, AnalysisResultError>>()?;
-    let runtime = ReadWriteStorageRuntime::open(directory)?;
-    runtime
-        .source()
-        .source_store()
+    store
         .write_immutable_envelopes(KeyspaceName::Meta, &entries, PersistMode::SyncAll)
         .map_err(|error| match error {
             crate::fjall::FjallStorageError::ImmutableRecordConflict => {
@@ -67,13 +63,11 @@ pub(super) fn write(
 }
 
 pub(super) fn read(
-    directory: &Path,
+    store: &SourceStore,
     source: &SourceRevisionRef,
     receipt_id: &str,
 ) -> Result<AnalysisResult, AnalysisResultError> {
-    let runtime = ReadOnlyStorageRuntime::open(directory)?;
-    let store = runtime.source();
-    let snapshot = store.snapshot();
+    let snapshot = store.database().read_snapshot();
     let result = store
         .read_envelope(
             &snapshot,

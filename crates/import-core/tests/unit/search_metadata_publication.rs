@@ -18,7 +18,7 @@ fn search_publication_selects_its_generation_after_the_sqlite_writer_is_acquired
         &cancel,
     )
     .unwrap();
-    let expected = staged.name.clone();
+    let expected = staged.name().to_owned();
     let request = fixture.request(
         crate::native_processing_service::NativeProcessingKind::Search,
         crate::import_analysis::ImportAnalysisMode::MetadataOnly,

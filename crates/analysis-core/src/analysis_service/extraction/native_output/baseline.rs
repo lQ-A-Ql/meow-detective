@@ -21,7 +21,7 @@ pub(in crate::analysis_service::extraction) fn begin_streaming_from_baseline(
     let layout = SourceCaseLayout::from_published_store(&source, source_id, &attempt)?;
     let (metadata, published) =
         super::metadata::capture_current(connection, baseline.read_scope(), cancel)?;
-    let staged = StagedGeneration::create(&layout, metadata)?;
+    let staged = PendingGeneration::create(&layout, metadata)?;
     let (store, verified_clone) =
         persistence_source::fjall::clone_verified_generation_with_control(
             &source,

@@ -81,12 +81,13 @@ pub(super) fn finalize_run(
 ) -> Result<AnalysisExtractionExecution, AnalysisServiceError> {
     ensure_not_cancelled(cancel_token)?;
     let publication = Instant::now();
-    commit_analysis_control(conn, &mut state, staged_generation)?;
+    let output = commit_analysis_control(conn, &mut state, staged_generation)?;
     progress_reporter.report_work(AnalysisWorkStageDto::Publication, publication, 1, 0, true);
     let retryable_failure_count = state.retryable_failure_count;
     let plugin_extract_failures = state.take_plugin_failures();
     let building = Instant::now();
-    let dto = state.into_dto(conn, Utc::now().to_rfc3339())?;
+    let count = super::super::output_persistence::output_artifact_count(conn, &output)?;
+    let dto = state.into_dto(count, Utc::now().to_rfc3339());
     progress_reporter.report_work(
         AnalysisWorkStageDto::ResultBuilding,
         building,
@@ -101,6 +102,7 @@ pub(super) fn finalize_run(
     }
     let persistence_elapsed_ms = elapsed_millis(persistence_started);
     Ok(AnalysisExtractionExecution {
+        output: output.database().read_handle(),
         dto,
         retryable_failure_count,
         discovery_elapsed_ms,

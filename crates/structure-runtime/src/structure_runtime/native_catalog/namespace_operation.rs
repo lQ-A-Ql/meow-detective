@@ -149,6 +149,9 @@ fn inventory_already_published(
     let [definition] = definitions.as_slice() else {
         return Ok(false);
     };
+    let parameters: super::namespace_definition::NamespaceParameters =
+        serde_json::from_value(definition.parameters.clone())
+            .map_err(|_| RuntimeError::InvalidDefinition)?;
     let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
         queries.connection,
     );
@@ -160,5 +163,6 @@ fn inventory_already_published(
             .subject
             .identity()
             .map_err(|_| RuntimeError::InvalidDefinition)?,
+        &parameters.capture.source,
     )?)
 }

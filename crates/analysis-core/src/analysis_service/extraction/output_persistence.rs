@@ -10,7 +10,7 @@ pub(super) fn commit_analysis_control(
     conn: &Connection,
     state: &mut ExtractionState,
     mut native_generation: native_output::StagedGeneration,
-) -> Result<(), AnalysisServiceError> {
+) -> Result<persistence_source::fjall::SourceStore, AnalysisServiceError> {
     let clean_scans = std::mem::take(&mut state.clean_scans);
     let diagnostic_scans = std::mem::take(&mut state.diagnostic_scans);
     let complete_scans = std::mem::take(&mut state.complete_scans);
@@ -38,7 +38,20 @@ pub(super) fn commit_analysis_control(
     transaction.commit()?;
     drop(publication);
     native_generation.commit();
-    Ok(())
+    Ok(native_generation.source_store().clone())
+}
+
+pub(super) fn output_artifact_count(
+    connection: &Connection,
+    store: &persistence_source::fjall::SourceStore,
+) -> Result<u64, AnalysisServiceError> {
+    let snapshot = store.database().read_snapshot();
+    Ok(
+        persistence_source::repositories::artifact_repo::ArtifactRepo::from_snapshot(
+            connection, store, &snapshot,
+        )
+        .count()?,
+    )
 }
 
 pub(super) fn resolve_output_data_source_id(
