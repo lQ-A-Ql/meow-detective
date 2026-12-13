@@ -148,9 +148,11 @@ fn artifacts(
         for record in &page.records {
             if let Some(id) = record.source_object_id.as_deref() {
                 if checked_files.insert(id)
-                    && catalog
-                        .catalog_get(&catalog_snapshot, &result.source_revision.source_id, id)?
-                        .is_none()
+                    && !catalog.catalog_contains(
+                        &catalog_snapshot,
+                        &result.source_revision.source_id,
+                        id,
+                    )?
                 {
                     return Err(LineagePublicationError::Binding);
                 }

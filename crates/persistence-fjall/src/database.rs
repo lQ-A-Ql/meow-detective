@@ -367,6 +367,24 @@ impl SourceReadSnapshot {
         Ok(value)
     }
 
+    pub fn contains_key(&self, keyspace: KeyspaceName, key: &[u8]) -> Result<bool> {
+        if immutable_keyspace(keyspace) {
+            if let Some(catalog) = &self.catalog {
+                return catalog.contains_key(keyspace, key);
+            }
+        }
+        let present = self.snapshot.contains_key(
+            self.keyspaces
+                .get(&keyspace)
+                .expect("configured keyspace is present"),
+            key,
+        )?;
+        if present {
+            record_point_read(0);
+        }
+        Ok(present)
+    }
+
     pub(crate) fn read_view(&self, keyspace: KeyspaceName) -> &read_view::ReadView {
         if immutable_keyspace(keyspace) {
             if let Some(catalog) = &self.catalog {

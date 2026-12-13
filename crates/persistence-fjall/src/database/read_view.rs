@@ -13,6 +13,18 @@ pub(crate) enum ReadView {
 }
 
 impl ReadView {
+    pub(crate) fn contains_key(&self, keyspace: &Keyspace, key: &[u8]) -> fjall::Result<bool> {
+        match self {
+            Self::Snapshot(snapshot) => snapshot.contains_key(keyspace, key),
+            Self::Transaction(transaction) => transaction
+                .lock()
+                .expect("transaction lock is valid")
+                .as_ref()
+                .expect("transaction is active")
+                .contains_key(keyspace, key),
+        }
+    }
+
     pub(crate) fn get(
         &self,
         keyspace: &Keyspace,

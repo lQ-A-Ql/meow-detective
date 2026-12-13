@@ -32,6 +32,8 @@ fn artifact_revision_tracks_equal_count_replacement_and_rejects_invalid_batches(
     };
     store.upsert(&original, PersistMode::SyncAll).unwrap();
     let before = store.read_snapshot();
+    assert!(store.contains(&before, "source", "one").unwrap());
+    assert!(!store.contains(&before, "other-source", "one").unwrap());
     let revision = store.cursor_revision(&before).unwrap();
     assert_eq!(store.count(&before, None).unwrap(), 1);
     store.upsert(&original, PersistMode::SyncAll).unwrap();
@@ -88,6 +90,10 @@ fn artifact_revision_tracks_equal_count_replacement_and_rejects_invalid_batches(
         store.cursor_revision(&store.read_snapshot()).unwrap(),
         revision + 2
     );
+    assert!(!store
+        .contains(&store.read_snapshot(), "source", "one")
+        .unwrap());
+    assert!(store.contains(&before, "source", "one").unwrap());
 }
 
 #[test]

@@ -37,6 +37,35 @@ fn record(
 }
 
 #[test]
+fn catalog_membership_preserves_source_identity_and_snapshot_visibility() {
+    let root = tempfile::tempdir().unwrap();
+    let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    store
+        .upsert_batch(
+            &[
+                record("source-a", "42", None, "first", "/first"),
+                record("source-b", "42", None, "second", "/second"),
+            ],
+            PersistMode::SyncAll,
+        )
+        .unwrap();
+    let original = store.read_snapshot();
+    assert!(store.contains(&original, "source-a", "42").unwrap());
+    assert!(store.contains(&original, "source-b", "42").unwrap());
+    assert!(!store.contains(&original, "source-c", "42").unwrap());
+    store
+        .delete("source-a", "42", PersistMode::SyncAll)
+        .unwrap();
+    let current = store.read_snapshot();
+    assert!(!store.contains(&current, "source-a", "42").unwrap());
+    assert!(store.contains(&current, "source-b", "42").unwrap());
+    persistence_fjall::instrumentation::enable();
+    persistence_fjall::instrumentation::reset();
+    assert!(store.contains(&original, "source-a", "42").unwrap());
+    assert_eq!(persistence_fjall::instrumentation::snapshot().bytes_read, 0);
+}
+
+#[test]
 fn bounded_catalog_pages_keep_real_cursors_and_full_page_eof() {
     let root = tempfile::tempdir().unwrap();
     let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();

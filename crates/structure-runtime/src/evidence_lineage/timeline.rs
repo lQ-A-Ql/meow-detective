@@ -112,16 +112,16 @@ fn resolve_parent(
     object_id: &str,
 ) -> LineagePublicationResult<EvidenceRef> {
     let source = generation.source_revision();
-    let file = catalog.catalog_get(catalog_snapshot, &source.source_id, object_id)?;
-    let artifact = native.artifact_get(snapshot, &source.source_id, object_id)?;
+    let file = catalog.catalog_contains(catalog_snapshot, &source.source_id, object_id)?;
+    let artifact = native.artifact_contains(snapshot, &source.source_id, object_id)?;
     Ok(match (file, artifact) {
-        (Some(_), None) => {
+        (true, false) => {
             EvidenceRef::file(generation.clone(), domain::FileEntryId(object_id.into()))?
         }
-        (None, Some(_)) => {
+        (false, true) => {
             EvidenceRef::artifact(generation.clone(), domain::ArtifactId(object_id.into()))?
         }
-        (None, None) if object_id == source.source_id => {
+        (false, false) if object_id == source.source_id => {
             EvidenceRef::source_revision(source.clone())?
         }
         _ => return Err(LineagePublicationError::Binding),

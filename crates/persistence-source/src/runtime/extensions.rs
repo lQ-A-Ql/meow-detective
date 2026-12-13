@@ -8,6 +8,17 @@ use persistence_fjall::{
 };
 
 impl ReadOnlySourceStorageHandle {
+    pub fn artifact_contains(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        record_id: &str,
+    ) -> Result<bool, StorageRuntimeError> {
+        ArtifactRecordStore::from_source_store(self.store().clone())
+            .contains(snapshot, source_id, record_id)
+            .map_err(StorageRuntimeError::Source)
+    }
+
     pub fn partition_projection_complete(
         &self,
         snapshot: &SourceReadSnapshot,

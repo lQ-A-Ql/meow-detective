@@ -178,6 +178,17 @@ impl<Mode> CaseStorageHandle<Mode> {
 }
 
 impl<Mode> SourceStorageHandle<Mode> {
+    pub fn catalog_contains(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        record_id: &str,
+    ) -> Result<bool, StorageRuntimeError> {
+        CatalogRecordStore::from_source_store((*self.source_store).clone())
+            .contains(snapshot, source_id, record_id)
+            .map_err(StorageRuntimeError::Source)
+    }
+
     pub(super) fn store(&self) -> &SourceStore {
         self.source_store.as_ref()
     }

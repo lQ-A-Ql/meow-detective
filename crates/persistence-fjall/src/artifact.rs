@@ -47,6 +47,18 @@ pub struct ArtifactRecordStore {
 }
 
 impl ArtifactRecordStore {
+    pub fn contains(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        record_id: &str,
+    ) -> Result<bool> {
+        snapshot.contains_key(
+            KeyspaceName::ArtifactRecords,
+            &record_key(source_id, record_id)?,
+        )
+    }
+
     pub fn count(&self, snapshot: &SourceReadSnapshot, source: Option<&str>) -> Result<u64> {
         crate::record_metrics::count(snapshot, "artifact", source)
     }

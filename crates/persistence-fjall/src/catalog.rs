@@ -120,6 +120,18 @@ impl CatalogRecordStore {
         self.read_record(snapshot, &key, source_id, record_id)
     }
 
+    pub fn contains(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        record_id: &str,
+    ) -> Result<bool> {
+        snapshot.contains_key(
+            KeyspaceName::CatalogRecords,
+            &record_key(source_id, record_id)?,
+        )
+    }
+
     pub fn delete(&self, source_id: &str, record_id: &str, mode: PersistMode) -> Result<bool> {
         let mut deleted = false;
         self.source_store
