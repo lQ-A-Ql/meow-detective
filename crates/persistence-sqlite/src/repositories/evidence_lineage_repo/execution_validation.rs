@@ -119,7 +119,7 @@ impl EvidenceLineageRepo<'_> {
                 self.require_range_claim(link, receipt, activity)?;
             }
             StoredStructureReceipt::Snapshot(receipt) => {
-                self.require_snapshot_claim(link, receipt, activity, evidence)?;
+                self.require_snapshot_claim(link, receipt, activity, evidence, published)?;
             }
         }
         if let Some(identity) = link.subject().assertion_identity() {

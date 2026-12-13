@@ -1,5 +1,6 @@
 use domain::evidence_lineage::{
-    EvidenceKind, EvidenceRef, EvidenceScope, ExecutionEvidenceLink, VerificationKind,
+    AssertionSemanticVersion, EvidenceKind, EvidenceRef, EvidenceScope, ExecutionEvidenceLink,
+    VerificationKind,
 };
 use domain::structure::{RunKey, RunOwner, SnapshotAnalysisReceipt};
 use serde::Deserialize;
@@ -31,6 +32,7 @@ impl EvidenceLineageRepo<'_> {
         receipt: &SnapshotAnalysisReceipt,
         activity: &ExecutionActivity,
         evidence: Option<&SnapshotExecutionEvidence>,
+        published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
         if receipt.target_id
             != activity
@@ -41,7 +43,7 @@ impl EvidenceLineageRepo<'_> {
             return Err(LineageRepoError::Binding("snapshot analysis subject"));
         }
         let claim = link.verification();
-        let subject = self.snapshot_subject(link)?;
+        let subject = self.snapshot_subject(link, published)?;
         let Some(evidence) = evidence else {
             return if claim.kind() == VerificationKind::MetadataAnalysis
                 && claim.scope() == &EvidenceScope::subject()
@@ -75,16 +77,16 @@ impl EvidenceLineageRepo<'_> {
                 require_namespace_claim(link, &subject, evidence)?;
             }
             VerificationKind::NativeConsistency => {
-                self.require_native_consistency(link, &subject, evidence)?;
+                self.require_native_consistency(link, &subject, evidence, published)?;
             }
             VerificationKind::MetadataAnalysis => {
                 if claim.scope() != &EvidenceScope::subject() {
                     return Err(LineageRepoError::Binding("metadata analysis scope"));
                 }
                 if subject.kind() == EvidenceKind::Artifact {
-                    self.require_artifact_claim(link, &subject, evidence)?;
+                    self.require_artifact_claim(link, &subject, evidence, published)?;
                 } else if subject.kind() == EvidenceKind::Timeline {
-                    self.require_timeline_claim(link, &subject, evidence)?;
+                    self.require_timeline_claim(link, &subject, evidence, published)?;
                 } else if !matches!(
                     subject.kind(),
                     EvidenceKind::SourceRevision
@@ -100,12 +102,14 @@ impl EvidenceLineageRepo<'_> {
         Ok(())
     }
 
-    fn snapshot_subject(&self, link: &ExecutionEvidenceLink) -> LineageRepoResult<EvidenceRef> {
+    fn snapshot_subject(
+        &self,
+        link: &ExecutionEvidenceLink,
+        published: Option<&AssertionSemanticVersion>,
+    ) -> LineageRepoResult<EvidenceRef> {
         if let Some(identity) = link.subject().assertion_identity() {
             Ok(self
-                .version(identity.case_id(), identity.version_id())?
-                .ok_or(LineageRepoError::NotFound("snapshot assertion"))?
-                .version
+                .assertion_version(identity, published)?
                 .definition()
                 .subject
                 .clone())
@@ -119,6 +123,7 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         subject: &EvidenceRef,
         evidence: &SnapshotExecutionEvidence,
+        published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
         if link.verification().scope() != &EvidenceScope::subject()
             || link.verification().coverage().is_some()
@@ -140,14 +145,12 @@ impl EvidenceLineageRepo<'_> {
             .subject()
             .assertion_identity()
             .ok_or(LineageRepoError::Binding("native consistency assertion"))?;
-        let record = self
-            .version(identity.case_id(), identity.version_id())?
-            .ok_or(LineageRepoError::NotFound("native consistency assertion"))?;
+        let version = self.assertion_version(identity, published)?;
         evidence
             .native_consistency
             .as_ref()
             .ok_or(LineageRepoError::Binding("native consistency output"))?
-            .require_fact(record.version.definition())
+            .require_fact(version.definition())
     }
 
     fn require_snapshot_checkpoint(
@@ -189,6 +192,7 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         subject: &EvidenceRef,
         evidence: &SnapshotExecutionEvidence,
+        published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
         if evidence.analysis_profile.as_deref() != Some("native-processing") {
             return Err(LineageRepoError::Binding("artifact analysis profile"));
@@ -202,21 +206,13 @@ impl EvidenceLineageRepo<'_> {
                 .subject()
                 .assertion_identity()
                 .ok_or(LineageRepoError::Binding("artifact assertion"))?;
-            let record = self
-                .version(identity.case_id(), identity.version_id())?
-                .ok_or(LineageRepoError::NotFound("artifact assertion"))?;
-            if !record
-                .version
-                .definition()
-                .fixed_inputs
-                .iter()
-                .any(|input| {
-                    input.kind() == EvidenceKind::File
-                        && input.local_id() == Some(file_id.as_str())
-                        && input.source() == Some(&evidence.receipt.source_revision)
-                        && input.generation() == subject.generation()
-                })
-            {
+            let version = self.assertion_version(identity, published)?;
+            if !version.definition().fixed_inputs.iter().any(|input| {
+                input.kind() == EvidenceKind::File
+                    && input.local_id() == Some(file_id.as_str())
+                    && input.source() == Some(&evidence.receipt.source_revision)
+                    && input.generation() == subject.generation()
+            }) {
                 return Err(LineageRepoError::Binding("artifact source file"));
             }
         }
@@ -228,6 +224,7 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         subject: &EvidenceRef,
         evidence: &SnapshotExecutionEvidence,
+        published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<()> {
         let parent = subject
             .local_id()
@@ -238,10 +235,8 @@ impl EvidenceLineageRepo<'_> {
             .subject()
             .assertion_identity()
             .ok_or(LineageRepoError::Binding("timeline assertion"))?;
-        let stored = self
-            .version(identity.case_id(), identity.version_id())?
-            .ok_or(LineageRepoError::NotFound("timeline assertion"))?;
-        let definition = stored.version.definition();
+        let version = self.assertion_version(identity, published)?;
+        let definition = version.definition();
         let [input] = definition.fixed_inputs.as_slice() else {
             return Err(LineageRepoError::Binding("timeline unique parent"));
         };
