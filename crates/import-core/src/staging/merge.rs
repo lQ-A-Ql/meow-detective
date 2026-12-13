@@ -37,14 +37,14 @@ pub fn merge_all_staging_to_main_with_catalog(
 ) -> Result<StagingMergeStats, StagingError> {
     let token = AtomicBool::new(false);
     let cancel = cancel_token.unwrap_or(&token);
-    persistence_source::runtime::require_source_store(main_conn)
-        .map_err(|error| StagingError::Other(format!("Open native source storage: {error}")))?;
+    check_active(cancel, deadline_unix_ms)?;
     let mut stats = StagingMergeStats::default();
     let mut merged_partitions = Vec::new();
     let total = manifest.partitions.len();
     let transaction = main_conn.unchecked_transaction().map_err(|error| {
         StagingError::Other(format!("Begin catalog merge transaction: {error}"))
     })?;
+    let mut catalog = persistence_source::staging::CatalogMerge::new(&transaction, data_source_id)?;
 
     for (position, partition) in manifest.partitions.iter().enumerate() {
         check_active(cancel, deadline_unix_ms)?;
@@ -64,18 +64,16 @@ pub fn merge_all_staging_to_main_with_catalog(
             report_progress(progress_cb, position + 1, total);
             continue;
         }
-        let partition_stats = super::partition_root::merge_partition_into_main_in_transaction(
-            &transaction,
-            &staging_conn,
-            data_source_id,
-            partition,
-        )?;
+        let partition_stats =
+            super::partition_root::merge_partition(&mut catalog, &staging_conn, partition, cancel)?;
         log_enum_merge(partition.index, partition_stats, started.elapsed());
         stats.add(partition_stats);
         merged_partitions.push(partition.index);
         report_progress(progress_cb, position + 1, total);
     }
 
+    check_active(cancel, deadline_unix_ms)?;
+    catalog.finish(cancel)?;
     evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
         &transaction,
         source,

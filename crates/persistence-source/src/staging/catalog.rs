@@ -1,41 +1,65 @@
 use crate::detail::{file_record, open_store_for_write};
-use persistence_fjall::{CatalogEntryType, CatalogRecordStore, FileEntryRecord, ScanDirection};
+use persistence_fjall::{
+    CatalogEntryType, CatalogRecordStore, CatalogWriteSession, FileEntryRecord, ScanDirection,
+};
 use persistence_sqlite::repositories::ntfs_staging_repo::NtfsStagingRepo;
 use persistence_sqlite::{DbError, DbResult};
 use rusqlite::{Connection, Row};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const PAGE_SIZE: usize = 512;
 
-pub fn merge_staging_catalog(
-    main: &Connection,
-    staging: &Connection,
-    source_id: &str,
-    partition: usize,
-    partition_name: &str,
-) -> DbResult<u64> {
-    let store = open_store_for_write(main)?
-        .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;
-    if crate::detail::source_id(main)?.as_deref() != Some(source_id) {
-        return Err(DbError::System(
-            "catalog staging source identity mismatch".into(),
-        ));
+pub struct CatalogMerge {
+    catalog: CatalogRecordStore,
+    source_id: String,
+    session: Option<CatalogWriteSession>,
+}
+
+impl CatalogMerge {
+    pub fn new(main: &Connection, source_id: &str) -> DbResult<Self> {
+        let owner = crate::detail::source_id(main)?
+            .ok_or_else(|| DbError::System("source identity is missing".into()))?;
+        if owner != source_id {
+            return Err(DbError::System(
+                "catalog staging source identity mismatch".into(),
+            ));
+        }
+        let store = open_store_for_write(main)?
+            .ok_or_else(|| DbError::System("source detail storage is missing".into()))?;
+        Ok(Self {
+            catalog: CatalogRecordStore::from_source_store((*store).clone()),
+            source_id: source_id.to_owned(),
+            session: None,
+        })
     }
-    let partition = u32::try_from(partition)
-        .map_err(|_| DbError::System("partition index exceeds Fjall range".into()))?;
-    validate_staging(staging, source_id, partition)?;
-    let repository = CatalogRecordStore::from_source_store((*store).clone());
-    let root = partition_root(&repository, source_id, partition, partition_name)?;
-    let transaction = staging.unchecked_transaction()?;
-    let mut statement = transaction.prepare(include_str!("catalog_staging.sql"))?;
-    let mut rows = statement.query([&root.id])?;
-    let mut root_record = Some(root.clone());
-    let mut emitted_groups = std::collections::HashSet::new();
-    let mut merged = 0;
-    let mut producer_error = None;
-    let outcome = repository.upsert_parallel(
-        source_id,
-        &std::sync::atomic::AtomicBool::new(false),
-        || {
+
+    pub fn append_partition(
+        &mut self,
+        staging: &Connection,
+        partition: usize,
+        partition_name: &str,
+        cancel: &AtomicBool,
+    ) -> DbResult<u64> {
+        if cancel.load(Ordering::Acquire) {
+            return Err(DbError::ReadCancelled);
+        }
+        let source_id = self.source_id.as_str();
+        let partition = u32::try_from(partition)
+            .map_err(|_| DbError::System("partition index exceeds Fjall range".into()))?;
+        validate_staging(staging, source_id, partition)?;
+        let root = partition_root(&self.catalog, source_id, partition, partition_name)?;
+        let transaction = staging.unchecked_transaction()?;
+        let mut statement = transaction.prepare(include_str!("catalog_staging.sql"))?;
+        let mut rows = statement.query([&root.id])?;
+        let mut root_record = Some(root.clone());
+        let mut emitted_groups = std::collections::HashSet::new();
+        let mut merged = 0;
+        let mut producer_error = None;
+        let session = match &mut self.session {
+            Some(session) => session,
+            slot @ None => slot.insert(self.catalog.begin_write(source_id).map_err(storage_error)?),
+        };
+        let outcome = session.append(cancel, || {
             let result = (|| -> DbResult<_> {
                 let mut batch = Vec::with_capacity(PAGE_SIZE);
                 if let Some(root) = root_record.take() {
@@ -65,13 +89,20 @@ pub fn merge_staging_catalog(
                     Err(persistence_fjall::FjallStorageError::Cancelled)
                 }
             }
-        },
-    );
-    if let Some(error) = producer_error {
-        return Err(error);
+        });
+        if let Some(error) = producer_error {
+            return Err(error);
+        }
+        outcome.map_err(storage_error)?;
+        Ok(merged)
     }
-    outcome.map_err(storage_error)?;
-    Ok(merged)
+
+    pub fn finish(self, cancel: &AtomicBool) -> DbResult<()> {
+        if let Some(session) = self.session {
+            session.finish(cancel).map_err(storage_error)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -243,5 +274,8 @@ fn record(row: &Row<'_>, source: &str, partition: u32) -> DbResult<FileEntryReco
 }
 
 fn storage_error(error: persistence_fjall::FjallStorageError) -> DbError {
-    DbError::System(error.to_string())
+    match error {
+        persistence_fjall::FjallStorageError::Cancelled => DbError::ReadCancelled,
+        error => DbError::System(error.to_string()),
+    }
 }

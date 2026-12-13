@@ -112,6 +112,58 @@ fn bounded_catalog_pages_keep_real_cursors_and_full_page_eof() {
 }
 
 #[test]
+fn source_write_session_rebuilds_catalog_statistics_once_after_all_appends() {
+    let root = tempfile::tempdir().unwrap();
+    let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let session = store.begin_write("source").unwrap();
+    let measurement = persistence_fjall::instrumentation::ProcessMeasurement::start().unwrap();
+    for partition in 1..=3 {
+        let mut batch = Some(
+            (0..192)
+                .map(|position| {
+                    let id = format!("p{partition}-{position}");
+                    let mut value = record("source", &id, None, &id, &format!("/{id}"));
+                    value.partition_index = Some(partition);
+                    value
+                })
+                .collect(),
+        );
+        session.append(&cancel, || Ok(batch.take())).unwrap();
+        assert_eq!(measurement.snapshot().scan_entries, 0);
+    }
+    let report = session.finish(&cancel).unwrap();
+    assert_eq!(measurement.snapshot().scan_entries, 577);
+    drop(measurement);
+    assert_eq!(report.workers_used, 8);
+    let snapshot = store.read_snapshot();
+    assert_eq!(store.count(&snapshot, Some("source")).unwrap(), 576);
+    assert_eq!(store.file_count(&snapshot, "source").unwrap(), 576);
+    assert!(!root.path().join("native-write-incomplete").exists());
+}
+
+#[test]
+fn cancelled_catalog_session_keeps_the_generation_unpublishable() {
+    let root = tempfile::tempdir().unwrap();
+    let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let session = store.begin_write("source").unwrap();
+    let mut batch = Some(vec![record("source", "f", None, "file", "/file")]);
+    session.append(&cancel, || Ok(batch.take())).unwrap();
+    cancel.store(true, std::sync::atomic::Ordering::Release);
+    assert!(matches!(
+        session.finish(&cancel),
+        Err(persistence_fjall::FjallStorageError::Cancelled)
+    ));
+    assert!(root.path().join("native-write-incomplete").exists());
+    drop(store);
+    assert!(matches!(
+        CatalogRecordStore::open(root.path(), DatabaseConfig::default()),
+        Err(persistence_fjall::FjallStorageError::WriteSessionFailed)
+    ));
+}
+
+#[test]
 fn parallel_catalog_batches_account_for_encoded_records_and_all_indexes() {
     let root = tempfile::tempdir().unwrap();
     let store = CatalogRecordStore::open(root.path(), DatabaseConfig::default()).unwrap();

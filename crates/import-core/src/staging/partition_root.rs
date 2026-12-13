@@ -1,7 +1,8 @@
 use super::error::StagingError;
 use super::schema::PartitionEntry;
-use persistence_source::repositories::staging_repo::StagingRepo;
+use persistence_source::staging::CatalogMerge;
 use rusqlite::Connection;
+use std::sync::atomic::AtomicBool;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct PartitionMergeStats {
@@ -10,21 +11,16 @@ pub(super) struct PartitionMergeStats {
     pub ignored_rows: u64,
 }
 
-pub(super) fn merge_partition_into_main_in_transaction(
-    main_conn: &rusqlite::Transaction<'_>,
+pub(super) fn merge_partition(
+    catalog: &mut CatalogMerge,
     staging_conn: &Connection,
-    data_source_id: &str,
     partition: &PartitionEntry,
+    cancel: &AtomicBool,
 ) -> Result<PartitionMergeStats, StagingError> {
     let staging_rows = count_staging_rows(staging_conn, partition.index)?;
-    let merged_rows = StagingRepo::merge_enum_staging_to_main_in_transaction(
-        main_conn,
-        staging_conn,
-        data_source_id,
-        partition.index,
-        &partition.name,
-    )
-    .map_err(StagingError::from)?;
+    let merged_rows = catalog
+        .append_partition(staging_conn, partition.index, &partition.name, cancel)
+        .map_err(StagingError::from)?;
 
     Ok(PartitionMergeStats {
         staging_rows,

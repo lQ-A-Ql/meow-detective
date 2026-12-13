@@ -8,6 +8,39 @@ fn source_connection(root: &std::path::Path) -> rusqlite::Connection {
     connection
 }
 
+fn merge_catalog(
+    source: &rusqlite::Connection,
+    staging: &rusqlite::Connection,
+    source_id: &str,
+    partition: usize,
+    name: &str,
+) -> persistence_sqlite::DbResult<u64> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut merge = persistence_source::staging::CatalogMerge::new(source, source_id)?;
+    let rows = merge.append_partition(staging, partition, name, &cancel)?;
+    merge.finish(&cancel)?;
+    Ok(rows)
+}
+
+#[test]
+fn cancelled_partition_append_does_not_begin_a_native_write() {
+    let root = tempfile::tempdir().unwrap();
+    let source = source_connection(root.path());
+    let stage = stage_catalog(root.path(), 1);
+    let cancel = std::sync::atomic::AtomicBool::new(true);
+    let mut merge = persistence_source::staging::CatalogMerge::new(&source, "source-1").unwrap();
+    assert!(matches!(
+        merge.append_partition(&stage, 1, "Partition", &cancel),
+        Err(persistence_sqlite::DbError::ReadCancelled)
+    ));
+    let store = persistence_source::runtime::require_source_store(&source).unwrap();
+    assert!(!store
+        .database()
+        .path()
+        .join("native-write-incomplete")
+        .exists());
+}
+
 #[test]
 fn catalog_staging_rejects_corrupt_timestamps() {
     let root = tempfile::tempdir().unwrap();
@@ -19,14 +52,7 @@ fn catalog_staging_rejects_corrupt_timestamps() {
             [],
         )
         .unwrap();
-    assert!(persistence_source::staging::merge_staging_catalog(
-        &source,
-        &stage,
-        "source-1",
-        1,
-        "Partition",
-    )
-    .is_err());
+    assert!(merge_catalog(&source, &stage, "source-1", 1, "Partition",).is_err());
 }
 
 fn stage_catalog(root: &std::path::Path, partition: usize) -> rusqlite::Connection {
@@ -95,19 +121,17 @@ fn catalog_staging_merge_folds_roots_and_replays_without_duplicates() {
         .map(|partition| (partition, stage_catalog(root.path(), partition)))
         .collect::<Vec<_>>();
     for _ in 0..2 {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut merge = persistence_source::staging::CatalogMerge::new(&main, "source-1").unwrap();
         for (partition, stage) in &stores {
             assert_eq!(
-                persistence_source::staging::merge_staging_catalog(
-                    &main,
-                    stage,
-                    "source-1",
-                    *partition,
-                    "Partition"
-                )
-                .unwrap(),
+                merge
+                    .append_partition(stage, *partition, "Partition", &cancel,)
+                    .unwrap(),
                 2
             );
         }
+        merge.finish(&cancel).unwrap();
     }
     let store = persistence_source::runtime::open_store(&main)
         .unwrap()
@@ -145,14 +169,7 @@ fn catalog_staging_merge_folds_roots_and_replays_without_duplicates() {
             Some(format!("partition-root:source-1:{partition}"))
         );
     }
-    let error = persistence_source::staging::merge_staging_catalog(
-        &main,
-        &stores[0].1,
-        "source-2",
-        1,
-        "Partition",
-    )
-    .unwrap_err();
+    let error = merge_catalog(&main, &stores[0].1, "source-2", 1, "Partition").unwrap_err();
     assert!(error
         .to_string()
         .contains("catalog staging source identity mismatch"));
@@ -164,14 +181,7 @@ fn catalog_staging_groups_top_level_orphans_under_a_bounded_root_node() {
     let main = source_connection(root.path());
     let stage = stage_catalog_with_orphan(root.path(), 1);
     assert_eq!(
-        persistence_source::staging::merge_staging_catalog(
-            &main,
-            &stage,
-            "source-1",
-            1,
-            "Partition 1"
-        )
-        .unwrap(),
+        merge_catalog(&main, &stage, "source-1", 1, "Partition 1").unwrap(),
         2
     );
     let store = persistence_source::runtime::open_store(&main)

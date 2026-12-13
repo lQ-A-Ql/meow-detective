@@ -1,5 +1,5 @@
 //! Staging merge semantics.
 
-pub mod catalog;
+mod catalog;
 
-pub use catalog::merge_staging_catalog;
+pub use catalog::CatalogMerge;

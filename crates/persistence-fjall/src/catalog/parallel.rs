@@ -11,14 +11,14 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
+pub struct CatalogWriteSession {
+    catalog: CatalogRecordStore,
+    source: String,
+    session: SourceWriteSession,
+}
+
 impl CatalogRecordStore {
-    pub fn upsert_parallel(
-        &self,
-        source: &str,
-        cancel: &AtomicBool,
-        producer: impl FnMut() -> Result<Option<Vec<FileEntryRecord>>>,
-    ) -> Result<NativeWriteReport> {
-        crate::source_store::ensure_not_cancelled(cancel)?;
+    pub fn begin_write(&self, source: &str) -> Result<CatalogWriteSession> {
         let marker = super::browse_counts::marker(source)?;
         let mut session = self.source_store.database().begin_catalog_session()?;
         session.write_transaction(PersistMode::Buffer, |_| {
@@ -27,21 +27,23 @@ impl CatalogRecordStore {
                 key: marker,
             }])
         })?;
-        session.run(
-            cancel,
-            producer,
-            |record| {
-                let mut hash = std::collections::hash_map::DefaultHasher::new();
-                record.id.hash(&mut hash);
-                hash.finish()
-            },
-            |handle, records| {
-                let snapshot = handle.read_snapshot();
-                self.parallel_actions(&snapshot, source, records)
-            },
-        )?;
-        self.rebuild_parallel_metrics(&mut session, source, cancel)?;
-        session.finish()
+        Ok(CatalogWriteSession {
+            catalog: self.clone(),
+            source: source.to_owned(),
+            session,
+        })
+    }
+
+    pub fn upsert_parallel(
+        &self,
+        source: &str,
+        cancel: &AtomicBool,
+        producer: impl FnMut() -> Result<Option<Vec<FileEntryRecord>>>,
+    ) -> Result<NativeWriteReport> {
+        crate::source_store::ensure_not_cancelled(cancel)?;
+        let session = self.begin_write(source)?;
+        session.append(cancel, producer)?;
+        session.finish(cancel)
     }
 
     fn parallel_actions(
@@ -201,6 +203,34 @@ impl CatalogRecordStore {
                 .collect::<Vec<_>>();
             session.write_transaction(PersistMode::Buffer, |_| Ok(actions))?;
         }
+    }
+}
+
+impl CatalogWriteSession {
+    pub fn append(
+        &self,
+        cancel: &AtomicBool,
+        producer: impl FnMut() -> Result<Option<Vec<FileEntryRecord>>>,
+    ) -> Result<()> {
+        self.session.run(
+            cancel,
+            producer,
+            |record| {
+                let mut hash = std::collections::hash_map::DefaultHasher::new();
+                record.id.hash(&mut hash);
+                hash.finish()
+            },
+            |handle, records| {
+                self.catalog
+                    .parallel_actions(&handle.read_snapshot(), &self.source, records)
+            },
+        )
+    }
+
+    pub fn finish(mut self, cancel: &AtomicBool) -> Result<NativeWriteReport> {
+        self.catalog
+            .rebuild_parallel_metrics(&mut self.session, &self.source, cancel)?;
+        self.session.finish()
     }
 }
 

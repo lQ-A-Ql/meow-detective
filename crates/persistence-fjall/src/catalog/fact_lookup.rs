@@ -1,4 +1,4 @@
-use super::{CatalogPage, CatalogRecordStore, FileEntryRecord};
+use super::{record_key, CatalogPage, CatalogRecordStore, FileEntryRecord};
 use crate::{encode_key, KeyPart, KeyspaceName, Result, ScanDirection, SourceReadSnapshot};
 
 const FORMAT: &str = "catalog.fact-lookup-format";
@@ -37,6 +37,28 @@ fn prefix(family: &str, source: &str, value: &str) -> Result<Vec<u8>> {
 }
 
 impl CatalogRecordStore {
+    pub fn get(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        record_id: &str,
+    ) -> Result<Option<FileEntryRecord>> {
+        let key = record_key(source_id, record_id)?;
+        self.read_record(snapshot, &key, source_id, record_id)
+    }
+
+    pub fn contains(
+        &self,
+        snapshot: &SourceReadSnapshot,
+        source_id: &str,
+        record_id: &str,
+    ) -> Result<bool> {
+        snapshot.contains_key(
+            KeyspaceName::CatalogRecords,
+            &record_key(source_id, record_id)?,
+        )
+    }
+
     pub fn facts_by_name(
         &self,
         snapshot: &SourceReadSnapshot,

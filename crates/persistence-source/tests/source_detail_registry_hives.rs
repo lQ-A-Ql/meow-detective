@@ -29,8 +29,12 @@ fn registry_log_companions_use_exact_catalog_paths() {
              ('unrelated','source-root','source-1','[P1]/sub/SYSTEM.LOG3','SYSTEM.LOG3','file',1,NULL);",
         )
         .unwrap();
-    persistence_source::staging::merge_staging_catalog(&main, &stage, "source-1", 1, "Partition 1")
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut merge = persistence_source::staging::CatalogMerge::new(&main, "source-1").unwrap();
+    merge
+        .append_partition(&stage, 1, "Partition 1", &cancel)
         .unwrap();
+    merge.finish(&cancel).unwrap();
     let companions = FileRepo::new(&main)
         .registry_log_companions(&DataSourceId("source-1".into()), "[P1]/sub/SYSTEM")
         .unwrap();

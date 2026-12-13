@@ -216,7 +216,6 @@ fn native_queries_preserve_unknown_encryption_partition_and_read_only_boundary()
 
 #[test]
 fn staging_merge_folds_roots_and_replays_multiple_partitions_without_duplicates() {
-    use persistence_source::repositories::staging_repo::StagingRepo;
     let root = tempfile::tempdir().unwrap();
     let main = source_connection(root.path());
     let mut stages = Vec::new();
@@ -254,19 +253,17 @@ fn staging_merge_folds_roots_and_replays_multiple_partitions_without_duplicates(
     }
     for _ in 0..2 {
         let tx = main.unchecked_transaction().unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut merge = persistence_source::staging::CatalogMerge::new(&tx, "source-1").unwrap();
         for (partition, stage) in &stages {
             assert_eq!(
-                StagingRepo::merge_enum_staging_to_main_in_transaction(
-                    &tx,
-                    stage,
-                    "source-1",
-                    *partition,
-                    "Partition"
-                )
-                .unwrap(),
+                merge
+                    .append_partition(stage, *partition, "Partition", &cancel,)
+                    .unwrap(),
                 2
             );
         }
+        merge.finish(&cancel).unwrap();
         tx.commit().unwrap();
     }
     let store = persistence_source::runtime::open_store(&main)
@@ -307,14 +304,12 @@ fn staging_merge_folds_roots_and_replays_multiple_partitions_without_duplicates(
             [],
         )
         .unwrap();
-    assert!(StagingRepo::merge_enum_staging_to_main(
-        &main,
-        &stages[0].1,
-        "source-1",
-        1,
-        "Partition"
-    )
-    .is_err());
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut merge = persistence_source::staging::CatalogMerge::new(&main, "source-1").unwrap();
+    assert!(merge
+        .append_partition(&stages[0].1, 1, "Partition", &cancel,)
+        .is_err());
+    drop(merge);
     assert_eq!(
         catalog
             .list_all(

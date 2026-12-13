@@ -52,38 +52,6 @@ impl StagingRepo {
         transaction.commit()?;
         Ok(())
     }
-
-    pub fn merge_enum_staging_to_main(
-        main_conn: &Connection,
-        staging_conn: &Connection,
-        data_source_id: &str,
-        partition_index: usize,
-        partition_name: &str,
-    ) -> DbResult<u64> {
-        crate::staging::merge_staging_catalog(
-            main_conn,
-            staging_conn,
-            data_source_id,
-            partition_index,
-            partition_name,
-        )
-    }
-
-    pub fn merge_enum_staging_to_main_in_transaction(
-        main_conn: &rusqlite::Transaction<'_>,
-        staging_conn: &Connection,
-        data_source_id: &str,
-        partition_index: usize,
-        partition_name: &str,
-    ) -> DbResult<u64> {
-        Self::merge_enum_staging_to_main(
-            main_conn,
-            staging_conn,
-            data_source_id,
-            partition_index,
-            partition_name,
-        )
-    }
 }
 
 fn open_staging_with_schema(path: &Path, schema: &str) -> DbResult<Connection> {

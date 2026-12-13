@@ -25,6 +25,7 @@ mod metrics;
 mod parallel;
 mod path_lookup;
 pub(crate) use parallel::encoded_record_bytes;
+pub use parallel::CatalogWriteSession;
 mod partition_subtree;
 pub use browse::{CatalogBrowsePage, CatalogBrowseQuery};
 pub use browse_keys::{catalog_order_key, CatalogSort};
@@ -108,28 +109,6 @@ impl CatalogRecordStore {
 
     pub fn read_snapshot(&self) -> SourceReadSnapshot {
         self.source_store.database().read_snapshot()
-    }
-
-    pub fn get(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        record_id: &str,
-    ) -> Result<Option<FileEntryRecord>> {
-        let key = record_key(source_id, record_id)?;
-        self.read_record(snapshot, &key, source_id, record_id)
-    }
-
-    pub fn contains(
-        &self,
-        snapshot: &SourceReadSnapshot,
-        source_id: &str,
-        record_id: &str,
-    ) -> Result<bool> {
-        snapshot.contains_key(
-            KeyspaceName::CatalogRecords,
-            &record_key(source_id, record_id)?,
-        )
     }
 
     pub fn delete(&self, source_id: &str, record_id: &str, mode: PersistMode) -> Result<bool> {

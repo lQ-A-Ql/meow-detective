@@ -1,7 +1,7 @@
 use domain::DataSourceId;
 use evidence_access::file_service::EnumerationStats;
 use evidence_core::{EvidenceReader, FileSystemDiagnostic, FileSystemDiagnosticKind};
-use persistence_source::repositories::staging_repo::StagingRepo;
+use persistence_source::staging::CatalogMerge;
 use rusqlite::Connection;
 use std::{path::Path, sync::atomic::AtomicBool};
 
@@ -33,7 +33,10 @@ pub(super) fn enumerate(
     drop(staging);
     super::active(cancel, deadline_unix_ms)?;
     let staging = crate::staging::open_partition_staging(workspace, &id.0, partition as usize)?;
-    StagingRepo::merge_enum_staging_to_main(connection, &staging, &id.0, partition as usize, name)?;
+    let mut catalog = CatalogMerge::new(connection, &id.0)?;
+    catalog.append_partition(&staging, partition as usize, name, cancel)?;
+    super::active(cancel, deadline_unix_ms)?;
+    catalog.finish(cancel)?;
     super::active(cancel, deadline_unix_ms)?;
     crate::staging::set_staging_meta(&staging, "status", "done")?;
     let diagnostics = if stats.directory_index_failures == 0 {
