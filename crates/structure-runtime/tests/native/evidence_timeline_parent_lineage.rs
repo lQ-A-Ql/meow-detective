@@ -13,6 +13,15 @@ use structure_runtime::structure_runtime::{
 
 #[test]
 fn actual_timeline_events_keep_unique_file_parents_and_exact_record_set_receipts() {
+    verify_timeline_parents(2);
+}
+
+#[test]
+fn single_cpu_timeline_preparation_preserves_parent_receipts_and_releases_workspaces() {
+    verify_timeline_parents(1);
+}
+
+fn verify_timeline_parents(cpu: u32) {
     let case = fixture::Fixture::new();
     let input = case.observed_directory_with_files(
         "timeline-parent",
@@ -26,8 +35,8 @@ fn actual_timeline_events_keep_unique_file_parents_and_exact_record_set_receipts
         .goals
         .insert(domain::structure::StructureGoal::Analyze);
     request.analysis_profiles.insert("native-import".into());
-    request.resource_policy.page_rows = 512;
-    request.resource_policy.cpu = 2;
+    request.resource_policy.page_rows = 2;
+    request.resource_policy.cpu = cpu;
     let owner = case.running(&request, "timeline-parent");
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_published_catalog(&mut registry).unwrap();
@@ -67,6 +76,18 @@ fn actual_timeline_events_keep_unique_file_parents_and_exact_record_set_receipts
         .unwrap()
     };
     let report = execute();
+    let source_root = case
+        .root
+        .path()
+        .join("sources")
+        .join(&input.capture.source.source_id);
+    assert!(std::fs::read_dir(source_root).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".timeline-parents-")
+    }));
     assert_eq!(report.failed_activity_count, 0, "{:?}", report.goal_results);
     let native = persistence_source::runtime::open_source_read_only(
         case.root.path(),

@@ -68,6 +68,7 @@ pub use timeline::projection_state::{
     TimelineProjectionStatePayload, TIMELINE_PROJECTION_STATE_FAMILY,
 };
 pub use timeline::{
-    decode_timestamp_desc, encode_timestamp_desc, FacetSummary, TimelinePage, TimelineRecord,
-    TimelineRecordStorageCost, TimelineRecordStore, TimelineStreamError, TimelineTypeAfterQuery,
+    decode_timestamp_desc, encode_timestamp_desc, FacetSummary, TimelinePage, TimelineParentKind,
+    TimelineParentMembership, TimelineRecord, TimelineRecordStorageCost, TimelineRecordStore,
+    TimelineStreamError, TimelineTypeAfterQuery,
 };

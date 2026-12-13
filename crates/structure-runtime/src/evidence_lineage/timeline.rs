@@ -1,12 +1,9 @@
-use std::{collections::HashMap, path::Path, sync::atomic::AtomicBool};
+use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::evidence_lineage::{
     Confidence, EvidenceRef, EvidenceScope, LineageRelationKind, VerificationKind,
 };
-use persistence_source::{
-    fjall::SourceReadSnapshot,
-    runtime::{open_source_read_only, ReadOnlySourceStorageHandle},
-};
+use persistence_source::{fjall::TimelineParentKind, runtime::open_source_read_only};
 use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
 
 use super::{
@@ -25,22 +22,31 @@ pub(super) fn prepare(
     let source = &result.source_revision;
     let native = open_source_read_only(root, &source.source_id)?;
     let snapshot = native.snapshot();
-    let catalog = native.catalog_handle(&source.source_id)?;
-    let catalog_snapshot = catalog.snapshot();
+    let _workspace = source_kernel::resource_budget::current_pool().acquire(
+        source_kernel::resource_budget::Resources {
+            bytes: prepared
+                .page_bytes()
+                .checked_mul(3)
+                .and_then(|bytes| bytes.checked_add(8 * 1024 * 1024))
+                .ok_or(LineagePublicationError::Binding)?,
+            handles: 12,
+            workers: 1,
+            ..Default::default()
+        },
+        Some(cancel),
+    )?;
+    let mut parents = native.timeline_parent_membership(
+        &snapshot,
+        &source.source_id,
+        prepared.page_rows(),
+        prepared.page_bytes(),
+        cancel,
+        prepared.deadline_unix_ms(),
+    )?;
     let generation = prepared.receipt.generation().clone();
     let mut cursor = None;
     loop {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
-        let _memory = source_kernel::resource_budget::current_pool().acquire(
-            source_kernel::resource_budget::Resources {
-                bytes: prepared
-                    .page_bytes()
-                    .checked_mul(3)
-                    .ok_or(LineagePublicationError::Binding)?,
-                ..Default::default()
-            },
-            Some(cancel),
-        )?;
         let page = native.timeline_scan_by_source_bounded(
             &snapshot,
             &source.source_id,
@@ -48,18 +54,17 @@ pub(super) fn prepare(
             prepared.page_rows(),
             prepared.page_bytes(),
         )?;
-        let mut parents = HashMap::new();
         for record in &page.records {
-            let parent = match parents.entry(record.source_object_id.as_str()) {
-                std::collections::hash_map::Entry::Occupied(parent) => parent.into_mut(),
-                std::collections::hash_map::Entry::Vacant(parent) => parent.insert(resolve_parent(
-                    &native,
-                    &snapshot,
-                    &catalog,
-                    &catalog_snapshot,
-                    &generation,
-                    &record.source_object_id,
-                )?),
+            let parent = match parents.require(record)? {
+                TimelineParentKind::File => EvidenceRef::file(
+                    generation.clone(),
+                    domain::FileEntryId(record.source_object_id.clone()),
+                )?,
+                TimelineParentKind::Artifact => EvidenceRef::artifact(
+                    generation.clone(),
+                    domain::ArtifactId(record.source_object_id.clone()),
+                )?,
+                TimelineParentKind::SourceRevision => EvidenceRef::source_revision(source.clone())?,
             };
             let raw = serde_json::to_value(record)?;
             let digest = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(&raw)?);
@@ -100,30 +105,6 @@ pub(super) fn prepare(
             break;
         }
     }
+    parents.finish()?;
     Ok(())
-}
-
-fn resolve_parent(
-    native: &ReadOnlySourceStorageHandle,
-    snapshot: &SourceReadSnapshot,
-    catalog: &ReadOnlySourceStorageHandle,
-    catalog_snapshot: &SourceReadSnapshot,
-    generation: &domain::evidence_lineage::GenerationRef,
-    object_id: &str,
-) -> LineagePublicationResult<EvidenceRef> {
-    let source = generation.source_revision();
-    let file = catalog.catalog_contains(catalog_snapshot, &source.source_id, object_id)?;
-    let artifact = native.artifact_contains(snapshot, &source.source_id, object_id)?;
-    Ok(match (file, artifact) {
-        (true, false) => {
-            EvidenceRef::file(generation.clone(), domain::FileEntryId(object_id.into()))?
-        }
-        (false, true) => {
-            EvidenceRef::artifact(generation.clone(), domain::ArtifactId(object_id.into()))?
-        }
-        (false, false) if object_id == source.source_id => {
-            EvidenceRef::source_revision(source.clone())?
-        }
-        _ => return Err(LineagePublicationError::Binding),
-    })
 }

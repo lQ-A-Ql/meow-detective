@@ -283,7 +283,7 @@ impl SourceReadSnapshot {
         })
     }
 
-    fn keyspace(&self, keyspace: KeyspaceName) -> &fjall::Keyspace {
+    pub(crate) fn keyspace(&self, keyspace: KeyspaceName) -> &fjall::Keyspace {
         if crate::database::immutable_keyspace(keyspace) {
             if let Some(catalog) = &self.catalog {
                 return catalog.keyspace(keyspace);
@@ -295,7 +295,7 @@ impl SourceReadSnapshot {
     }
 }
 
-fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
     let mut end = prefix.to_vec();
     while let Some(last) = end.last_mut() {
         if *last == u8::MAX {

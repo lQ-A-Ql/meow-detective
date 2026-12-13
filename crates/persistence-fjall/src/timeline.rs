@@ -13,6 +13,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 mod facet_index;
+mod parent_membership;
+mod parent_workspace;
 pub mod projection_state;
 mod record_scan;
 mod staging;
@@ -20,7 +22,9 @@ mod storage_cost;
 mod timeline_batch;
 mod timeline_count;
 mod timeline_facets;
+use parent_membership::object_index_key;
 
+pub use parent_workspace::{TimelineParentKind, TimelineParentMembership};
 pub use storage_cost::TimelineRecordStorageCost;
 pub use timeline_facets::FacetSummary;
 
@@ -456,15 +460,7 @@ fn index_keys(record: &TimelineRecord) -> Result<[Vec<u8>; 5]> {
                 KeyPart::Text(record.id.clone()),
             ],
         )?,
-        encode_key(
-            OBJECT_FAMILY,
-            &[
-                KeyPart::Text(record.data_source_id.clone()),
-                KeyPart::Text(record.source_object_id.clone()),
-                timestamp.clone(),
-                KeyPart::Text(record.id.clone()),
-            ],
-        )?,
+        object_index_key(record)?,
         encode_key(
             CLUSTER_FAMILY,
             &[
