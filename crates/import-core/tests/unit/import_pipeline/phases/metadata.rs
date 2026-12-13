@@ -37,7 +37,7 @@ fn locked_bitlocker_partition_completes_as_metadata_only() {
     manifest.partitions = vec![manifest_partition(1, "BitLocker")];
     let candidates = vec![candidate(1, ImageFilesystemKind::BitLocker)];
 
-    super::mark_locked_partitions_done(&mut manifest, &candidates);
+    super::complete_metadata_partitions(&mut manifest, &candidates);
 
     let partition = &manifest.partitions[0];
     assert_eq!(partition.status, StagingPartitionStatus::Done);
@@ -54,7 +54,7 @@ fn unlocked_filesystem_partition_remains_pending() {
     manifest.partitions = vec![manifest_partition(1, "NTFS")];
     let candidates = vec![candidate(1, ImageFilesystemKind::Ntfs)];
 
-    super::mark_locked_partitions_done(&mut manifest, &candidates);
+    super::complete_metadata_partitions(&mut manifest, &candidates);
 
     assert_eq!(
         manifest.partitions[0].status,
@@ -64,4 +64,26 @@ fn unlocked_filesystem_partition_remains_pending() {
         manifest.partitions[0].error.as_deref(),
         Some("reader build failed")
     );
+}
+
+#[test]
+fn mixed_disk_enumerates_filesystems_and_leaves_pool_contents_to_derived_volumes() {
+    let mut manifest = StagingManifest::create("source", "volume.dd", "Raw");
+    manifest.partitions = vec![
+        manifest_partition(1, "Ext4"),
+        manifest_partition(3, "LvmPool"),
+    ];
+    let candidates = vec![
+        candidate(1, ImageFilesystemKind::Ext4),
+        candidate(3, ImageFilesystemKind::LvmPool),
+    ];
+    super::complete_metadata_partitions(&mut manifest, &candidates);
+    assert_eq!(
+        manifest.partitions[0].status,
+        StagingPartitionStatus::Pending
+    );
+    let pool = &manifest.partitions[1];
+    assert_eq!(pool.status, StagingPartitionStatus::Done);
+    assert_eq!(pool.file_count, 0);
+    assert!(pool.error.is_none());
 }

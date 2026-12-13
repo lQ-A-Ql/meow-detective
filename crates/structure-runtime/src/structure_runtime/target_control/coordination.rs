@@ -8,6 +8,25 @@ use super::super::{
 use super::PersistedTargetControl;
 
 impl Coordinator<'_> {
+    pub(in crate::structure_runtime) fn record_derived_consumers(
+        &mut self,
+        native: &super::super::NativeActivityResult,
+    ) -> Result<(), RuntimeError> {
+        use super::super::NativeActivityResult;
+        let parents = match native {
+            NativeActivityResult::Derived(result) => result.parents.as_slice(),
+            NativeActivityResult::Ceph(result) if result.is_derived() => result.inputs(),
+            _ => return Ok(()),
+        };
+        for parent in parents {
+            self.target_control
+                .consumers
+                .bind_derived(&parent.capture, native.source_capture())?;
+        }
+        self.target_control.demand_changed = true;
+        Ok(())
+    }
+
     pub(in crate::structure_runtime) fn index_control_bindings(
         &mut self,
         keys: &BTreeSet<String>,

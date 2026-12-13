@@ -101,6 +101,7 @@ impl<'case> Coordinator<'case> {
             self.analysis_results.insert(key.into(), analysis);
         }
         if let Some(native) = output.native {
+            self.record_derived_consumers(&native)?;
             let capture = native.source_capture();
             let id = domain::structure::canonical_identity("source-capture-v1", capture)?;
             self.authorized_captures.insert(id, capture.clone());

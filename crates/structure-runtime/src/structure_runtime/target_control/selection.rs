@@ -4,6 +4,10 @@ use persistence_sqlite::repositories::structure_run_control_repo::RunControlScop
 
 use super::{TargetConsumers, TargetControlError, TargetControlResult};
 
+#[cfg(test)]
+#[path = "../../../tests/unit/structure_target_derived_selection.rs"]
+mod tests;
+
 impl TargetConsumers {
     pub fn resolve(
         &self,

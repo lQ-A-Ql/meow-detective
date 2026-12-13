@@ -8,6 +8,30 @@ use super::{
 };
 
 impl TargetConsumers {
+    pub(in crate::structure_runtime) fn bind_derived(
+        &mut self,
+        parent: &domain::structure::SourceCaptureRef,
+        derived: &domain::structure::SourceCaptureRef,
+    ) -> TargetControlResult<()> {
+        if self.explicit {
+            return Ok(());
+        }
+        let parent = ActivitySubject::Source {
+            capture: parent.clone(),
+        }
+        .identity()
+        .map_err(|_| TargetControlError::InvalidRequest)?;
+        let derived = ActivitySubject::Source {
+            capture: derived.clone(),
+        }
+        .identity()
+        .map_err(|_| TargetControlError::InvalidRequest)?;
+        self.require_target(&parent)?;
+        self.admit_result(&derived)?;
+        self.aliases.entry(parent).or_default().insert(derived);
+        Ok(())
+    }
+
     pub(super) fn index_analysis_targets(&mut self, dag: &ActivityDag) -> TargetControlResult<()> {
         for (key, analysis) in dag.definitions().filter(|(_, definition)| {
             definition.stage == StructureStage::InvestigationAnalysis

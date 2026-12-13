@@ -116,6 +116,7 @@ impl Coordinator<'_> {
                         self.start.case_root,
                         self.start.cancel,
                     )?;
+                    self.record_derived_consumers(native)?;
                     let capture = native.source_capture();
                     let key = domain::structure::canonical_identity("source-capture-v1", capture)?;
                     self.authorized_captures.insert(key, capture.clone());

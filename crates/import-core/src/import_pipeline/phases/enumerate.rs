@@ -6,9 +6,7 @@ use super::partition_factory::partition_factory;
 use crate::staging;
 use evidence_access::{datasource_service, file_service};
 
-use super::{
-    logical_enumeration::enumerate_logical_source, mark_locked_partitions_done, merge, probe,
-};
+use super::{logical_enumeration::enumerate_logical_source, merge, metadata, probe};
 use crate::import_pipeline::cancellation::{
     emit_import_cancellation_state, mark_import_cancelling, reject_cancelled_before_analysis,
 };
@@ -111,7 +109,7 @@ fn enumerate_image_data_source_with_staging(
         "Building filesystem readers...",
     );
     probe::load_resume_candidates(ctx, data_source, &mut candidates)?;
-    mark_locked_partitions_done(&mut manifest, &candidates);
+    metadata::complete_metadata_partitions(&mut manifest, &candidates);
     manifest.save(ctx.case_root)?;
 
     let (pending, failures) =
