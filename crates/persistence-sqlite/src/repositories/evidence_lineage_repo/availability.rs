@@ -1,8 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet, VecDeque},
+};
 
 use domain::evidence_lineage::{
-    AssertionIdentity, AvailabilityCheck, AvailabilityGap, EvidenceAvailability, EvidenceKind,
-    EvidenceRef, UnavailableReason,
+    AssertionIdentity, AssertionSemanticVersion, AvailabilityCheck, AvailabilityGap,
+    EvidenceAvailability, EvidenceKind, EvidenceRef, UnavailableReason,
 };
 use rusqlite::{params, OptionalExtension};
 
@@ -21,7 +24,17 @@ impl EvidenceLineageRepo<'_> {
         evaluator: impl Fn(AvailabilityCheck<'_>) -> Option<UnavailableReason>,
     ) -> LineageRepoResult<EvidenceAvailability> {
         super::storage::consistent_read(self.conn, || {
-            self.current_availability(subject, &evaluator)
+            self.current_availability(subject, &evaluator, None)
+        })
+    }
+
+    pub(super) fn availability_using(
+        &self,
+        subject: &EvidenceRef,
+        version: &AssertionSemanticVersion,
+    ) -> LineageRepoResult<EvidenceAvailability> {
+        super::storage::consistent_read(self.conn, || {
+            self.current_availability(subject, &|_| None, Some(version))
         })
     }
 
@@ -29,6 +42,7 @@ impl EvidenceLineageRepo<'_> {
         &self,
         subject: &EvidenceRef,
         evaluator: &impl Fn(AvailabilityCheck<'_>) -> Option<UnavailableReason>,
+        verified: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<EvidenceAvailability> {
         super::storage::require_case(self.conn, subject.case_id())?;
         let mut pending = VecDeque::from([subject.clone()]);
@@ -58,14 +72,21 @@ impl EvidenceLineageRepo<'_> {
                 None => self.reference_gap(&reference)?,
             };
             if let Some(identity) = reference.assertion_identity() {
-                if let Some(record) = self.version(identity.case_id(), identity.version_id())? {
-                    if record.version.identity() != identity {
+                let version = if let Some(version) =
+                    verified.filter(|version| version.identity() == identity)
+                {
+                    Some(Cow::Borrowed(version))
+                } else {
+                    self.version(identity.case_id(), identity.version_id())?
+                        .map(|record| Cow::Owned(record.version))
+                };
+                if let Some(version) = version {
+                    if version.identity() != identity {
                         return Err(LineageRepoError::Conflict("assertion identity"));
                     }
-                    let subject = record.version.definition().subject.clone();
-                    gap = gap.or_else(|| {
-                        evaluator(AvailabilityCheck::Assertion(record.version.definition()))
-                    });
+                    let subject = version.definition().subject.clone();
+                    gap = gap
+                        .or_else(|| evaluator(AvailabilityCheck::Assertion(version.definition())));
                     let inputs = self.required_inputs(&reference, &subject)?;
                     for input in std::iter::once(subject).chain(inputs) {
                         edges += 1;

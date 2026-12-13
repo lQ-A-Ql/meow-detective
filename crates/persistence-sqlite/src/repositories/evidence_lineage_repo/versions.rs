@@ -2,7 +2,7 @@ use domain::evidence_lineage::EvidenceRef;
 use domain::structure::canonical_identity_digest;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
-use super::projection_validation::ProjectionValidation;
+use super::projection_validation::PublicationValidation;
 use super::{
     audit, storage, AssertionPublication, AssertionPublicationResult, EvidenceLineageRepo,
     LineageRepoError, LineageRepoResult,
@@ -25,14 +25,16 @@ impl EvidenceLineageRepo<'_> {
         publication: &AssertionPublication<'_>,
     ) -> LineageRepoResult<AssertionPublicationResult> {
         self.require_transaction(tx)?;
-        storage::atomic(tx, || self.publish_body(tx, publication, None))
+        storage::atomic(tx, || {
+            self.publish_body(tx, publication, PublicationValidation::Ordinary)
+        })
     }
 
     pub(super) fn publish_body(
         &self,
         tx: &Transaction<'_>,
         publication: &AssertionPublication<'_>,
-        mut validation: Option<&mut ProjectionValidation>,
+        mut validation: PublicationValidation<'_>,
     ) -> LineageRepoResult<AssertionPublicationResult> {
         let version = publication.version;
         let identity = version.identity();
@@ -55,6 +57,7 @@ impl EvidenceLineageRepo<'_> {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
+        let validated = !matches!(validation, PublicationValidation::Ordinary);
         let created = prior.is_none();
         let ledger_sequence = if let Some((prior_body, prior_relation, sequence)) = prior {
             if prior_body != json || prior_relation != relation {
@@ -62,15 +65,12 @@ impl EvidenceLineageRepo<'_> {
             }
             sequence
         } else {
-            self.insert_version(tx, publication, &json, validation.as_deref_mut())?
+            self.insert_version(tx, publication, &json, &mut validation)?
         };
-        if !created && validation.is_some() {
-            self.store_publication_reference(
-                &version.definition().subject,
-                validation.as_deref_mut(),
-            )?;
+        if !created && validated {
+            self.store_publication_reference(&version.definition().subject, &mut validation)?;
             for input in &version.definition().fixed_inputs {
-                self.store_publication_reference(input, validation.as_deref_mut())?;
+                self.store_publication_reference(input, &mut validation)?;
             }
         }
         let head_changed = self.advance_head(
@@ -78,7 +78,7 @@ impl EvidenceLineageRepo<'_> {
             identity,
             publication.head,
             publication.actor_id,
-            created || validation.is_some(),
+            created || validated,
             current_head.as_ref(),
         )?;
         let projection_intent_ids = if publication.projections.is_empty() {
@@ -108,15 +108,14 @@ impl EvidenceLineageRepo<'_> {
         tx: &Transaction<'_>,
         publication: &AssertionPublication<'_>,
         json: &str,
-        mut validation: Option<&mut ProjectionValidation>,
+        validation: &mut PublicationValidation<'_>,
     ) -> LineageRepoResult<u64> {
         let version = publication.version;
         let identity = version.identity();
         let definition = version.definition();
-        let subject_id =
-            self.store_publication_reference(&definition.subject, validation.as_deref_mut())?;
+        let subject_id = self.store_publication_reference(&definition.subject, validation)?;
         for input in &definition.fixed_inputs {
-            self.store_publication_reference(input, validation.as_deref_mut())?;
+            self.store_publication_reference(input, validation)?;
         }
         let links = self.prepare_support_links(version, publication.relation)?;
         self.require_no_dependency_cycle(&links)?;

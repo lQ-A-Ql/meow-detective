@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 mod confirmed;
 mod lineage;
+mod lineage_large;
+mod lineage_owner;
 mod process;
 use crate::tests::unified_import_fixture;
 
@@ -20,6 +22,21 @@ fn imported_case() -> (tempfile::TempDir, source_kernel::active_case::ActiveCase
 fn imported_case_with_sources(
     count: usize,
 ) -> (tempfile::TempDir, source_kernel::active_case::ActiveCase) {
+    imported_case_with_evidence(count, |source_path, _| {
+        let evidence = source_path.join("Windows/System32/config");
+        std::fs::create_dir_all(&evidence).unwrap();
+        std::fs::write(
+            evidence.join("SOFTWARE"),
+            testing::builders::registry::synthetic_software_hive(),
+        )
+        .unwrap();
+    })
+}
+
+fn imported_case_with_evidence(
+    count: usize,
+    prepare: impl Fn(&std::path::Path, usize),
+) -> (tempfile::TempDir, source_kernel::active_case::ActiveCase) {
     let directory =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/report-fixtures");
     std::fs::create_dir_all(&directory).unwrap();
@@ -28,13 +45,7 @@ fn imported_case_with_sources(
         case_service::create_case(&root.path().join("cases"), "report-acceptance", None).unwrap();
     for index in 0..count {
         let source_path = root.path().join(format!("evidence-{index}"));
-        let evidence = source_path.join("Windows/System32/config");
-        std::fs::create_dir_all(&evidence).unwrap();
-        std::fs::write(
-            evidence.join("SOFTWARE"),
-            testing::builders::registry::synthetic_software_hive(),
-        )
-        .unwrap();
+        prepare(&source_path, index);
         let connection = active.connection().unwrap();
         let existing = DataSourceRepo::new(&connection)
             .find_by_case(&active.meta.id)

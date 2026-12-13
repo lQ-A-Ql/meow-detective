@@ -1,6 +1,7 @@
 use domain::evidence_lineage::{EvidenceKind, ExecutionEvidenceLink};
 use rusqlite::Transaction;
 
+use super::projection_validation::PublicationValidation;
 use super::{
     storage, AssertionPublication, AssertionPublicationResult, EvidenceLineageRepo,
     HeadExpectation, LineageRepoError, LineageRepoResult, ProjectionExecutionAuthority,
@@ -89,8 +90,11 @@ impl EvidenceLineageRepo<'_> {
         if let Some(evidence) = evidence {
             evidence.require_complete()?;
         }
-        let published =
-            self.publish_body(transaction, publication, Some(&mut authority.validation))?;
+        let published = self.publish_body(
+            transaction,
+            publication,
+            PublicationValidation::Projection(&mut authority.validation),
+        )?;
         if published.created
             && publication.relation.requires_input()
             && matches!(

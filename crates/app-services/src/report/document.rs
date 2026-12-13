@@ -162,7 +162,7 @@ fn summarize(
                 &snapshot,
                 source,
                 cursor.as_deref(),
-                128,
+                domain::report::REPORT_INPUT_PAGE_ROWS as u32,
                 4 * 1024 * 1024,
             )
             .map_err(std::io::Error::other)?;

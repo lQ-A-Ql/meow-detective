@@ -131,7 +131,7 @@ fn complete(
         rusqlite::TransactionBehavior::Immediate,
     )
     .map_err(persistence_sqlite::DbError::from)?;
-    let roots = lineage.publish(&tx, context, &record.id, size, hash, document)?;
+    let (tx, roots) = lineage.publish(tx, context, &record.id, size, hash, document)?;
     ReportRepo::new(&tx).complete(&record.id, size, hash)?;
     AuditRepo::new(&tx).log_with_ledger_in_transaction(
         &tx,
@@ -142,7 +142,8 @@ fn complete(
         &serde_json::json!({"sha256":hash,"fileSize":size,"lineageRoots":roots}).to_string(),
     )?;
     super::ensure_active(context.cancel)?;
-    for scope in &lineage.scopes {
+    let scopes = std::mem::take(&mut lineage.scopes);
+    for scope in &scopes {
         scope.validate_full()?;
     }
     tx.commit().map_err(persistence_sqlite::DbError::from)?;

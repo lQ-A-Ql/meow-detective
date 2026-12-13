@@ -25,6 +25,12 @@ enum ValidationKey {
     Generation(String),
 }
 
+pub(super) enum PublicationValidation<'a> {
+    Ordinary,
+    Projection(&'a mut ProjectionValidation),
+    Report(&'a super::report_publication::ReportInputProof),
+}
+
 enum Visit {
     Enter(EvidenceRef),
     Complete(ValidationKey),
@@ -264,24 +270,26 @@ impl EvidenceLineageRepo<'_> {
     pub(super) fn store_publication_reference(
         &self,
         reference: &EvidenceRef,
-        validation: Option<&mut ProjectionValidation>,
+        validation: &mut PublicationValidation<'_>,
     ) -> LineageRepoResult<String> {
-        if let Some(validation) = validation {
-            if reference.assertion_identity().is_some() {
-                validation.require_available(self, reference)?;
-            } else if let Some(generation) = reference
-                .generation()
-                .filter(|_| reference.receipt_ref().is_none())
-            {
-                validation.require_generation(self, generation)?;
-                self.require_reference_with_generation(reference, Some(generation))?;
-            } else {
-                validation.require(self, reference, Requirement::Registered, None)?;
+        match validation {
+            PublicationValidation::Ordinary => self.require_reference(reference)?,
+            PublicationValidation::Report(proof) => proof.require(reference)?,
+            PublicationValidation::Projection(validation) => {
+                if reference.assertion_identity().is_some() {
+                    validation.require_available(self, reference)?;
+                } else if let Some(generation) = reference
+                    .generation()
+                    .filter(|_| reference.receipt_ref().is_none())
+                {
+                    validation.require_generation(self, generation)?;
+                    self.require_reference_with_generation(reference, Some(generation))?;
+                } else {
+                    validation.require(self, reference, Requirement::Registered, None)?;
+                }
+                validation.require_receipt_inputs(self, reference)?;
             }
-            validation.require_receipt_inputs(self, reference)?;
-            self.store_reference_body(reference)
-        } else {
-            self.store_reference(reference)
         }
+        self.store_reference_body(reference)
     }
 }

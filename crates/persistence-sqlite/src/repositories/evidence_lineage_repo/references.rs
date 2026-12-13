@@ -22,11 +22,6 @@ impl EvidenceLineageRepo<'_> {
             .transpose()
     }
 
-    pub(super) fn store_reference(&self, reference: &EvidenceRef) -> LineageRepoResult<String> {
-        self.require_reference(reference)?;
-        self.store_reference_body(reference)
-    }
-
     pub(super) fn store_reference_body(
         &self,
         reference: &EvidenceRef,

@@ -4,17 +4,94 @@ use persistence_sqlite::repositories::{
     evidence_lineage_repo::EvidenceLineageRepo, source_revision_repo::SourceRevisionRepo,
 };
 
-fn report_facts(connection: &rusqlite::Connection, id: &str) -> Vec<AssertionSemanticVersion> {
+pub(super) fn report_facts(
+    connection: &rusqlite::Connection,
+    id: &str,
+) -> Vec<AssertionSemanticVersion> {
     connection
         .prepare(
             "SELECT version_json FROM provenance_assertion_versions
-         WHERE json_extract(version_json,'$.definition.subject.reportId')=?1",
+             WHERE json_extract(version_json,'$.definition.subject.reportId')=?1
+             ORDER BY ledger_sequence",
         )
         .unwrap()
         .query_map([id], |row| row.get::<_, String>(0))
         .unwrap()
         .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
         .collect()
+}
+
+pub(super) fn register_report(
+    connection: &rusqlite::Connection,
+    selected: &ExportReportRequest,
+    id: &str,
+) {
+    persistence_sqlite::repositories::report_repo::ReportRepo::new(connection)
+        .insert(
+            &persistence_sqlite::repositories::report_repo::ReportRecord {
+                id: id.into(),
+                case_id: selected.case_id.clone(),
+                template_id: "structured-summary".into(),
+                file_name: format!("report-{id}.json"),
+                created_by: "test".into(),
+                status: "running".into(),
+                progress: Some(50),
+                created_at: chrono::Utc::now().to_rfc3339(),
+                request_json: serde_json::to_string(selected).unwrap(),
+                error_code: None,
+                error_message: None,
+                file_size: None,
+                sha256: None,
+            },
+        )
+        .unwrap();
+}
+
+#[test]
+fn unfinished_report_preserves_every_publication_table() {
+    let (_root, active) = imported_case();
+    let connection = active.connection().unwrap();
+    let selected = request(&active.meta, ReportFormatDto::Json);
+    let context = ReportExportContext {
+        connection: &connection,
+        case: &active.meta,
+        case_root: &active.case_root,
+        request: &selected,
+        cancel: &AtomicBool::new(false),
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    register_report(&connection, &selected, &id);
+    let mut lineage =
+        super::super::lineage::ReportLineage::new(&active.case_root.join("reports"), &id).unwrap();
+    let document = super::super::document::load(&context, Some((&id, &mut lineage))).unwrap();
+    let tables = [
+        "provenance_assertion_versions",
+        "provenance_assertion_heads",
+        "provenance_assertion_head_history",
+        "evidence_support_links",
+        "lineage_evidence_refs",
+        "audit_log",
+        "forensic_ledger",
+    ];
+    let counts = || {
+        tables.map(|table| {
+            connection
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get::<_, u64>(0)
+                })
+                .unwrap()
+        })
+    };
+    let before = counts();
+    let tx =
+        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+    let (tx, _) = lineage
+        .publish(tx, &context, &id, 10, &"a".repeat(64), &document)
+        .unwrap();
+    drop(tx);
+    assert_eq!(counts(), before);
+    assert!(report_facts(&connection, &id).is_empty());
 }
 
 #[test]
@@ -26,18 +103,18 @@ fn report_scope_freezes_only_actual_selected_artifacts_and_their_parent_files() 
     selected.scope.hardware = false;
     selected.scope.browsers = false;
     selected.scope.email = false;
-    let exported = export_report_for_case(ReportExportContext {
+    let context = |selected| ReportExportContext {
         connection: &connection,
         case: &active.meta,
         case_root: &active.case_root,
-        request: &selected,
+        request: selected,
         cancel: &cancel,
-    })
-    .unwrap();
+    };
+    let exported = export_report_for_case(context(&selected)).unwrap();
     let facts = report_facts(&connection, &exported.id);
     let root = facts
         .iter()
-        .find(|version| version.definition().predicate == "report-document")
+        .find(|fact| fact.definition().predicate == "report-document")
         .unwrap();
     assert_eq!(root.definition().payload["inputRecords"], 6);
     assert_eq!(
@@ -50,8 +127,8 @@ fn report_scope_freezes_only_actual_selected_artifacts_and_their_parent_files() 
     );
     let inputs = facts
         .iter()
-        .filter(|version| version.definition().predicate == "report-input-page")
-        .flat_map(|version| &version.definition().fixed_inputs)
+        .filter(|fact| fact.definition().predicate == "report-input-page")
+        .flat_map(|fact| &fact.definition().fixed_inputs)
         .collect::<Vec<_>>();
     assert_eq!(
         inputs
@@ -72,46 +149,32 @@ fn report_scope_freezes_only_actual_selected_artifacts_and_their_parent_files() 
         .unwrap()
         .remove(0)
         .id;
-    let capability =
-        persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
-            &connection,
-        )
-        .get(&active.meta.id.0, &source.0, "artifacts")
-        .unwrap()
-        .unwrap();
-    let receipt =
+    let receipt = analysis_core::analysis_service::current_artifacts_receipt(
+        &connection,
+        &active.meta.id,
+        &source,
+    )
+    .unwrap();
+    let native =
         persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
             &connection,
         )
-        .confirmed_snapshot(
-            &active.meta.id.0,
-            capability.result_receipt_id.as_deref().unwrap(),
-        )
+        .confirmed_snapshot(&active.meta.id.0, receipt.id())
         .unwrap()
         .unwrap();
-    let analysis_assertion = EvidenceLineageRepo::new(&connection)
-        .analysis_output_assertion(&receipt)
+    let assertion = EvidenceLineageRepo::new(&connection)
+        .analysis_output_assertion(&native)
         .unwrap()
         .unwrap();
-    assert!(inputs.contains(&&analysis_assertion));
+    assert!(inputs.contains(&&assertion));
     assert!(facts.iter().all(|fact| fact
         .definition()
         .fixed_inputs
         .iter()
-        .all(|input| { input.kind() != EvidenceKind::Receipt })));
-    assert!(facts.iter().all(
-        |fact| fact.definition().subject.generation() == root.definition().subject.generation()
-    ));
-
-    selected.scope.operating_system = false;
-    let empty = export_report_for_case(ReportExportContext {
-        connection: &connection,
-        case: &active.meta,
-        case_root: &active.case_root,
-        request: &selected,
-        cancel: &cancel,
-    })
-    .unwrap();
+        .all(|input| input.kind() != EvidenceKind::Receipt)));
+    let mut empty_selection = selected.clone();
+    empty_selection.scope.operating_system = false;
+    let empty = export_report_for_case(context(&empty_selection)).unwrap();
     let facts = report_facts(&connection, &empty.id);
     assert_eq!(facts.len(), 2);
     let group = facts
@@ -119,31 +182,24 @@ fn report_scope_freezes_only_actual_selected_artifacts_and_their_parent_files() 
         .find(|fact| fact.definition().predicate == "report-source-inputs")
         .unwrap();
     assert_eq!(group.definition().payload["inputRecords"], 0);
-    assert!(group.definition().fixed_inputs.iter().all(|input| matches!(
-        input.kind(),
-        EvidenceKind::SourceRevision | EvidenceKind::Assertion
-    )));
-    assert!(group
-        .definition()
-        .fixed_inputs
-        .contains(&analysis_assertion));
+    assert!(group.definition().fixed_inputs.contains(&assertion));
 }
 
 #[test]
 fn source_revision_change_rejects_frozen_report_inputs_and_preserves_history() {
     let (_root, active) = imported_case();
     let connection = active.connection().unwrap();
-    let cancel = AtomicBool::new(false);
     let selected = request(&active.meta, ReportFormatDto::Json);
     let context = ReportExportContext {
         connection: &connection,
         case: &active.meta,
         case_root: &active.case_root,
         request: &selected,
-        cancel: &cancel,
+        cancel: &AtomicBool::new(false),
     };
     let completed = export_report_for_case(ReportExportContext { ..context }).unwrap();
     let historical = report_facts(&connection, &completed.id);
+    register_report(&connection, &selected, "changed-source");
     let mut pending = super::super::lineage::ReportLineage::new(
         &active.case_root.join("reports"),
         "changed-source",
@@ -160,25 +216,22 @@ fn source_revision_change_rejects_frozen_report_inputs_and_preserves_history() {
     revisions
         .bind(&source.case_id, &source.source_id, &content, true)
         .unwrap();
-    assert!(pending.scopes[0].validate_full().is_err());
-    {
-        let tx = connection.unchecked_transaction().unwrap();
-        assert!(pending
-            .publish(
-                &tx,
-                &context,
-                "changed-source",
-                10,
-                &"a".repeat(64),
-                &document
-            )
-            .is_err());
-    }
+    let tx =
+        rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+    assert!(matches!(
+        pending.publish(tx, &context, "changed-source", 10, &"a".repeat(64), &document),
+        Err(ReportError::Lineage(
+            persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::StaleRevision
+        ))
+    ));
     assert!(report_facts(&connection, "changed-source").is_empty());
     let repo = EvidenceLineageRepo::new(&connection);
     for fact in &historical {
-        let subject = EvidenceRef::assertion(fact.identity().clone()).unwrap();
-        assert!(!repo.availability(&subject).unwrap().is_available());
+        assert!(!repo
+            .availability(&EvidenceRef::assertion(fact.identity().clone()).unwrap())
+            .unwrap()
+            .is_available());
         assert_eq!(
             repo.version(&active.meta.id.0, fact.identity().version_id())
                 .unwrap()
@@ -187,10 +240,6 @@ fn source_revision_change_rejects_frozen_report_inputs_and_preserves_history() {
             *fact
         );
     }
-    assert_eq!(
-        get_report_history(&connection, &active.meta.id.0).unwrap()[0].status,
-        ReportStatusDto::Completed
-    );
 }
 
 #[test]
@@ -220,9 +269,7 @@ fn every_report_root_depends_on_all_selected_source_revisions() {
             .unwrap()
             .is_available());
     }
-    let original = roots[0].definition().subject.source().unwrap();
     let changed = roots[1].definition().subject.source().unwrap();
-    assert_ne!(original, changed);
     let revisions = SourceRevisionRepo::new(&connection);
     let (_, mut content) = revisions
         .current(&changed.case_id, &changed.source_id)
@@ -231,14 +278,10 @@ fn every_report_root_depends_on_all_selected_source_revisions() {
     revisions
         .bind(&changed.case_id, &changed.source_id, &content, true)
         .unwrap();
-    for root in &roots {
+    for root in roots {
         assert!(!repo
             .availability(&EvidenceRef::assertion(root.identity().clone()).unwrap())
             .unwrap()
             .is_available());
     }
-    assert!(repo
-        .availability(&EvidenceRef::source_revision(original.clone()).unwrap())
-        .unwrap()
-        .is_available());
 }

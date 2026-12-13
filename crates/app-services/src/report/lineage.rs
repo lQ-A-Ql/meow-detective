@@ -3,13 +3,14 @@ use std::io::{BufReader, Seek, SeekFrom, Write};
 use domain::{
     evidence_lineage::{
         AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
-        GenerationRef, LineageRelationKind, ReceiptRef,
+        GenerationRef, ReceiptRef,
     },
-    structure::{canonical_identity, StorageObjectVersion},
+    report::{lineage_logical_key, ReportArtifactWitness},
+    structure::StorageObjectVersion,
 };
 use persistence_source::fjall::ArtifactRecord;
 use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AssertionPublication, EvidenceLineageRepo, HeadExpectation,
+    EvidenceLineageRepo, ReportPublication, ReportSourceBinding,
 };
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
@@ -90,11 +91,13 @@ impl ReportLineage {
                     domain::FileEntryId(file.clone()),
                 )?);
             }
-            witnesses.push(serde_json::json!({
-                "artifactId":record.id,
-                "recordSha256":infrastructure::hashing::sha256_bytes(
-                    &serde_json::to_vec(record).map_err(std::io::Error::other)?),
-            }));
+            witnesses.push(ReportArtifactWitness {
+                artifact_id: record.id.clone(),
+                source_object_id: record.source_object_id.clone(),
+                record_sha256: infrastructure::hashing::sha256_bytes(
+                    &serde_json::to_vec(record).map_err(std::io::Error::other)?,
+                ),
+            });
         }
         if let Some(last) = &source.last {
             inputs.push(last.clone());
@@ -119,39 +122,86 @@ impl ReportLineage {
         Ok(())
     }
 
-    pub fn publish(
+    pub fn publish<'connection>(
         &mut self,
-        tx: &rusqlite::Transaction<'_>,
+        tx: rusqlite::Transaction<'connection>,
         context: &ReportExportContext<'_>,
         report_id: &str,
         size: u64,
         hash: &str,
         document: &domain::report::ReportDocument,
-    ) -> Result<Vec<EvidenceRef>, ReportError> {
-        for source in &self.sources {
-            let receipt = persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(tx)
-                .confirmed_snapshot(&context.case.id.0, source.receipt.id())?
-                .ok_or(ReportError::AnalysisUnavailable)?;
-            if ReceiptRef::from_snapshot(&receipt)? != source.receipt
-                || receipt.output_sha256 != source.result.output_sha256
-            {
-                return Err(ReportError::AnalysisChanged);
-            }
-        }
-        let repo = EvidenceLineageRepo::new(tx);
+    ) -> Result<(rusqlite::Transaction<'connection>, Vec<EvidenceRef>), ReportError> {
+        let bindings = self
+            .sources
+            .iter()
+            .map(|source| {
+                let analysis = source
+                    .analysis_assertion
+                    .assertion_identity()
+                    .cloned()
+                    .ok_or(ReportError::AnalysisUnavailable)?;
+                Ok(ReportSourceBinding {
+                    generation: source.generation.clone(),
+                    receipt: source.receipt.clone(),
+                    source_id: source.result.source_id.clone(),
+                    output_sha256: source.result.output_sha256.clone(),
+                    manifest_sha256: source.result.manifest_sha256.clone(),
+                    generation_name: source.result.generation_name.clone(),
+                    artifact_generation: source.artifact_generation.clone(),
+                    object: source.object.clone(),
+                    analysis,
+                    last_page: source
+                        .last
+                        .as_ref()
+                        .map(|reference| {
+                            reference
+                                .assertion_identity()
+                                .cloned()
+                                .ok_or(ReportError::AnalysisUnavailable)
+                        })
+                        .transpose()?,
+                    pages: source.pages,
+                    records: source.records,
+                })
+            })
+            .collect::<Result<Vec<_>, ReportError>>()?;
+        let mut publication =
+            ReportPublication::begin(tx, &context.case.id.0, report_id, bindings)?;
         self.pages.as_file_mut().seek(SeekFrom::Start(0))?;
         let stream =
             serde_json::Deserializer::from_reader(BufReader::new(self.pages.as_file_mut()))
                 .into_iter::<AssertionSemanticVersion>();
         for page in stream {
             super::ensure_active(context.cancel)?;
-            publish(tx, &repo, &page.map_err(std::io::Error::other)?)?;
+            publication = publication.publish_page(&page.map_err(std::io::Error::other)?)?;
         }
         let document_hash = infrastructure::hashing::sha256_bytes(
             &serde_json::to_vec(document).map_err(std::io::Error::other)?,
         );
-        let combined = self.publish_sources(tx, &repo, report_id)?;
-        let mut roots = Vec::new();
+        let mut combined = None;
+        for source in &self.sources {
+            let mut inputs = vec![EvidenceRef::source_revision(
+                source.generation.source_revision().clone(),
+            )?];
+            inputs.push(source.analysis_assertion.clone());
+            inputs.extend(source.last.iter().cloned());
+            inputs.extend(combined.iter().cloned());
+            let group = version(
+                EvidenceRef::report(source.generation.clone(), report_id)?,
+                "report-source-inputs",
+                0,
+                inputs,
+                serde_json::json!({
+                    "inputPages":source.pages,
+                    "inputRecords":source.records,
+                    "analysisResult":source.result,
+                    "analysisGeneration":source.artifact_generation,
+                }),
+                source.object.as_ref(),
+            )?;
+            publication = publication.publish_source(&group)?;
+            combined = Some(EvidenceRef::assertion(group.identity().clone())?);
+        }
         for source in &self.sources {
             let root = version(
                 EvidenceRef::report(source.generation.clone(), report_id)?,
@@ -167,43 +217,10 @@ impl ReportLineage {
                 }),
                 source.object.as_ref(),
             )?;
-            publish(tx, &repo, &root)?;
-            roots.push(EvidenceRef::assertion(root.identity().clone())?);
+            publication = publication.publish_document(&root)?;
         }
-        Ok(roots)
-    }
-
-    fn publish_sources(
-        &self,
-        tx: &rusqlite::Transaction<'_>,
-        repo: &EvidenceLineageRepo<'_>,
-        report_id: &str,
-    ) -> Result<Option<EvidenceRef>, ReportError> {
-        let mut last = None;
-        for source in &self.sources {
-            let mut inputs = vec![EvidenceRef::source_revision(
-                source.generation.source_revision().clone(),
-            )?];
-            inputs.push(source.analysis_assertion.clone());
-            inputs.extend(source.last.iter().cloned());
-            inputs.extend(last);
-            let group = version(
-                EvidenceRef::report(source.generation.clone(), report_id)?,
-                "report-source-inputs",
-                0,
-                inputs,
-                serde_json::json!({
-                    "inputPages":source.pages,
-                    "inputRecords":source.records,
-                    "analysisResult":source.result,
-                    "analysisGeneration":source.artifact_generation,
-                }),
-                source.object.as_ref(),
-            )?;
-            publish(tx, repo, &group)?;
-            last = Some(EvidenceRef::assertion(group.identity().clone())?);
-        }
-        Ok(last)
+        let (tx, roots) = publication.finish()?;
+        Ok((tx, roots))
     }
 }
 
@@ -229,7 +246,7 @@ fn version(
         .collect();
     Ok(AssertionSemanticVersion::new(AssertionDefinition {
         case_id: subject.case_id().into(),
-        logical_key: canonical_identity("report-lineage-v1", &(&subject, predicate, page))?,
+        logical_key: lineage_logical_key(&subject, predicate, page)?,
         subject,
         predicate: predicate.into(),
         scope: EvidenceScope::subject(),
@@ -243,22 +260,4 @@ fn version(
         policy_version: "report-scope-v1".into(),
         payload,
     })?)
-}
-
-fn publish(
-    tx: &rusqlite::Transaction<'_>,
-    repo: &EvidenceLineageRepo<'_>,
-    version: &AssertionSemanticVersion,
-) -> Result<(), ReportError> {
-    repo.publish_in_transaction(
-        tx,
-        &AssertionPublication {
-            version,
-            relation: LineageRelationKind::ContentDependency,
-            head: HeadExpectation::Absent,
-            actor_id: "system",
-            projections: &[],
-        },
-    )?;
-    Ok(())
 }

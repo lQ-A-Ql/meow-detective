@@ -24,6 +24,7 @@ mod receipts;
 mod records;
 mod reference_validation;
 mod references;
+mod report_publication;
 mod sealed_pages;
 mod snapshot_evidence;
 mod snapshots;
@@ -41,6 +42,7 @@ pub use records::{
     AdjacencyQuery, AssertionHeadChange, AssertionPublication, AssertionPublicationResult,
     AssertionVersionRecord, EvidenceSupportLink, HeadExpectation,
 };
+pub use report_publication::{ReportPublication, ReportSourceBinding};
 pub use sealed_pages::{
     SealedLineageCursor, SealedLineageFact, SealedLineagePage, SnapshotProjectionEvidence,
     SnapshotProjectionPage,

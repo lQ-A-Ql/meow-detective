@@ -43,6 +43,8 @@ use serde_json::json;
 mod availability_acceptance;
 #[path = "support/lineage_projection_validation.rs"]
 mod projection_validation;
+#[path = "support/lineage_publication_inputs.rs"]
+mod publication_inputs;
 #[path = "support/lineage_query_efficiency.rs"]
 mod query_efficiency;
 #[path = "support/lineage_version_replay.rs"]

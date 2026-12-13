@@ -67,7 +67,7 @@ impl EvidenceLineageRepo<'_> {
             if stored.version.identity() != identity {
                 return Err(LineageRepoError::Binding("assertion logical key"));
             }
-            let available = self.availability(reference)?;
+            let available = self.availability_using(reference, &stored.version)?;
             if !available.is_available() {
                 if available.gaps().iter().any(|gap| {
                     gap.reason() == domain::evidence_lineage::UnavailableReason::RevisionChanged
