@@ -22,6 +22,56 @@ use source_kernel::{
 use support::{demand, Fixture};
 
 #[test]
+fn frozen_e01_supplies_analysis_readers_after_discovery_under_the_same_budget() {
+    use domain::structure::SourceCaptureRef;
+    use evidence_access::datasource_service::FrozenCollectionSource;
+    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+    use source_kernel::resource_budget::MIB;
+
+    let fixture = Fixture::new();
+    let (source, expected, path) = fixture.segmented_e01_source("analysis-segments");
+    let (_, content) = SourceRevisionRepo::new(&fixture.conn)
+        .current(&source.case_id, &source.source_id)
+        .unwrap();
+    let capture = SourceCaptureRef::new(source, content.acquisition_id).unwrap();
+    let cancel = AtomicBool::new(false);
+    let workspace = global_pool()
+        .bounded_scope(global_pool().limits(), None)
+        .unwrap();
+    let pool = workspace.pool();
+    let _routing = pool.enter();
+    let frozen =
+        FrozenCollectionSource::registered(&fixture.conn, fixture.root.path(), &capture, &cancel)
+            .unwrap();
+    let plan =
+        source_kernel::e01_reader_cache::acquire_analysis_plan(&path, &fixture.case_id.0, &cancel)
+            .unwrap();
+    let reservation = evidence_access::file_service::source_read_session_reservation();
+    let _buffers = pool
+        .acquire(
+            Resources {
+                bytes: 384 * MIB + 2 * reservation.bytes,
+                handles: 2 * reservation.handles,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    drop(frozen);
+    source_kernel::e01_reader_cache::evict_e01_plans_for_case(&fixture.case_id.0);
+    let metadata = pool.snapshot().0.metadata;
+    let mut reader = source_kernel::open_e01_reader_cached(&path, &fixture.case_id.0).unwrap();
+    assert_eq!(pool.snapshot().0.metadata, metadata);
+    let mut bytes = [0; 4096];
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, expected[..bytes.len()]);
+    source_kernel::clear_e01_reader_cache_for_case(&fixture.case_id.0);
+    reader.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, expected[4096..8192]);
+    drop(plan);
+}
+
+#[test]
 fn segmented_e01_keeps_borrowed_reader_and_buffer_permits_until_the_last_owner_releases() {
     let test =
         "segmented_e01_keeps_borrowed_reader_and_buffer_permits_until_the_last_owner_releases";

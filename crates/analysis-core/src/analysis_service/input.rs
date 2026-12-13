@@ -21,6 +21,11 @@ pub struct AnalysisInput<'case> {
     platform: DataSourcePlatform,
 }
 
+pub(crate) struct ExtractionAdmission {
+    _buffers: source_kernel::resource_budget::ResourcePermit,
+    _e01: Option<std::sync::Arc<source_kernel::source_runtime::resources::SharedPlan>>,
+}
+
 impl<'case> AnalysisInput<'case> {
     pub fn new(
         case_connection: &'case Connection,
@@ -147,8 +152,21 @@ impl<'case> AnalysisInput<'case> {
     pub(crate) fn admit_extraction(
         &self,
         cancel: &std::sync::atomic::AtomicBool,
-    ) -> Result<source_kernel::resource_budget::ResourcePermit, AnalysisServiceError> {
-        self.publication
+    ) -> Result<ExtractionAdmission, AnalysisServiceError> {
+        super::cancellation::ensure_not_cancelled(cancel)?;
+        let sources = DataSourceRepo::new(self.case_connection);
+        let e01 = if sources.source_kind(&self.source_id)? == DataSourceKind::E01 {
+            let path = sources.source_path(&self.source_id)?;
+            Some(source_kernel::e01_reader_cache::acquire_analysis_plan(
+                Path::new(&path),
+                &self.case_id.0,
+                cancel,
+            )?)
+        } else {
+            None
+        };
+        let buffers = self
+            .publication
             .resource_pool()
             .wait_for(
                 source_kernel::resource_budget::Resources {
@@ -162,6 +180,10 @@ impl<'case> AnalysisInput<'case> {
                     AnalysisServiceError::Cancelled
                 }
                 error => AnalysisServiceError::Io(error.into_io()),
-            })
+            })?;
+        Ok(ExtractionAdmission {
+            _buffers: buffers,
+            _e01: e01,
+        })
     }
 }

@@ -104,7 +104,7 @@ fn actual_raw_readers_hold_run_and_global_resources_until_the_final_reader_drops
     let factory = factory(&run, &path, &cancel);
     assert!(pool.snapshot().0.metadata > 0);
     let template_handles = pool.snapshot().0.handles;
-    assert_eq!(template_handles, 1);
+    assert_eq!(template_handles, 0);
     let mut reader = factory.open_reader().unwrap();
     assert_eq!(pool.snapshot().0.readers, 1);
     assert_eq!(pool.snapshot().0.handles, template_handles + 1);

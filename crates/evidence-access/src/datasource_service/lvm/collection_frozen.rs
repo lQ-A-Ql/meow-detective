@@ -136,8 +136,12 @@ impl FrozenCollectionSource {
         {
             return Err(CollectionPlanError::MemberMismatch);
         }
-        let factory =
-            crate::source_runtime::open_factory_with_cancel(Path::new(&path), &kind, cancel)?;
+        let factory = crate::source_runtime::open_factory_for_case(
+            Path::new(&path),
+            &kind,
+            cancel,
+            &capture.source.case_id,
+        )?;
         Self::from_verified(content, factory, permit)
     }
 

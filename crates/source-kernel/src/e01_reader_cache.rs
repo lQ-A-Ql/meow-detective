@@ -214,10 +214,11 @@ pub fn register_factory_plan(
     let cancel = cache.bucket(case).cancel.clone();
     cache.insert(path, case, plan.plan.clone(), &cancel)
 }
-pub fn open_e01_reader_cached(path: &Path, case: &str) -> std::io::Result<E01Reader> {
-    use crate::source_runtime::resources::{
-        CaseReaderAdmission, ReaderBudget, ResourceRoute, WorkspaceAdmission,
-    };
+fn case_plan(
+    path: &Path,
+    case: &str,
+    operation: Option<&AtomicBool>,
+) -> std::io::Result<(E01OpenPlan, Arc<AtomicBool>)> {
     let path = path.canonicalize()?;
     let (cached, cancel) = registry().lookup(&path, case);
     let plan = match cached {
@@ -225,7 +226,7 @@ pub fn open_e01_reader_cached(path: &Path, case: &str) -> std::io::Result<E01Rea
         None => {
             let plan = crate::source_runtime::resources::open_e01_plan(
                 &path,
-                None,
+                operation,
                 Some(cancel.clone()),
                 Default::default(),
             )?;
@@ -233,6 +234,27 @@ pub fn open_e01_reader_cached(path: &Path, case: &str) -> std::io::Result<E01Rea
             plan
         }
     };
+    Ok((plan, cancel))
+}
+
+pub fn acquire_analysis_plan(
+    path: &Path,
+    case: &str,
+    cancel: &AtomicBool,
+) -> std::io::Result<Arc<crate::source_runtime::resources::SharedPlan>> {
+    let path = path.canonicalize()?;
+    let (plan, _) = case_plan(&path, case, Some(cancel))?;
+    plan.validate_snapshot()?;
+    let plan = Arc::new(crate::source_runtime::resources::SharedPlan { plan });
+    register_factory_plan(case, &path, &plan)?;
+    Ok(plan)
+}
+
+pub fn open_e01_reader_cached(path: &Path, case: &str) -> std::io::Result<E01Reader> {
+    use crate::source_runtime::resources::{
+        CaseReaderAdmission, ReaderBudget, ResourceRoute, WorkspaceAdmission,
+    };
+    let (plan, cancel) = case_plan(path, case, None)?;
     let route = ResourceRoute::default();
     if let Some(pool) = crate::resource_budget::global_pool().routed() {
         route.bind(Arc::new(WorkspaceAdmission(pool)));
