@@ -1,14 +1,8 @@
 use super::*;
 
 fn lock(path: &Path) -> PhysicalFile {
-    PhysicalFile {
-        file: OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(path)
-            .unwrap(),
-        lock_epoch: Some(uuid::Uuid::new_v4()),
-    }
+    let filesystem = filesystem(&File::open(path).unwrap()).unwrap();
+    PhysicalFile::Locked(locked_window(path, &filesystem).unwrap())
 }
 
 #[test]
@@ -43,6 +37,25 @@ fn separate_locked_windows_have_distinct_verification_epochs() {
 }
 
 #[test]
+fn overlapping_locked_readers_share_identity_and_keep_writers_excluded_until_last_release() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("shared.raw");
+    std::fs::write(&path, b"shared physical read window").unwrap();
+    let first = lock(&path);
+    let second = lock(&path.with_file_name("SHARED.RAW"));
+    let identity = first.identity().unwrap();
+    assert_eq!(second.identity().unwrap(), identity);
+    drop(first);
+    assert_eq!(second.identity().unwrap(), identity);
+    assert!(OpenOptions::new().write(true).open(&path).is_err());
+    assert!(std::fs::rename(&path, root.path().join("moved.raw")).is_err());
+    drop(second);
+    assert!(OpenOptions::new().write(true).open(&path).is_ok());
+    let next = lock(&path);
+    assert_ne!(next.identity().unwrap(), identity);
+}
+
+#[test]
 #[ignore = "requires FORENSICS_FAT_EXFAT_ROOT on an actual FAT/exFAT filesystem"]
 fn fat_metadata_preserves_native_reads_and_verification_epochs_remain_window_bound() {
     use std::{
@@ -68,7 +81,7 @@ fn fat_metadata_preserves_native_reads_and_verification_epochs_remain_window_bou
     );
     let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
     let first = PhysicalFile::open(&path).unwrap();
-    assert!(first.lock_epoch.is_some());
+    assert!(matches!(first, PhysicalFile::Locked(_)));
     let serialized_epoch = serde_json::to_vec(&first.identity().unwrap()).unwrap();
     let mut reader = File::open(&path).unwrap();
     let mut bytes = [0; 16];

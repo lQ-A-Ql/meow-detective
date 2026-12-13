@@ -1,8 +1,10 @@
 use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
 use std::{
+    collections::HashMap,
     fs::{File, OpenOptions},
     io,
     path::Path,
+    sync::{Arc, LazyLock, Mutex, Weak},
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
@@ -21,40 +23,34 @@ pub(super) fn file_identity(path: &Path) -> io::Result<Vec<u8>> {
     }
 }
 
-pub(super) struct PhysicalFile {
-    file: File,
-    lock_epoch: Option<uuid::Uuid>,
+pub(super) enum PhysicalFile {
+    Native(File),
+    Locked(Arc<LockedWindow>),
 }
+
+pub(super) struct LockedWindow {
+    file: File,
+    epoch: uuid::Uuid,
+    identity: Vec<u8>,
+}
+
+static LOCKED_WINDOWS: LazyLock<Mutex<HashMap<Vec<u8>, Weak<LockedWindow>>>> =
+    LazyLock::new(Mutex::default);
 
 impl PhysicalFile {
     pub(super) fn as_file(&self) -> &File {
-        &self.file
+        match self {
+            Self::Native(file) => file,
+            Self::Locked(window) => &window.file,
+        }
     }
 
     pub(super) fn open(path: &Path) -> io::Result<Self> {
         let file = File::open(path)?;
         let filesystem = filesystem(&file)?;
         match filesystem.as_str() {
-            "NTFS" | "ReFS" => Ok(Self {
-                file,
-                lock_epoch: None,
-            }),
-            "exFAT" | "FAT" | "FAT32" => {
-                let locked = OpenOptions::new()
-                    .read(true)
-                    .share_mode(FILE_SHARE_READ)
-                    .open(path)?;
-                if filesystem != self::filesystem(&locked)? {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "backing filesystem changed during admission",
-                    ));
-                }
-                Ok(Self {
-                    file: locked,
-                    lock_epoch: Some(uuid::Uuid::new_v4()),
-                })
-            }
+            "NTFS" | "ReFS" => Ok(Self::Native(file)),
+            "exFAT" | "FAT" | "FAT32" => locked_window(path, &filesystem).map(Self::Locked),
             _ => Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "backing filesystem has no admitted read-scope identity",
@@ -63,12 +59,54 @@ impl PhysicalFile {
     }
 
     pub(super) fn identity(&self) -> io::Result<Vec<u8>> {
-        if let Some(epoch) = self.lock_epoch {
-            let mut identity = locked_identity(&self.file)?;
-            identity.extend_from_slice(epoch.as_bytes());
-            Ok(identity)
-        } else {
-            change_identity(&self.file)
+        match self {
+            Self::Locked(window) => {
+                let mut identity = locked_identity(&window.file)?;
+                identity.extend_from_slice(window.epoch.as_bytes());
+                Ok(identity)
+            }
+            Self::Native(file) => change_identity(file),
+        }
+    }
+}
+
+fn locked_window(path: &Path, expected_filesystem: &str) -> io::Result<Arc<LockedWindow>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)?;
+    if filesystem(&file)? != expected_filesystem {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "backing filesystem changed during admission",
+        ));
+    }
+    let identity = locked_identity(&file)?;
+    let mut windows = LOCKED_WINDOWS
+        .lock()
+        .map_err(|_| io::Error::other("physical read windows lock poisoned"))?;
+    if let Some(window) = windows.get(&identity).and_then(Weak::upgrade) {
+        return Ok(window);
+    }
+    let window = Arc::new(LockedWindow {
+        file,
+        epoch: uuid::Uuid::new_v4(),
+        identity: identity.clone(),
+    });
+    windows.insert(identity, Arc::downgrade(&window));
+    Ok(window)
+}
+
+impl Drop for LockedWindow {
+    fn drop(&mut self) {
+        let mut windows = LOCKED_WINDOWS
+            .lock()
+            .expect("physical read windows lock poisoned");
+        if windows
+            .get(&self.identity)
+            .is_some_and(|window| std::ptr::eq(window.as_ptr(), self))
+        {
+            windows.remove(&self.identity);
         }
     }
 }
