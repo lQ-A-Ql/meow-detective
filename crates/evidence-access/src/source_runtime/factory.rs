@@ -236,7 +236,7 @@ fn e01_factory(
     let size = plan.logical_size();
     let plan = Arc::new(super::resources::SharedPlan { plan });
     if let Some(case) = case {
-        crate::e01_reader_cache::register_factory_plan(case, &path, &plan);
+        crate::e01_reader_cache::register_factory_plan(case, &path, &plan)?;
     }
     let opener_plan = Arc::clone(&plan);
     Ok(Arc::new(OpenFactory {

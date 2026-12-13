@@ -200,7 +200,7 @@ pub fn register_factory_plan(
     case: &str,
     path: &Path,
     plan: &Arc<crate::source_runtime::resources::SharedPlan>,
-) {
+) -> std::io::Result<()> {
     let mut cache = registry();
     cache.factories.retain(|_, refs| {
         refs.retain(|r| r.strong_count() > 0);
@@ -211,6 +211,8 @@ pub fn register_factory_plan(
         .entry((case.into(), path.into()))
         .or_default()
         .push(Arc::downgrade(plan));
+    let cancel = cache.bucket(case).cancel.clone();
+    cache.insert(path, case, plan.plan.clone(), &cancel)
 }
 pub fn open_e01_reader_cached(path: &Path, case: &str) -> std::io::Result<E01Reader> {
     use crate::source_runtime::resources::{
