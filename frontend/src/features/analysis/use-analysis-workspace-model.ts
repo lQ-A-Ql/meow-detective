@@ -23,7 +23,7 @@ import {
   type LinuxAnalysisTabKey,
   isExtractionCategory,
 } from '@/features/analysis/types';
-import { useCurrentCase, useDataSources } from '@/features/case/hooks';
+import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
 import { useCapabilityMatrix, useSourceCapability } from '@/features/capability/hooks';
 import { CapabilityKind, ReportFormat } from '@/types/models';
 import { useExportReport, useSaveReport } from '@/features/reports/hooks';

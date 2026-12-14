@@ -1,7 +1,8 @@
 import { memo } from 'react';
 import { Monitor, ChevronDown, ChevronRight } from '@/components/icons';
 import type { FileTreeNode, DataSourceSummary } from '@/types/models';
-import { sourceKindLabel, sourceKindIcon } from '@/lib/data-source-utils';
+import { sourceKindLabel } from '@/lib/data-source-utils';
+import { sourceKindIcon } from '@/components/data-display/data-source-icons';
 
 export interface FileTreeDataSourceNodeProps {
   node: FileTreeNode;

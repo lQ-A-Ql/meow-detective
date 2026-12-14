@@ -8,7 +8,7 @@ import {
   invalidatePartialResultQueries,
   invalidatePostJobProjectionQueries,
   timelineQueryKeys,
-} from '@/features/cache-invalidation';
+} from '@/lib/query/cache-invalidation';
 import type { PartialResult } from '@/types/models';
 
 function createClient() {

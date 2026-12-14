@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { EyeOff, X } from '@/components/icons';
-import { getFileIcon } from '@/lib/file-icons';
+import { getFileIcon } from '@/components/data-display/file-icons';
 import { TokenIcon } from '@/components/data-display';
 
 export interface FileIconWithStatusOverlayProps {

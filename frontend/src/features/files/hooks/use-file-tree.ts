@@ -4,7 +4,7 @@ import {
   useFileTree as useFileTreeQuery,
   type FileChildrenBranchRequest,
 } from '@/features/files/hooks';
-import { useFileTreeKeyboard } from '@/hooks/use-file-tree-keyboard';
+import { useFileTreeKeyboard } from './use-file-tree-keyboard';
 import { useFileTreeReveal } from './use-file-tree-reveal';
 import { useResizablePanel } from '@/hooks/use-resizable-panel';
 import { formatPartitionRootDisplayName } from '@/lib/partition-display';

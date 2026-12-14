@@ -4,7 +4,7 @@ import { Button } from '@/app/components/ui/button';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { KeyValueField } from '@/components/data-display';
-import type { SourceRange } from '@/gen/proto/meow/preview/ntfs/v1/ntfs_pb';
+import type { NtfsSourceRange as SourceRange } from '@/types/files';
 
 export interface NtfsStructureHexProps {
   hex?: { bytes: Uint8Array; offset: number; length: number; decoded: boolean };

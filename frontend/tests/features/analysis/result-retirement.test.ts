@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { useAnalysisResultRetirement } from '@/features/analysis/hooks/use-result-retirement';
-import { CAPABILITY_MATRIX_QUERY_KEY } from '@/features/cache-invalidation';
+import { CAPABILITY_MATRIX_QUERY_KEY } from '@/lib/query/cache-invalidation';
 
 describe('analysis result retirement', () => {
   it('invalidates the owning cases capability matrix when a paged result retires', async () => {

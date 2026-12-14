@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { openDialog as openPlatformDialog, singleDialogPath } from '@/lib/platform/dialog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useCurrentCase, useDataSources } from '@/features/case/hooks';
+import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
 import { EMULATION_SESSIONS_QUERY_KEY } from '@/features/emulation/query-keys';
 import {
   applyEmulationBypass,

@@ -5,8 +5,8 @@ import { Badge } from '@/app/components/ui/badge';
 import { Button } from '@/app/components/ui/button';
 import type { ImageMountModel } from '@/features/files/hooks/use-image-mount-model';
 import { ImageMountDialog } from '@/features/files/components/ImageMountDialog';
-import { MountState } from '@/gen/proto/meow/mount/v1/mount_pb';
-import { SessionState } from '@/gen/proto/meow/emulation/v1/emulation_pb';
+import { MountState } from '@/types/mount';
+import { EmulationState as SessionState } from '@/types/emulation';
 
 interface ImageMountControlProps {
   model: ImageMountModel;

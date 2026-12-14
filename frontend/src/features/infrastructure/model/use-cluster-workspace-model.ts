@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { useCurrentCase, useDataSources } from '@/features/case/hooks';
+import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
 import { useFileNavigation } from '@/features/files/hooks/use-file-navigation';
 import { getInfrastructureGraph } from '@/lib/api/infrastructure';
 import { getLinuxEvidenceSetSummary, listLinuxEvidenceSets } from '@/lib/api/analysis';

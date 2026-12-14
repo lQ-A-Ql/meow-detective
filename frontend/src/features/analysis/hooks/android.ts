@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { getAndroidDeviceInfo, getAndroidPackageSummary } from '@/lib/api/analysis';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import type { AndroidPackageSummary } from '@/types/models';
 import { ANALYSIS_QUERY_OPTIONS, ANDROID_PACKAGE_PAGE_SIZE } from '../query-options';
 import type { AnalysisSource, OptionalAnalysisPageRequest } from './types';

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnalysisProgressDrawer } from '@/features/analysis/components/AnalysisProgressDrawer';
-import { useDataSources } from '@/features/case/hooks';
+import { useDataSources } from '@/lib/query/case-session';
 import { PROGRESS_CATEGORIES_BY_PLATFORM } from '@/features/analysis/types';
 import { labeledProgress, useAnalysisStore } from '@/stores/analysis-store';
 

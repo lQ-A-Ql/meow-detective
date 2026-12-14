@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSelectionStore } from '@/stores/selection-store';
 import { useNavigate } from 'react-router';
-import { useCurrentCase, useDataSources } from '@/features/case/hooks';
+import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
 import { useCapabilityMatrix } from '@/features/capability/hooks';
 import { isSourceCapabilityEligible } from '@/features/capability/gating';
 import { useNtfsTechnicalFile } from '@/features/files/hooks';

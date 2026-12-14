@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useHexSearch, hexPatternByteLength } from '@/features/files/hooks/use-hex-search';
-import { useHexSearchToolbarModel } from '@/features/files/hooks/use-hex-search-toolbar-model';
+import { useHexSearch, hexPatternByteLength } from '@/hooks/use-hex-search';
+import { useHexSearchToolbarModel } from '@/hooks/use-hex-search-toolbar-model';
 import type { FilePreviewTabsProps } from '@/components/preview/FilePreviewTabs';
+import type { EvidenceRef } from '@/types/evidenceReference';
 export type HexPreviewProps = Pick<
   FilePreviewTabsProps,
   'viewer' | 'onHexJumpInputChange' | 'onHexJump' | 'onLoadNextHexRange' | 'onLoadPreviousHexRange'
-> & { fileId?: string; fileRef?: import('@/gen/proto/meow/evidence/v1/reference_pb').EvidenceRef };
+> & { fileId?: string; fileRef?: EvidenceRef };
 export function useHexPreviewModel(props: HexPreviewProps) {
   const search = useHexSearch({ fileId: props.fileId, fileRef: props.fileRef, onJump: props.onHexJump });
   const toolbar = useHexSearchToolbarModel({

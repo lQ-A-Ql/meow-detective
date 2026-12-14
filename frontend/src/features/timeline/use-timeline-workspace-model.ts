@@ -12,7 +12,7 @@ import { useTimelineSelectionModel } from '@/features/timeline/use-timeline-page
 import { useCapabilityMatrix } from '@/features/capability/hooks';
 import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
 import { CapabilityKind } from '@/types/models';
-import { useDataSources } from '@/features/case/hooks';
+import { useDataSources } from '@/lib/query/case-session';
 import type { TimelineEvent } from '@/types/models';
 
 const MIN_BUCKET_COUNT = 20;

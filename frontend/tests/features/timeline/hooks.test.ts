@@ -21,7 +21,7 @@ vi.mock('@/lib/api/timeline', () => ({
   rebuildTimelineProjection: mocks.rebuildTimelineProjection,
 }));
 
-vi.mock('@/features/case/hooks', () => ({
+vi.mock('@/lib/query/case-session', () => ({
   useCurrentCase: () => ({
     data: { id: caseState.id },
     error: null,
@@ -31,8 +31,8 @@ vi.mock('@/features/case/hooks', () => ({
   }),
 }));
 
-vi.mock('@/features/cache-invalidation', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('@/features/cache-invalidation')>();
+vi.mock('@/lib/query/cache-invalidation', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/lib/query/cache-invalidation')>();
   return {
     ...orig,
     timelineQueryKeys: {

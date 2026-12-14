@@ -5,12 +5,12 @@ import { ScrollArea } from '@/app/components/ui/scroll-area';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { IconButton } from '@/components/controls/IconButton';
 import { TEXT_ROW_HEIGHT } from '@/design/text-viewer';
-import type { TextViewerModel } from '@/features/files/text-viewer/use-text-viewer-model';
-import type { useTextViewerViewport } from '@/features/files/text-viewer/use-text-viewer-viewport';
+import type { TextViewerModel } from './text-viewer/use-text-viewer-model';
+import type { useTextViewerViewport } from './text-viewer/use-text-viewer-viewport';
 import type { SearchHighlightRange } from '@/app/components/ui/search-highlight';
-import type { HighlightPiece } from '@/features/files/text-viewer/highlight-pieces';
-import type { TextPageLine } from '@/features/files/text-viewer/types';
-import type { useTextViewerInteraction } from '@/features/files/hooks/use-text-viewer-interaction';
+import type { HighlightPiece } from './text-viewer/highlight-pieces';
+import type { TextPageLine } from './text-viewer/types';
+import type { useTextViewerInteraction } from './text-viewer/use-text-viewer-interaction';
 import type { KeyboardEvent } from 'react';
 
 interface Props {

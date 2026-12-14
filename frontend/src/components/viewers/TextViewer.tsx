@@ -1,5 +1,5 @@
-import { TextViewerController } from '@/features/files/containers/TextViewerController';
-import type { TextViewerProps } from '@/features/files/text-viewer/types';
+import { TextViewerController } from './text-viewer/TextViewerController';
+import type { TextViewerProps } from './text-viewer/types';
 
 export type { TextViewerProps };
 

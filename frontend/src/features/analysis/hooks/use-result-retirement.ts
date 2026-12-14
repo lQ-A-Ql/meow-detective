@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CAPABILITY_MATRIX_QUERY_KEY } from '@/features/cache-invalidation';
+import { CAPABILITY_MATRIX_QUERY_KEY } from '@/lib/query/cache-invalidation';
 import { isApiErrorDto } from '@/lib/errors';
 
 export function useAnalysisResultRetirement(caseId: string | undefined, error: unknown) {

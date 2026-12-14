@@ -4,7 +4,6 @@ import {
   type ImageMetadata as WireImageMetadata,
 } from '@/gen/proto/meow/preview/image/v1/image_pb';
 import { Band, MethodKind, Status, type ImageSteg as WireSteg } from '@/gen/proto/meow/preview/steg/v1/steg_pb';
-import { OverlaySource, type RegistryKey } from '@/gen/proto/meow/preview/registry/v1/registry_pb';
 import type { TechnicalFile } from '@/gen/proto/meow/preview/ntfs/v1/ntfs_pb';
 import type {
   DocumentPreview,
@@ -20,7 +19,6 @@ import type {
   ImagePreviewResponse,
   ImageStegReport,
   NtfsTechnicalFile,
-  RegistryBrowserKey,
 } from '@/types/models';
 
 export function requirePreviewBinding(value: { binding?: EvidenceBinding }): EvidenceBinding {
@@ -170,16 +168,4 @@ function methodKind(value: MethodKind): 'chiSquare' | 'rs' | 'spa' {
 export function ntfsPreview(value: TechnicalFile): NtfsTechnicalFile {
   requirePreviewBinding(value);
   return value;
-}
-
-export function registryPreview(value: RegistryKey): RegistryBrowserKey {
-  requirePreviewBinding(value);
-  const labels = {
-    [OverlaySource.BASE]: 'base',
-    [OverlaySource.RECOVERED]: 'recovered',
-    [OverlaySource.MERGED]: 'merged',
-  } as const;
-  const overlaySource = labels[value.overlaySource as keyof typeof labels];
-  if (!overlaySource) throw new Error('Registry overlay source is invalid');
-  return { ...value, overlaySource };
 }

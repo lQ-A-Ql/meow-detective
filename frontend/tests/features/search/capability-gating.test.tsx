@@ -15,7 +15,7 @@ vi.mock('@/features/capability/hooks', () => ({
   useCapabilityMatrix: () => ({ data: mocks.matrix() }),
 }));
 
-vi.mock('@/features/case/hooks', () => ({
+vi.mock('@/lib/query/case-session', () => ({
   useDataSources: () => ({
     data: [
       { id: 'source-pending', name: 'pending', importState: 'ready', platform: 'windows' },

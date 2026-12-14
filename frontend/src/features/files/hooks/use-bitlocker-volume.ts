@@ -13,7 +13,7 @@ import {
   unlockBitLockerWithPassword,
   unlockBitLockerWithRecoveryPassword,
   unlockBitLockerWithMemoryImage,
-} from '@/lib/api/files';
+} from '@/lib/api/bitlocker';
 import { isApiErrorDto } from '@/lib/errors';
 import { openDialog, singleDialogPath } from '@/lib/platform/dialog';
 import type {

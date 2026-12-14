@@ -11,7 +11,7 @@ import {
   useRemoveCaseFromList,
   useRenameDataSource,
 } from '@/features/case/hooks';
-import { useImportDataSource } from '@/features/files/hooks';
+import { useImportDataSource } from '@/features/import/hooks/use-import-data-source';
 import { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
 import type { DigestAlgorithm } from '@/types/digest';
 import { useJobsSnapshot } from '@/features/jobs/hooks';

@@ -1,4 +1,4 @@
-import { useCurrentCase, useDataSources } from '@/features/case/hooks';
+import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
 import type { RegistryBrowserContext } from '../types';
 
 export function useNativeRegistryContext(dataSourceId?: string): RegistryBrowserContext | undefined {

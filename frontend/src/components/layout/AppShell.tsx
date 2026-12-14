@@ -1,19 +1,26 @@
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 import { Toaster } from 'sonner';
-import { BottomDrawerContainer } from '@/features/jobs/containers/BottomDrawerContainer';
-import { ActivityBarContainer } from '@/features/shell/containers/ActivityBarContainer';
 import { CommandPalette, type CommandPaletteItem } from '@/app/components/CommandPalette';
+
+export interface AppShellProps {
+  isCaseEntry: boolean;
+  commands: CommandPaletteItem[];
+  activityBar?: ReactNode;
+  bottomDrawer?: ReactNode;
+}
 
 export function AppShell({
   children,
   isCaseEntry,
   commands,
-}: PropsWithChildren<{ isCaseEntry: boolean; commands: CommandPaletteItem[] }>) {
+  activityBar,
+  bottomDrawer,
+}: PropsWithChildren<AppShellProps>) {
   return (
     <div className="relative flex h-screen flex-col overflow-hidden bg-forensics-base font-sans text-[13px] font-normal text-forensics-ink selection:bg-forensics-red-tint selection:text-forensics-red-deep-ink">
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* 侧栏通高：底部横条只在工作区列内展开。 */}
-        {isCaseEntry ? null : <ActivityBarContainer />}
+        {isCaseEntry ? null : activityBar}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* 工作区大卡片：仅左下 20px 圆角；左上与右侧齐边全覆盖。 */}
           <div
@@ -25,7 +32,7 @@ export function AppShell({
           >
             {children}
           </div>
-          {isCaseEntry ? null : <BottomDrawerContainer />}
+          {isCaseEntry ? null : bottomDrawer}
         </div>
       </div>
       <CommandPalette commands={commands} />

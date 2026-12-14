@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { cancelHexSearch, getHexSearchStatus, startHexSearch } from '@/lib/api/files';
+import { cancelHexSearch, getHexSearchStatus, startHexSearch } from '@/lib/api/hex-search';
 import { isApiErrorDto } from '@/lib/errors';
 import { useHexSearchStore } from '@/stores/hex-search-store';
 import type { HexSearchMode, HexSearchPhase } from '@/types/models';
-import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { EvidenceRef } from '@/types/evidenceReference';
 import { fileReferenceKey } from '@/lib/evidence-reference';
 
 const POLL_INTERVAL_MS = 500;

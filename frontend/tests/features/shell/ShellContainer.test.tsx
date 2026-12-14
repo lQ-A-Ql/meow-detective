@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ShellContainer } from '@/features/shell/containers/ShellContainer';
 
 const state = vi.hoisted(() => ({ current: null as { id: string } | null, toggleDrawer: vi.fn() }));
-vi.mock('@/features/case/hooks', () => ({ useCurrentCase: () => ({ data: state.current }) }));
+vi.mock('@/lib/query/case-session', () => ({ useCurrentCase: () => ({ data: state.current }) }));
 vi.mock('@/features/shell/use-navigation-model', () => ({
   useNavigationModel: () => ({
     links: [

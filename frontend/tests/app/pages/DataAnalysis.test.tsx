@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   classifications: vi.fn(),
 }));
 
-vi.mock('@/features/case/hooks', () => ({
+vi.mock('@/lib/query/case-session', () => ({
   useCurrentCase: mocks.currentCase,
   useDataSources: mocks.dataSources,
 }));

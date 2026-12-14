@@ -1,12 +1,12 @@
 import {
-  GuestPhase,
-  NetworkMode,
-  SessionState,
-  LinuxBypassBlocker,
-  LinuxBypassMethod,
-  BootRoute,
-} from '@/gen/proto/meow/emulation/v1/emulation_pb';
-import { MountState } from '@/gen/proto/meow/mount/v1/mount_pb';
+  EmulationGuestPhase as GuestPhase,
+  EmulationNetworkMode as NetworkMode,
+  EmulationState as SessionState,
+  EmulationLinuxBypassBlocker as LinuxBypassBlocker,
+  EmulationLinuxBypassMethod as LinuxBypassMethod,
+  EmulationBootRoute as BootRoute,
+} from '@/types/emulation';
+import { MountState } from '@/types/mount';
 
 export const EMULATION_STATE_NAMES: Partial<Record<SessionState, string>> = {
   [SessionState.DESCRIPTOR_READY]: 'descriptorReady',

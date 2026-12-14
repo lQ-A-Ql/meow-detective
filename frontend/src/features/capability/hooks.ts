@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSourceCapabilities, retrySourceCapability } from '@/lib/api/capability';
-import { useCurrentCase } from '@/features/case/hooks';
-import { CAPABILITY_MATRIX_QUERY_KEY } from '@/features/cache-invalidation';
+import { useCurrentCase } from '@/lib/query/case-session';
+import { CAPABILITY_MATRIX_QUERY_KEY } from '@/lib/query/cache-invalidation';
 import { CapabilityKind, type SourceCapability } from '@/types/models';
 
 export { CAPABILITY_MATRIX_QUERY_KEY };

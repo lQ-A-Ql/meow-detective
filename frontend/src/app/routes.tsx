@@ -1,7 +1,7 @@
 import { createBrowserRouter, type RouteObject } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { LoaderCircle } from '@/components/icons';
-import { Layout } from '@/components/layout/Layout';
+import { Layout } from './Layout';
 import { RouteErrorBoundary } from '@/app/components/RouteErrorBoundary';
 
 /**

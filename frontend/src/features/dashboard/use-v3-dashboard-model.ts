@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useCaseOverviewSnapshot } from '@/features/analysis/hooks';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import { useGraphSnapshot } from '@/features/graph/hooks';
 
 /** Owns V3 dashboard queries and refresh orchestration. */

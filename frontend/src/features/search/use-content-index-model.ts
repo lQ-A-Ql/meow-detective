@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
 import { getContentIndexCoverage } from '@/lib/api/evidence-tasks';
-import { useDataSources } from '@/features/case/hooks';
+import { useDataSources } from '@/lib/query/case-session';
 import { create } from '@bufbuild/protobuf';
 import { ContentIndexRequestSchema } from '@/gen/proto/meow/content/index/v1/index_pb';
 export function useContentIndexModel(caseId?: string, sourceId?: string) {

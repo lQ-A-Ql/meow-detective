@@ -2,7 +2,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { IconButton } from '@/components/controls/IconButton';
 import type { JobSnapshot } from '@/types/jobs';
 import type { McpHostMetrics } from '@/types/mcpHost';
-import { displayCount } from '@/lib/api/attributes-codec';
+import { displayCount } from '@/lib/format-count';
 import type { TFunction } from 'i18next';
 
 interface Props {

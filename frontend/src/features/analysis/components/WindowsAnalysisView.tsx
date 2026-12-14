@@ -29,7 +29,7 @@ import type {
 import type { AnalysisTabKey } from '@/features/analysis/types';
 import { DeletedRecoveryPanel } from '@/features/recovery/components/DeletedRecoveryPanel';
 import type { DeletedRecoveryViewModel } from '@/features/recovery/types';
-import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { ReceiptRef } from '@/types/evidenceReference';
 
 interface QueryState<T> {
   data?: T;

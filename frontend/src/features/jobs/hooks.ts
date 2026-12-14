@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { getJobsSnapshot } from '@/lib/api/jobs';
-import { invalidatePostJobProjectionQueries } from '@/features/cache-invalidation';
+import { invalidatePostJobProjectionQueries } from '@/lib/query/cache-invalidation';
 import type { JobSnapshot } from '@/types/models';
 import { isActiveJob, jobsSnapshotPollInterval, mergeJobSnapshots } from './job-snapshot-events';
 

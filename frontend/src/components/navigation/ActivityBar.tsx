@@ -4,7 +4,7 @@ import { Button } from '@/app/components/ui/button';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { cn } from '@/app/components/ui/utils';
 import { SidebarIcon, type SidebarIconName } from './SidebarIcon';
-import type { NavigationLink, NavigationModel } from '@/features/shell/use-navigation-model';
+import type { NavigationLink, NavigationModel } from '@/types/navigation';
 
 const iconByPage: Record<NavigationLink['page'], SidebarIconName> = {
   home: 'home',

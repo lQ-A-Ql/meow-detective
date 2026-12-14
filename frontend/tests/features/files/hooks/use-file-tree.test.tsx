@@ -89,7 +89,7 @@ vi.mock('@/features/files/hooks', () => ({
   useFileTree: mocks.useFileTreeQuery,
   useFileChildrenBranches: mocks.useFileChildrenBranches,
 }));
-vi.mock('@/hooks/use-file-tree-keyboard', () => ({ useFileTreeKeyboard: vi.fn() }));
+vi.mock('@/features/files/hooks/use-file-tree-keyboard', () => ({ useFileTreeKeyboard: vi.fn() }));
 vi.mock('@/hooks/use-resizable-panel', () => ({
   useResizablePanel: () => ({ width: 224, isResizing: false, onResizeStart: vi.fn() }),
 }));

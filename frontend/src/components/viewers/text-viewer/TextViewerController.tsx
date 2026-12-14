@@ -1,18 +1,18 @@
 import { useMemo } from 'react';
 import { TextViewerView } from '@/components/viewers/TextViewerView';
-import { useTextViewerModel } from '../text-viewer/use-text-viewer-model';
-import { useTextViewerViewport } from '../text-viewer/use-text-viewer-viewport';
-import type { TextViewerProps } from '../text-viewer/types';
-import { searchRangesForLine } from '../text-viewer/text-search';
+import { useTextViewerModel } from './use-text-viewer-model';
+import { useTextViewerViewport } from './use-text-viewer-viewport';
+import type { TextViewerProps } from './types';
+import { searchRangesForLine } from './text-search';
 import {
   MAX_SYNTAX_PAGE_LENGTH,
   indexSyntaxRanges,
   languageForExtension,
   syntaxRangesForLine,
-} from '../text-viewer/syntax-highlight';
-import { useTextSearchKeyboard } from '../text-viewer/use-text-search-keyboard';
-import { useTextViewerInteraction } from '../hooks/use-text-viewer-interaction';
-import { highlightPieces } from '../text-viewer/highlight-pieces';
+} from './syntax-highlight';
+import { useTextSearchKeyboard } from './use-text-search-keyboard';
+import { useTextViewerInteraction } from './use-text-viewer-interaction';
+import { highlightPieces } from './highlight-pieces';
 
 export function TextViewerController(props: TextViewerProps) {
   const model = useTextViewerModel(props);

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { useCurrentCase, useDataSources } from '@/features/case/hooks';
+import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
 import { useImportEventState } from '@/features/jobs/import-event-state';
 import { useJobsSnapshot, useTraceItems, useWarnings } from '@/features/jobs/hooks';
 import { buildBottomDrawerModel } from '@/features/jobs/model/bottom-drawer-model';

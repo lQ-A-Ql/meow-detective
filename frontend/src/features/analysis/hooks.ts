@@ -13,7 +13,7 @@ import {
   getV3GovernanceSnapshot,
   getCaseOverviewSnapshot,
 } from '@/lib/api/analysis';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import type { EvtxEventSummary, EvtxEventView } from '@/types/models';
 import type { PluginFamilyEntries } from '@/types/models';
 import type { AnalysisSource, OptionalAnalysisPageRequest } from './hooks/types';

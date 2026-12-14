@@ -3,7 +3,8 @@ import { TreeRow } from '@/components/tree/TreeRow';
 import { useTranslation } from 'react-i18next';
 
 import { TreeConnector } from '@/components/tree/TreeConnector';
-import { dataSourcePlatformLabel, dataSourceQualifiedName, sourceKindIconLarge } from '@/lib/data-source-utils';
+import { dataSourcePlatformLabel, dataSourceQualifiedName } from '@/lib/data-source-utils';
+import { sourceKindIconLarge } from '@/components/data-display/data-source-icons';
 import type { AnalysisSourceRowData } from '../analysis-source-rows';
 import type { AnalysisSourceSidebarProps } from './analysis-source-sidebar-types';
 

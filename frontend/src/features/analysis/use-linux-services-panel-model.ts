@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import { textPreviewForReference } from '@/lib/api/reference-preview';
 import type { LinuxSystemConfig } from '@/types/models';
 

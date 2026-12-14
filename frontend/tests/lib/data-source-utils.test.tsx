@@ -4,11 +4,10 @@ import type { StructureRunSubmissionResult } from '@/types/structureRun';
 import {
   dataSourcePlatformLabel,
   inferDataSourcePlatform,
-  sourceKindIcon,
-  sourceKindIconLarge,
   sourceKindLabel,
   type DataSourcePlatform,
 } from '@/lib/data-source-utils';
+import { sourceKindIcon, sourceKindIconLarge } from '@/components/data-display/data-source-icons';
 
 function dataSource(platform: DataSourceSummary['platform'], overrides: Partial<DataSourceSummary>): DataSourceSummary {
   return {

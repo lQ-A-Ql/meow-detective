@@ -4,7 +4,7 @@ import {
   indexSyntaxRanges,
   languageForExtension,
   syntaxRangesForLine,
-} from '@/features/files/text-viewer/syntax-highlight';
+} from '@/components/viewers/text-viewer/syntax-highlight';
 
 function tokensFor(text: string, language: string) {
   const index = indexSyntaxRanges(text, language);

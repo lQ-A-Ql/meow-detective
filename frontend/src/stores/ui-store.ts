@@ -1,17 +1,7 @@
 import { create } from 'zustand';
+import type { PageKey } from '@/types/navigation';
 
-export type PageKey =
-  | 'home'
-  | 'files'
-  | 'emulation'
-  | 'analysis'
-  | 'infrastructure'
-  | 'v3'
-  | 'search'
-  | 'timeline'
-  | 'artifacts'
-  | 'reports'
-  | 'logs';
+export type { PageKey };
 type ViewerTabKey = 'metadata' | 'text' | 'hex' | 'preview';
 type FileSortKey = 'name' | 'size' | 'modifiedAt' | 'ext';
 type FileSortDirection = 'asc' | 'desc';

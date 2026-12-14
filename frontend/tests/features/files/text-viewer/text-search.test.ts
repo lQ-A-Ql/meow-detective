@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { indexTextSearch, searchRangesForLine } from '@/features/files/text-viewer/text-search';
-import { indexTextDocument, pageForOffset, readTextPage, textPosition } from '@/features/files/text-viewer/text-pages';
+import { indexTextSearch, searchRangesForLine } from '@/components/viewers/text-viewer/text-search';
+import {
+  indexTextDocument,
+  pageForOffset,
+  readTextPage,
+  textPosition,
+} from '@/components/viewers/text-viewer/text-pages';
 
 describe('text preview indexing', () => {
   it('keeps exact page boundaries for trailing blank lines and CRLF text', () => {

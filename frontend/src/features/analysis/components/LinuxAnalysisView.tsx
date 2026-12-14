@@ -10,7 +10,7 @@ import type { LinuxAnalysisTabKey } from '@/features/analysis/types';
 import { DeletedRecoveryPanel } from '@/features/recovery/components/DeletedRecoveryPanel';
 import type { DeletedRecoveryViewModel } from '@/features/recovery/types';
 import { PluginWorkspaceContainer } from '@/features/analysis/containers/PluginWorkspaceContainer';
-import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { ReceiptRef } from '@/types/evidenceReference';
 
 export interface LinuxAnalysisViewProps {
   activeTab: LinuxAnalysisTabKey;

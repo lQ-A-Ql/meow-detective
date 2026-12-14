@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
-vi.mock('@/lib/api/files', () => ({
+vi.mock('@/lib/api/recovery', () => ({
   listDeletedRecoveries: mocks.listDeletedRecoveries,
   runDeletedRecovery: mocks.runDeletedRecovery,
   readDeletedRecoveryRange: mocks.readDeletedRecoveryRange,

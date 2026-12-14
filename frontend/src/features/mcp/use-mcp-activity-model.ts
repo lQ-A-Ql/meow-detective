@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { callMcpHostTool } from '@/lib/api/mcp-host';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import { fromJson } from '@bufbuild/protobuf';
 import { JobSnapshotSchema } from '@/gen/proto/meow/jobs/v1/jobs_pb';
 import { jobSnapshot } from '@/lib/api/jobs-codec';

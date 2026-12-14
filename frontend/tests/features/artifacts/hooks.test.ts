@@ -19,7 +19,7 @@ vi.mock('@/lib/api/artifacts', () => ({
   getArtifactFamilyCounts: mocks.getArtifactFamilyCounts,
 }));
 
-vi.mock('@/features/case/hooks', () => ({
+vi.mock('@/lib/query/case-session', () => ({
   useCurrentCase: () => ({
     data: { id: caseState.id },
     error: null,

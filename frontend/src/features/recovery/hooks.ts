@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePngCarvingModel, useZipCarvingModel } from '@/features/carving/hooks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import {
   exportDeletedRecovery,
   listDeletedRecoveries,
   readDeletedRecoveryRange,
   runDeletedRecovery,
   searchDeletedRecoveriesByHash,
-} from '@/lib/api/files';
+} from '@/lib/api/recovery';
 import { errorMessage, isApiErrorDto } from '@/lib/errors';
 import { saveDialog } from '@/lib/platform/dialog';
 import i18n from '@/i18n';

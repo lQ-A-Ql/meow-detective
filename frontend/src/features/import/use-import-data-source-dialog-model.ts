@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { IMPORT_SOURCE_FILE_EXTENSIONS } from '@/design/import-source';
 import { openDialog, singleDialogPath } from '@/lib/platform/dialog';
-import { listLocalDisks } from '@/lib/api/files';
+import { listLocalDisks } from '@/lib/api/imports';
 
 export function useImportDataSourceDialogModel() {
   const pickSourcePath = useCallback(async (filterName: string): Promise<string | undefined> => {

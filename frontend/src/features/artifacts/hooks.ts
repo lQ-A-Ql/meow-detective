@@ -5,7 +5,7 @@ import {
   getArtifactRowsPage,
   getArtifactFamilyCounts,
 } from '@/lib/api/artifacts';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import { evidenceReferenceKey } from '@/lib/evidence-reference';
 

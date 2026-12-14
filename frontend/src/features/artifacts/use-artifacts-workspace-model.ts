@@ -11,7 +11,7 @@ import { useArtifactsSelectionModel } from '@/features/artifacts/use-artifacts-p
 import { useCapabilityMatrix, useRetrySourceCapability } from '@/features/capability/hooks';
 import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
 import { CapabilityKind } from '@/types/models';
-import { useDataSources } from '@/features/case/hooks';
+import { useDataSources } from '@/lib/query/case-session';
 import { errorMessage } from '@/lib/errors';
 import type { ArtifactRow } from '@/types/models';
 

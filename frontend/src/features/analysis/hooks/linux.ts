@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { getLinuxArtifactSummary } from '@/lib/api/analysis';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import type { LinuxArtifactSummary } from '@/types/models';
 import { ANALYSIS_QUERY_OPTIONS } from '../query-options';
 import type { OptionalAnalysisPageRequest } from './types';

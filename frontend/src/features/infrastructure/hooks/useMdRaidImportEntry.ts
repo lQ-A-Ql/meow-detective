@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useImportDataSource } from '@/features/files/hooks';
+import { useImportDataSource } from '@/features/import/hooks/use-import-data-source';
 import { useImportDataSourceDialogModel } from '@/features/import/use-import-data-source-dialog-model';
 import type { ImportDataSourceRequest } from '@/types/models';
 

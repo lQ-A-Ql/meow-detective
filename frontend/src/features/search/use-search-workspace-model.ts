@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useCurrentCase, useDataSources } from '@/features/case/hooks';
+import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
 import { useContentIndexModel } from './use-content-index-model';
 import { MAX_LOADED_SEARCH_RESULTS, useInfiniteSearchResults } from '@/features/search/hooks';
 import { useFileNavigation } from '@/features/files/hooks/use-file-navigation';

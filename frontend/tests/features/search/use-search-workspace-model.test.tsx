@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   closePreview: vi.fn(),
 }));
 
-vi.mock('@/features/case/hooks', () => ({
+vi.mock('@/lib/query/case-session', () => ({
   useDataSources: () => ({ data: [] }),
   useCurrentCase: () => ({ data: { id: 'case-a' } }),
 }));

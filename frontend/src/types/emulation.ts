@@ -9,6 +9,7 @@ export {
   SessionState as EmulationState,
   GuestPhase as EmulationGuestPhase,
   NetworkMode as EmulationNetworkMode,
+  BootRoute as EmulationBootRoute,
   BypassAction as EmulationBypassAction,
   OsdataCleanupState as EmulationOsdataCleanupState,
   LinuxBypassStatus as EmulationLinuxBypassStatus,

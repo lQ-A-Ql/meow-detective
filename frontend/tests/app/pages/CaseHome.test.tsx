@@ -36,7 +36,7 @@ vi.mock('@/features/case/hooks', () => ({
   useRemoveCaseFromList: mocks.removeCaseFromList,
 }));
 
-vi.mock('@/features/files/hooks', () => ({
+vi.mock('@/features/import/hooks/use-import-data-source', () => ({
   useImportDataSource: mocks.importDataSource,
 }));
 

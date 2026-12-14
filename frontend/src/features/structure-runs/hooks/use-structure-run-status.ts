@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getStructureRun, listStructureActivities, listStructureTargets } from '@/lib/api/structureRuns';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import { errorMessage } from '@/lib/errors';
 import { useStructureRunActions } from './use-structure-run-actions';
 import { useStructureGoalDiagnostics } from './use-structure-goal-diagnostics';

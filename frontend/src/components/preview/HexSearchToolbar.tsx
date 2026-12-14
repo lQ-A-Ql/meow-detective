@@ -6,7 +6,7 @@ import { ActionIcon } from '@/components/controls/ActionIcon';
 import { IconButton } from '@/components/controls/IconButton';
 import { cn } from '@/app/components/ui/utils';
 import { formatBytes } from '@/lib/format-bytes';
-import type { HexSearchToolbarModel } from '@/features/files/hooks/use-hex-search-toolbar-model';
+import type { HexSearchToolbarModel } from '@/hooks/use-hex-search-toolbar-model';
 
 export function HexSearchToolbar({ model }: { model: HexSearchToolbarModel }) {
   const { t } = useTranslation();

@@ -42,7 +42,6 @@ vi.mock('@/lib/api/files', () => ({
   getFileJumpContext: vi.fn(),
   getFileChildren: vi.fn(),
   getFileChildrenPage: mocks.getFileChildrenPage,
-  importDataSource: mocks.importDataSource,
   openFileHandle: mocks.openFileHandle,
   closeFileHandle: mocks.closeFileHandle,
   readFileRange: mocks.readFileRange,
@@ -51,24 +50,28 @@ vi.mock('@/lib/api/files', () => ({
   getImagePreview: mocks.getImagePreview,
 }));
 
+vi.mock('@/lib/api/imports', () => ({
+  importDataSource: mocks.importDataSource,
+}));
+
 vi.mock('@/features/jobs/hooks', () => ({
   expectJobsSnapshotActivity: vi.fn(),
 }));
 
-vi.mock('@/features/cache-invalidation', () => ({
+vi.mock('@/lib/query/cache-invalidation', () => ({
   invalidateImportProjectionQueries: vi.fn(),
 }));
 
 import {
   useFileHandle,
   useFileChildrenPage,
-  useImportDataSource,
   useFileTree,
   useFileViewer,
   useImagePreview,
   useMediaUrl,
   useTextPreview,
 } from '@/features/files/hooks';
+import { useImportDataSource } from '@/features/import/hooks/use-import-data-source';
 
 function createWrapper(
   queryClient = new QueryClient({

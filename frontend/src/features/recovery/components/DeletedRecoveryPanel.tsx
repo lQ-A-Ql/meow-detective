@@ -1,5 +1,5 @@
 import { LoaderCircle, Search, X } from '@/components/icons';
-import { digestIconNameForHash } from '@/lib/digest-icon';
+import { digestIconNameForHash } from '@/components/controls/digest-icon';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { Tooltip } from '@/app/components/ui/tooltip';
 import { useCallback } from 'react';

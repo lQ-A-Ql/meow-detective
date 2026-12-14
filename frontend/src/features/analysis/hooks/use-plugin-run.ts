@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCurrentCase, useDataSources } from '@/features/case/hooks';
+import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
 import { useStructureRunStatus } from '@/features/structure-runs/hooks/use-structure-run-status';
 import { runPluginExtraction } from '@/lib/api/analysis';
 

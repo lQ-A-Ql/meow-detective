@@ -1,7 +1,7 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
-import { invalidateEventProjectionQueries } from '@/features/cache-invalidation';
+import { invalidateEventProjectionQueries } from '@/lib/query/cache-invalidation';
 import { ANALYSIS_QUERY_OPTIONS } from '@/features/analysis/query-options';
 import type { CapabilityMatrix } from '@/types/models';
 import {

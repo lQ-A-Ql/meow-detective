@@ -8,8 +8,8 @@ import {
   TimelineRequest,
 } from '@/lib/api/timeline';
 import type { TimelineFacetsRequest } from '@/types/timeline';
-import { timelineQueryKeys } from '@/features/cache-invalidation';
-import { useCurrentCase } from '@/features/case/hooks';
+import { timelineQueryKeys } from '@/lib/query/cache-invalidation';
+import { useCurrentCase } from '@/lib/query/case-session';
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import { evidenceReferenceKey } from '@/lib/evidence-reference';
 

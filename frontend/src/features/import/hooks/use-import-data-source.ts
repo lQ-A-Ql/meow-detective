@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { importDataSource } from '@/lib/api/files';
+import { importDataSource } from '@/lib/api/imports';
 import type { ImportDataSourceRequest } from '@/types/models';
 import { expectJobsSnapshotActivity } from '@/features/jobs/hooks';
-import { useCurrentCase } from '@/features/case/hooks';
-import { invalidateImportProjectionQueries } from '@/features/cache-invalidation';
+import { useCurrentCase } from '@/lib/query/case-session';
+import { invalidateImportProjectionQueries } from '@/lib/query/cache-invalidation';
 
 export function useImportDataSource() {
   const qc = useQueryClient();

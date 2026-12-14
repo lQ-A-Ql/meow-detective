@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import i18n from '@/i18n';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import { useExportReport, useReportHistory, useSaveReport } from './hooks';
 import { DEFAULT_REPORT_SCOPE, REPORT_FORMATS } from './report-config';
 import {

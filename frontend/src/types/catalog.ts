@@ -6,7 +6,7 @@ import type {
   FileJumpContext as CatalogJump,
   FileExtractionResult as ExtractionResult,
 } from '@/gen/proto/meow/evidence/v1/catalog_pb';
-import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import type { EvidenceRef } from './evidenceReference';
 
 export type FileTreeNode = Omit<CatalogNode, '$typeName' | 'entryType' | 'encrypted'> & {
   entryType?: 'file' | 'directory';

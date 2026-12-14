@@ -1,7 +1,6 @@
 import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import {
   analyzeImageSteg,
-  browseRegistryKey,
   closeFileHandle,
   getDocumentPreview,
   getImageMetadata,
@@ -27,5 +26,3 @@ export const documentPreviewForReference = (fileRef: EvidenceRef) => preview(fil
 export const imageMetadataForReference = (fileRef: EvidenceRef) => preview(fileRef, getImageMetadata);
 export const imageStegForReference = (fileRef: EvidenceRef) => preview(fileRef, analyzeImageSteg);
 export const ntfsForReference = (fileRef: EvidenceRef) => preview(fileRef, inspectNtfsFile);
-export const registryForReference = (fileRef: EvidenceRef, keyPath = '') =>
-  preview(fileRef, (handleId) => browseRegistryKey(handleId, keyPath));

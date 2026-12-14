@@ -1,6 +1,8 @@
 // Shared domain types.
 
 export * from './common';
+export * from './navigation';
+export * from './evidenceReference';
 export * from './events';
 export * from './case';
 export * from './dataSource';

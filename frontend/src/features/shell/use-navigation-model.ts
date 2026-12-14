@@ -1,12 +1,10 @@
 import { useNavigate } from 'react-router';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import { useJobsSnapshot } from '@/features/jobs/hooks';
-import { useUiStore, type PageKey } from '@/stores/ui-store';
+import { useUiStore } from '@/stores/ui-store';
+import type { NavigationLink, NavigationModel } from '@/types/navigation';
 
-export interface NavigationLink {
-  to: string;
-  page: PageKey;
-}
+export type { NavigationLink, NavigationModel };
 
 const productionLinks: NavigationLink[] = [
   { to: '/', page: 'home' },
@@ -23,7 +21,7 @@ const productionLinks: NavigationLink[] = [
 ];
 
 /** Navigation destinations and job status for the activity rail. */
-export function useNavigationModel() {
+export function useNavigationModel(): NavigationModel {
   const navigate = useNavigate();
   const currentCase = useCurrentCase();
   const { data: jobs } = useJobsSnapshot(currentCase.data?.id);
@@ -38,5 +36,3 @@ export function useNavigationModel() {
     },
   };
 }
-
-export type NavigationModel = ReturnType<typeof useNavigationModel>;

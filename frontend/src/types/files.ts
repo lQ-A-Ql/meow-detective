@@ -1,10 +1,10 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { ExtractFileRequestSchema } from '@/gen/proto/meow/evidence/v1/catalog_pb';
-import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import type { FileExtractionProgress as ProtoFileProgress } from '@/gen/proto/meow/events/analysis/v1/analysis_pb';
-import type { TechnicalFile } from '@/gen/proto/meow/preview/ntfs/v1/ntfs_pb';
+import type { SourceRange as NtfsSourceRange, TechnicalFile } from '@/gen/proto/meow/preview/ntfs/v1/ntfs_pb';
 import type { ImportDataSourceRequestSchema } from '@/gen/proto/meow/imports/v1/imports_pb';
 import type { StartSearchRequestSchema, SearchFileRequestSchema } from '@/gen/proto/meow/preview/hex/v1/hex_pb';
+import type { EvidenceRef } from './evidenceReference';
 
 export type {
   FileTreeNode,
@@ -13,7 +13,8 @@ export type {
   FileRowsPage,
   FileJumpContext,
   FileExtractionResult,
-} from '@/features/files/model/catalog';
+} from './catalog';
+export type { NtfsSourceRange };
 
 export type FileExtractionPhase =
   'preparing' | 'copying' | 'finalizing' | 'completed' | 'completedWithWarning' | 'failed';

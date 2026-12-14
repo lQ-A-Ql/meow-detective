@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { SearchMatch } from '@/app/components/ui/search-highlight';
-import type { HighlightPiece } from '@/features/files/text-viewer/highlight-pieces';
+import type { HighlightPiece } from './text-viewer/highlight-pieces';
 
 export function HighlightedLineText({ pieces }: { pieces: readonly HighlightPiece[] }) {
   return (

@@ -7,7 +7,7 @@ import {
   invalidateCacheStatusQueries,
   invalidateEventProjectionQueries,
   invalidatePartialResultQueries,
-} from '@/features/cache-invalidation';
+} from '@/lib/query/cache-invalidation';
 import type { CapabilityEventPayload, IndexCacheStatus, PartialResult } from '@/types/models';
 
 function subscribeToProjectionInvalidations(queryClient: QueryClient) {

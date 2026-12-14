@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useCurrentCase } from '@/features/case/hooks';
+import { useCurrentCase } from '@/lib/query/case-session';
 import { useGraphQuery, useGraphSnapshot, useNodeNeighborhood, useProvenanceChain } from '@/features/graph/hooks';
 import { ALL_EDGE_TYPES, buildEdgeMap, buildNodeMap } from '@/features/graph/logic/graph-utils';
 import { MAX_GRAPH_EDGES, MAX_GRAPH_NODES, mergeGraphData, type GraphData } from '@/features/graph/logic/graph-data';

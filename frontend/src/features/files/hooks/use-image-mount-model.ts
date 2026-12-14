@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useCurrentCase, useDataSources } from '@/features/case/hooks';
+import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
 import { EMULATION_SESSIONS_QUERY_KEY } from '@/features/emulation/query-keys';
 import { launchEmulation, listEmulationSessions, prepareEmulation, releaseEmulation } from '@/lib/api/emulation';
 import { listMounts, mountImage, mountPhysicalImage, unmountImage } from '@/lib/api/mount';
