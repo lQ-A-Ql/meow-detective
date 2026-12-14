@@ -22,6 +22,7 @@ mod projection;
 mod publication;
 mod range;
 mod range_trace;
+mod record_batch;
 mod recovery;
 mod recovery_manifest;
 mod recovery_state;

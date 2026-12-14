@@ -220,6 +220,14 @@ WinDbg 的 `.codex-tmp/owned-page-prefetch-accepted.log` 确认生产 `drain_cac
 
 11 项受影响 Nextest 全部通过，执行 17.915 秒：投影仓储 4 项、来源拓扑观察 4 项、真实导入与发布 3 项。验证覆盖原解析器与来源身份、正文绑定、当前版本条件、既有关系保留、事务撤销、来源隔离、查询投影、全部文件实际字节及 ledger。4 个受影响 crate 的库及测试 Clippy 使用 `-D warnings` 通过，执行 1 分 52 秒；格式、模块大小、函数长度及测试目录检查通过。
 
+## 共享事实准备
+
+Namespace 与 Timeline 使用同一个 `evidence_lineage::record_batch::prepare` 执行有界事实计算。调用方保留固定输入、字节许可和顺序，执行器取得一项调用线程 CPU 许可，并按当前可用 CPU 与 worker 取得额外计算通道。每条记录执行取消及期限检查，结果按输入序号收集，页面、摘要累加器和数据库写入由原所有者继续处理。
+
+Namespace 按原顺序核对目录成员及记录集合摘要，随后把当前页面的不可变事实交给共享执行器计算规范身份和语义版本，再按原顺序交给 PageWriter。单个页面另持有四倍页面字节许可，覆盖输入事实、并行结果及编码期间的内存。Timeline 使用同一执行器；CPU、worker、分组及取消算法只定义一份。
+
+6 项受影响并行 Nextest 全部通过，执行 7.451 秒，覆盖 CPU 1/2/8 的事实字节与页面前驱一致性、仅使用可用资源、取消与期限后的资源释放、真实 Namespace 中断复用、单 CPU 与双 CPU 的 Timeline 父证据和回执。Runtime 库及测试 Clippy 使用 `-D warnings` 通过，执行 22.71 秒；格式、模块大小、函数长度和测试目录检查通过。WinDbg 的 `.codex-tmp/shared-lineage-record-batch-accepted.log` 确认 Namespace 和 Timeline 的生产调用均进入共享执行器，实际用例通过。
+
 ## 已确认问题与修复
 
 ### 构建与发布状态混用

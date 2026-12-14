@@ -8,6 +8,7 @@ use domain::evidence_lineage::{
 };
 use domain::structure::TargetCoverage;
 use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
+use source_kernel::resource_budget::{current_pool, Resources};
 
 use super::{
     definition::{append, Fact},
@@ -55,7 +56,18 @@ pub(super) fn prepare(
     let mut pages = result.pages(root, cancel).map_err(std::io::Error::other)?;
     while let Some(stored) = pages.next_page().map_err(std::io::Error::other)? {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
+        let _page_memory = current_pool().acquire(
+            Resources {
+                bytes: prepared
+                    .page_bytes()
+                    .checked_mul(4)
+                    .ok_or(LineagePublicationError::Binding)?,
+                ..Default::default()
+            },
+            Some(cancel),
+        )?;
         let page = stored.page;
+        let mut facts = Vec::with_capacity(page.entries.len());
         for entry in page.entries.into_iter().rev() {
             let record = serde_json::to_value(&entry)?;
             evidence.begin_membership_page();
@@ -63,25 +75,30 @@ pub(super) fn prepare(
             let record_sha256 = infrastructure::hashing::sha256_bytes(&bytes);
             let payload = serde_json::json!({"fileEntryId":entry.id,"snapshotId":page.snapshot_id,
                 "recordSha256":record_sha256});
-            append(
-                prepared,
-                Fact {
-                    subject: EvidenceRef::file(generation.clone(), entry.id)?,
-                    predicate: "native-namespace-record",
-                    native_identity: None,
-                    scope: EvidenceScope::subject(),
-                    inputs: vec![EvidenceRef::source_revision(result.capture.source.clone())?],
-                    support_groups: vec![],
-                    native_versions: vec![],
-                    confidence: Confidence::Corroborated,
-                    rule: "native-namespace-membership-v1",
-                    relation: LineageRelationKind::Observation,
-                    verification: VerificationKind::NativeConsistency,
-                    coverage: None,
-                    payload,
-                    record: Some(record),
-                },
-            )?;
+            facts.push(Fact {
+                subject: EvidenceRef::file(generation.clone(), entry.id)?,
+                predicate: "native-namespace-record",
+                native_identity: None,
+                scope: EvidenceScope::subject(),
+                inputs: vec![EvidenceRef::source_revision(result.capture.source.clone())?],
+                support_groups: vec![],
+                native_versions: vec![],
+                confidence: Confidence::Corroborated,
+                rule: "native-namespace-membership-v1",
+                relation: LineageRelationKind::Observation,
+                verification: VerificationKind::NativeConsistency,
+                coverage: None,
+                payload,
+                record: Some(record),
+            });
+        }
+        let binding: &super::LineageBinding = prepared;
+        let facts =
+            super::record_batch::prepare(facts, cancel, prepared.deadline_unix_ms(), |fact| {
+                super::definition::prepare(binding, fact)
+            })?;
+        for fact in facts {
+            prepared.push_fact(fact)?;
         }
     }
     pages.finish().map_err(std::io::Error::other)?;

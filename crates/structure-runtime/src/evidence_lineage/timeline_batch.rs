@@ -4,8 +4,6 @@ use domain::evidence_lineage::{
     Confidence, EvidenceRef, EvidenceScope, GenerationRef, LineageRelationKind, VerificationKind,
 };
 use persistence_source::fjall::TimelineRecord;
-use rayon::prelude::*;
-use source_kernel::resource_budget::{current_pool, ResourceError, ResourcePermit, Resources};
 
 use super::{
     definition::{self, Fact},
@@ -26,69 +24,12 @@ impl TimelineBatch<'_> {
         &self,
         records: Vec<(TimelineRecord, EvidenceRef)>,
     ) -> LineagePublicationResult<Vec<PreparedFact>> {
-        let pool = current_pool();
-        if records.is_empty() {
-            return Ok(Vec::new());
-        }
-        let _caller = pool.acquire(
-            Resources {
-                cpu: 1,
-                ..Default::default()
-            },
-            Some(self.cancel),
-        )?;
-        let mut permits = Vec::<ResourcePermit>::new();
-        let available = pool.available();
-        let desired = records
-            .len()
-            .min(available.cpu.min(available.workers) as usize + 1);
-        for _ in 1..desired {
-            match pool.acquire(
-                Resources {
-                    cpu: 1,
-                    workers: 1,
-                    ..Default::default()
-                },
-                None,
-            ) {
-                Ok(permit) => permits.push(permit),
-                Err(ResourceError::Busy) => break,
-                Err(error) => return Err(error.into()),
-            }
-        }
-        let lanes = permits.len() + 1;
-        if lanes == 1 {
-            return records
-                .into_iter()
-                .map(|(record, parent)| self.record(record, parent))
-                .collect();
-        }
-        let chunk = records.len().div_ceil(lanes);
-        let batches = records
-            .into_iter()
-            .fold(Vec::<Vec<_>>::new(), |mut chunks, record| {
-                if chunks.last().is_none_or(|current| current.len() == chunk) {
-                    chunks.push(Vec::with_capacity(chunk));
-                }
-                chunks.last_mut().expect("batch was created").push(record);
-                chunks
-            });
-        let completed = batches
-            .into_par_iter()
-            .map(|batch| {
-                let _scope = pool.enter();
-                batch
-                    .into_iter()
-                    .map(|(record, parent)| self.record(record, parent))
-                    .collect::<LineagePublicationResult<Vec<_>>>()
-            })
-            .collect::<Vec<_>>();
-        completed
-            .into_iter()
-            .try_fold(Vec::new(), |mut ordered, result| {
-                ordered.extend(result?);
-                Ok(ordered)
-            })
+        super::record_batch::prepare(
+            records,
+            self.cancel,
+            self.deadline_unix_ms,
+            |(record, parent)| self.record(record, parent),
+        )
     }
 
     fn record(
@@ -96,7 +37,6 @@ impl TimelineBatch<'_> {
         record: TimelineRecord,
         parent: EvidenceRef,
     ) -> LineagePublicationResult<PreparedFact> {
-        evidence_core::reader::check_read_control(self.cancel, self.deadline_unix_ms)?;
         let raw = serde_json::to_value(&record)?;
         let digest = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(&raw)?);
         definition::prepare(
