@@ -42,7 +42,7 @@ pub fn set_mcp_host_settings(
 #[tauri::command]
 pub fn list_mcp_host_tools(request: Request<'_>) -> Response {
     let result = protobuf::decode::<wire::ListHostToolsRequest>(&request)
-        .map(|_| app_services::mcp_host_service::tool_catalog());
+        .map(|_| mcp_adapter::tool_catalog());
     Response::new(mcp_management::tools_response(result))
 }
 

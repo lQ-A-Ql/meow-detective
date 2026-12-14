@@ -55,6 +55,7 @@ members = [
   "crates/import-core",
   "crates/source-reconstruction",
   "crates/structure-runtime",
+  "crates/mcp-adapter",
 ]
 exclude = [
   "experimental/volume-android",
@@ -115,6 +116,7 @@ minisign-verify = "~0.2"
 semver = "~1.0"
 transport = { path = "crates/transport" }
 app-services = { path = "crates/app-services" }
+mcp-adapter = { path = "crates/mcp-adapter" }
 domain = { path = "crates/domain" }
 infrastructure = { path = "crates/infrastructure" }
 persistence-sqlite = { path = "crates/persistence-sqlite" }

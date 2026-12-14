@@ -16,8 +16,8 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
                 .unwrap();
         let case_root = active.case_root.clone();
         let connection = active.connection().unwrap();
-        let admitted = app_services::mcp_host_service::task_submission::report(
-            app_services::mcp_host_service::task_submission::TaskSubmission {
+        let admitted = mcp_adapter::task_submission::report(
+            mcp_adapter::task_submission::TaskSubmission {
                 connection: &connection,
                 root: &case_root,
                 case_id: &active.meta.id,

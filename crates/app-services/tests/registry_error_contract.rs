@@ -1,6 +1,5 @@
-use analysis_core::{analysis_service, registry_browser_service::RegistryBrowserError};
-use app_services::{case_service, mcp_host_service::McpHostServiceError};
-use domain::error::{ErrorCategory, ServiceErrorCategory};
+use analysis_core::analysis_service;
+use app_services::case_service;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
 use persistence_sqlite::repositories::{
@@ -133,21 +132,4 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
     )
     .unwrap();
     assert!(log_text.contains("LOG1 read failed"));
-    let error = McpHostServiceError::Registry(RegistryBrowserError::DeletedHive);
-    assert!(matches!(error.category(), ErrorCategory::Unsupported));
-    assert_eq!(error.code(), Some("deletedHive"));
-    assert_eq!(
-        error.user_message(),
-        Some("The selected registry hive is deleted.")
-    );
-    assert_eq!(error.recoverable(), Some(false));
-    let response = transport::CommandError::from_typed_service_error(error);
-    let response = serde_json::to_value(response).unwrap();
-    assert_eq!(response["code"], "deletedHive");
-    assert_eq!(response["category"], "unsupported");
-    assert_eq!(
-        response["message"],
-        "The selected registry hive is deleted."
-    );
-    assert_eq!(response["recoverable"], false);
 }

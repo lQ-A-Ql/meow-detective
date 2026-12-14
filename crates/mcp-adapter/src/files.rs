@@ -223,7 +223,7 @@ pub fn extract_file(
         }
     };
     let mut progress = |_| {};
-    let result = crate::evidence::EvidenceService::new(
+    let result = app_services::evidence::EvidenceService::new(
         context.preview_runtime.clone(),
         context.bitlocker_runtime.clone(),
     )

@@ -12,17 +12,18 @@ pub fn read_analysis_report(
         data_source_id: Some(data_source_id.into()),
         analysis_receipts,
     };
-    let document =
-        crate::report::read_report_document_for_case(&crate::report::ReportExportContext {
+    let document = app_services::report::read_report_document_for_case(
+        &app_services::report::ReportExportContext {
             connection: context.connection,
             case: context.case_meta,
             case_root: context.case_root,
             request: &request,
             cancel: &std::sync::atomic::AtomicBool::new(false),
-        })
-        .map_err(|error| McpHostServiceError::SourceRead {
-            data_source_id: data_source_id.into(),
-            source: Box::new(McpHostServiceError::Report(error)),
-        })?;
+        },
+    )
+    .map_err(|error| McpHostServiceError::SourceRead {
+        data_source_id: data_source_id.into(),
+        source: Box::new(McpHostServiceError::Report(error)),
+    })?;
     Ok(document)
 }

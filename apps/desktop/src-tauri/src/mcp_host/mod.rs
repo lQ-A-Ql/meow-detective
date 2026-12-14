@@ -28,7 +28,7 @@ pub enum McpHostError {
     #[error("本机 MCP 配置超过大小限制")]
     SettingsTooLarge,
     #[error("本机 MCP 工具配置无效")]
-    Policy(#[from] app_services::mcp_host_service::McpHostServiceError),
+    Policy(#[from] mcp_adapter::McpHostServiceError),
 }
 
 impl domain::error::ServiceErrorCategory for McpHostError {

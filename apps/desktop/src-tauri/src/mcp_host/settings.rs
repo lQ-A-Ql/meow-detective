@@ -24,7 +24,7 @@ pub(super) fn load_settings(state: &AppState) -> Result<HostPolicy, McpHostError
         .is_some_and(serde_json::Value::is_boolean)
     {
         return Err(McpHostError::Policy(
-            app_services::mcp_host_service::McpHostServiceError::InvalidInput,
+            mcp_adapter::McpHostServiceError::InvalidInput,
         ));
     }
     let message: wire::HostSettings =

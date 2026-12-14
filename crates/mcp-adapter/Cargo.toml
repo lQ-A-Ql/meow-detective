@@ -1,0 +1,34 @@
+[package]
+name = "mcp-adapter"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+app-services.workspace = true
+analysis-core.workspace = true
+domain.workspace = true
+evidence-access.workspace = true
+image-inspection.workspace = true
+infrastructure.workspace = true
+persistence-source.workspace = true
+persistence-sqlite.workspace = true
+rusqlite.workspace = true
+search.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+source-kernel.workspace = true
+thiserror.workspace = true
+timeline.workspace = true
+transport.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+evidence-core.workspace = true
+hex.workspace = true
+png.workspace = true
+rusqlite = { workspace = true, features = ["functions"] }
+tempfile.workspace = true
+uuid.workspace = true

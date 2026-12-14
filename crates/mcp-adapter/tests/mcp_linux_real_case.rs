@@ -1,10 +1,8 @@
 use std::path::PathBuf;
 
 use analysis_core::analysis_service::{self, AnalysisSourceReadRuntime};
-use app_services::mcp_host_service::{
-    execute_analysis_tool, McpHostAnalysisQueryContext, McpHostQueryContext,
-};
 use domain::{CaseMeta, DataSourceId};
+use mcp_adapter::{execute_analysis_tool, McpHostAnalysisQueryContext, McpHostQueryContext};
 use serde_json::json;
 use std::time::Instant;
 

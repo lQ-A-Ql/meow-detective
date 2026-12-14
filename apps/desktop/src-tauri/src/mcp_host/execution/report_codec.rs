@@ -1,6 +1,4 @@
-use app_services::mcp_host_service::{
-    read_analysis_report, McpHostQueryContext, McpHostServiceError,
-};
+use mcp_adapter::{read_analysis_report, McpHostQueryContext, McpHostServiceError};
 use serde_json::Value;
 use transport::proto::meow::report::v1 as wire;
 

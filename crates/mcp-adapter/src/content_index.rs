@@ -15,7 +15,7 @@ pub(super) fn get_content_index_coverage(
     .current(&context.case_meta.id.0, data_source_id)
     .map_err(|error| McpHostServiceError::ContentIndex(error.into()))?
     .0;
-    let result = crate::content_index_service::coverage::get(
+    let result = app_services::content_index_service::coverage::get(
         context.connection,
         context.case_root,
         &CaseId(context.case_meta.id.0.clone()),

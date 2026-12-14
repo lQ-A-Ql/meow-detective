@@ -1,9 +1,7 @@
 use analysis_core::analysis_service::AnalysisSourceReadRuntime;
-use app_services::{
-    case_service,
-    mcp_host_service::{
-        execute_analysis_tool, execute_tool, McpHostAnalysisQueryContext, McpHostQueryContext,
-    },
+use app_services::case_service;
+use mcp_adapter::{
+    execute_analysis_tool, execute_tool, McpHostAnalysisQueryContext, McpHostQueryContext,
 };
 use serde_json::json;
 

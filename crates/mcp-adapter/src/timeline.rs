@@ -26,11 +26,11 @@ fn events(
             .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
     let request = transport::timeline::rows_request(request)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
-    let page = crate::timeline_service::query_timeline_filtered_for_case(
+    let page = app_services::timeline_service::query_timeline_filtered_for_case(
         context.connection,
         context.case_root,
         &context.case_meta.id,
-        crate::timeline_service::TimelineQuery {
+        app_services::timeline_service::TimelineQuery {
             offset: request.offset,
             limit: request.limit,
             time_start: request.time_start.as_deref(),
@@ -60,7 +60,7 @@ fn event(
     let event_id = reference
         .local_id()
         .expect("timeline evidence has an event ID");
-    let event = crate::timeline_service::get_timeline_event_by_id_for_case(
+    let event = app_services::timeline_service::get_timeline_event_by_id_for_case(
         context.connection,
         context.case_root,
         &context.case_meta.id,
@@ -89,7 +89,7 @@ fn facets(
     .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
     let request = transport::timeline::facets_request(request)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
-    let value = crate::timeline_service::get_timeline_facets_for_case(
+    let value = app_services::timeline_service::get_timeline_facets_for_case(
         context.connection,
         context.case_root,
         &context.case_meta.id,

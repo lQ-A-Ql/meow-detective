@@ -1,4 +1,4 @@
-use app_services::mcp_host_service::McpHostServiceError;
+use mcp_adapter::McpHostServiceError;
 use transport::CommandError;
 
 pub(super) fn coded(mut error: CommandError, code: &str) -> CommandError {

@@ -1,8 +1,6 @@
-use app_services::{
-    case_service, job_service,
-    mcp_host_service::task_submission::{self, TaskSubmission},
-};
+use app_services::{case_service, job_service};
 use domain::report::ReportFormat;
+use mcp_adapter::task_submission::{self, TaskSubmission};
 use persistence_sqlite::repositories::{
     job_repo::JobRepo, mcp_task_binding_repo::McpTaskBindingRepo,
 };

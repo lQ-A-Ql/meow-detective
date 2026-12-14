@@ -1,5 +1,5 @@
 use super::analysis_error;
-use crate::mcp_host_service::McpHostServiceError;
+use crate::McpHostServiceError;
 use analysis_core::analysis_service::AnalysisServiceError;
 
 #[test]

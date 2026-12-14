@@ -16,10 +16,13 @@ pub fn read_application_logs(
         super::protobuf::decode::<wire::ReadLogsRequest>(&request).and_then(codec::read_request);
     let logs = logs.inner().clone();
     async move {
-        let result = tauri::async_runtime::spawn_blocking(move || logs.read(request?))
-            .await
-            .map_err(CommandError::from_join_error)
-            .and_then(|result| result);
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            logs.read(request?)
+                .map_err(CommandError::from_typed_service_error)
+        })
+        .await
+        .map_err(CommandError::from_join_error)
+        .and_then(|result| result);
         Response::new(codec::read_response(result))
     }
 }
@@ -35,6 +38,7 @@ pub fn get_application_log(
         let result = tauri::async_runtime::spawn_blocking(move || {
             let request = request?;
             logs.record(&request.session_id, request.sequence)
+                .map_err(CommandError::from_typed_service_error)
         })
         .await
         .map_err(CommandError::from_join_error)
@@ -54,6 +58,7 @@ pub fn reopen_application_log_writer(
         let result = tauri::async_runtime::spawn_blocking(move || {
             request?;
             logs.reopen_writer()
+                .map_err(CommandError::from_typed_service_error)
         })
         .await
         .map_err(CommandError::from_join_error)

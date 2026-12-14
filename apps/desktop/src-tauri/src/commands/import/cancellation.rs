@@ -21,11 +21,9 @@ pub async fn cancel_import(
         if !app_state.task_manager().is_running(&job_id) {
             return Err(CommandError::not_found("Job"));
         }
-        let changed = app_services::import::ImportService::new().cancel(
-            &conn,
-            &active.meta.id,
-            &domain::JobId(job_id.clone()),
-        )?;
+        let changed = app_services::import::ImportService::new()
+            .cancel(&conn, &active.meta.id, &domain::JobId(job_id.clone()))
+            .map_err(CommandError::from_typed_service_error)?;
         if !changed {
             return Ok(false);
         }

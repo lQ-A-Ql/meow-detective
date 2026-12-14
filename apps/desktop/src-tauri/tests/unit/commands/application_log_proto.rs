@@ -32,7 +32,11 @@ fn application_log_binary_adapter_preserves_real_runtime_records_and_cursors() {
     let raw = InvokeBody::Raw(request().encode_to_vec());
     let input = crate::commands::protobuf::decode_body::<wire::ReadLogsRequest>(&raw).unwrap();
     let input = super::read_request(input).unwrap();
-    let bytes = super::read_response(service.read(input));
+    let bytes = super::read_response(
+        service
+            .read(input)
+            .map_err(CommandError::from_typed_service_error),
+    );
     let response = wire::ReadLogsResponse::decode(bytes.as_slice()).unwrap();
     let Some(wire::read_logs_response::Result::Value(snapshot)) = response.result else {
         panic!("the actual log runtime must return a snapshot");
@@ -54,7 +58,11 @@ fn application_log_binary_adapter_preserves_real_runtime_records_and_cursors() {
         snapshot.pages[0].records[0].fields,
         original.fields.clone().into_iter().collect()
     );
-    let detail = super::record_response(service.record(runtime.session_id(), 4));
+    let detail = super::record_response(
+        service
+            .record(runtime.session_id(), 4)
+            .map_err(CommandError::from_typed_service_error),
+    );
     let detail = wire::GetLogResponse::decode(detail.as_slice()).unwrap();
     assert_eq!(
         detail.result,
@@ -65,7 +73,11 @@ fn application_log_binary_adapter_preserves_real_runtime_records_and_cursors() {
     let mut filtered = request();
     filtered.filter.as_mut().unwrap().text = "absent".into();
     let filtered = super::read_request(filtered).unwrap();
-    let empty = super::read_response(service.read(filtered));
+    let empty = super::read_response(
+        service
+            .read(filtered)
+            .map_err(CommandError::from_typed_service_error),
+    );
     let decoded = wire::ReadLogsResponse::decode(empty.as_slice()).unwrap();
     let Some(wire::read_logs_response::Result::Value(filtered)) = decoded.result else {
         panic!("a valid filter must return a snapshot");

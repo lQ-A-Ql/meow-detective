@@ -51,9 +51,3 @@ impl domain::error::ServiceErrorCategory for ImportError {
         }
     }
 }
-
-impl From<ImportError> for transport::CommandError {
-    fn from(error: ImportError) -> Self {
-        Self::from_typed_service_error(error)
-    }
-}

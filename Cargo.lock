@@ -2467,6 +2467,7 @@ dependencies = [
  "image-inspection",
  "import-core",
  "infrastructure",
+ "mcp-adapter",
  "mimalloc",
  "persistence-source",
  "persistence-sqlite",
@@ -4275,6 +4276,35 @@ name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
+
+[[package]]
+name = "mcp-adapter"
+version = "0.1.1"
+dependencies = [
+ "analysis-core",
+ "app-services",
+ "chrono",
+ "domain",
+ "evidence-access",
+ "evidence-core",
+ "hex",
+ "image-inspection",
+ "infrastructure",
+ "persistence-source",
+ "persistence-sqlite",
+ "png 0.18.1",
+ "rusqlite",
+ "search",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "source-kernel",
+ "tempfile",
+ "thiserror 2.0.21",
+ "timeline",
+ "transport",
+ "uuid",
+]
 
 [[package]]
 name = "md-5"

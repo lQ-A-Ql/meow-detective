@@ -1,4 +1,4 @@
-use crate::evidence_tasks::{self, EvidenceTaskPlan};
+use app_services::evidence_tasks::{self, EvidenceTaskPlan};
 use domain::evidence_task::{ContentIndexRequest, EvidenceTaskRequest, EvidenceTaskState};
 use domain::report::{ExportReportRequest, ReportFormat};
 use domain::{CaseId, JobId};

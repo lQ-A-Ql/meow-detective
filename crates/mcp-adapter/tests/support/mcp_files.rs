@@ -1,17 +1,15 @@
 use std::{collections::HashMap, sync::Arc};
 
 use analysis_core::registry_browser_service::RegistryBrowserRegistry;
-use app_services::{
-    case_service,
-    mcp_host_service::{
-        close_file, execute_file_tool, read_file, McpFileChunk, McpFileReadEncoding,
-        McpFileReadRequest, McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
-        McpHostServiceError,
-    },
-};
+use app_services::case_service;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service;
+use mcp_adapter::{
+    close_file, execute_file_tool, read_file, McpFileChunk, McpFileReadEncoding,
+    McpFileReadRequest, McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
+    McpHostServiceError,
+};
 use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
@@ -183,7 +181,7 @@ impl Fixture {
                 let request: transport::proto::meow::mcp::v1::HostListFilesRequest =
                     transport::proto_json::from_value("meow.mcp.v1.HostListFilesRequest", args)
                         .map_err(|_| McpHostServiceError::InvalidInput)?;
-                let page = app_services::mcp_host_service::list_files(
+                let page = mcp_adapter::list_files(
                     &context.query,
                     &request.data_source_id,
                     &domain::file_catalog::FileRowsRequest {
@@ -205,10 +203,7 @@ impl Fixture {
                         args,
                     )
                     .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
-                let row = app_services::mcp_host_service::file_metadata(
-                    &context.query,
-                    &request.file_id,
-                )?;
+                let row = mcp_adapter::file_metadata(&context.query, &request.file_id)?;
                 let row = transport::catalog::row(row)
                     .map_err(|error| McpHostServiceError::Invalid(error.message))?;
                 transport::proto_json::to_value("meow.evidence.v1.FileEntryRow", &row)
@@ -221,7 +216,7 @@ impl Fixture {
                         args,
                     )
                     .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
-                let request = app_services::mcp_host_service::McpFileExtractionRequest {
+                let request = mcp_adapter::McpFileExtractionRequest {
                     file_ref: transport::evidence_reference::from_proto(
                         &request.file_ref.ok_or(McpHostServiceError::InvalidInput)?,
                     )
@@ -230,7 +225,7 @@ impl Fixture {
                     relative_path: request.relative_path,
                     overwrite: request.overwrite,
                 };
-                let result = app_services::mcp_host_service::extract_file(&context, &request)?;
+                let result = mcp_adapter::extract_file(&context, &request)?;
                 transport::proto_json::to_value(
                     "meow.evidence.v1.FileExtractionResult",
                     &transport::catalog::extraction(result),

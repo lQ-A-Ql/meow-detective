@@ -2,15 +2,15 @@ use std::{io::Write, sync::Arc, time::Duration};
 
 use crate::support::Fixture;
 use analysis_core::registry_browser_service::RegistryBrowserRegistry;
-use app_services::mcp_host_service::{
-    close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
-    McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext, McpHostServiceError,
-    MCP_FILE_READ_MAX_BYTES,
-};
 use domain::error::ServiceErrorCategory;
 use domain::structure::AcquisitionId;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
+use mcp_adapter::{
+    close_file, read_file, McpFileContent, McpFileReadEncoding, McpFileReadRequest,
+    McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext, McpHostServiceError,
+    MCP_FILE_READ_MAX_BYTES,
+};
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 

@@ -1,35 +1,3 @@
-//! Tool catalog and use cases shared by the desktop and embedded MCP server.
-mod analysis;
-mod arguments;
-mod catalog;
-mod content_index;
-mod current_case;
-mod data_sources;
-mod export_destination;
-mod file_read_types;
-mod files;
-mod list_files;
-mod plugin_modules;
-mod queries;
-mod read_file;
-mod sanitization;
-mod search;
-pub mod task_submission;
-mod timeline;
-
-pub use analysis::{execute_analysis_tool, read_analysis_report, McpHostAnalysisQueryContext};
-pub use catalog::{is_known_tool, tool_catalog, validate_settings};
-pub use export_destination::resolve_export_destination;
-pub use file_read_types::{
-    McpFileChunk, McpFileContent, McpFileExtractionRequest, McpFileReadEncoding,
-    McpFileReadRequest, McpFileReadTarget, MCP_FILE_READ_MAX_BYTES,
-};
-pub use files::{analyze_image_steg, extract_file};
-pub use files::{execute_file_tool, McpHostFileQueryContext};
-pub use list_files::{file_metadata, list_files};
-pub use queries::{execute_tool, McpHostQueryContext};
-pub use read_file::{close_file, read_file};
-
 #[derive(Debug, thiserror::Error)]
 pub enum McpHostServiceError {
     #[error("工具名称或参数无效")]
@@ -59,7 +27,7 @@ pub enum McpHostServiceError {
     #[error("读取分析数据失败")]
     Analysis(#[source] analysis_core::analysis_service::AnalysisServiceError),
     #[error("读取报告摘要失败")]
-    Report(#[from] crate::report::ReportError),
+    Report(#[from] app_services::report::ReportError),
     #[error("registry browser request failed: {0}")]
     Registry(#[from] analysis_core::registry_browser_service::RegistryBrowserError),
     #[error("读取数据源 {data_source_id} 失败：{source}")]
@@ -71,19 +39,19 @@ pub enum McpHostServiceError {
     #[error("当前数据源平台不支持该工具：{0}")]
     UnsupportedPlatform(String),
     #[error("读取时间线失败")]
-    Timeline(#[source] crate::timeline_service::TimelineServiceError),
+    Timeline(#[source] app_services::timeline_service::TimelineServiceError),
     #[error("读取时间线事件 {event_id} 失败：{source}")]
     TimelineRead {
         event_id: String,
         #[source]
-        source: crate::timeline_service::TimelineServiceError,
+        source: app_services::timeline_service::TimelineServiceError,
     },
     #[error("读取全局索引失败")]
-    Search(#[source] crate::search_service::SearchError),
+    Search(#[source] app_services::search_service::SearchError),
     #[error("读取内容索引状态失败")]
-    ContentIndex(#[source] crate::content_index_service::ContentIndexError),
+    ContentIndex(#[source] app_services::content_index_service::ContentIndexError),
     #[error("读取证据任务失败")]
-    EvidenceTask(#[source] Box<crate::evidence_tasks::EvidenceTaskError>),
+    EvidenceTask(#[source] Box<app_services::evidence_tasks::EvidenceTaskError>),
     #[error("读取案件概览失败")]
     Overview,
     #[error("读取关联分析失败")]

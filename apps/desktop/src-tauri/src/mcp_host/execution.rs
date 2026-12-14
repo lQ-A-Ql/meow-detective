@@ -8,11 +8,11 @@ use crate::{
     state::case_access::{snapshot_active_case, ActiveCaseSnapshot},
     state::AppState,
 };
-use app_services::mcp_host_service::{
+use domain::mcp::ToolCallRequest;
+use mcp_adapter::{
     execute_analysis_tool, execute_file_tool, execute_tool, is_known_tool,
     McpHostAnalysisQueryContext, McpHostFileQueryContext, McpHostQueryContext,
 };
-use domain::mcp::ToolCallRequest;
 use serde_json::Value;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -268,7 +268,7 @@ fn dispatch_extract_file(
         .map_err(CommandError::from_typed_service_error)?;
     let destination = if invocation.http {
         Some(
-            app_services::mcp_host_service::resolve_export_destination(
+            mcp_adapter::resolve_export_destination(
                 &conn,
                 &active.case_root,
                 &active.meta.id,
@@ -338,7 +338,7 @@ fn dispatch_tool(
     request: &ToolCallRequest,
     managed_destination: Option<&std::path::Path>,
     invocation: &Invocation,
-) -> Result<serde_json::Value, app_services::mcp_host_service::McpHostServiceError> {
+) -> Result<serde_json::Value, mcp_adapter::McpHostServiceError> {
     if request.name == "forensics.get_analysis_report" {
         return report_codec::execute(&context, &request.arguments);
     }

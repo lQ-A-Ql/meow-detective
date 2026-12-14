@@ -54,10 +54,12 @@ async fn import(
                 tasks: &scheduling_tasks,
             },
         )
+        .map_err(CommandError::from_typed_service_error)
     })
     .await?;
     tauri::async_runtime::spawn_blocking(move || {
         app_services::structure_unlocked_import_service::finish_unlocked_catalog(scheduled, &tasks)
+            .map_err(CommandError::from_typed_service_error)
     })
     .await
     .map_err(CommandError::from_join_error)?

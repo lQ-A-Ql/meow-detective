@@ -4,13 +4,9 @@ mod support;
 #[path = "mcp_host_files/session.rs"]
 mod session;
 
-use app_services::{
-    case_service,
-    mcp_host_service::{
-        McpFileContent, McpFileReadEncoding, McpFileReadTarget, McpHostServiceError,
-    },
-};
+use app_services::case_service;
 use evidence_access::file_service;
+use mcp_adapter::{McpFileContent, McpFileReadEncoding, McpFileReadTarget, McpHostServiceError};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use support::Fixture;

@@ -1,13 +1,11 @@
 use analysis_core::analysis_service::AnalysisSourceReadRuntime;
-use app_services::{
-    case_service,
-    mcp_host_service::{
-        execute_analysis_tool, execute_tool, tool_catalog, validate_settings,
-        McpHostAnalysisQueryContext, McpHostQueryContext, McpHostServiceError,
-    },
-};
+use app_services::case_service;
 use domain::mcp::{HostPolicy, ToolAccess};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
+use mcp_adapter::{
+    execute_analysis_tool, execute_tool, tool_catalog, validate_settings,
+    McpHostAnalysisQueryContext, McpHostQueryContext, McpHostServiceError,
+};
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     job_repo::JobRepo,
@@ -451,12 +449,8 @@ fn source_analysis_routes_share_validation_without_accepting_host_paths() {
         let error = result.unwrap_err();
         assert!(error.to_string().contains("outside-case"), "{name}");
     }
-    let report = app_services::mcp_host_service::read_analysis_report(
-        &context().query,
-        "outside-case",
-        Vec::new(),
-    )
-    .unwrap_err();
+    let report = mcp_adapter::read_analysis_report(&context().query, "outside-case", Vec::new())
+        .unwrap_err();
     assert!(report.to_string().contains("outside-case"));
     let invalid = execute_analysis_tool(
         context(),
@@ -464,4 +458,52 @@ fn source_analysis_routes_share_validation_without_accepting_host_paths() {
         &json!({"dataSourceId":"outside-case","hostPath":"C:\\private"}),
     );
     assert!(matches!(invalid, Err(McpHostServiceError::Invalid(_))));
+}
+
+#[test]
+fn mcp_timeline_schema_declares_protobuf_uint64_and_reference_fields() {
+    let tool = tool_catalog()
+        .into_iter()
+        .find(|tool| tool.name == "forensics.get_timeline_events")
+        .unwrap();
+    let offset = tool.input_schema["properties"]["offset"]["$ref"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("#/$defs/")
+        .unwrap();
+    assert_eq!(tool.input_schema["$defs"][offset]["type"], "string");
+    assert!(tool.description.contains("nextCursor"));
+    let event = tool_catalog()
+        .into_iter()
+        .find(|tool| tool.name == "forensics.get_timeline_event")
+        .unwrap();
+    assert_eq!(
+        event.input_schema["required"],
+        serde_json::json!(["eventRef"])
+    );
+    assert!(event.input_schema["properties"].get("eventId").is_none());
+}
+
+#[test]
+fn mcp_registry_deleted_hive_error_contract_preserves_metadata() {
+    use analysis_core::registry_browser_service::RegistryBrowserError;
+    use domain::error::{ErrorCategory, ServiceErrorCategory};
+
+    let error = McpHostServiceError::Registry(RegistryBrowserError::DeletedHive);
+    assert!(matches!(error.category(), ErrorCategory::Unsupported));
+    assert_eq!(error.code(), Some("deletedHive"));
+    assert_eq!(
+        error.user_message(),
+        Some("The selected registry hive is deleted.")
+    );
+    assert_eq!(error.recoverable(), Some(false));
+    let response = transport::CommandError::from_typed_service_error(error);
+    let response = serde_json::to_value(response).unwrap();
+    assert_eq!(response["code"], "deletedHive");
+    assert_eq!(response["category"], "unsupported");
+    assert_eq!(
+        response["message"],
+        "The selected registry hive is deleted."
+    );
+    assert_eq!(response["recoverable"], false);
 }

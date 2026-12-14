@@ -55,7 +55,7 @@ impl ServerHandler for HostHandler {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         current_case(&context)?;
-        let tools = app_services::mcp_host_service::tool_catalog()
+        let tools = mcp_adapter::tool_catalog()
             .into_iter()
             .map(|tool| {
                 let output_schema = Arc::new(

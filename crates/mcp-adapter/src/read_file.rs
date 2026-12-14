@@ -5,7 +5,7 @@ use super::{
     McpFileChunk, McpFileContent, McpFileReadEncoding, McpFileReadRequest, McpFileReadTarget,
     McpHostFileQueryContext, McpHostServiceError, MCP_FILE_READ_MAX_BYTES,
 };
-use crate::evidence::EvidenceService;
+use app_services::evidence::EvidenceService;
 
 pub fn read_file(
     context: &McpHostFileQueryContext<'_>,

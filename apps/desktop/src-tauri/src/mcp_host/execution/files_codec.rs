@@ -1,5 +1,5 @@
 use app_services::evidence::EvidenceService;
-use app_services::mcp_host_service::{
+use mcp_adapter::{
     close_file as close_evidence_file, read_file as read_evidence_file, McpFileChunk,
     McpFileContent, McpFileReadEncoding, McpFileReadRequest, McpFileReadTarget,
     McpHostFileQueryContext, McpHostServiceError, MCP_FILE_READ_MAX_BYTES,
@@ -17,7 +17,7 @@ pub(super) fn execute(
 ) -> Result<Value, McpHostServiceError> {
     match name {
         "forensics.analyze_image_steg" => {
-            let report = app_services::mcp_host_service::analyze_image_steg(&context, arguments)?;
+            let report = mcp_adapter::analyze_image_steg(&context, arguments)?;
             Ok(transport::proto_json::to_value(
                 "meow.preview.steg.v1.ImageSteg",
                 &crate::commands::file_commands::preview::codec::steg::report(report),
@@ -31,7 +31,7 @@ pub(super) fn execute(
                 arguments.clone(),
             )
             .map_err(|_| McpHostServiceError::InvalidInput)?;
-            let page = app_services::mcp_host_service::list_files(
+            let page = mcp_adapter::list_files(
                 &context.query,
                 &request.data_source_id,
                 &domain::file_catalog::FileRowsRequest {
@@ -55,8 +55,7 @@ pub(super) fn execute(
                     arguments.clone(),
                 )
                 .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
-            let row =
-                app_services::mcp_host_service::file_metadata(&context.query, &request.file_id)?;
+            let row = mcp_adapter::file_metadata(&context.query, &request.file_id)?;
             let response = transport::catalog::row(row)
                 .map_err(|error| McpHostServiceError::Invalid(error.message))?;
             Ok(transport::proto_json::to_value(
@@ -70,14 +69,14 @@ pub(super) fn execute(
 
 pub(super) fn extraction_request(
     arguments: &Value,
-) -> Result<app_services::mcp_host_service::McpFileExtractionRequest, McpHostServiceError> {
+) -> Result<mcp_adapter::McpFileExtractionRequest, McpHostServiceError> {
     let request: wire::ExtractEvidenceFileRequest = transport::proto_json::from_value(
         "meow.mcp.v1.ExtractEvidenceFileRequest",
         arguments.clone(),
     )
     .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
     let file_ref = request.file_ref.ok_or(McpHostServiceError::InvalidInput)?;
-    Ok(app_services::mcp_host_service::McpFileExtractionRequest {
+    Ok(mcp_adapter::McpFileExtractionRequest {
         file_ref: transport::evidence_reference::file_from_proto(&file_ref)
             .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?,
         destination_path: request.destination_path.map(Into::into),
@@ -88,9 +87,9 @@ pub(super) fn extraction_request(
 
 pub(super) fn extract_file(
     context: McpHostFileQueryContext<'_>,
-    request: &app_services::mcp_host_service::McpFileExtractionRequest,
+    request: &mcp_adapter::McpFileExtractionRequest,
 ) -> Result<Value, McpHostServiceError> {
-    let result = app_services::mcp_host_service::extract_file(&context, request)?;
+    let result = mcp_adapter::extract_file(&context, request)?;
     Ok(transport::proto_json::to_value(
         "meow.evidence.v1.FileExtractionResult",
         &transport::catalog::extraction(result),

@@ -1,4 +1,4 @@
-use app_services::{artifact_service, case_service, mcp_host_service, timeline_service};
+use app_services::{artifact_service, case_service, timeline_service};
 use chrono::{Duration, TimeZone, Utc};
 use domain::error::ErrorCategory;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
@@ -278,28 +278,4 @@ fn excessive_offsets_are_rejected_before_accessing_storage() {
             );
         }
     }
-}
-
-#[test]
-fn mcp_timeline_schema_declares_protobuf_uint64_and_reference_fields() {
-    let tool = mcp_host_service::tool_catalog()
-        .into_iter()
-        .find(|tool| tool.name == "forensics.get_timeline_events")
-        .unwrap();
-    let offset = tool.input_schema["properties"]["offset"]["$ref"]
-        .as_str()
-        .unwrap()
-        .strip_prefix("#/$defs/")
-        .unwrap();
-    assert_eq!(tool.input_schema["$defs"][offset]["type"], "string");
-    assert!(tool.description.contains("nextCursor"));
-    let event = mcp_host_service::tool_catalog()
-        .into_iter()
-        .find(|tool| tool.name == "forensics.get_timeline_event")
-        .unwrap();
-    assert_eq!(
-        event.input_schema["required"],
-        serde_json::json!(["eventRef"])
-    );
-    assert!(event.input_schema["properties"].get("eventId").is_none());
 }

@@ -1,7 +1,7 @@
 use super::super::{invocation::Invocation, result::tool_response};
 use crate::state::{case_access::ActiveCaseSnapshot, AppState};
-use app_services::mcp_host_service::task_submission::{self, TaskSubmission};
 use domain::{mcp::ToolCallRequest, report::ReportFormat};
+use mcp_adapter::task_submission::{self, TaskSubmission};
 use serde_json::Value;
 use transport::{proto::meow::mcp::v1 as wire, CommandError};
 

@@ -5,12 +5,13 @@ use super::super::{McpHostAnalysisQueryContext, McpHostServiceError};
 pub(super) fn case_overview(
     context: &McpHostAnalysisQueryContext<'_>,
 ) -> Result<Value, McpHostServiceError> {
-    let overview = crate::v3_governance_service::get_case_overview_snapshot_for_case_read_only(
-        context.query.connection,
-        context.query.case_root,
-        &context.query.case_meta.id.0,
-    )
-    .map_err(|_| McpHostServiceError::Overview)?;
+    let overview =
+        app_services::v3_governance_service::get_case_overview_snapshot_for_case_read_only(
+            context.query.connection,
+            context.query.case_root,
+            &context.query.case_meta.id.0,
+        )
+        .map_err(|_| McpHostServiceError::Overview)?;
     let mut value = serde_json::to_value(overview)?;
     value["dataSources"] = super::super::data_sources::list_data_sources(&context.query)?;
     Ok(value)
@@ -22,7 +23,7 @@ pub(super) fn correlation_snapshot(
 ) -> Result<Value, McpHostServiceError> {
     let (offset, limit) = transport::correlation::request(arguments)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
-    let snapshot = crate::correlation::get_correlation_snapshot_read_only_for_case(
+    let snapshot = app_services::correlation::get_correlation_snapshot_read_only_for_case(
         context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
@@ -40,7 +41,7 @@ pub(super) fn query_graph(
 ) -> Result<Value, McpHostServiceError> {
     let request = transport::graph::mcp::query_request(arguments)
         .map_err(|error| McpHostServiceError::Invalid(error.message))?;
-    let result = crate::graph_service::query_graph_for_case_read_only(
+    let result = app_services::graph_service::query_graph_for_case_read_only(
         context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id.0,
@@ -57,7 +58,7 @@ pub(super) fn provenance_chain(
     let edge_id =
         transport::graph::mcp::provenance_request(&context.query.case_meta.id.0, arguments)
             .map_err(|error| McpHostServiceError::Invalid(error.message))?;
-    let result = crate::graph_service::get_provenance_chain_for_case_read_only(
+    let result = app_services::graph_service::get_provenance_chain_for_case_read_only(
         context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id.0,

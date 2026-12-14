@@ -245,7 +245,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/app-se
 }
 
 $metadata = Invoke-RustGuardCargoMetadata -RepoRoot $repoRoot
-foreach ($packageName in @('app-services', 'analysis-core', 'analysis-plugins', 'emulation-services', 'structure-runtime')) {
+foreach ($packageName in @('app-services', 'mcp-adapter', 'analysis-core', 'analysis-plugins', 'emulation-services', 'structure-runtime')) {
   $packages = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($packages.Count -ne 1) {
     $errors.Add("cargo metadata must contain exactly one $packageName package; found $($packages.Count)")
@@ -265,7 +265,7 @@ foreach ($packageName in @('app-services', 'analysis-core', 'analysis-plugins', 
 
 foreach ($packageName in @(
   'containers-bolt', 'evidence-access', 'source-kernel', 'analysis-core', 'analysis-plugins',
-  'emulation-services', 'import-core', 'source-reconstruction', 'structure-runtime'
+  'emulation-services', 'import-core', 'source-reconstruction', 'structure-runtime', 'app-services'
 )) {
   $package = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($package.Count -ne 1) {

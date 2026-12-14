@@ -464,5 +464,5 @@ fn add_source_context(arguments: &Value, error: McpHostServiceError) -> McpHostS
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mcp_host_service/analysis.rs"]
+#[path = "../tests/unit/analysis.rs"]
 mod tests;

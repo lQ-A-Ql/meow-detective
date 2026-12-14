@@ -76,7 +76,7 @@ async fn http_handshake_discovery_resources_prompts_and_settings() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    let catalog = app_services::mcp_host_service::tool_catalog();
+    let catalog = mcp_adapter::tool_catalog();
     let expected: Vec<_> = catalog.iter().map(|tool| tool.name.as_str()).collect();
     assert_eq!(actual, expected);
     for name in [

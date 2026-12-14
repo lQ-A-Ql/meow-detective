@@ -127,7 +127,7 @@ impl McpHostRuntime {
         let settings = load_settings(&state);
         match settings {
             Ok(settings) => {
-                if let Err(error) = app_services::mcp_host_service::validate_settings(&settings) {
+                if let Err(error) = mcp_adapter::validate_settings(&settings) {
                     self.fail_closed();
                     self.record_error(error.to_string());
                     return;
@@ -157,7 +157,7 @@ impl McpHostRuntime {
         settings: HostPolicy,
     ) -> Result<HostStatus, McpHostError> {
         let _operation = self.operation.lock().await;
-        app_services::mcp_host_service::validate_settings(&settings)?;
+        mcp_adapter::validate_settings(&settings)?;
         let was_running = self.live.load(Ordering::Acquire);
         if settings.enabled && !was_running {
             if let Err(error) = self

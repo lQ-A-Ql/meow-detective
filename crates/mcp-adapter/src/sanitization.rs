@@ -53,5 +53,5 @@ fn contains_host_path(text: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mcp_host_service/sanitization.rs"]
+#[path = "../tests/unit/sanitization.rs"]
 mod tests;
