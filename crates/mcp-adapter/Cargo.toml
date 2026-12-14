@@ -10,7 +10,6 @@ app-services.workspace = true
 analysis-core.workspace = true
 domain.workspace = true
 evidence-access.workspace = true
-image-inspection.workspace = true
 infrastructure.workspace = true
 persistence-source.workspace = true
 persistence-sqlite.workspace = true

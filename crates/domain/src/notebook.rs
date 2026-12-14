@@ -78,3 +78,44 @@ pub enum CitationTarget {
     Lead(String),
     NotebookEntry(String),
 }
+
+/// Cursor key for deterministic notebook/step pagination.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotebookPageKey {
+    pub timestamp: String,
+    pub id: String,
+}
+
+/// A recorded investigation step for provenance tracking.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InvestigationStep {
+    pub id: String,
+    pub case_id: String,
+    pub step_kind: String,
+    pub params_json: String,
+    pub timestamp: String,
+    pub duration_ms: Option<i64>,
+    pub case_state_hash: Option<String>,
+    pub success: Option<bool>,
+    pub error_code: Option<String>,
+}
+
+/// Filter criteria for listing notebook entries.
+#[derive(Debug, Clone, Default)]
+pub struct NotebookEntryFilters {
+    pub entry_type: Option<EntryType>,
+    pub status: Option<EntryStatus>,
+    pub tags: Option<Vec<String>>,
+    pub search: Option<String>,
+    pub limit: Option<u32>,
+    pub after: Option<NotebookPageKey>,
+}
+
+/// Filter criteria for listing investigation steps.
+#[derive(Debug, Clone, Default)]
+pub struct StepFilters {
+    pub step_kind: Option<String>,
+    pub success: Option<bool>,
+    pub limit: Option<u32>,
+    pub after: Option<NotebookPageKey>,
+}

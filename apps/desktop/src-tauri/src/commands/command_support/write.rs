@@ -3,6 +3,25 @@ use crate::state::case_access::{require_active_case, ActiveCaseSnapshot};
 use crate::state::AppState;
 use transport::CommandError;
 
+pub(crate) async fn run_active_case_command<T, F>(
+    state: AppState,
+    operation: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(&rusqlite::Connection, &ActiveCaseSnapshot) -> Result<T, CommandError>
+        + Send
+        + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let connection = get_case_connection(&state)?;
+        let active = require_active_case(&state)?;
+        operation(&connection, &active)
+    })
+    .await
+    .map_err(CommandError::from_join_error)?
+}
+
 pub(crate) async fn run_bound_case_write_command<T, F>(
     state: AppState,
     expected: ActiveCaseSnapshot,

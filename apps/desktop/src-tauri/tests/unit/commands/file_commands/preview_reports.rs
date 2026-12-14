@@ -4,9 +4,8 @@ use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use prost::Message;
 use std::sync::Arc;
+use transport::preview::{image as image_codec, steg as steg_codec};
 use transport::proto::meow::preview::{image::v1 as image, steg::v1 as steg};
-
-use super::{image_codec, steg_codec};
 
 #[test]
 fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
@@ -18,9 +17,9 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
     std::fs::create_dir(&evidence).unwrap();
     let mut original = Vec::new();
     {
-        let mut encoder = image_inspection::png_codec::Encoder::new(&mut original, 2, 3);
-        encoder.set_color(image_inspection::png_codec::ColorType::Rgb);
-        encoder.set_depth(image_inspection::png_codec::BitDepth::Eight);
+        let mut encoder = png::Encoder::new(&mut original, 2, 3);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().unwrap();
         writer
             .write_image_data(&[

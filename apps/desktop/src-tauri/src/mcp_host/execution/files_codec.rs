@@ -20,7 +20,7 @@ pub(super) fn execute(
             let report = mcp_adapter::analyze_image_steg(&context, arguments)?;
             Ok(transport::proto_json::to_value(
                 "meow.preview.steg.v1.ImageSteg",
-                &crate::commands::file_commands::preview::codec::steg::report(report),
+                &transport::preview::steg::report(report),
             )?)
         }
         "forensics.read_file" => read_file(context, arguments, invocation),

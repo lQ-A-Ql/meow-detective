@@ -304,7 +304,6 @@ dependencies = [
  "hex",
  "image-android",
  "image-e01",
- "image-inspection",
  "import-core",
  "infrastructure",
  "libloading",
@@ -2475,7 +2474,6 @@ dependencies = [
  "fs-ntfs",
  "headers",
  "hex",
- "image-inspection",
  "import-core",
  "infrastructure",
  "mcp-adapter",
@@ -2483,6 +2481,7 @@ dependencies = [
  "persistence-source",
  "persistence-sqlite",
  "physical-mount",
+ "png 0.18.1",
  "portable-updater",
  "prost",
  "reqwest 0.12.28",
@@ -2613,6 +2612,7 @@ version = "0.1.1"
 dependencies = [
  "chrono",
  "compcol",
+ "domain",
  "evidence-core",
  "image-e01",
  "serde_json",
@@ -3537,6 +3537,7 @@ dependencies = [
 name = "image-inspection"
 version = "0.1.1"
 dependencies = [
+ "domain",
  "gif",
  "ico 0.6.0",
  "image-webp",
@@ -4299,7 +4300,6 @@ dependencies = [
  "evidence-access",
  "evidence-core",
  "hex",
- "image-inspection",
  "infrastructure",
  "persistence-source",
  "persistence-sqlite",

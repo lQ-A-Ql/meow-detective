@@ -1,4 +1,3 @@
-pub(crate) mod codec;
 mod document;
 pub(super) mod execution;
 mod image;
@@ -11,3 +10,7 @@ pub use image::get_image_preview;
 pub use metadata::get_image_metadata;
 pub use steg::analyze_image_steg;
 pub use text::get_text_preview;
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/commands/file_commands/preview_reports.rs"]
+mod tests;

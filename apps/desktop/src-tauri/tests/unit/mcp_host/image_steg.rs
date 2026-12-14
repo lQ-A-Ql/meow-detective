@@ -11,13 +11,13 @@ use transport::proto::meow::preview::steg::v1::{ImageSteg, Status};
 fn attach_images(state: &AppState, directory: &std::path::Path) -> Vec<(String, String)> {
     let evidence = directory.join("evidence");
     std::fs::create_dir(&evidence).unwrap();
-    let mut encoder = image_inspection::png_codec::Encoder::new(
+    let mut encoder = png::Encoder::new(
         std::fs::File::create(evidence.join("red.png")).unwrap(),
         1,
         1,
     );
-    encoder.set_color(image_inspection::png_codec::ColorType::Rgb);
-    encoder.set_depth(image_inspection::png_codec::BitDepth::Eight);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();
     writer.write_image_data(&[255, 0, 0]).unwrap();
     writer.finish().unwrap();

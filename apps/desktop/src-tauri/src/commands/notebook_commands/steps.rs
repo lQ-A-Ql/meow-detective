@@ -13,7 +13,7 @@ pub fn list_investigation_steps(
     let decoded =
         crate::commands::protobuf::decode::<wire::ListStepsRequest>(&request).and_then(|input| {
             let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
-            let filters = persistence_sqlite::repositories::notebook_repo::StepFilters {
+            let filters = domain::notebook::StepFilters {
                 step_kind: input.step_kind,
                 success: input.success,
                 limit: input.limit,

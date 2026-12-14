@@ -50,14 +50,16 @@ async fn start(
     dictionary_path: PathBuf,
 ) -> Result<BitLockerDictionaryAttack, CommandError> {
     let path = dictionary_path.clone();
-    let (case_root, source, total_bytes) =
-        super::super::support::run_read_case_command(state.clone(), move |connection, active| {
+    let (case_root, source, total_bytes) = crate::commands::command_support::run_case_read_command(
+        state.clone(),
+        move |connection, active| {
             let source = super::support::resolve(connection, active, &target)?;
             let total = app_services::bitlocker_service::validate_dictionary_path(&path)
                 .map_err(CommandError::from_typed_service_error)?;
             Ok((active.case_root.clone(), source, total))
-        })
-        .await?;
+        },
+    )
+    .await?;
     let registry = state.bitlocker_dictionary_attacks();
     let queued = registry
         .admit(

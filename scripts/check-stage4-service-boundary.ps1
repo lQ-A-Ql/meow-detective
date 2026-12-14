@@ -297,6 +297,26 @@ if ($sourceReconstructionPackage.Count -eq 1) {
   }
 }
 
+$desktopPackage = @($metadata.packages | Where-Object { $_.name -ceq 'forensics-desktop' })
+if ($desktopPackage.Count -eq 1) {
+  foreach ($dependency in @($desktopPackage[0].dependencies)) {
+    if ($dependency.kind -cne 'dev' -and $dependency.name -in @('fs-ntfs', 'image-inspection')) {
+      $errors.Add("forensics-desktop production code must not depend on parser crate $($dependency.name)")
+    }
+  }
+}
+
+foreach ($packageName in @('app-services', 'mcp-adapter')) {
+  $pkg = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
+  if ($pkg.Count -eq 1) {
+    foreach ($dependency in @($pkg[0].dependencies)) {
+      if ($dependency.kind -cne 'dev' -and $dependency.name -ceq 'image-inspection') {
+        $errors.Add("$packageName production code must not depend on parser crate image-inspection")
+      }
+    }
+  }
+}
+
 $serviceRoots = @(
   (Join-Path $repoRoot 'crates/app-services/src'),
   (Join-Path $repoRoot 'crates/analysis-core/src'),

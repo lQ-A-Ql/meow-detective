@@ -1,7 +1,9 @@
 use tauri::ipc::Request;
 use transport::{proto::meow::bitlocker::v1 as wire, CommandError};
 
-use super::super::support::{run_active_case_command, run_read_case_command};
+use crate::commands::command_support::{
+    run_active_case_command, run_case_read_command as run_read_case_command,
+};
 use crate::state::AppState;
 
 pub(super) fn volume_request(

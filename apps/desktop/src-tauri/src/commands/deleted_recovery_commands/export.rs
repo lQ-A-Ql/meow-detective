@@ -13,8 +13,7 @@ use transport::{
 use crate::state::case_access::require_case;
 use crate::{
     commands::{
-        command_support::run_bound_case_write_command,
-        file_commands::support::persist_file_extract_audit,
+        command_support::persist_file_extract_audit, command_support::run_bound_case_write_command,
     },
     state::AppState,
 };

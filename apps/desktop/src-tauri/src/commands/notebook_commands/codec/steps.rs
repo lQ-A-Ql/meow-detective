@@ -2,7 +2,7 @@ use prost::Message;
 use transport::{proto::meow::notebook::steps::v1 as wire, CommandError};
 
 pub(in super::super) fn step(
-    value: persistence_sqlite::repositories::notebook_repo::InvestigationStep,
+    value: domain::notebook::InvestigationStep,
 ) -> Result<wire::InvestigationStep, CommandError> {
     let duration_ms = value
         .duration_ms
@@ -24,9 +24,7 @@ pub(in super::super) fn step(
 
 pub(in super::super) fn steps_response(
     result: Result<
-        app_services::notebook_service::NotebookPage<
-            persistence_sqlite::repositories::notebook_repo::InvestigationStep,
-        >,
+        app_services::notebook_service::NotebookPage<domain::notebook::InvestigationStep>,
         CommandError,
     >,
 ) -> Vec<u8> {

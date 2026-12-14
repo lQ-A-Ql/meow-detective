@@ -1,6 +1,7 @@
 use super::*;
 use crate::{connection::open_in_memory, runner};
 use domain::notebook::CitationTarget;
+use domain::NotebookEntryType;
 
 #[test]
 fn invalid_notebook_fields_return_storage_errors() {

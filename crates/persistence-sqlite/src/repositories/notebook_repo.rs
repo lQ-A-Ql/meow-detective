@@ -1,6 +1,7 @@
 use crate::connection::DbResult;
 use crate::sql_builder::{placeholders, ClauseBuilder};
-use domain::{EntryStatus, EvidenceCitation, NotebookEntry, NotebookEntryType};
+pub use domain::notebook::{InvestigationStep, NotebookEntryFilters, NotebookPageKey, StepFilters};
+use domain::{EntryStatus, EvidenceCitation, NotebookEntry};
 use rusqlite::{params, Connection};
 use std::collections::HashMap;
 
@@ -8,46 +9,11 @@ mod mapping;
 mod paging;
 mod phase_attempts;
 mod thread;
-pub use paging::NotebookPageKey;
 pub use thread::NotebookThreadKey;
 
 use mapping::{
     entry_status_str, entry_type_str, row_to_citation, row_to_notebook_entry, row_to_step,
 };
-
-/// A recorded investigation step for provenance tracking.
-#[derive(Debug, Clone, PartialEq)]
-pub struct InvestigationStep {
-    pub id: String,
-    pub case_id: String,
-    pub step_kind: String,
-    pub params_json: String,
-    pub timestamp: String,
-    pub duration_ms: Option<i64>,
-    pub case_state_hash: Option<String>,
-    pub success: Option<bool>,
-    pub error_code: Option<String>,
-}
-
-/// Filter criteria for listing notebook entries.
-#[derive(Debug, Clone, Default)]
-pub struct NotebookEntryFilters {
-    pub entry_type: Option<NotebookEntryType>,
-    pub status: Option<EntryStatus>,
-    pub tags: Option<Vec<String>>,
-    pub search: Option<String>,
-    pub limit: Option<u32>,
-    pub after: Option<NotebookPageKey>,
-}
-
-/// Filter criteria for listing investigation steps.
-#[derive(Debug, Clone, Default)]
-pub struct StepFilters {
-    pub step_kind: Option<String>,
-    pub success: Option<bool>,
-    pub limit: Option<u32>,
-    pub after: Option<NotebookPageKey>,
-}
 
 // ── SQL constants ──
 

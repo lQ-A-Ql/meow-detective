@@ -20,10 +20,8 @@ pub fn get_ledger_proof(
             Ok((request, expected)) => tauri::async_runtime::spawn_blocking(move || {
                 let database = expected.db_path();
                 let _access = expected._access;
-                let connection = persistence_sqlite::open_existing_case_read_only(&database)
-                    .map_err(CommandError::from_typed_service_error)?;
-                app_services::ledger_service::get_proof(
-                    &connection,
+                app_services::ledger_service::get_proof_for_db(
+                    &database,
                     &expected.case_id,
                     &request.batch_id,
                     request.sequence,

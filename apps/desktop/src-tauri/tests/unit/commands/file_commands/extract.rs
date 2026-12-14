@@ -100,7 +100,7 @@ fn extract_file_uses_entry_reader_and_writes_destination() {
 fn file_extraction_audit_is_persisted_with_case_and_resource() {
     let connection = persistence_sqlite::open_in_memory().expect("open audit database");
     persistence_sqlite::runner::run_all(&connection).expect("run audit schema migrations");
-    super::super::support::persist_file_extract_audit(
+    crate::commands::command_support::persist_file_extract_audit(
         &connection,
         Some("case-extract"),
         "ds:source:file",
@@ -119,7 +119,7 @@ fn file_extraction_audit_is_persisted_with_case_and_resource() {
 #[test]
 fn file_extraction_audit_failure_is_not_silently_ignored() {
     let connection = rusqlite::Connection::open_in_memory().expect("open unmigrated database");
-    let error = super::super::support::persist_file_extract_audit(
+    let error = crate::commands::command_support::persist_file_extract_audit(
         &connection,
         Some("case-extract"),
         "ds:source:file",

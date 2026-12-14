@@ -25,7 +25,7 @@ pub struct McpHostFileQueryContext<'a> {
 pub fn analyze_image_steg(
     context: &McpHostFileQueryContext<'_>,
     arguments: &Value,
-) -> Result<image_inspection::StegReport, McpHostServiceError> {
+) -> Result<domain::image_inspection::StegReport, McpHostServiceError> {
     validate_arguments("forensics.analyze_image_steg", arguments)?;
     let file_id = super::arguments::required_string(arguments, "fileId")?;
     file_service::image_steg_for_source_case_with_bitlocker(

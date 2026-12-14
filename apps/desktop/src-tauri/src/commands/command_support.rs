@@ -8,7 +8,7 @@ mod write;
 pub(crate) use query::{
     run_bound_case_read_command, run_case_read_command, run_optional_case_read_command,
 };
-pub(crate) use write::run_bound_case_write_command;
+pub(crate) use write::{run_active_case_command, run_bound_case_write_command};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum EmulationAuditEvent {
@@ -116,6 +116,18 @@ pub(crate) fn write_emulation_edit_audit_log(
         base.extend(extra.clone());
     }
     write_audit_log(state, event.action(), Some(session_id), payload);
+}
+
+pub(crate) fn persist_file_extract_audit(
+    connection: &rusqlite::Connection,
+    case_id: Option<&str>,
+    file_id: &str,
+    details: serde_json::Value,
+) -> Result<(), CommandError> {
+    app_services::evidence::EvidenceService::record_extraction_audit(
+        connection, case_id, file_id, &details,
+    )
+    .map_err(CommandError::from_typed_service_error)
 }
 
 #[cfg(test)]

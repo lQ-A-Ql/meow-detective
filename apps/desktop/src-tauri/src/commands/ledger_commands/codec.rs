@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::ledger_repo::{LedgerBatch, LedgerEntry, LedgerProof};
+use domain::ledger::{LedgerBatch, LedgerEntry, LedgerProof};
 use prost::Message;
 use transport::{proto::meow::ledger::v1 as wire, CommandError};
 

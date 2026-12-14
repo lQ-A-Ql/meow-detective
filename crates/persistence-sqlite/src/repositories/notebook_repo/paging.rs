@@ -1,12 +1,6 @@
 use super::NotebookRepo;
 use crate::{connection::DbResult, sql_builder::ClauseBuilder};
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NotebookPageKey {
-    pub timestamp: String,
-    pub id: String,
-}
+use domain::notebook::NotebookPageKey;
 
 pub(super) fn apply_after(
     builder: &mut ClauseBuilder,

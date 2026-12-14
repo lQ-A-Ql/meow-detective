@@ -51,9 +51,7 @@ persistence-sqlite.workspace = true
 persistence-source.workspace = true
 evidence-core.workspace = true
 evidence-access.workspace = true
-image-inspection.workspace = true
 volume-bitlocker.workspace = true
-fs-ntfs = { path = "../../../crates/fs-ntfs" }
 rusqlite.workspace = true
 uuid.workspace = true
 tracing.workspace = true
@@ -80,7 +78,9 @@ windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
 [dev-dependencies]
 ceph-reconstruction.workspace = true
 flate2.workspace = true
+fs-ntfs.workspace = true
 hex.workspace = true
+png.workspace = true
 sha2.workspace = true
 syn.workspace = true
 reqwest = { workspace = true, features = ["json"] }

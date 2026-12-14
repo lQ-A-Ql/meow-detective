@@ -1,8 +1,8 @@
 use domain::evidence_io::{BoundFilePreview, DocumentPreview, TextPreview};
+use domain::image_inspection::{ImageAnalysisReport, StegReport};
+use domain::ntfs_preview::NtfsTechnicalFile;
 use domain::CaseId;
 use evidence_access::file_service;
-use fs_ntfs::NtfsTechnicalFile;
-use image_inspection::{ImageAnalysisReport, StegReport};
 
 use super::EvidenceService;
 

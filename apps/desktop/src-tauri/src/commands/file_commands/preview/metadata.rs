@@ -28,6 +28,6 @@ pub fn get_image_metadata(
             }
             Err(error) => Err(error),
         };
-        Response::new(super::codec::image::response(result))
+        Response::new(transport::preview::image::response(result))
     }
 }

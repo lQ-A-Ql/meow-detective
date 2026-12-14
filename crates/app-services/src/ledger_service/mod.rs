@@ -8,7 +8,7 @@ pub use model::{LedgerPageRequest, LedgerSnapshot};
 pub use snapshot::LedgerService;
 
 pub use error::LedgerServiceError;
-pub use operations::{get_proof, seal_next_batch};
+pub use operations::{get_proof, get_proof_for_db, seal_next_batch, seal_next_batch_for_db};
 
 #[cfg(test)]
 #[path = "../../tests/unit/ledger_service/mod.rs"]

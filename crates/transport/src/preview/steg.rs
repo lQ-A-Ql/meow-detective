@@ -1,36 +1,35 @@
+use crate::{
+    proto::meow::preview::{image::v1::IssueSeverity, steg::v1 as wire},
+    CommandError,
+};
 use domain::evidence_io::BoundFilePreview;
-use image_inspection::{
+use domain::image_inspection::{
     StegAssessment, StegBand, StegBlockReport, StegMethod, StegMethodReport, StegPlaneReport,
     StegReport, StegSeverity, StegStatus, StegWarning,
 };
 use prost::Message;
 
-use transport::{
-    proto::meow::preview::{image::v1::IssueSeverity, steg::v1 as wire},
-    CommandError,
-};
-
-pub(crate) fn response(result: Result<BoundFilePreview<StegReport>, CommandError>) -> Vec<u8> {
+pub fn response(result: Result<BoundFilePreview<StegReport>, CommandError>) -> Vec<u8> {
     use wire::image_steg_response::Result;
     wire::ImageStegResponse {
         result: Some(
             match result.and_then(|value| {
                 let mut response = report(value.value);
                 response.binding = Some(
-                    transport::binding::to_proto(&value.binding)
+                    crate::binding::to_proto(&value.binding)
                         .map_err(|_| CommandError::internal("Invalid image inspection binding"))?,
                 );
                 Ok(response)
             }) {
                 Ok(value) => Result::Value(Box::new(value)),
-                Err(error) => Result::Error(transport::rpc::error(error)),
+                Err(error) => Result::Error(crate::rpc::error(error)),
             },
         ),
     }
     .encode_to_vec()
 }
 
-pub(crate) fn report(value: StegReport) -> wire::ImageSteg {
+pub fn report(value: StegReport) -> wire::ImageSteg {
     wire::ImageSteg {
         status: match value.status {
             StegStatus::Completed => wire::Status::Completed,

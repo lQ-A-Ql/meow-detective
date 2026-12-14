@@ -13,7 +13,7 @@ pub fn list_notebook_entries(
     let decoded =
         crate::commands::protobuf::decode::<wire::ListEntriesRequest>(&request).and_then(|input| {
             let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
-            let filters = persistence_sqlite::repositories::notebook_repo::NotebookEntryFilters {
+            let filters = domain::notebook::NotebookEntryFilters {
                 entry_type: input.entry_type.map(super::codec::entry_type).transpose()?,
                 status: input.status.map(super::codec::status).transpose()?,
                 tags: Some(input.tags),

@@ -1,15 +1,12 @@
+use crate::{proto::meow::preview::image::v1 as wire, CommandError};
 use domain::evidence_io::BoundFilePreview;
-use image_inspection::{
+use domain::image_inspection::{
     ExifBlockReport, ImageAnalysisReport, ImageAnalysisStatus, ImageFinding, ImageIssueSeverity,
     ImageSegmentReport, ImageStructureHashes, ImageStructureReport, ImageWarning,
 };
 use prost::Message;
 
-use transport::{proto::meow::preview::image::v1 as wire, CommandError};
-
-pub(crate) fn response(
-    result: Result<BoundFilePreview<ImageAnalysisReport>, CommandError>,
-) -> Vec<u8> {
+pub fn response(result: Result<BoundFilePreview<ImageAnalysisReport>, CommandError>) -> Vec<u8> {
     use wire::image_metadata_response::Result;
     wire::ImageMetadataResponse {
         result: Some(
@@ -45,13 +42,13 @@ pub(crate) fn response(
                     exif_blocks: report.exif_blocks.into_iter().map(block).collect(),
                     structure: report.structure.map(structure),
                     binding: Some(
-                        transport::binding::to_proto(&value.binding)
+                        crate::binding::to_proto(&value.binding)
                             .map_err(|_| CommandError::internal("Invalid image preview binding"))?,
                     ),
                 })
             }) {
                 Ok(value) => Result::Value(Box::new(value)),
-                Err(error) => Result::Error(transport::rpc::error(error)),
+                Err(error) => Result::Error(crate::rpc::error(error)),
             },
         ),
     }

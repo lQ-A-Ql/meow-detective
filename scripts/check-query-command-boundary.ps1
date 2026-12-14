@@ -23,7 +23,7 @@ $policies = [ordered]@{
     "get_file_rows_request",
     "get_file_jump_context"
   )
-  "file_commands/recovery.rs" = @(
+  "deleted_recovery_commands.rs" = @(
     "list_deleted_recoveries",
     "search_deleted_recoveries_by_hash",
     "read_deleted_recovery_range"
@@ -33,7 +33,7 @@ $policies = [ordered]@{
     "close_file_handle",
     "read_file_range"
   )
-  "file_commands/bitlocker.rs" = @("inspect_bitlocker_volume")
+  "bitlocker_commands.rs" = @("inspect_bitlocker_volume")
   "file_commands/preview.rs" = @(
     "get_text_preview",
     "get_image_preview",

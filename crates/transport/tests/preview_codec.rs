@@ -1,5 +1,5 @@
 use domain::evidence_io::BoundFilePreview;
-use image_inspection::{
+use domain::image_inspection::{
     ExifBlockReport, ExifFields, ImageAnalysisReport, ImageAnalysisStatus, ImageFinding,
     ImageFormat, ImageIssueSeverity, ImageSegmentReport, ImageStructureHashes,
     ImageStructureReport, ImageWarning,
@@ -7,10 +7,7 @@ use image_inspection::{
 use prost::Message;
 use transport::proto::meow::preview::image::v1 as image;
 
-use super::{image as image_codec, ntfs as ntfs_codec, steg as steg_codec};
-
-#[path = "preview_reports.rs"]
-mod reports;
+use transport::preview::{image as image_codec, ntfs as ntfs_codec, steg as steg_codec};
 
 fn binding() -> domain::structure::SourceBinding {
     let source = domain::structure::SourceRevisionRef {
@@ -154,7 +151,7 @@ fn image_metadata_preserves_offsets_and_converts_typed_errors() {
 
 #[test]
 fn ntfs_parser_report_preserves_record_bytes_signed_runs_and_source_binding() {
-    use fs_ntfs::{
+    use domain::ntfs_preview::{
         ForensicDataRun, NtfsRecordSourceRange, NtfsTechnicalAttribute, NtfsTechnicalFile,
     };
     use transport::proto::meow::preview::ntfs::v1 as ntfs;
@@ -233,7 +230,7 @@ fn ntfs_parser_report_preserves_record_bytes_signed_runs_and_source_binding() {
 
 #[test]
 fn steg_inspection_report_preserves_statistics_planes_warnings_and_binding() {
-    use image_inspection::{
+    use domain::image_inspection::{
         PlaneKind, StegAssessment, StegBand, StegBlockReport, StegFormat, StegMethod,
         StegMethodReport, StegPlaneReport, StegReport, StegSeverity, StegStatus, StegWarning,
     };
@@ -330,7 +327,7 @@ fn steg_inspection_report_preserves_statistics_planes_warnings_and_binding() {
 
 #[test]
 fn preview_failures_preserve_original_inspection_status_and_reason() {
-    use image_inspection::{StegFormat, StegReport, StegStatus};
+    use domain::image_inspection::{StegFormat, StegReport, StegStatus};
     use transport::proto::meow::preview::steg::v1 as steg;
     for (status, reason, expected) in [
         (

@@ -2,16 +2,16 @@
 mod fixture;
 
 use app_services::evidence::EvidenceService;
+use domain::image_inspection::{ImageAnalysisStatus, ImageFormat, StegFormat, StegStatus};
 use domain::{DataSourceKind, FileEntryId};
-use image_inspection::{ImageAnalysisStatus, ImageFormat, StegFormat, StegStatus};
 use std::sync::Arc;
 
 fn png() -> Vec<u8> {
     let mut bytes = Vec::new();
     {
-        let mut encoder = image_inspection::png_codec::Encoder::new(&mut bytes, 2, 3);
-        encoder.set_color(image_inspection::png_codec::ColorType::Rgb);
-        encoder.set_depth(image_inspection::png_codec::BitDepth::Eight);
+        let mut encoder = png::Encoder::new(&mut bytes, 2, 3);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
         encoder
             .write_header()
             .unwrap()
