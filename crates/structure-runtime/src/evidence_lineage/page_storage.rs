@@ -67,6 +67,27 @@ fn read_at<Mode>(
         index,
         page_sha256: record.record_id,
     };
+    let pool = source_kernel::resource_budget::current_pool();
+    let mut permits = Vec::new();
+    let available = pool.available();
+    for _ in 0..available
+        .cpu
+        .min(available.workers)
+        .min(manifest.page_rows as u64)
+    {
+        match pool.acquire(
+            source_kernel::resource_budget::Resources {
+                cpu: 1,
+                workers: 1,
+                ..Default::default()
+            },
+            None,
+        ) {
+            Ok(permit) => permits.push(permit),
+            Err(source_kernel::resource_budget::ResourceError::Busy) => break,
+            Err(error) => return Err(error.into()),
+        }
+    }
     let page = VerifiedLineagePage::decode(
         &record.payload,
         &cursor,
@@ -74,6 +95,7 @@ fn read_at<Mode>(
         manifest.page_count,
         manifest.page_rows,
         manifest.page_bytes,
+        std::num::NonZeroUsize::new(permits.len().max(1)).expect("one decoding lane"),
     )?;
     Ok((cursor, page))
 }

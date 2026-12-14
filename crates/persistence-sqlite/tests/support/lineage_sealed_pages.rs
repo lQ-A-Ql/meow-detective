@@ -40,6 +40,7 @@ fn verified_lineage_pages_bind_actual_storage_bytes_and_all_page_limits() {
         1,
         1,
         bytes.len() as u64,
+        std::num::NonZeroUsize::MIN,
     )
     .unwrap();
     assert_eq!(verified.cursor(), &cursor);
@@ -74,17 +75,81 @@ fn verified_lineage_pages_bind_actual_storage_bytes_and_all_page_limits() {
             _ => unreachable!(),
         }
         assert!(
-            VerifiedLineagePage::decode(&bytes, &expected, &binding, count, rows, max_bytes,)
-                .is_err(),
+            VerifiedLineagePage::decode(
+                &bytes,
+                &expected,
+                &binding,
+                count,
+                rows,
+                max_bytes,
+                std::num::NonZeroUsize::MIN
+            )
+            .is_err(),
             "{corruption}"
         );
     }
     let mut empty = original;
     empty.facts.clear();
     let (bytes, cursor) = encoded(&empty);
-    assert!(
-        VerifiedLineagePage::decode(&bytes, &cursor, &empty.binding_sha256, 1, 1, 4096,).is_err()
-    );
+    assert!(VerifiedLineagePage::decode(
+        &bytes,
+        &cursor,
+        &empty.binding_sha256,
+        1,
+        1,
+        4096,
+        std::num::NonZeroUsize::MIN
+    )
+    .is_err());
+}
+
+#[test]
+fn parallel_page_decoding_preserves_order_and_rejects_changed_fact_identities() {
+    let fixture = Fixture::new();
+    let mut original = page(&fixture, 0, None);
+    original.facts = (0..128)
+        .map(|position| SealedLineageFact {
+            version: fixture.fact(&format!("parallel-fact-{position}"), Confidence::Candidate),
+            relation: LineageRelationKind::ContentDependency,
+            verification: VerificationKind::MetadataAnalysis,
+            coverage: None,
+            record: None,
+        })
+        .collect();
+    let (bytes, cursor) = encoded(&original);
+    for workers in [1, 2, 8] {
+        let actual = VerifiedLineagePage::decode(
+            &bytes,
+            &cursor,
+            &original.binding_sha256,
+            1,
+            128,
+            4 * 1024 * 1024,
+            std::num::NonZeroUsize::new(workers).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_vec(actual.page()).unwrap(),
+            serde_json::to_vec(&original).unwrap()
+        );
+        let mut corrupt = serde_json::to_value(&original).unwrap();
+        corrupt["facts"][127]["version"]["contentSha256"] = json!("f".repeat(64));
+        let invalid = serde_json::to_vec(&corrupt).unwrap();
+        let changed = SealedLineageCursor {
+            index: 0,
+            page_sha256: hex::encode(Sha256::digest(&invalid)),
+        };
+        assert!(VerifiedLineagePage::decode(
+            &invalid,
+            &changed,
+            &original.binding_sha256,
+            1,
+            128,
+            4 * 1024 * 1024,
+            std::num::NonZeroUsize::new(workers).unwrap()
+        )
+        .is_err());
+    }
 }
 
 #[test]
@@ -101,11 +166,19 @@ fn verified_page_chain_advances_only_after_the_page_transaction_commits() {
         2,
         1,
         64 * 1024,
+        std::num::NonZeroUsize::MIN,
     )
     .unwrap();
-    let last =
-        VerifiedLineagePage::decode(&last_bytes, &last_cursor, &"a".repeat(64), 2, 1, 64 * 1024)
-            .unwrap();
+    let last = VerifiedLineagePage::decode(
+        &last_bytes,
+        &last_cursor,
+        &"a".repeat(64),
+        2,
+        1,
+        64 * 1024,
+        std::num::NonZeroUsize::MIN,
+    )
+    .unwrap();
     let owner = running(&fixture.connection, "verified-page-input");
     let (receipt, _) = metadata_receipt(
         &fixture,
@@ -172,6 +245,7 @@ fn verified_lineage_pages_reject_missing_and_nonconsecutive_predecessors() {
             3,
             1,
             64 * 1024,
+            std::num::NonZeroUsize::MIN,
         )
         .is_err());
     }

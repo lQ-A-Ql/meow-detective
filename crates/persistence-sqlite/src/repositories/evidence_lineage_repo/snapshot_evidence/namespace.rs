@@ -97,7 +97,7 @@ impl NamespaceEvidence {
         payload: &Value,
         source: &SourceRevisionRef,
         files: &mut BTreeSet<String>,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<Vec<u8>> {
         let entry: FileEntry = serde_json::from_value(payload.clone())?;
         if entry.data_source_id.0 != source.source_id || !files.insert(entry.id.0.clone()) {
             return Err(LineageRepoError::Binding(
@@ -106,12 +106,12 @@ impl NamespaceEvidence {
         }
         let bytes = serde_json::to_vec(&entry)?;
         self.digest.update((bytes.len() as u64).to_le_bytes());
-        self.digest.update(bytes);
+        self.digest.update(&bytes);
         self.record_count = self
             .record_count
             .checked_add(1)
             .ok_or(LineageRepoError::Limit("namespace record count"))?;
-        Ok(())
+        Ok(bytes)
     }
 
     pub(super) fn finish(&self, coverage: &NamespaceCoverage) -> LineageRepoResult<()> {

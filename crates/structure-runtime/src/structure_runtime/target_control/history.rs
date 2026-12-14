@@ -81,12 +81,11 @@ pub(super) fn retry_candidates(
             break;
         }
     }
-    if (!content
+    if !content
         && matches!(
             attempt.state,
             RunState::Cancelled | RunState::Interrupted | RunState::Failed
-        ))
-        || (attempt.state == RunState::Interrupted && selected.is_empty())
+        )
     {
         selected.extend(consumers.requested.iter().cloned());
     }

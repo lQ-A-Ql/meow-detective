@@ -13,10 +13,6 @@ use sha2::{Digest, Sha256};
 
 use super::{LineageRepoError, LineageRepoResult};
 
-pub(super) fn artifact_bytes(payload: &Value) -> LineageRepoResult<Vec<u8>> {
-    analysis::record_bytes(payload)
-}
-
 pub struct SnapshotExecutionEvidence {
     pub(super) receipt: SnapshotAnalysisReceipt,
     pub(super) native_kind: Option<String>,
@@ -80,7 +76,7 @@ impl SnapshotExecutionEvidence {
         Ok(value)
     }
 
-    pub fn namespace_record(&mut self, payload: &Value) -> LineageRepoResult<()> {
+    pub fn namespace_record(&mut self, payload: &Value) -> LineageRepoResult<Vec<u8>> {
         self.complete = false;
         self.namespace
             .as_mut()
@@ -95,7 +91,7 @@ impl SnapshotExecutionEvidence {
         self.complete = false;
     }
 
-    pub fn artifact_record(&mut self, record: &Value) -> LineageRepoResult<()> {
+    pub fn artifact_record(&mut self, record: &Value) -> LineageRepoResult<Vec<u8>> {
         self.complete = false;
         let analysis = self
             .analysis
@@ -129,7 +125,7 @@ impl SnapshotExecutionEvidence {
         self.timeline.is_some()
     }
 
-    pub fn timeline_record(&mut self, record: &Value) -> LineageRepoResult<()> {
+    pub fn timeline_record(&mut self, record: &Value) -> LineageRepoResult<Vec<u8>> {
         self.complete = false;
         self.timeline
             .as_mut()

@@ -89,18 +89,18 @@ impl SnapshotExecutionEvidence {
         match subject.kind() {
             EvidenceKind::Artifact => {
                 let record = require_record(fact)?;
-                self.artifact_record(record)?;
-                require_record_identity(fact, record, "id", "data_source_id")?;
+                let bytes = self.artifact_record(record)?;
+                require_record_identity(fact, record, &bytes, "id", "data_source_id")?;
             }
             EvidenceKind::Timeline => {
                 let record = require_record(fact)?;
-                self.timeline_record(record)?;
-                require_record_identity(fact, record, "id", "data_source_id")?;
+                let bytes = self.timeline_record(record)?;
+                require_record_identity(fact, record, &bytes, "id", "data_source_id")?;
             }
             EvidenceKind::File if self.native_kind.as_deref() == Some("namespace") => {
                 let record = require_record(fact)?;
-                self.namespace_record(record)?;
-                require_record_identity(fact, record, "id", "data_source_id")?;
+                let bytes = self.namespace_record(record)?;
+                require_record_identity(fact, record, &bytes, "id", "data_source_id")?;
             }
             _ => {}
         }
@@ -185,19 +185,11 @@ fn require_record(fact: &SealedLineageFact) -> LineageRepoResult<&serde_json::Va
 fn require_record_identity(
     fact: &SealedLineageFact,
     record: &serde_json::Value,
+    record_bytes: &[u8],
     id_field: &str,
     source_field: &str,
 ) -> LineageRepoResult<()> {
     let definition = fact.version.definition();
-    let record_bytes = if definition.subject.kind() == EvidenceKind::File {
-        serde_json::to_vec(&serde_json::from_value::<domain::FileEntry>(
-            record.clone(),
-        )?)?
-    } else if definition.subject.kind() == EvidenceKind::Artifact {
-        super::snapshot_evidence::artifact_bytes(record)?
-    } else {
-        serde_json::to_vec(record)?
-    };
     if record[id_field].as_str() != definition.subject.local_id()
         || record[source_field].as_str()
             != definition

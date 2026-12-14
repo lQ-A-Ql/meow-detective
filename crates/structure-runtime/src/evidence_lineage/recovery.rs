@@ -17,6 +17,7 @@ use super::{
 };
 
 pub struct RecoveredLineage {
+    pub(super) prefetch: Option<super::page_prefetch::PagePrefetch>,
     pub(super) pages: SealedPages<ReadOnlySourcePageStorage>,
     pub(super) snapshot: Option<SnapshotProjectionEvidence>,
     pub(super) next: Option<LineagePageCursor>,
@@ -107,9 +108,16 @@ pub(super) fn recover_resolved(
         return Err(LineagePublicationError::Binding);
     }
     let binding_digest = page_storage::binding_digest(&manifest.binding)?;
-    let snapshot = evidence
-        .map(|evidence| evidence.seal_lineage_projection(binding_digest, next.clone()))
-        .transpose()?;
+    let snapshot = if investigation {
+        if let Some(evidence) = evidence {
+            let _verified = evidence.seal_lineage_projection(binding_digest, next.clone())?;
+        }
+        None
+    } else {
+        evidence
+            .map(|evidence| evidence.seal_lineage_projection(binding_digest, next.clone()))
+            .transpose()?
+    };
     Ok(RecoveredLineage {
         pages: SealedPages {
             identity,
@@ -122,6 +130,7 @@ pub(super) fn recover_resolved(
         completed_pages: intent.progress.completed_items,
         claim: None,
         investigation,
+        prefetch: None,
     })
 }
 

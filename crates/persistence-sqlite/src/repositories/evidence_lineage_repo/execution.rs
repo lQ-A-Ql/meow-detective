@@ -51,7 +51,7 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         actor_id: &str,
         evidence: Option<&SnapshotExecutionEvidence>,
-        projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
+        mut projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
         published: Option<&AssertionSemanticVersion>,
     ) -> LineageRepoResult<bool> {
         self.require_transaction(tx)?;
@@ -63,10 +63,20 @@ impl EvidenceLineageRepo<'_> {
             }
             return Ok(false);
         }
-        self.require_execution(link, evidence, projection, published)?;
-        let subject_id = self.store_reference_body(link.subject())?;
-        let receipt = EvidenceRef::receipt(link.verification().receipt().clone())?;
-        let receipt_key = self.store_reference_body(&receipt)?;
+        self.require_execution(link, evidence, projection.as_deref_mut(), published)?;
+        let (subject_id, receipt_key) = if let Some(authority) = projection {
+            (
+                link.subject().canonical_id()?,
+                authority.receipt_key.clone(),
+            )
+        } else {
+            (
+                self.store_reference_body(link.subject())?,
+                self.store_reference_body(&EvidenceRef::receipt(
+                    link.verification().receipt().clone(),
+                )?)?,
+            )
+        };
         let sequence = audit::append(
             tx,
             link.subject().case_id(),

@@ -3,9 +3,9 @@ use rusqlite::Transaction;
 
 use super::projection_validation::PublicationValidation;
 use super::{
-    storage, AssertionPublication, AssertionPublicationResult, EvidenceLineageRepo,
-    HeadExpectation, LineageRepoError, LineageRepoResult, ProjectionExecutionAuthority,
-    SealedLineageFact, SnapshotExecutionEvidence,
+    storage, AssertionHeadChange, AssertionPublication, AssertionPublicationResult,
+    EvidenceLineageRepo, HeadExpectation, LineageRepoError, LineageRepoResult,
+    ProjectionExecutionAuthority, SealedLineageFact, SnapshotExecutionEvidence,
 };
 
 impl EvidenceLineageRepo<'_> {
@@ -22,7 +22,13 @@ impl EvidenceLineageRepo<'_> {
         let result = storage::atomic(transaction, || {
             self.publish_projection_execution_body(
                 transaction,
-                publication,
+                (
+                    publication,
+                    self.head(
+                        publication.version.identity().case_id(),
+                        publication.version.identity().logical_key(),
+                    )?,
+                ),
                 link,
                 evidence,
                 authority,
@@ -51,15 +57,18 @@ impl EvidenceLineageRepo<'_> {
                 let link = authority.execution_link(fact)?;
                 self.publish_projection_execution_body(
                     transaction,
-                    &AssertionPublication {
-                        version: &fact.version,
-                        relation: fact.relation,
-                        head: head.as_ref().map_or(HeadExpectation::Absent, |head| {
-                            HeadExpectation::Version(&head.identity)
-                        }),
-                        actor_id,
-                        projections: &[],
-                    },
+                    (
+                        &AssertionPublication {
+                            version: &fact.version,
+                            relation: fact.relation,
+                            head: head.as_ref().map_or(HeadExpectation::Absent, |head| {
+                                HeadExpectation::Version(&head.identity)
+                            }),
+                            actor_id,
+                            projections: &[],
+                        },
+                        head.clone(),
+                    ),
                     &link,
                     evidence,
                     authority,
@@ -76,11 +85,12 @@ impl EvidenceLineageRepo<'_> {
     fn publish_projection_execution_body(
         &self,
         transaction: &Transaction<'_>,
-        publication: &AssertionPublication<'_>,
+        selected: (&AssertionPublication<'_>, Option<AssertionHeadChange>),
         link: &ExecutionEvidenceLink,
         evidence: Option<&SnapshotExecutionEvidence>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
     ) -> LineageRepoResult<AssertionPublicationResult> {
+        let (publication, head) = selected;
         authority.require_link(transaction, link)?;
         if link.subject().assertion_identity() != Some(publication.version.identity()) {
             return Err(LineageRepoError::Binding(
@@ -93,7 +103,7 @@ impl EvidenceLineageRepo<'_> {
         let published = self.publish_body(
             transaction,
             publication,
-            PublicationValidation::Projection(&mut authority.validation),
+            PublicationValidation::Projection(&mut authority.validation, head),
         )?;
         if published.created
             && publication.relation.requires_input()

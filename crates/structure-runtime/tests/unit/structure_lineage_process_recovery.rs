@@ -26,6 +26,11 @@ fn process_exit_inside_final_projection_transaction_retains_exact_committed_page
 }
 
 #[test]
+fn projection_page_failure_reuses_the_original_page_and_releases_prefetch_resources() {
+    process::accept("page_failure");
+}
+
+#[test]
 #[ignore = "executed by lineage process acceptance"]
 fn lineage_process_worker() {
     process::worker();

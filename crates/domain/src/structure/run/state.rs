@@ -29,21 +29,21 @@ impl RunState {
         )
     }
 
-    /// Requeueing creates a new attempt; a finished attempt cannot become queued.
     pub fn transition(self, next: Self) -> Result<Self, StructureRunError> {
         if !matches!(
             (self, next),
             (
                 Self::Queued,
                 Self::Running | Self::Failed | Self::Cancelled | Self::Interrupted
-            ) | (
-                Self::Running,
-                Self::Succeeded
-                    | Self::Partial
-                    | Self::Failed
-                    | Self::Cancelled
-                    | Self::Interrupted
-            )
+            ) | (Self::Interrupted, Self::Queued)
+                | (
+                    Self::Running,
+                    Self::Succeeded
+                        | Self::Partial
+                        | Self::Failed
+                        | Self::Cancelled
+                        | Self::Interrupted
+                )
         ) {
             return Err(StructureRunError::InvalidTransition {
                 from: self,

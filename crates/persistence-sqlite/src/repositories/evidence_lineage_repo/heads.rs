@@ -44,6 +44,16 @@ impl EvidenceLineageRepo<'_> {
         identity: &AssertionIdentity,
         expected: HeadExpectation<'_>,
     ) -> LineageRepoResult<Option<AssertionHeadChange>> {
+        let current = self.head(identity.case_id(), identity.logical_key())?;
+        Self::validate_head(identity, expected, current.as_ref())?;
+        Ok(current)
+    }
+
+    pub(super) fn validate_head(
+        identity: &AssertionIdentity,
+        expected: HeadExpectation<'_>,
+        current: Option<&AssertionHeadChange>,
+    ) -> LineageRepoResult<()> {
         if let HeadExpectation::Version(prior) = expected {
             prior.validate()?;
             if prior.case_id() != identity.case_id()
@@ -52,24 +62,18 @@ impl EvidenceLineageRepo<'_> {
                 return Err(LineageRepoError::Binding("expected assertion head"));
             }
         }
-        let current = self.head(identity.case_id(), identity.logical_key())?;
-        if current
-            .as_ref()
-            .is_some_and(|head| head.identity == *identity)
-        {
-            return Ok(current);
+        if current.is_some_and(|head| head.identity == *identity) {
+            return Ok(());
         }
         let valid = match expected {
             HeadExpectation::Preserve => true,
             HeadExpectation::Absent => current.is_none(),
-            HeadExpectation::Version(prior) => {
-                current.as_ref().is_some_and(|head| head.identity == *prior)
-            }
+            HeadExpectation::Version(prior) => current.is_some_and(|head| head.identity == *prior),
         };
         if !valid {
             return Err(LineageRepoError::HeadConflict);
         }
-        Ok(current)
+        Ok(())
     }
 
     pub(super) fn advance_head(

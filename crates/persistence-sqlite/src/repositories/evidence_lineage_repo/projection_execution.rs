@@ -29,6 +29,7 @@ pub struct ProjectionExecutionAuthority<'tx, 'connection> {
     pub(super) activity: Arc<ExecutionActivity>,
     pub(super) validation: super::projection_validation::ProjectionValidation,
     pub(super) manifest_sha256: String,
+    pub(super) receipt_key: String,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -143,6 +144,8 @@ impl EvidenceLineageRepo<'_> {
             dependencies,
             transaction.total_changes(),
         );
+        let receipt_key =
+            self.store_reference_body(&EvidenceRef::receipt(binding.receipt.clone())?)?;
         Ok(ProjectionExecutionAuthority {
             transaction,
             binding,
@@ -151,6 +154,7 @@ impl EvidenceLineageRepo<'_> {
             activity: projection_activity,
             validation,
             manifest_sha256: intent.manifest_sha256,
+            receipt_key,
         })
     }
 
@@ -198,6 +202,8 @@ impl ProjectionExecutionAuthority<'_, '_> {
     ) -> LineageRepoResult<()> {
         if self.validation.refresh(self.transaction.total_changes()) {
             super::receipt_validation::resolve(repository.conn, &self.binding.receipt)?;
+            repository
+                .store_reference_body(&EvidenceRef::receipt(self.binding.receipt.clone())?)?;
         }
         Ok(())
     }

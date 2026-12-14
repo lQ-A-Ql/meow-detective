@@ -135,7 +135,7 @@ impl StructureRunControlRepo<'_> {
         Ok(())
     }
 
-    fn readmit_job(&self, next: &RunOwner, job: &str) -> RunControlResult<()> {
+    pub(super) fn readmit_job(&self, next: &RunOwner, job: &str) -> RunControlResult<()> {
         let updated = self.conn.execute(
             "UPDATE jobs SET status='pending',progress=0,detail='Structure retry queued',
                 started_at=NULL,finished_at=NULL,warning_count=0,skipped_count=0,failed_count=0,

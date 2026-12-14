@@ -5077,6 +5077,7 @@ dependencies = [
  "domain",
  "hex",
  "r2d2",
+ "rayon",
  "rusqlite",
  "serde",
  "serde_json",

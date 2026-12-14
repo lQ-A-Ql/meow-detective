@@ -39,6 +39,15 @@ fn run_state_transitions_distinguish_interruption_and_retry() {
     assert!(RunState::Queued.transition(RunState::Partial).is_err());
     assert!(RunState::Queued.transition(RunState::Queued).is_err());
     RunState::Queued.transition(RunState::Interrupted).unwrap();
+    RunState::Interrupted.transition(RunState::Queued).unwrap();
+    for state in [
+        RunState::Succeeded,
+        RunState::Partial,
+        RunState::Failed,
+        RunState::Cancelled,
+    ] {
+        assert!(state.transition(RunState::Queued).is_err());
+    }
 }
 
 #[test]

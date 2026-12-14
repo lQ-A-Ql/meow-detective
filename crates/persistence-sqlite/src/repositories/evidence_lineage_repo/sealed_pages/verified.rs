@@ -1,5 +1,17 @@
 use super::{LineageRepoError, LineageRepoResult, SealedLineageCursor, SealedLineagePage};
+use rayon::prelude::*;
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct EncodedPage<'a> {
+    binding_sha256: String,
+    index: u64,
+    previous: Option<SealedLineageCursor>,
+    #[serde(borrow)]
+    facts: Vec<&'a serde_json::value::RawValue>,
+}
 
 pub struct VerifiedLineagePage {
     page: SealedLineagePage,
@@ -14,6 +26,7 @@ impl VerifiedLineagePage {
         page_count: u64,
         max_rows: u32,
         max_bytes: u64,
+        workers: std::num::NonZeroUsize,
     ) -> LineageRepoResult<Self> {
         if bytes.len() as u64 > max_bytes
             || expected.index >= page_count
@@ -21,19 +34,43 @@ impl VerifiedLineagePage {
         {
             return Err(LineageRepoError::Binding("sealed lineage page bytes"));
         }
-        let page: SealedLineagePage = serde_json::from_slice(bytes)?;
-        if page.index != expected.index
-            || page.binding_sha256 != binding_sha256
-            || page.facts.is_empty()
-            || page.facts.len() as u64 > u64::from(max_rows)
-            || (page.index == 0) != page.previous.is_none()
-            || page
+        let encoded: EncodedPage<'_> = serde_json::from_slice(bytes)?;
+        if encoded.index != expected.index
+            || encoded.binding_sha256 != binding_sha256
+            || encoded.facts.is_empty()
+            || encoded.facts.len() as u64 > u64::from(max_rows)
+            || (encoded.index == 0) != encoded.previous.is_none()
+            || encoded
                 .previous
                 .as_ref()
-                .is_some_and(|previous| previous.index.checked_add(1) != Some(page.index))
+                .is_some_and(|previous| previous.index.checked_add(1) != Some(encoded.index))
         {
             return Err(LineageRepoError::Binding("sealed lineage page identity"));
         }
+        let chunk_size = encoded.facts.len().div_ceil(workers.get());
+        let batches = encoded
+            .facts
+            .par_chunks(chunk_size)
+            .map(|facts| {
+                facts
+                    .iter()
+                    .map(|fact| serde_json::from_str(fact.get()))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .collect::<Vec<_>>();
+        let facts = batches.into_iter().try_fold(
+            Vec::with_capacity(encoded.facts.len()),
+            |mut ordered, batch| -> LineageRepoResult<_> {
+                ordered.extend(batch?);
+                Ok(ordered)
+            },
+        )?;
+        let page = SealedLineagePage {
+            binding_sha256: encoded.binding_sha256,
+            index: encoded.index,
+            previous: encoded.previous,
+            facts,
+        };
         Ok(Self {
             page,
             cursor: expected.clone(),

@@ -113,7 +113,13 @@ pub fn accept(phase: &str) {
         .get_activity(&scenario.owner.key, &scenario.owner.attempt_id, &work)
         .unwrap()
         .unwrap();
-    let committed = ["after_case_commit", "during_projection", "replaced_source"].contains(&phase);
+    let committed = [
+        "after_case_commit",
+        "during_projection",
+        "replaced_source",
+        "page_failure",
+    ]
+    .contains(&phase);
     assert_eq!(
         activity.registration.activity.state,
         if committed {
@@ -134,7 +140,7 @@ pub fn accept(phase: &str) {
         assert_eq!(count, 0);
     }
     if phase == "after_case_commit" {
-        assert_retry_selection(&case.connection, &scenario, true);
+        assert_pending_resumption(&case.connection, &scenario, true);
     }
     if committed {
         let original = case.root.path().join("input-0.raw");
@@ -194,12 +200,16 @@ pub fn accept(phase: &str) {
             .activity_lineage_pending(&scenario.owner, &work)
             .unwrap());
         if phase == "after_case_commit" {
-            assert_retry_selection(&case.connection, &scenario, false);
+            assert_pending_resumption(&case.connection, &scenario, false);
         }
     }
 }
 
-fn assert_retry_selection(connection: &rusqlite::Connection, scenario: &Scenario, pending: bool) {
+fn assert_pending_resumption(
+    connection: &rusqlite::Connection,
+    scenario: &Scenario,
+    pending: bool,
+) {
     let runs = StructureRunRepo::new(connection);
     let key = scenario.activity.key().unwrap();
     let target = scenario.activity.subject.identity().unwrap();
@@ -213,45 +223,67 @@ fn assert_retry_selection(connection: &rusqlite::Connection, scenario: &Scenario
             .unwrap(),
         pending
     );
-    let transaction = connection.unchecked_transaction().unwrap();
-    runs.transition_in_transaction(
+    let counts = facts(connection);
+    let controls =
+        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+            connection,
+        );
+    runs.transition(
         &scenario.owner,
         domain::structure::RunState::Running,
         domain::structure::RunState::Interrupted,
     )
     .unwrap();
-    let next = RunOwner {
-        key: scenario.owner.key.clone(),
-        attempt_id: "pending-lineage-retry".into(),
-        owner_id: "pending-lineage-owner".into(),
-    };
-    persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+    assert_concurrent_resume(
         connection,
-    )
-    .retry_in_transaction(
         &scenario.owner,
-        domain::structure::RunState::Interrupted,
-        &next,
-        &persistence_sqlite::repositories::structure_run_control_repo::RunControlScope::Run,
-        "pending-lineage-selection",
+        if pending {
+            "resume-pending"
+        } else {
+            "resume-confirmation"
+        },
+    );
+    let restored = runs.get(&scenario.owner.key).unwrap().unwrap();
+    assert_eq!(restored.registration.owner, scenario.owner);
+    assert_eq!(restored.attempt_number, 1);
+    assert_eq!(restored.state, domain::structure::RunState::Queued);
+    assert_eq!(
+        controls
+            .resumed_request(
+                &scenario.owner.key,
+                if pending {
+                    "resume-pending"
+                } else {
+                    "resume-confirmation"
+                }
+            )
+            .unwrap(),
+        Some(scenario.owner.clone())
+    );
+    assert_eq!(facts(connection), counts);
+    runs.transition(
+        &scenario.owner,
+        domain::structure::RunState::Queued,
+        domain::structure::RunState::Running,
     )
     .unwrap();
-    let selection =
-        structure_runtime::structure_runtime::target_control::prepare_attempt_selection(
-            connection,
-            &next,
-            &domain::structure::StructureSubmission::from_registered(&scenario.request).unwrap(),
-        )
-        .unwrap();
-    assert!(!selection.target_ids.is_empty());
-    assert_eq!(
-        selection.input_source_ids,
-        std::collections::BTreeSet::from([scenario.request.source_scope[0]
-            .source
-            .source_id
-            .clone()])
-    );
-    transaction.rollback().unwrap();
+}
+
+fn assert_concurrent_resume(connection: &rusqlite::Connection, owner: &RunOwner, request: &str) {
+    let database = connection.path().unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let workers = (0..2).map(|_| scope.spawn(|| {
+            let connection = persistence_sqlite::open_existing(Path::new(database)).unwrap();
+            barrier.wait();
+            persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
+                &connection,
+            ).resume_completed(owner,request).unwrap()
+        })).collect::<Vec<_>>();
+        for worker in workers {
+            assert!(worker.join().unwrap());
+        }
+    });
 }
 
 fn facts(connection: &rusqlite::Connection) -> Vec<(String, String)> {
@@ -306,6 +338,8 @@ pub fn worker() {
             .unwrap()
             .unwrap();
         if saved.registration.activity.state == ActivityState::Succeeded {
+            let pool = source_kernel::resource_budget::current_pool();
+            let before = pool.snapshot().0;
             evidence_lineage::recover_pending_for_run(
                 &connection,
                 &scenario.root,
@@ -314,6 +348,9 @@ pub fn worker() {
                 &cancel,
             )
             .unwrap();
+            let after = pool.snapshot().0;
+            assert_eq!(after.cpu, before.cpu);
+            assert_eq!(after.workers, before.workers);
             return;
         }
         assert!(checkpoint_path.exists() || saved.registration.activity.output_receipt.is_none());
@@ -446,6 +483,10 @@ fn execute(
         std::process::exit(73);
     }
     let mut recovered = prepared.into_projection().unwrap();
+    if phase == "page_failure" {
+        assert_page_replay(connection, scenario, &checkpoint, recovered, cancel);
+        std::process::exit(73);
+    }
     if phase == "during_projection" {
         evidence_lineage::drain(
             connection,
@@ -476,4 +517,128 @@ fn execute(
         None,
     )
     .unwrap();
+}
+
+fn assert_page_replay(
+    connection: &rusqlite::Connection,
+    scenario: &Scenario,
+    checkpoint: &LineageCheckpoint,
+    mut recovered: evidence_lineage::RecoveredLineage,
+    cancel: &Arc<AtomicBool>,
+) {
+    let pool = source_kernel::resource_budget::current_pool();
+    let before = pool.snapshot().0;
+    connection
+        .execute_batch(
+            "CREATE TEMP TRIGGER reject_projection_page BEFORE INSERT ON execution_evidence_links
+         BEGIN SELECT RAISE(ABORT,'projection page unavailable'); END;",
+        )
+        .unwrap();
+    assert!(evidence_lineage::drain(
+        connection,
+        &mut recovered,
+        "first-projector",
+        &scenario.request.resource_policy,
+        cancel,
+        Some(1),
+    )
+    .is_err());
+    let intent = EvidenceLineageRepo::new(connection)
+        .projection_intent(&scenario.owner.key.case_id, &checkpoint.intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(intent.progress.completed_items, 0);
+    cancel.store(true, std::sync::atomic::Ordering::Release);
+    assert!(evidence_lineage::drain(
+        connection,
+        &mut recovered,
+        "first-projector",
+        &scenario.request.resource_policy,
+        cancel,
+        Some(1),
+    )
+    .is_err());
+    cancel.store(false, std::sync::atomic::Ordering::Release);
+    connection
+        .execute_batch("DROP TRIGGER reject_projection_page")
+        .unwrap();
+    let first = evidence_lineage::drain(
+        connection,
+        &mut recovered,
+        "first-projector",
+        &scenario.request.resource_policy,
+        cancel,
+        Some(1),
+    )
+    .unwrap();
+    assert_eq!(first.completed_pages, 1);
+    assert!(!first.complete);
+    assert_cancelled_prefetch(connection, scenario, checkpoint, recovered, cancel, before);
+}
+
+fn assert_cancelled_prefetch(
+    connection: &rusqlite::Connection,
+    scenario: &Scenario,
+    checkpoint: &LineageCheckpoint,
+    mut recovered: evidence_lineage::RecoveredLineage,
+    cancel: &Arc<AtomicBool>,
+    before: source_kernel::resource_budget::Resources,
+) {
+    let pool = source_kernel::resource_budget::current_pool();
+    let page_memory = scenario.request.resource_policy.page_bytes * 2;
+    assert_eq!(pool.snapshot().0.bytes, before.bytes + page_memory);
+    cancel.store(true, std::sync::atomic::Ordering::Release);
+    assert!(evidence_lineage::drain(
+        connection,
+        &mut recovered,
+        "first-projector",
+        &scenario.request.resource_policy,
+        cancel,
+        Some(1),
+    )
+    .is_err());
+    drop(recovered);
+    let released = pool.snapshot().0;
+    assert_eq!(released.cpu, before.cpu);
+    assert_eq!(released.workers, before.workers);
+    assert!(released.bytes <= before.bytes - page_memory);
+    let transaction = connection.unchecked_transaction().unwrap();
+    let repository = EvidenceLineageRepo::new(&transaction);
+    let intent = repository
+        .projection_intent(&scenario.owner.key.case_id, &checkpoint.intent_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(intent.progress.completed_items, 1);
+    repository
+        .finish_projection_in_transaction(
+            &transaction,
+            intent.claim.as_ref().unwrap(),
+            &intent.progress,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64,
+            Some("cancelled"),
+        )
+        .unwrap();
+    transaction.commit().unwrap();
+    cancel.store(false, std::sync::atomic::Ordering::Release);
+    let mut recovered = evidence_lineage::recover(
+        connection,
+        &scenario.root,
+        checkpoint,
+        &scenario.request.resource_policy,
+        cancel,
+    )
+    .unwrap();
+    let report = evidence_lineage::drain(
+        connection,
+        &mut recovered,
+        "first-projector",
+        &scenario.request.resource_policy,
+        cancel,
+        None,
+    )
+    .unwrap();
+    assert!(report.complete);
 }

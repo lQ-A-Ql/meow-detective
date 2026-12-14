@@ -43,7 +43,12 @@ impl EvidenceLineageRepo<'_> {
         if publication.projections.len() > 16 {
             return Err(LineageRepoError::Limit("projection requests"));
         }
-        let current_head = self.check_head(identity, publication.head)?;
+        let current_head = if let PublicationValidation::Projection(_, current) = &validation {
+            Self::validate_head(identity, publication.head, current.as_ref())?;
+            current.clone()
+        } else {
+            self.check_head(identity, publication.head)?
+        };
         let json = storage::encode(version)?;
         let relation = storage::tag(&publication.relation)?;
         let prior: Option<(String, String, u64)> = self

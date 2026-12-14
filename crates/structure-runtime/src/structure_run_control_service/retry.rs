@@ -29,15 +29,13 @@ pub(super) fn retry(
         return Err(StructureRunControlError::Unavailable);
     }
     let scope = metadata::scope(&request.scope)?;
+    if let Some(reference) = resume_completed(service, active, request, &scope, &capabilities)? {
+        return Ok(reference);
+    }
     {
         let connection = active
             .connection()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
-        crate::structure_import_service::recover_pending_manifests(
-            &connection,
-            &active.case_root,
-            &active.meta.id.0,
-        )?;
         let run = metadata::run(&connection, &active.meta.id, &request.run_id)?;
         let job = metadata::job(&connection, &run.record)?;
         let controls = StructureRunControlRepo::new(&connection);
@@ -109,6 +107,74 @@ pub(super) fn retry(
         },
         capabilities,
     )
+}
+
+fn resume_completed(
+    service: &StructureRunControlService,
+    active: &ActiveCase,
+    request: &RetryRunRequest,
+    scope: &persistence_sqlite::repositories::structure_run_control_repo::RunControlScope,
+    capabilities: &Arc<dyn RuntimeCapabilityPort>,
+) -> Result<Option<RunReference>> {
+    use persistence_sqlite::repositories::structure_run_control_repo::RunControlScope;
+    let resumed = {
+        let connection = active
+            .connection()
+            .map_err(|_| StructureRunControlError::SessionUnavailable)?;
+        crate::structure_import_service::recover_pending_manifests(
+            &connection,
+            &active.case_root,
+            &active.meta.id.0,
+        )?;
+        let run = metadata::run(&connection, &active.meta.id, &request.run_id)?;
+        let controls = StructureRunControlRepo::new(&connection);
+        if let Some(owner) =
+            controls.resumed_request(run.record.key(), &request.client_request_key)?
+        {
+            if scope != &RunControlScope::Run {
+                return Err(RunControlError::Conflict.into());
+            }
+            let attempt = StructureRunRepo::new(&connection)
+                .get_attempt(&owner.key, &owner.attempt_id)?
+                .ok_or(StructureRunControlError::Unavailable)?;
+            if run.record.registration.owner != owner || attempt.state != RunState::Queued {
+                return Ok(Some(metadata::response(
+                    &request.case_id,
+                    &request.run_id,
+                    &owner.attempt_id,
+                    attempt.state,
+                )));
+            }
+            true
+        } else if scope == &RunControlScope::Run
+            && run.record.state == RunState::Interrupted
+            && controls
+                .find_retry(run.record.key(), &request.client_request_key)?
+                .is_none()
+        {
+            let job = metadata::job(&connection, &run.record)?;
+            if service.tasks.is_running(&job.0) {
+                return Err(StructureRunControlError::WorkerActive);
+            }
+            controls
+                .resume_completed(&run.record.registration.owner, &request.client_request_key)?
+        } else {
+            false
+        }
+    };
+    if !resumed {
+        return Ok(None);
+    }
+    super::start::start_with_capabilities(
+        service,
+        active,
+        &RunRequest {
+            case_id: request.case_id.clone(),
+            run_id: request.run_id.clone(),
+        },
+        Arc::clone(capabilities),
+    )
+    .map(Some)
 }
 
 fn next_retry_owner(owner: &RunOwner, client_request_key: &str) -> Result<RunOwner> {

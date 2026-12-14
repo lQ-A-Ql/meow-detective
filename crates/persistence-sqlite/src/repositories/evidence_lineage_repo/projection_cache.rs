@@ -20,6 +20,7 @@ pub struct ProjectionExecutionCache<'connection> {
     receipt: Arc<StoredStructureReceipt>,
     activity: Arc<ExecutionActivity>,
     manifest_sha256: String,
+    receipt_key: String,
 }
 
 impl ProjectionExecutionCache<'_> {
@@ -45,6 +46,7 @@ impl ProjectionExecutionCache<'_> {
             activity: self.activity,
             validation: self.validation,
             manifest_sha256: self.manifest_sha256,
+            receipt_key: self.receipt_key,
         }))
     }
 }
@@ -99,6 +101,7 @@ impl ProjectionExecutionAuthority<'_, '_> {
             receipt: self.receipt,
             activity: self.activity,
             manifest_sha256: self.manifest_sha256,
+            receipt_key: self.receipt_key,
         })
     }
 }

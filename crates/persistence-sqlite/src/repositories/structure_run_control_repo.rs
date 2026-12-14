@@ -3,6 +3,7 @@ mod cancellation;
 mod identity;
 mod model;
 mod query;
+mod resume;
 mod retry;
 mod scope;
 mod selection_members;

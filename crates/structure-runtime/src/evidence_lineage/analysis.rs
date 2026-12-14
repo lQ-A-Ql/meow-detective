@@ -176,9 +176,9 @@ fn append_artifact(
 ) -> LineagePublicationResult<()> {
     let source = &result.source_revision;
     let raw_record = serde_json::to_value(record)?;
-    let record_sha256 = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(record)?);
     evidence.begin_membership_page();
-    evidence.artifact_record(&raw_record)?;
+    let bytes = evidence.artifact_record(&raw_record)?;
+    let record_sha256 = infrastructure::hashing::sha256_bytes(&bytes);
     let generation = prepared.receipt.generation().clone();
     let mut inputs = vec![EvidenceRef::source_revision(source.clone())?];
     if let Some(id) = &record.source_object_id {

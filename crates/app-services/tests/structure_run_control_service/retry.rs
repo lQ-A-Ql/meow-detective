@@ -3,6 +3,95 @@ use persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRe
 use super::*;
 
 #[test]
+fn interrupted_confirmation_resumes_original_activities_and_receipts() {
+    let fixture = Fixture::new();
+    let request = submission(&fixture, false);
+    let active = active(&fixture);
+    let tasks = Arc::new(TaskManager::new());
+    let service = StructureRunControlService::new(
+        tasks.clone(),
+        Arc::new(StructureRunCapabilityPort::ordinary()),
+    );
+    let planned = service.plan(&active, &request).unwrap();
+    let original = record(&active, &planned.reference.run_id);
+    let job = original.registration.job_id.clone().unwrap();
+    active
+        .connection()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER interrupt_confirmation BEFORE INSERT ON structure_run_events
+         WHEN json_extract(NEW.event_json,'$.kind')='goal_result_recorded'
+         BEGIN SELECT RAISE(ABORT,'confirmation interrupted'); END;",
+        )
+        .unwrap();
+    service
+        .start(
+            &active,
+            &RunRequest {
+                case_id: fixture.case_id.0.clone(),
+                run_id: planned.reference.run_id.clone(),
+            },
+        )
+        .unwrap();
+    assert!(tasks
+        .wait_task(&job, Duration::from_secs(30))
+        .unwrap()
+        .is_err());
+    let interrupted = record(&active, &planned.reference.run_id);
+    assert_eq!(interrupted.state, RunState::Interrupted);
+    let original_receipts = {
+        let connection = active.connection().unwrap();
+        connection
+            .execute_batch("DROP TRIGGER interrupt_confirmation")
+            .unwrap();
+        let receipts = connection
+            .prepare(
+                "SELECT receipt_id,receipt_json FROM structure_receipt_bodies
+            ORDER BY receipt_id",
+            )
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        receipts
+    };
+    assert!(!original_receipts.is_empty());
+    let retry = RetryRunRequest {
+        case_id: fixture.case_id.0.clone(),
+        run_id: planned.reference.run_id.clone(),
+        scope: RunScope::Run,
+        client_request_key: "resume-confirmation".into(),
+    };
+    let resumed = service.retry(&active, &retry).unwrap();
+    assert_eq!(resumed.attempt_id, original.registration.owner.attempt_id);
+    assert_eq!(tasks.wait_task(&job, Duration::from_secs(30)), Some(Ok(())));
+    let completed = record(&active, &planned.reference.run_id);
+    assert_eq!(completed.state, RunState::Succeeded);
+    assert_eq!(completed.attempt_number, 1);
+    let connection = active.connection().unwrap();
+    let receipts = connection
+        .prepare(
+            "SELECT receipt_id,receipt_json FROM structure_receipt_bodies
+        ORDER BY receipt_id",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(receipts, original_receipts);
+    drop(connection);
+    let repeated = service.retry(&active, &retry).unwrap();
+    assert_eq!(repeated.attempt_id, resumed.attempt_id);
+    assert_eq!(repeated.state, RunState::Succeeded);
+}
+
+#[test]
 fn run_retry_executes_only_the_cancelled_range_and_retains_the_successful_prior_target() {
     let fixture = Fixture::new();
     let request = submission(&fixture, true);

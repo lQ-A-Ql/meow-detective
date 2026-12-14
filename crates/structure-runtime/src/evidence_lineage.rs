@@ -12,6 +12,7 @@ mod native_mapping;
 mod native_members;
 mod native_observations;
 mod origin;
+mod page_prefetch;
 mod page_storage;
 mod page_writer;
 mod pages;

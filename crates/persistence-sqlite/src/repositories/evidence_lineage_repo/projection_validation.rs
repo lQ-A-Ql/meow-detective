@@ -31,7 +31,10 @@ enum ValidationKey {
 
 pub(super) enum PublicationValidation<'a> {
     Ordinary,
-    Projection(&'a mut ProjectionValidation),
+    Projection(
+        &'a mut ProjectionValidation,
+        Option<super::AssertionHeadChange>,
+    ),
     Report(&'a super::report_publication::ReportInputProof),
 }
 
@@ -297,7 +300,7 @@ impl EvidenceLineageRepo<'_> {
         match validation {
             PublicationValidation::Ordinary => self.require_reference(reference)?,
             PublicationValidation::Report(proof) => proof.require(reference)?,
-            PublicationValidation::Projection(validation) => {
+            PublicationValidation::Projection(validation, _) => {
                 if reference.assertion_identity().is_some() {
                     validation.require_available(self, reference)?;
                 } else if let Some(generation) = reference

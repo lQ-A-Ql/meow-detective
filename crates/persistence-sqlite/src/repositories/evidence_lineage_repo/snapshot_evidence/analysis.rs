@@ -48,12 +48,6 @@ struct ArtifactRecord {
     attrs: Value,
 }
 
-pub(super) fn record_bytes(payload: &Value) -> LineageRepoResult<Vec<u8>> {
-    Ok(serde_json::to_vec(&serde_json::from_value::<
-        ArtifactRecord,
-    >(payload.clone())?)?)
-}
-
 impl AnalysisRecordSetVerifier {
     pub fn artifacts(
         receipt: &SnapshotAnalysisReceipt,
@@ -111,7 +105,7 @@ impl AnalysisRecordSetVerifier {
         payload: &Value,
         source: &SourceRevisionRef,
         records: &mut BTreeMap<String, Option<String>>,
-    ) -> LineageRepoResult<()> {
+    ) -> LineageRepoResult<Vec<u8>> {
         let (id, source_id, parent, bytes) = if self.collection == "artifacts" {
             let record: ArtifactRecord = serde_json::from_value(payload.clone())?;
             let bytes = serde_json::to_vec(&record)?;
@@ -137,7 +131,8 @@ impl AnalysisRecordSetVerifier {
         if source_id != source.source_id || records.insert(id, parent).is_some() {
             return Err(LineageRepoError::Binding("analysis record membership"));
         }
-        self.push_bytes(&bytes)
+        self.push_bytes(&bytes)?;
+        Ok(bytes)
     }
 
     fn push_bytes(&mut self, bytes: &[u8]) -> LineageRepoResult<()> {

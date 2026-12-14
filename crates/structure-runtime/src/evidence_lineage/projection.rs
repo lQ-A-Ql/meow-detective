@@ -55,6 +55,7 @@ impl PreparedLineage {
             completed_pages: 0,
             claim: None,
             investigation: false,
+            prefetch: None,
         })
     }
 }
@@ -69,6 +70,7 @@ impl RecoveredLineage {
         self.claim = None;
         self.snapshot = None;
         self.investigation = true;
+        self.prefetch = None;
         true
     }
 
@@ -136,11 +138,14 @@ pub(crate) fn drain_cached<'connection>(
             break;
         }
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        let verified = page_storage::read_page(
-            recovered.pages.native.store()?,
-            &recovered.pages.manifest,
-            &cursor,
-        )?;
+        let verified = match recovered.prefetch.take() {
+            Some(pending) => pending.finish(&cursor)?,
+            None => page_storage::read_page(
+                recovered.pages.native.store()?,
+                &recovered.pages.manifest,
+                &cursor,
+            )?,
+        };
         let snapshot_page = recovered
             .snapshot
             .as_mut()
@@ -149,6 +154,15 @@ pub(crate) fn drain_cached<'connection>(
         let page = verified.page();
         let evidence = snapshot_page.as_ref().map(|page| page.evidence());
         let next = page.previous.clone();
+        let next_page = if let Some(next) = &next {
+            super::page_prefetch::PagePrefetch::start(
+                recovered.pages.native.store()?,
+                &recovered.pages.manifest,
+                next,
+            )?
+        } else {
+            None
+        };
         let completed = recovered
             .completed_pages
             .checked_add(1)
@@ -182,6 +196,7 @@ pub(crate) fn drain_cached<'connection>(
         if let Some(page) = snapshot_page {
             page.committed();
         }
+        recovered.prefetch = next_page;
         recovered.next = next;
         recovered.completed_pages = completed;
         published += 1;

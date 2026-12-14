@@ -59,8 +59,8 @@ pub(super) fn prepare(
         for entry in page.entries.into_iter().rev() {
             let record = serde_json::to_value(&entry)?;
             evidence.begin_membership_page();
-            evidence.namespace_record(&record)?;
-            let record_sha256 = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(&entry)?);
+            let bytes = evidence.namespace_record(&record)?;
+            let record_sha256 = infrastructure::hashing::sha256_bytes(&bytes);
             let payload = serde_json::json!({"fileEntryId":entry.id,"snapshotId":page.snapshot_id,
                 "recordSha256":record_sha256});
             append(
