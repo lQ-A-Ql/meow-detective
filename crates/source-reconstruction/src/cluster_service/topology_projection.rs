@@ -29,7 +29,7 @@ pub fn observe_source_topology(
     pve::observe(&mut facts, pve_files);
     kubernetes::observe(&mut facts, source_connection, kubernetes_inventory)?;
     ceph::observe(&mut facts, source_connection)?;
-    facts.legacy_assertions = provenance::collect(&facts);
+    facts.assertions = provenance::collect(&facts);
     Ok(facts)
 }
 

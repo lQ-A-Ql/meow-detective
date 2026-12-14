@@ -36,7 +36,7 @@ pub(super) fn prepare(
             record: None,
         },
     )?;
-    for assertion in &facts.legacy_assertions {
+    for assertion in &facts.assertions {
         let inputs = facts
             .scope_file_basis
             .get(&assertion.subject_id)

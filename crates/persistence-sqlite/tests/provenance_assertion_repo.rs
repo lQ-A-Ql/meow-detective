@@ -17,7 +17,7 @@ use persistence_sqlite::{
     },
     runner,
 };
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 
 fn database() -> Connection {
     let conn = open_in_memory().unwrap();
@@ -107,56 +107,6 @@ fn project(
     ProvenanceAssertionRepo::new(&transaction).project_version(&transaction, version, record)?;
     transaction.commit()?;
     Ok(())
-}
-
-fn insert_legacy(conn: &Connection, record: &ProvenanceAssertionRecord) {
-    conn.execute(
-        "INSERT INTO provenance_assertions (
-            id,case_id,subject_domain,subject_id,relation_kind,source_data_source_id,
-            source_file_id,confidence,basis,parser,parser_version,content_digest,details_json
-         ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-        params![
-            record.id,
-            record.case_id,
-            record.subject_domain,
-            record.subject_id,
-            record.relation_kind,
-            record.source_data_source_id,
-            record.source_file_id,
-            record.confidence,
-            record.basis,
-            record.parser,
-            record.parser_version,
-            record.content_digest,
-            record.details_json,
-        ],
-    )
-    .unwrap();
-}
-
-fn retained_versions(conn: &Connection) -> Vec<AssertionSemanticVersion> {
-    let mut statement = conn
-        .prepare(
-            "SELECT version_id FROM provenance_assertion_versions
-             WHERE case_id='case-prov'
-                AND json_extract(version_json,'$.definition.predicate')
-                    ='retained-legacy-projection-record'",
-        )
-        .unwrap();
-    let ids = statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
-    ids.into_iter()
-        .map(|id| {
-            EvidenceLineageRepo::new(conn)
-                .version("case-prov", &id)
-                .unwrap()
-                .unwrap()
-                .version
-        })
-        .collect()
 }
 
 #[test]
@@ -295,161 +245,58 @@ fn a_new_semantic_version_updates_the_projection_and_preserves_existing_links() 
 }
 
 #[test]
-fn legacy_projection_content_is_retained_once_without_historical_execution_claims() {
+fn abandoning_projection_update_preserves_the_published_version_and_original_record() {
     let conn = database();
-    let mut legacy = record();
-    legacy.basis = "previously stored configuration observation".into();
-    legacy.details_json = r#"{"path":"/etc/kubernetes/old.conf","note":"retained"}"#.into();
-    legacy.parser_version = "historical-parser-version".into();
-    insert_legacy(&conn, &legacy);
-    let created_at: String = conn
+    let original = record();
+    let first = version(&conn, &original);
+    publish(&conn, &first, HeadExpectation::Absent);
+    project(&conn, &first, &original).unwrap();
+    let before: String = conn
         .query_row(
-            "SELECT created_at FROM provenance_assertions WHERE id='assertion-1'",
+            "SELECT details_json FROM provenance_assertions WHERE id='assertion-1'",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    let mut current = record();
-    let first = version(&conn, &current);
-    publish(&conn, &first, HeadExpectation::Absent);
-    project(&conn, &first, &current).unwrap();
-    let retained = retained_versions(&conn);
-    assert_eq!(retained.len(), 1);
-    let saved = &retained[0];
-    let definition = saved.definition();
-    assert_eq!(
-        definition.subject.assertion_identity(),
-        Some(first.identity())
-    );
-    assert!(definition.subject.source().is_none());
-    assert_eq!(definition.parser_id, "legacy-topology-projection");
-    assert_eq!(definition.confidence, Confidence::Candidate);
-    assert!(definition.native_versions.is_empty());
-    assert!(definition.fixed_inputs.is_empty());
-    assert!(definition.support_groups.is_empty());
-    assert_eq!(
-        definition.payload["legacyRecord"],
-        serde_json::to_value(&legacy).unwrap()
-    );
-    assert_eq!(definition.payload["legacyCreatedAt"], created_at);
-    assert_eq!(
-        definition.payload["recordedAtPublication"],
-        serde_json::to_value(first.identity()).unwrap()
-    );
-    assert_eq!(definition.payload["historicalBinding"]["status"], "unknown");
-    assert!(definition.payload["historicalBinding"]["sourceRevision"].is_null());
-    assert!(definition.payload["historicalBinding"]["receipt"].is_null());
-    assert_eq!(
-        EvidenceLineageRepo::new(&conn)
-            .head("case-prov", saved.identity().logical_key())
-            .unwrap()
-            .unwrap()
-            .identity,
-        *saved.identity()
-    );
-    project(&conn, &first, &current).unwrap();
-    current.basis = "current publication with additional observations".into();
-    let second = version(&conn, &current);
-    publish(&conn, &second, HeadExpectation::Version(first.identity()));
-    project(&conn, &second, &current).unwrap();
-    assert_eq!(retained_versions(&conn), retained);
-    let counts: (u64, u64, u64, u64) = conn
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM source_revisions),
-                (SELECT COUNT(*) FROM execution_evidence_links),
-                (SELECT COUNT(*) FROM structure_receipt_bodies),
-                (SELECT COUNT(*) FROM lineage_generation_receipts)",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .unwrap();
-    assert_eq!(counts, (1, 0, 0, 0));
-}
-
-#[test]
-fn abandoning_the_projection_transaction_preserves_legacy_content_and_its_version_boundary() {
-    let conn = database();
-    let mut legacy = record();
-    legacy.basis = "stored legacy configuration".into();
-    legacy.details_json = r#"{"path":"/etc/kubernetes/previous.conf"}"#.into();
-    insert_legacy(&conn, &legacy);
-    let current = record();
-    let current_version = version(&conn, &current);
-    publish(&conn, &current_version, HeadExpectation::Absent);
+    let mut updated = original.clone();
+    updated.basis = "additional source-local configuration".into();
+    let second = version(&conn, &updated);
     {
         let transaction = conn.unchecked_transaction().unwrap();
-        ProvenanceAssertionRepo::new(&transaction)
-            .project_version(&transaction, &current_version, &current)
+        EvidenceLineageRepo::new(&transaction)
+            .publish_in_transaction(
+                &transaction,
+                &AssertionPublication {
+                    version: &second,
+                    relation: LineageRelationKind::Observation,
+                    head: HeadExpectation::Version(first.identity()),
+                    actor_id: "system",
+                    projections: &[],
+                },
+            )
             .unwrap();
-        assert_eq!(retained_versions(&transaction).len(), 1);
+        ProvenanceAssertionRepo::new(&transaction)
+            .project_version(&transaction, &second, &updated)
+            .unwrap();
     }
-    assert!(retained_versions(&conn).is_empty());
-    let (basis, details): (String, String) = conn
+    let actual: (String, String) = conn
         .query_row(
             "SELECT basis,details_json FROM provenance_assertions WHERE id='assertion-1'",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
-    assert_eq!(basis, legacy.basis);
-    assert_eq!(details, legacy.details_json);
+    assert_eq!(actual, (original.basis, before));
     assert_eq!(
         EvidenceLineageRepo::new(&conn)
-            .head("case-prov", current_version.identity().logical_key())
+            .head("case-prov", first.identity().logical_key())
             .unwrap()
             .unwrap()
             .identity,
-        *current_version.identity()
+        *first.identity()
     );
-}
-
-#[test]
-fn removing_an_obsolete_projection_retains_its_content_under_the_publication_assertion() {
-    let conn = database();
-    let mut legacy = record();
-    legacy.basis = "obsolete source-local configuration".into();
-    legacy.details_json = r#"{"path":"/etc/kubernetes/obsolete.conf"}"#.into();
-    insert_legacy(&conn, &legacy);
-    let mut current = record();
-    current.id = "current-observation".into();
-    let publication = version(&conn, &current);
-    publish(&conn, &publication, HeadExpectation::Absent);
-    let transaction = conn.unchecked_transaction().unwrap();
-    let repo = ProvenanceAssertionRepo::new(&transaction);
-    repo.retain_legacy_projection(&transaction, &publication, &legacy.id)
-        .unwrap();
-    repo.retain_legacy_projection(&transaction, &publication, &legacy.id)
-        .unwrap();
-    assert_eq!(retained_versions(&transaction).len(), 1);
-    transaction
-        .execute(
-            "DELETE FROM provenance_assertions WHERE id=?1",
-            [&legacy.id],
-        )
-        .unwrap();
-    transaction.commit().unwrap();
-    let retained = retained_versions(&conn);
-    assert_eq!(retained.len(), 1);
-    assert_eq!(
-        retained[0].definition().subject.assertion_identity(),
-        Some(publication.identity())
-    );
-    assert_eq!(
-        retained[0].definition().payload["legacyRecord"],
-        serde_json::to_value(&legacy).unwrap()
-    );
-    let remaining: u64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM provenance_assertions WHERE id=?1",
-            [&legacy.id],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(remaining, 0);
-    let transaction = conn.unchecked_transaction().unwrap();
-    ProvenanceAssertionRepo::new(&transaction)
-        .retain_legacy_projection(&transaction, &publication, &legacy.id)
-        .unwrap();
-    transaction.commit().unwrap();
-    assert_eq!(retained_versions(&conn), retained);
+    assert!(EvidenceLineageRepo::new(&conn)
+        .version("case-prov", second.identity().version_id())
+        .unwrap()
+        .is_none());
 }

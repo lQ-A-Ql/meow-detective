@@ -14,7 +14,7 @@ use super::{
 };
 
 pub const NATIVE_TOPOLOGY_ADAPTER: &str = "native-topology";
-const VERSION: &str = "native-topology/1";
+pub(crate) const NATIVE_TOPOLOGY_VERSION: &str = "native-topology/2";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -48,7 +48,7 @@ impl StructureOperation for TopologyOperation {
         };
         ExecutableDescriptor {
             adapter_id: NATIVE_TOPOLOGY_ADAPTER.into(),
-            adapter_version: VERSION.into(),
+            adapter_version: NATIVE_TOPOLOGY_VERSION.into(),
             operation_id: operation.into(),
             stage: StructureStage::InvestigationAnalysis,
             input_kind: self.kind,
@@ -179,7 +179,7 @@ fn definition(
             version_witness_sha256: canonical_identity_digest("topology-input-v1", &input)?,
             scope_witness_sha256: canonical_identity_digest("binding-scope-v1", &scope)?,
             ordering: OrderingRequirement::Unordered,
-            policy_version: VERSION.into(),
+            policy_version: NATIVE_TOPOLOGY_VERSION.into(),
         },
         stage: descriptor.stage,
         subject,

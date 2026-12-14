@@ -27,7 +27,7 @@ pub struct SourceTopologyFacts {
     pub edges: Vec<LinuxTopologyEdgeRecord>,
     pub artifacts: Vec<LinuxTopologyArtifactRecord>,
     pub storage_objects: Vec<StorageObjectRecord>,
-    pub legacy_assertions: Vec<ProvenanceAssertionRecord>,
+    pub assertions: Vec<ProvenanceAssertionRecord>,
     pub scope_file_basis: BTreeMap<String, Vec<FileEntry>>,
     pub ceph_osds: Vec<CephOsdInventoryRecord>,
 }
@@ -43,7 +43,7 @@ impl SourceTopologyFacts {
             edges: Vec::new(),
             artifacts: Vec::new(),
             storage_objects: Vec::new(),
-            legacy_assertions: Vec::new(),
+            assertions: Vec::new(),
             scope_file_basis: BTreeMap::new(),
             ceph_osds: Vec::new(),
         }

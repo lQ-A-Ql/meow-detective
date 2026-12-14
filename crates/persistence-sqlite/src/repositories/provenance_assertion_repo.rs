@@ -1,13 +1,7 @@
-use domain::evidence_lineage::{
-    AssertionDefinition, AssertionSemanticVersion, Confidence, EvidenceRef, EvidenceScope,
-    LineageRelationKind,
-};
-use domain::structure::canonical_identity;
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use domain::evidence_lineage::AssertionSemanticVersion;
+use rusqlite::{params, Connection, Transaction};
 
-use super::evidence_lineage_repo::{
-    AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineageRepoError, LineageRepoResult,
-};
+use super::evidence_lineage_repo::{LineageRepoError, LineageRepoResult};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProvenanceAssertionRecord {
@@ -42,7 +36,6 @@ impl<'a> ProvenanceAssertionRepo<'a> {
     ) -> LineageRepoResult<()> {
         self.require_transaction(transaction)?;
         self.require_record_binding(version, record)?;
-        let legacy = self.read_projection(&record.id)?;
         let identity = version.identity();
         let mut details: serde_json::Value = serde_json::from_str(&record.details_json)?;
         details
@@ -96,112 +89,7 @@ impl<'a> ProvenanceAssertionRepo<'a> {
                 "topology assertion projection admission",
             ));
         }
-        if let Some(legacy) = legacy {
-            self.retain_legacy_record(transaction, version, &legacy)?;
-        }
         Ok(())
-    }
-
-    pub fn retain_legacy_projection(
-        &self,
-        transaction: &Transaction<'_>,
-        publication: &AssertionSemanticVersion,
-        record_id: &str,
-    ) -> LineageRepoResult<()> {
-        self.require_transaction(transaction)?;
-        let Some(legacy) = self.read_projection(record_id)? else {
-            return Ok(());
-        };
-        self.retain_legacy_record(transaction, publication, &legacy)
-    }
-
-    fn retain_legacy_record(
-        &self,
-        transaction: &Transaction<'_>,
-        publication: &AssertionSemanticVersion,
-        record: &(ProvenanceAssertionRecord, String),
-    ) -> LineageRepoResult<()> {
-        let (legacy, created_at) = record;
-        let details: serde_json::Value = serde_json::from_str(&legacy.details_json)?;
-        match details.get("assertionVersionId") {
-            None | Some(serde_json::Value::Null) => {}
-            Some(serde_json::Value::String(id)) if !id.is_empty() => return Ok(()),
-            Some(_) => return Err(LineageRepoError::Invalid("projection version reference")),
-        }
-        let version = AssertionSemanticVersion::new(AssertionDefinition {
-            case_id: legacy.case_id.clone(),
-            logical_key: canonical_identity(
-                "retained-legacy-projection-record-v1",
-                &(&legacy.case_id, &legacy.id),
-            )?,
-            subject: EvidenceRef::assertion(publication.identity().clone())?,
-            predicate: "retained-legacy-projection-record".into(),
-            scope: EvidenceScope::subject(),
-            native_versions: vec![],
-            fixed_inputs: vec![],
-            support_groups: vec![],
-            confidence: Confidence::Candidate,
-            assessment_rule: "retained-legacy-projection-record-v1".into(),
-            parser_id: "legacy-topology-projection".into(),
-            parser_version: "1".into(),
-            policy_version: "legacy-topology-projection/1".into(),
-            payload: serde_json::json!({
-                "legacyRecord":legacy,
-                "legacyCreatedAt":created_at,
-                "recordedAtPublication":publication.identity(),
-                "historicalBinding":{
-                    "status":"unknown","sourceRevision":null,"receipt":null,
-                },
-            }),
-        })?;
-        let repository = EvidenceLineageRepo::new(transaction);
-        repository.publish_in_transaction(
-            transaction,
-            &AssertionPublication {
-                version: &version,
-                relation: LineageRelationKind::Observation,
-                head: HeadExpectation::Absent,
-                actor_id: "system",
-                projections: &[],
-            },
-        )?;
-        Ok(())
-    }
-
-    fn read_projection(
-        &self,
-        record_id: &str,
-    ) -> LineageRepoResult<Option<(ProvenanceAssertionRecord, String)>> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT id,case_id,subject_domain,subject_id,relation_kind,
-                source_data_source_id,source_file_id,confidence,basis,parser,
-                parser_version,content_digest,details_json,created_at
-             FROM provenance_assertions WHERE id=?1",
-                [record_id],
-                |row| {
-                    Ok((
-                        ProvenanceAssertionRecord {
-                            id: row.get(0)?,
-                            case_id: row.get(1)?,
-                            subject_domain: row.get(2)?,
-                            subject_id: row.get(3)?,
-                            relation_kind: row.get(4)?,
-                            source_data_source_id: row.get(5)?,
-                            source_file_id: row.get(6)?,
-                            confidence: row.get(7)?,
-                            basis: row.get(8)?,
-                            parser: row.get(9)?,
-                            parser_version: row.get(10)?,
-                            content_digest: row.get(11)?,
-                            details_json: row.get(12)?,
-                        },
-                        row.get(13)?,
-                    ))
-                },
-            )
-            .optional()?)
     }
 
     fn require_record_binding(

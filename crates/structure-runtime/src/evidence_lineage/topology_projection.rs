@@ -50,7 +50,7 @@ fn project_source(
         .iter()
         .map(|scope| scope.id.as_str())
         .collect::<std::collections::BTreeSet<_>>();
-    cleanup::source(transaction, facts, version)?;
+    cleanup::source(transaction, facts)?;
     for scope in &facts.scopes {
         if scope.case_id != facts.capture.source.case_id {
             return Err(LineagePublicationError::Binding);

@@ -82,7 +82,7 @@ fn observation_collects_original_scope_ids_and_source_file_evidence() {
     assert_eq!(value["projectionId"], "projection-a");
     assert_eq!(value["memberIndex"], 3);
     assert!(value["scopeFileBasis"].is_object());
-    assert!(value["legacyAssertions"].is_array());
+    assert!(value["assertions"].is_array());
     assert_eq!(value["cephOsds"][0]["data_source_id"], "node-a");
     let restored: SourceTopologyFacts = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(restored).unwrap(), value);
@@ -121,7 +121,7 @@ fn observation_needs_only_one_source_catalog_and_does_not_create_unobserved_scop
     assert!(facts.storage_objects.is_empty());
     assert!(facts.scope_file_basis.is_empty());
     assert!(facts.ceph_osds.is_empty());
-    assert_eq!(facts.legacy_assertions.len(), 3);
+    assert_eq!(facts.assertions.len(), 3);
     assert_source_assertions(&facts);
     assert!(!fixture.root.path().join("app.db").exists());
     assert_eq!(connection.total_changes(), 0);
@@ -209,7 +209,7 @@ fn observation_reuses_pve_path_and_kubernetes_member_role_detection() {
 }
 
 fn assert_source_assertions(facts: &SourceTopologyFacts) {
-    assert!(facts.legacy_assertions.iter().all(|assertion| {
+    assert!(facts.assertions.iter().all(|assertion| {
         assertion.source_data_source_id.as_deref() == Some(facts.capture.source.source_id.as_str())
             && assertion.case_id == facts.capture.source.case_id
             && assertion.confidence == "candidate"
@@ -218,7 +218,7 @@ fn assert_source_assertions(facts: &SourceTopologyFacts) {
         assert!(facts.scopes.iter().any(|scope| scope.id == *scope_id));
         for file in files {
             assert_eq!(file.data_source_id.0, facts.capture.source.source_id);
-            assert!(facts.legacy_assertions.iter().any(|assertion| {
+            assert!(facts.assertions.iter().any(|assertion| {
                 assertion.subject_id == *scope_id
                     && assertion.source_file_id.as_deref() == Some(file.id.0.as_str())
                     && assertion.relation_kind == "observed_in"
@@ -230,20 +230,14 @@ fn assert_source_assertions(facts: &SourceTopologyFacts) {
             "topology-membership:{}:{}:{}",
             member.scope_id, member.data_source_id, member.role
         );
-        assert!(facts
-            .legacy_assertions
-            .iter()
-            .any(|assertion| assertion.id == id));
+        assert!(facts.assertions.iter().any(|assertion| assertion.id == id));
     }
     for edge in &facts.edges {
         let id = format!(
             "topology-edge:{}:{}:{}",
             edge.source_scope_id, edge.target_scope_id, edge.edge_kind
         );
-        assert!(facts
-            .legacy_assertions
-            .iter()
-            .any(|assertion| assertion.id == id));
+        assert!(facts.assertions.iter().any(|assertion| assertion.id == id));
     }
 }
 

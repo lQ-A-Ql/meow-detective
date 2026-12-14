@@ -2,6 +2,7 @@ use crate::structure_runtime::{
     native_catalog::NATIVE_CATALOG_VERSION,
     native_discovery::NATIVE_ADAPTER_VERSION,
     native_processing::{NATIVE_PROCESSING_ADAPTER, NATIVE_PROCESSING_VERSION},
+    native_topology::{NATIVE_TOPOLOGY_ADAPTER, NATIVE_TOPOLOGY_VERSION},
     LayerAnalysisProfile,
 };
 use domain::evidence_lineage::{AssertionDefinition, AvailabilityCheck, UnavailableReason};
@@ -39,7 +40,7 @@ fn assertion(fact: &AssertionDefinition) -> Option<UnavailableReason> {
         "native-catalog" => NATIVE_CATALOG_VERSION,
         "registered-source" => "registered-source/2",
         "structured-summary" => "1",
-        "native-topology" => "native-topology/1",
+        NATIVE_TOPOLOGY_ADAPTER => NATIVE_TOPOLOGY_VERSION,
         _ if layer.is_some() => layer?.version(),
         id if id.starts_with("native-probe-")
             || id == "native-collection"

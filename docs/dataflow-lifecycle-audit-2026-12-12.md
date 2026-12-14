@@ -212,6 +212,14 @@ WinDbg 的 `.codex-tmp/owned-page-prefetch-accepted.log` 确认生产 `drain_cac
 
 相关库及测试 Clippy 使用 `-D warnings` 通过；最终 Runtime Clippy 执行 33.97 秒。格式、模块大小、函数长度及测试目录检查通过。真实 E01 完整生命周期和 Release 吞吐尚未验收，单来源执行上限继续为 30 分钟。
 
+## 拓扑事实发布
+
+来源拓扑使用 `SourceTopologyFacts.assertions` 传递当前来源的断言记录。处理器的版本与策略由唯一 `NATIVE_TOPOLOGY_VERSION` 常量提供，当前为 `native-topology/2`；谱系可用性检查使用同一常量。来源、成员、文件依据、语义断言及查询投影均保持各自完整引用。
+
+`ProvenanceAssertionRepo::project_version` 仅接受已经发布且仍为当前版本的完整断言，核对记录正文及来源，随后在调用方事务中更新查询投影。语义历史由 `provenance_assertion_versions` 保存。移除已不属于当前拓扑的候选投影时，仅处理指定来源及范围中的候选记录，现有语义历史和执行关系继续由谱系仓储管理。
+
+11 项受影响 Nextest 全部通过，执行 17.915 秒：投影仓储 4 项、来源拓扑观察 4 项、真实导入与发布 3 项。验证覆盖原解析器与来源身份、正文绑定、当前版本条件、既有关系保留、事务撤销、来源隔离、查询投影、全部文件实际字节及 ledger。4 个受影响 crate 的库及测试 Clippy 使用 `-D warnings` 通过，执行 1 分 52 秒；格式、模块大小、函数长度及测试目录检查通过。
+
 ## 已确认问题与修复
 
 ### 构建与发布状态混用

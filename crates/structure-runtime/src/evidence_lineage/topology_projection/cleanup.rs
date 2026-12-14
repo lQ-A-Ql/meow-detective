@@ -1,9 +1,6 @@
 use std::collections::BTreeSet;
 
-use domain::evidence_lineage::AssertionSemanticVersion;
-use persistence_sqlite::{
-    repositories::provenance_assertion_repo::ProvenanceAssertionRepo, DbError,
-};
+use persistence_sqlite::DbError;
 use rusqlite::{params, Transaction};
 use source_reconstruction::cluster_service::SourceTopologyFacts;
 
@@ -12,7 +9,6 @@ use super::super::LineagePublicationResult;
 pub(super) fn source(
     transaction: &Transaction<'_>,
     facts: &SourceTopologyFacts,
-    publication: &AssertionSemanticVersion,
 ) -> LineagePublicationResult<()> {
     let source = &facts.capture.source;
     let private_scopes = [
@@ -60,18 +56,17 @@ pub(super) fn source(
             )
             .map_err(DbError::from)?;
     }
-    obsolete_assertions(transaction, facts, &private_scopes, publication)
+    obsolete_assertions(transaction, facts, &private_scopes)
 }
 
 fn obsolete_assertions(
     transaction: &Transaction<'_>,
     facts: &SourceTopologyFacts,
     private_scopes: &[String; 3],
-    publication: &AssertionSemanticVersion,
 ) -> LineagePublicationResult<()> {
     let source = &facts.capture.source;
     let current = facts
-        .legacy_assertions
+        .assertions
         .iter()
         .map(|assertion| assertion.id.as_str())
         .collect::<BTreeSet<_>>();
@@ -104,11 +99,6 @@ fn obsolete_assertions(
         .map_err(DbError::from)?;
     for id in ids {
         if !current.contains(id.as_str()) {
-            ProvenanceAssertionRepo::new(transaction).retain_legacy_projection(
-                transaction,
-                publication,
-                &id,
-            )?;
             transaction
                 .execute(
                     "DELETE FROM provenance_assertions

@@ -145,7 +145,7 @@ pub fn assert_read_models(fixture: &Fixture, facts: &SourceTopologyFacts) {
             .unwrap();
         assert!(present);
     }
-    for assertion in &facts.legacy_assertions {
+    for assertion in &facts.assertions {
         let version_id: String = fixture
             .connection
             .query_row(
@@ -265,5 +265,5 @@ pub fn assert_lineage(
         assert!(bound);
     }
     assert_eq!(topology, 1);
-    assert_eq!(assertions, facts.legacy_assertions.len());
+    assert_eq!(assertions, facts.assertions.len());
 }
