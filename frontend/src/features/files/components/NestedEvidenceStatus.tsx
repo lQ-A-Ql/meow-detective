@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { InspectorSection } from '@/components/layout/InspectorPane';
-import { EvidenceTaskStatus } from '@/features/jobs/components/EvidenceTaskStatus';
+import { EvidenceTaskStatus } from '@/features/jobs';
 import type { useNestedEvidenceModel } from '../hooks/use-nested-evidence-model';
 export function NestedEvidenceStatus({
   model,

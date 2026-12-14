@@ -24,12 +24,12 @@ import {
   isExtractionCategory,
 } from '@/features/analysis/types';
 import { useCurrentCase, useDataSources } from '@/lib/query/case-session';
-import { useCapabilityMatrix, useSourceCapability } from '@/features/capability/hooks';
+import { useCapabilityMatrix, useSourceCapability } from '@/features/capability';
 import { CapabilityKind, ReportFormat } from '@/types/models';
-import { useExportReport, useSaveReport } from '@/features/reports/hooks';
-import { DEFAULT_REPORT_SCOPE } from '@/features/reports/report-config';
+import { useExportReport, useSaveReport } from '@/features/reports';
+import { DEFAULT_REPORT_SCOPE } from '@/features/reports';
 import { selectAnalysisCandidates } from '@/features/analysis/capability-filter';
-import { useDeletedRecoveryModel } from '@/features/recovery/hooks';
+import { useDeletedRecoveryModel } from '@/features/recovery';
 import { subscribeToEvent } from '@/lib/events/subscribers';
 import { isApiErrorDto } from '@/lib/errors';
 import { useAnalysisResultRetirement } from './hooks/use-result-retirement';

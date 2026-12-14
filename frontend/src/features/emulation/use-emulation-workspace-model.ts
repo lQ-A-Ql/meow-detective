@@ -22,8 +22,8 @@ import {
 import { errorMessage } from '@/lib/errors';
 import { dataSourceQualifiedName } from '@/lib/data-source-utils';
 import { shouldReleaseOnBypassError } from '@/features/emulation/linux-bypass-policy';
-import { useCapabilityMatrix } from '@/features/capability/hooks';
-import { isSourceCapabilityEligible } from '@/features/capability/gating';
+import { useCapabilityMatrix } from '@/features/capability';
+import { isSourceCapabilityEligible } from '@/features/capability';
 import { CapabilityKind } from '@/types/models';
 import {
   EmulationState,

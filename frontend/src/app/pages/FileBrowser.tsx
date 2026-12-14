@@ -1,4 +1,4 @@
-import { FileBrowserContainer } from '@/features/files/containers/FileBrowserContainer';
+import { FileBrowserContainer } from '@/features/files';
 
 export function FileBrowser() {
   return <FileBrowserContainer />;

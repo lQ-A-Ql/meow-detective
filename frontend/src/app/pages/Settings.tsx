@@ -1,4 +1,4 @@
-import { SettingsWorkspaceContainer } from '@/features/settings/containers/SettingsWorkspaceContainer';
+import { SettingsWorkspaceContainer } from '@/features/settings';
 
 export function Settings() {
   return <SettingsWorkspaceContainer />;

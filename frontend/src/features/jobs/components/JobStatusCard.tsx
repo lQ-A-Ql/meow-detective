@@ -5,7 +5,7 @@ import { getImportPhaseLabel, getImportPhaseStateLabel } from '@/features/jobs/i
 import { ImportProgressMetrics } from '@/features/jobs/components/ImportProgressMetrics';
 import { JobOutcomeBadges } from '@/features/jobs/components/JobOutcomeBadges';
 import { activeJobProgress } from '@/features/jobs/model/job-progress';
-import { StructureRunStatusContainer } from '@/features/structure-runs/StructureRunStatusContainer';
+import { StructureRunStatusContainer } from '@/features/structure-runs';
 import type { ImportPhaseProgress, JobSnapshot } from '@/types/models';
 
 interface JobStatusCardProps {

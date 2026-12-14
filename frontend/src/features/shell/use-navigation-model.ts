@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router';
 import { useCurrentCase } from '@/lib/query/case-session';
-import { useJobsSnapshot } from '@/features/jobs/hooks';
+import { useJobsSnapshot } from '@/features/jobs';
 import { useUiStore } from '@/stores/ui-store';
 import type { NavigationLink, NavigationModel } from '@/types/navigation';
 

@@ -1,4 +1,4 @@
-import { ArtifactsWorkspaceContainer } from '@/features/artifacts/containers/ArtifactsWorkspaceContainer';
+import { ArtifactsWorkspaceContainer } from '@/features/artifacts';
 
 export function Artifacts() {
   return <ArtifactsWorkspaceContainer />;

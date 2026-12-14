@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/app/components/ui/input';
 import { Button } from '@/app/components/ui/button';
-import { EvidenceTaskStatus } from '@/features/jobs/components/EvidenceTaskStatus';
+import { EvidenceTaskStatus } from '@/features/jobs';
 import type { useRegistrySearch } from '../hooks/use-registry-search';
 import type { RegistrySearchHit } from '@/types/registryBrowser';
 export function RegistrySearchPanel({

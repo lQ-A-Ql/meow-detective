@@ -8,8 +8,8 @@ import {
   useInfiniteArtifactRows,
 } from '@/features/artifacts/hooks';
 import { useArtifactsSelectionModel } from '@/features/artifacts/use-artifacts-page-model';
-import { useCapabilityMatrix, useRetrySourceCapability } from '@/features/capability/hooks';
-import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
+import { useCapabilityMatrix, useRetrySourceCapability } from '@/features/capability';
+import { selectCapabilityProgressRows } from '@/features/capability';
 import { CapabilityKind } from '@/types/models';
 import { useDataSources } from '@/lib/query/case-session';
 import { errorMessage } from '@/lib/errors';

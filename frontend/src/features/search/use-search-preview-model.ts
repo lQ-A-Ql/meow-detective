@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { PreviewViewerTab } from '@/components/preview/FilePreviewTabs';
-import { useFilePreview } from '@/features/files/hooks/use-file-preview';
-import { getDefaultFilePreviewTab } from '@/features/files/preview-file-kind';
+import { useFilePreview } from '@/features/files';
+import { getDefaultFilePreviewTab } from '@/features/files';
 import type { FileEntryRow, SearchFileHit } from '@/types/models';
 import { requireFileReference } from '@/lib/evidence-reference';
 

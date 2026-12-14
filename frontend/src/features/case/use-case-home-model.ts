@@ -11,12 +11,12 @@ import {
   useRemoveCaseFromList,
   useRenameDataSource,
 } from '@/features/case/hooks';
-import { useImportDataSource } from '@/features/import/hooks/use-import-data-source';
-import { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
+import { useImportDataSource } from '@/features/import';
+import { useEvidenceTask } from '@/features/jobs';
 import type { DigestAlgorithm } from '@/types/digest';
-import { useJobsSnapshot } from '@/features/jobs/hooks';
-import { useAppSettings } from '@/features/settings/hooks';
-import { useImportDataSourceDialogModel } from '@/features/import/use-import-data-source-dialog-model';
+import { useJobsSnapshot } from '@/features/jobs';
+import { useAppSettings } from '@/features/settings';
+import { useImportDataSourceDialogModel } from '@/features/import';
 import { errorMessage } from '@/lib/errors';
 import { readLocalSettings } from '@/lib/settings';
 import type { ImportDataSourceRequest } from '@/types/models';

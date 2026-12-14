@@ -1,4 +1,4 @@
-import { isSourceCapabilityEligible } from '@/features/capability/gating';
+import { isSourceCapabilityEligible } from '@/features/capability';
 import type { CapabilityMatrix, DataSourceSummary } from '@/types/models';
 import { CapabilityKind } from '@/types/models';
 import type { AnalysisDataSource } from './hooks/types';

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
+import { useEvidenceTask } from '@/features/jobs';
 import { getContentIndexCoverage } from '@/lib/api/evidence-tasks';
 import { useDataSources } from '@/lib/query/case-session';
 import { create } from '@bufbuild/protobuf';

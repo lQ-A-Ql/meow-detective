@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { inspectFrontendSource, inspectSvgAsset } from './frontend-source-policy.mjs';
+import {
+  detectFeatureCycles,
+  extractFeatureEdges,
+  inspectFrontendSource,
+  inspectSvgAsset,
+} from './frontend-source-policy.mjs';
 
 const nativePattern = /<(button|input|select|textarea|dialog)\b/g;
 const componentTextPattern = /[\u3400-\u9fff]/;
@@ -28,6 +33,25 @@ function lineAt(text, index) {
 function scan(root) {
   const violations = [];
   const sourceRoot = path.join(root, 'frontend', 'src');
+  const featuresRoot = path.join(sourceRoot, 'features');
+  if (fs.existsSync(featuresRoot)) {
+    for (const entry of fs.readdirSync(featuresRoot, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        const hasIndex =
+          fs.existsSync(path.join(featuresRoot, entry.name, 'index.ts')) ||
+          fs.existsSync(path.join(featuresRoot, entry.name, 'index.tsx'));
+        if (!hasIndex) {
+          violations.push(`frontend/src/features/${entry.name}: feature module must expose an index.ts public barrel`);
+        }
+      } else if (/\.(?:tsx|ts)$/.test(entry.name)) {
+        violations.push(
+          `frontend/src/features/${entry.name}: loose files are not allowed at features root; move to lib/query or a feature module`,
+        );
+      }
+    }
+  }
+
+  const featureAdjacency = new Map();
   for (const file of filesUnder(sourceRoot)) {
     const rel = relative(root, file);
     const text = fs.readFileSync(file, 'utf8');
@@ -36,6 +60,13 @@ function scan(root) {
       continue;
     }
     violations.push(...inspectFrontendSource(rel, text));
+    const fromFeature = rel.match(/^frontend\/src\/features\/([^/]+)\//)?.[1];
+    if (fromFeature) {
+      if (!featureAdjacency.has(fromFeature)) featureAdjacency.set(fromFeature, new Set());
+      for (const target of extractFeatureEdges(rel, text)) {
+        featureAdjacency.get(fromFeature).add(target);
+      }
+    }
     const isUiPrimitive = rel.startsWith('frontend/src/app/components/ui/');
     // Every feature component must consume the shared primitives. Native
     // controls are only allowed inside the primitive implementation itself;
@@ -52,6 +83,9 @@ function scan(root) {
       violations.push(`${rel}: tests must live under frontend/tests`);
     }
   }
+  for (const cycle of detectFeatureCycles(featureAdjacency)) {
+    violations.push(`frontend/src/features: cyclic feature dependency detected: ${cycle.join(' -> ')}`);
+  }
   return violations;
 }
 
@@ -64,11 +98,39 @@ function selfTest() {
     `import { useCaseWelcomeState as run } from '../use-case-welcome-state'; run();`,
     `<div className="shadow-[0_2px_8px_rgba(1,2,3,.1)]" />`,
     `<section className="rounded-ctl border bg-forensics-paper" />`,
+    `import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';`,
+    `import { Foo } from '@/features/jobs/components/Foo';`,
     '// line\n'.repeat(501),
   ];
   for (const probe of probes) if (!inspectFrontendSource(view, probe).length) throw new Error('architecture violation escaped the self-test');
-  if (inspectFrontendSource(view, `import type { Model } from '../use-case-model'; const label = 'key';`).length) throw new Error('type-only contract rejected');
-  if (!inspectSvgAsset('wordmark.svg', '<style>@keyframes write {}</style>').length) throw new Error('embedded SVG motion escaped guard');
+  const layerProbes = [
+    ['frontend/src/components/layout/Shell.tsx', `import { X } from '@/features/shell';`],
+    ['frontend/src/hooks/use-demo.ts', `import { x } from '@/features/files';`],
+    ['frontend/src/types/demo.ts', `export type { X } from '@/features/files';`],
+    ['frontend/src/lib/demo.ts', `import { Icon } from '@/components/icons';`],
+    ['frontend/src/design/demo.ts', `import { MountState } from '@/gen/proto/meow/mount/v1/mount_pb';`],
+  ];
+  for (const [file, code] of layerProbes) {
+    if (!inspectFrontendSource(file, code).length) {
+      throw new Error(`reverse layer violation escaped self-test for ${file}`);
+    }
+  }
+  if (inspectFrontendSource(view, `import type { Model } from '../use-case-model'; const label = 'key';`).length)
+    throw new Error('type-only contract rejected');
+  if (inspectFrontendSource(view, `import { Panel } from '@/features/recovery'; export const x = Panel;`).length)
+    throw new Error('valid cross-feature barrel component import rejected');
+  if (!inspectSvgAsset('wordmark.svg', '<style>@keyframes write {}</style>').length)
+    throw new Error('embedded SVG motion escaped guard');
+  const cyclic = new Map([
+    ['a', new Set(['b'])],
+    ['b', new Set(['a'])],
+  ]);
+  if (detectFeatureCycles(cyclic).length === 0) throw new Error('feature cycle detection self-test failed');
+  const acyclic = new Map([
+    ['a', new Set(['b'])],
+    ['b', new Set(['c'])],
+  ]);
+  if (detectFeatureCycles(acyclic).length !== 0) throw new Error('acyclic feature graph rejected');
   console.log('Frontend architecture guard self-test passed');
 }
 

@@ -27,8 +27,8 @@ import type {
   PluginModule,
 } from '@/types/models';
 import type { AnalysisTabKey } from '@/features/analysis/types';
-import { DeletedRecoveryPanel } from '@/features/recovery/components/DeletedRecoveryPanel';
-import type { DeletedRecoveryViewModel } from '@/features/recovery/types';
+import { DeletedRecoveryPanel } from '@/features/recovery';
+import type { DeletedRecoveryViewModel } from '@/features/recovery';
 import type { ReceiptRef } from '@/types/evidenceReference';
 
 interface QueryState<T> {

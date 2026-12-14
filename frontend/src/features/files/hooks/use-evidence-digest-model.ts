@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
+import { useEvidenceTask } from '@/features/jobs';
 import { listEvidenceDigests } from '@/lib/api/digest';
 import type { DataSourceSummary, FileEntryRow } from '@/types/models';
 import type { DigestAlgorithm, DigestScope } from '@/types/digest';

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { usePngCarvingModel, useZipCarvingModel } from '@/features/carving/hooks';
+import { usePngCarvingModel, useZipCarvingModel } from '@/features/carving';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useCurrentCase } from '@/lib/query/case-session';

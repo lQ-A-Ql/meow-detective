@@ -3,11 +3,7 @@ import { Tooltip } from '@/app/components/ui/tooltip';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
 import { ScrollArea } from '@/app/components/ui/scroll-area';
-import {
-  AnalysisEmptyState,
-  AnalysisErrorBanner,
-  AnalysisLoadingPanel,
-} from '@/features/analysis/components/AnalysisPanels';
+import { AnalysisEmptyState, AnalysisErrorBanner, AnalysisLoadingPanel } from '@/features/analysis';
 import { ArtifactStatsSection } from '@/features/dashboard/components/ArtifactStatsSection';
 import { BatchStatusSection } from '@/features/dashboard/components/BatchStatusSection';
 import { CorrelationStatsSection } from '@/features/dashboard/components/CorrelationStatsSection';

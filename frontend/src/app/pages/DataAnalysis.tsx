@@ -1,4 +1,4 @@
-import { AnalysisWorkspaceContainer } from '@/features/analysis/containers/AnalysisWorkspaceContainer';
+import { AnalysisWorkspaceContainer } from '@/features/analysis';
 
 export function DataAnalysis() {
   return <AnalysisWorkspaceContainer />;

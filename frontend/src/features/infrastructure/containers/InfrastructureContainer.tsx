@@ -1,4 +1,4 @@
-import { ImportDataSourceDialog } from '@/features/import/components/ImportDataSourceDialog';
+import { ImportDataSourceDialog } from '@/features/import';
 import { useClusterWorkspaceModel } from '../model/use-cluster-workspace-model';
 import { useMdRaidImportEntry } from '../hooks/useMdRaidImportEntry';
 import { ClusterWorkspace } from '../components/ClusterWorkspace';

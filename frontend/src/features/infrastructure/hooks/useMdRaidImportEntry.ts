@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
-import { useImportDataSource } from '@/features/import/hooks/use-import-data-source';
-import { useImportDataSourceDialogModel } from '@/features/import/use-import-data-source-dialog-model';
+import { useImportDataSource } from '@/features/import';
+import { useImportDataSourceDialogModel } from '@/features/import';
 import type { ImportDataSourceRequest } from '@/types/models';
 
 export function useMdRaidImportEntry() {

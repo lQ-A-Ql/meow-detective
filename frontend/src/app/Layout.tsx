@@ -1,5 +1,5 @@
 import { Outlet } from 'react-router';
-import { ShellContainer } from '@/features/shell/containers/ShellContainer';
+import { ShellContainer } from '@/features/shell';
 
 export function Layout() {
   return (

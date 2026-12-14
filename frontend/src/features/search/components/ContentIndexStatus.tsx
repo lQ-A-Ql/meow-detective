@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/app/components/ui/button';
-import { EvidenceTaskStatus } from '@/features/jobs/components/EvidenceTaskStatus';
+import { EvidenceTaskStatus } from '@/features/jobs';
 import type { useContentIndexModel } from '../use-content-index-model';
 import { IconButton } from '@/components/controls/IconButton';
 import { ActionIcon } from '@/components/controls/ActionIcon';

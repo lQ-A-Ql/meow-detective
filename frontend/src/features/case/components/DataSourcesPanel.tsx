@@ -14,9 +14,9 @@ import { orderDataSourcesByLineage } from '../data-source-lineage-model';
 import { LinuxRootMounts } from './LinuxRootMounts';
 import { createLinuxRootMountViewModel } from '../linux-root-mount-view-model';
 import { sourceKindLabel } from '@/lib/data-source-utils';
-import { StructureRunStatusContainer } from '@/features/structure-runs/StructureRunStatusContainer';
-import type { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
-import { EvidenceTaskStatus } from '@/features/jobs/components/EvidenceTaskStatus';
+import { StructureRunStatusContainer } from '@/features/structure-runs';
+import type { useEvidenceTask } from '@/features/jobs';
+import { EvidenceTaskStatus } from '@/features/jobs';
 
 export interface DataSourcesPanelProps {
   dataSources: DataSourceSummary[] | undefined;

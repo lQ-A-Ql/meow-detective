@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/app/components/ui/select';
 import { InspectorSection } from '@/components/layout/InspectorPane';
-import { EvidenceTaskStatus } from '@/features/jobs/components/EvidenceTaskStatus';
+import { EvidenceTaskStatus } from '@/features/jobs';
 import type { useEvidenceDigestModel } from '../hooks/use-evidence-digest-model';
 import type { DigestScope } from '@/types/digest';
 import { DigestAlgorithmActions } from './DigestAlgorithmActions';

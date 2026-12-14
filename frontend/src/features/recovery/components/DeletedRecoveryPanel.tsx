@@ -16,7 +16,7 @@ import { HexViewer } from '@/components/viewers/HexViewer';
 import { formatBytes } from '@/lib/format-bytes';
 import type { DeletedFileRecovery, RecoveryProvenanceRange } from '@/types/models';
 import type { DeletedRecoveryViewModel } from '../types';
-import { PngCarvingPanel } from '@/features/carving/PngCarvingPanel';
+import { PngCarvingPanel } from '@/features/carving';
 
 const HASH_ALGORITHM_LABELS = {
   md5: 'MD5',

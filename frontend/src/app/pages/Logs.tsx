@@ -1,4 +1,4 @@
-import { LogWorkspaceContainer } from '@/features/logs/containers/LogWorkspaceContainer';
+import { LogWorkspaceContainer } from '@/features/logs';
 
 export function Logs() {
   return <LogWorkspaceContainer />;

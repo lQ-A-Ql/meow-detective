@@ -9,8 +9,8 @@ import {
   useTimelineProjectionStatus,
 } from '@/features/timeline/hooks';
 import { useTimelineSelectionModel } from '@/features/timeline/use-timeline-page-model';
-import { useCapabilityMatrix } from '@/features/capability/hooks';
-import { selectCapabilityProgressRows } from '@/features/capability/capability-progress-model';
+import { useCapabilityMatrix } from '@/features/capability';
+import { selectCapabilityProgressRows } from '@/features/capability';
 import { CapabilityKind } from '@/types/models';
 import { useDataSources } from '@/lib/query/case-session';
 import type { TimelineEvent } from '@/types/models';

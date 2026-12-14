@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
+import { useEvidenceTask } from '@/features/jobs';
 import type { FileEntryRow } from '@/types/models';
 import { parseSourceScopedFileId } from '../source-scoped-file-id';
 import { create } from '@bufbuild/protobuf';

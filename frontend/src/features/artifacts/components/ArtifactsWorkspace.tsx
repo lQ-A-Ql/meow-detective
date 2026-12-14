@@ -15,7 +15,7 @@ import type { ArtifactsWorkspaceModel } from '@/features/artifacts/use-artifacts
 import type { ArtifactRow } from '@/types/models';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
-import { CapabilityProgressPanel } from '@/features/capability/components/CapabilityProgressPanel';
+import { CapabilityProgressPanel } from '@/features/capability';
 
 interface ArtifactsWorkspaceProps {
   model: ArtifactsWorkspaceModel;

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
+import { useEvidenceTask } from '@/features/jobs';
 import type { RegistryHiveSession } from '@/types/registryBrowser';
 import { create } from '@bufbuild/protobuf';
 import { RegistrySearchRequestSchema } from '@/gen/proto/meow/registry/search/v1/search_pb';

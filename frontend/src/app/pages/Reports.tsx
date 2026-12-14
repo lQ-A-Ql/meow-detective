@@ -1,4 +1,4 @@
-import { ReportsWorkspaceContainer } from '@/features/reports/containers/ReportsWorkspaceContainer';
+import { ReportsWorkspaceContainer } from '@/features/reports';
 
 export function Reports() {
   return <ReportsWorkspaceContainer />;

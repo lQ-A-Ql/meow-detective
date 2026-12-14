@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEvidenceTask } from '@/features/jobs/hooks/use-evidence-task';
+import { useEvidenceTask } from '@/features/jobs';
 import { exportCarvedArtifact, readCarvedArtifactRange, searchCarvedArtifacts } from '@/lib/api/carving';
 import { saveDialog } from '@/lib/platform/dialog';
 import { errorMessage } from '@/lib/errors';

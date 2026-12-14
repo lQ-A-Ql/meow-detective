@@ -14,7 +14,7 @@ import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
 import { TimelineHistogram } from '@/features/timeline/components/TimelineHistogram';
 import { TimelineProjectionBanner } from '@/features/timeline/components/TimelineProjectionBanner';
 import { TimelineRangeSelector } from '@/features/timeline/components/TimelineRangeSelector';
-import { CapabilityProgressPanel } from '@/features/capability/components/CapabilityProgressPanel';
+import { CapabilityProgressPanel } from '@/features/capability';
 import type { TimelineWorkspaceModel } from '@/features/timeline/use-timeline-workspace-model';
 import type { TimelineEvent } from '@/types/models';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';

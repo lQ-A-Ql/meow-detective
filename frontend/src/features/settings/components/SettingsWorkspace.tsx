@@ -7,7 +7,7 @@ import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { ActionBar } from '@/components/layout/ActionBar';
 import { AnchorNav } from '@/components/layout/AnchorNav';
-import { McpSectionContainer } from '@/features/mcp/containers/McpSectionContainer';
+import { McpSectionContainer } from '@/features/mcp';
 import { ImportPerformanceSection } from '@/features/settings/components/ImportPerformanceSection';
 import { PreviewSection } from '@/features/settings/components/PreviewSection';
 import { StoragePathsSection } from '@/features/settings/components/StoragePathsSection';
@@ -15,8 +15,8 @@ import { SystemInfoSection } from '@/features/settings/components/SystemInfoSect
 import { UiDebugSection } from '@/features/settings/components/UiDebugSection';
 import type { useSettingsPageModel } from '@/features/settings/use-settings-page-model';
 import { BrandWatermark } from '@/components/brand';
-import { UpdateSection } from '@/features/app-update/components/UpdateSection';
-import type { useUpdateModel } from '@/features/app-update/use-update-model';
+import { UpdateSection } from '@/features/app-update';
+import type { useUpdateModel } from '@/features/app-update';
 
 interface SettingsWorkspaceProps {
   model: ReturnType<typeof useSettingsPageModel>;

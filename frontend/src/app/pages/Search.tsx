@@ -1,4 +1,4 @@
-import { SearchWorkspaceContainer } from '@/features/search/containers/SearchWorkspaceContainer';
+import { SearchWorkspaceContainer } from '@/features/search';
 
 export function Search() {
   return <SearchWorkspaceContainer />;

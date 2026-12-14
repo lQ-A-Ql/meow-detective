@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { CaseWelcomeContainer } from '@/features/case/containers/CaseWelcomeContainer';
 import { DataSourcesPanel } from '@/features/case/components/CaseOverview';
 import type { CaseHomeModel } from '@/features/case/use-case-home-model';
-import { ImportDataSourceDialog } from '@/features/import/components/ImportDataSourceDialog';
+import { ImportDataSourceDialog } from '@/features/import';
 import { BrandWatermark } from '@/components/brand';
 import { RecentCasesDialog } from './RecentCasesDialog';
 

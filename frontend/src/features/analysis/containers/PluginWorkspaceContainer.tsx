@@ -1,7 +1,7 @@
 import type { PluginModule } from '@/types/models';
 import { errorMessage } from '@/lib/errors';
 import { useRunPluginExtraction } from '@/features/analysis/hooks';
-import { StructureRunStatusView } from '@/features/structure-runs/StructureRunStatusView';
+import { StructureRunStatusView } from '@/features/structure-runs';
 import { PluginWorkspaceView } from '../components/PluginWorkspaceView';
 import { PluginModulePanel } from './PluginModulePanel';
 import type { ReceiptRef } from '@/gen/proto/meow/evidence/v1/reference_pb';

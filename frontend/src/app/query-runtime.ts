@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { subscribeToEvent } from '@/lib/events/subscribers';
-import { subscribeToJobSnapshotEvents } from '@/features/jobs/job-snapshot-events';
+import { subscribeToJobSnapshotEvents } from '@/features/jobs';
 import {
   PROJECTION_EVENT_TOPICS,
   invalidateCacheStatusQueries,

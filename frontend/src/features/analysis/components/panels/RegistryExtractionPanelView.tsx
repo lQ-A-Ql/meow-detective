@@ -4,8 +4,8 @@ import { PanelTabs, TabsContent } from '@/components/tabs/PanelTabs';
 import { DenseDataTable } from '@/components/tables/DenseDataTable';
 import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
 import { ExtractionTableSection } from './helpers';
-import { NativeRegistryBrowserContainer } from '@/features/registry-browser/containers/NativeRegistryBrowserContainer';
-import { RegistryHardwareContainer } from '@/features/registry-hardware/containers/RegistryHardwareContainer';
+import { NativeRegistryBrowserContainer } from '@/features/registry-browser';
+import { RegistryHardwareContainer } from '@/features/registry-hardware';
 import { createRegistryColumns } from './registry-columns';
 
 const TABLE_CONTENT_CLASS = 'm-0 flex-col overflow-hidden data-[state=active]:flex data-[state=inactive]:hidden';
