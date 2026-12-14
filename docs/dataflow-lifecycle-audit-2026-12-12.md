@@ -128,7 +128,7 @@ Rayon 按有界通道处理页面分组，结果按输入顺序收集。原线�
 | 来源 | 保留输出目录 | 已完成业务活动 | 未完成发布 |
 |---|---|---|---|
 | Windows | `.codex-tmp/encapsulation-implementation/windows-1c03e740-5c84-4911-a847-7e52ef8dd911` | 9 项活动均为 succeeded | Timeline 86/171 页；Namespace 33/381 页；Timeline 调查投影尚未开始 |
-| Linux | `.codex-tmp/encapsulation-implementation/linux-be8d2607-5785-461e-af28-2f96e0a1856d` | 21 项活动均为 succeeded | Timeline 调查投影 34/72 页；Namespace 66/290 页；Timeline 规范投影已完成 |
+| Linux | `.codex-tmp/encapsulation-implementation/linux-be8d2607-5785-461e-af28-2f96e0a1856d` | 21 项活动均为 succeeded | 派生 LV 的制品调查投影 34/72 页，制品规范投影已完成，Namespace 66/290 页 |
 
 阶段状态由终止后的案件数据库只读查询取得。运行尚未完成，提取、报告、重新打开和删除没有进入本轮验收，不能用活动 succeeded 代替运行确认及生命周期完成。
 
@@ -160,9 +160,37 @@ Runtime 首轮并行执行曾出现一次双 CPU Timeline 的 `InputChanged`，�
 
 提交 `ba269285b` 的恢复于 2026-12-14 06:07:22（Asia/Shanghai）开始，Nextest 在 1800.375 秒终止，编译耗时 36.10 秒。该二进制包含引用规范身份复用及重试准入修复，尚未包含本节的快照检查点复用。完整生命周期仍未通过，提取、四种报告、重新打开及删除尚未验收。
 
-本次恢复完成原尝试剩余的 Namespace 规范投影和 Timeline 调查投影，随后新尝试执行处理活动。终止后仍有新尝试的 Timeline 规范投影 62/72 页，以及调查投影 0/72 页。原、新 Timeline 工作键及回执均不同；两个 `bind-namespace-analysis-inputs` 活动的工作键相同、回执不同。需要继续核对重试选择、能力身份、历史输出复用和新输出发布的完整传递关系，不能仅依据操作名称判定重复。
+本次恢复完成原尝试剩余的 Namespace 规范投影和制品调查投影。通过投影意图、断言清单、绑定回执、活动和工作定义核对，派生 LV 的 `process-artifacts` 对应 36,749 条事实、72 页。新尝试终止时该活动的规范投影完成 62 页，调查投影完成 0 页。物理来源的 `process-timeline` 对应 907 条事实、2 页，两次尝试均已完成。
 
 WinDbg 的 `.codex-tmp/identity-linux-recovery-current-work.log` 在执行 14 分钟时记录原尝试的执行关系插入；`.codex-tmp/linux-recovery-after-projection.log` 在 29 分 33 秒记录新尝试的 `Coordinator::advance_publication`、关系审计及 SQLite 语句重新准备。只读查询计划确认历史执行触发器使用原断言引用表达式索引、主体索引和完整活动主键，未发现该查询扫描全部历史执行关联。下一轮性能修复范围继续包含重试输出复用、连接语句生命周期及逐事实发布成本。单来源 30 分钟上限保持生效。
+
+### 恢复耗时分布
+
+使用保留案件的 `forensic_ledger.sequence`、`created_at` 和实际工作键核算。下表为相邻审计记录的墙钟区间，时间已换算为 Asia/Shanghai。记录在事务中生成，区间可以包含其他工作。WinDbg 采样只证明采样时所在函数，无法提供各函数的累计耗时。
+
+| 本地时间 | 区间秒数 | 已核对的工作 |
+|---|---:|---|
+| 06:07:22.293 至 06:09:36.739 | 134.45 | 开案到首条恢复断言。运行 102.955 秒时，线程 `a950` 正在 `verify_pages → lineage_record → NamespaceEvidence::record` 解码文件 |
+| 06:09:36.739 至 06:27:54.232 | 1097.49 | 序号 215168 至 559231，补完 224 页 Namespace。114,687 条文件事实和 1 条覆盖事实分别生成断言、当前版本和执行关系三类记录，共 344,064 条 |
+| 06:27:54.232 至 06:29:15.575 | 81.34 | 历史 Namespace 最后一条记录至新尝试首次发布。其间包含历史制品调查投影恢复和后续调度 |
+| 06:29:15.575 至 06:34:16.125 | 300.55 | 新尝试开始发布至派生 LV 制品清单发布。最后约 184.58 秒没有新的账本记录，缺少该区间的直接采样 |
+| 06:34:16.125 至 06:37:21.193 | 185.07 | 新制品清单和执行关系发布。序号 563846 至 595474 全部是已有制品断言的新执行关系 |
+
+Namespace 区间约占 30 分钟的 61%。每页上限 512 项，剩余 114,688 项正好占满 224 页。核对全部三类记录的排列后，页内首末记录的间隔合计约 752.37 秒，223 个页间间隔合计约 345.13 秒，平均 1.55 秒，全部超过 1 秒。新尝试的制品首个发布页 397 项，其余已提交的 61 页各 512 项，页间合计约 61 秒。页间包含上页最后一次关系写入、检查点与事务提交、下一页读取、摘要和身份验证、事务申请及首条记录前的处理。无法单独推算 WAL 同步或物理设备延时。
+
+### 已确认的重复工作
+
+1. `target_control/history.rs` 将未完成谱系列入重试候选，`target_control/preparation.rs` 将间接目标解析为原输入。协调器在构建活动之前同步完成 `lineage_completion::recover`。随后 `visit_persisted_activities` 和 `restore_output` 只读取当前尝试，新活动按本次所有者登记。目录盘点另有 `inventory_already_published`，本次确实没有再次登记两项目录遍历。原尝试当时仍有未发现的后继工作，恢复需要继续调度。
+2. 派生 LV 两次制品活动的工作键、输入能力、目标、来源修订、依赖修订、范围指纹和目录身份相同。输出摘要、回执和尝试不同。按完整案件和主体引用关联原尝试，31,629 个不同的 `native-parser-record` 断言均已有同一工作键的执行关系。新尝试为它们逐项添加新回执关联，语义版本保持唯一。该数字不代表证据文件的物理重读次数。物理来源的制品输出摘要也发生变化，`native_processing/output.rs` 用其构造能力，`definition.rs` 将输入能力用于工作键，因此后续 Timeline 和 Search 工作键均发生变化。
+3. Namespace 恢复按原清单验证 290 页，再按前驱顺序读取未发布的 224 页。每次解码页面都会校验语义版本。完整校验中的单条文件先经 `NamespaceEvidence::record` 解码和编码，再经 `sealed_pages::require_record_identity` 重复相同转换。制品在 `AnalysisRecordSetVerifier::record` 与 `record_bytes` 同样重复转换。两个摘要的覆盖范围各自保留，可以共用一次生成的字节。恢复调查投影还会经过 `recover_resolved` 的完整校验，并在发布时构建该分支没有消费的页面成员集合。
+4. `projection_publication.rs` 为每条事实调用 `head`，同一事务内 `publish_body → check_head` 再次查询。Namespace 恢复对应 229,376 次当前版本查询。每条新事实的断言引用在执行关系构造、版本写入和可用性验证中分别构造，`record_execution_body` 还会重新编码、查找主体及同一回执的引用。复用必须保留当前版本条件更新、引用正文冲突检查和逐项审计。
+5. `identity-linux-recovery-publication.log` 和 `identity-linux-recovery-current-work.log` 分别在运行 374.900 秒、856.311 秒时命中 `record_execution_body → sqlite3VdbeExec → sqlite3BtreeTableMoveto`。第二次采样时进程用户时间 457.109 秒，其中线程 `a950` 占 457.015 秒，进程内核时间 277.687 秒。此时正在协调器启动前的串行恢复阶段。Windows 的 `optimized-windows-final-publication.log` 命中 `output_assertions` 释放 SQLite 游标，保留库只读查询计划显示按主体索引查找并为 DISTINCT 建立临时 B 树。两组证据均不足以证明二次复杂度。
+
+### 调试证据边界
+
+`snapshot-checkpoint-runtime-debug-active.log` 中五次 `PROCESSING_ERROR` 均命中 `Result::map_err` 通用入口。`snapshot-checkpoint-runtime-parallel-debug.log` 第 92 行显示 `RuntimeError::conflicted` 断点未解析。双 CPU 用例的 `InputChanged` 仍缺少原始错误值。静态可见 Graph、Platform 和 Artifacts 可以同时消费目录，`finish_result` 在读取代次和完成统计后检查当前根路径，同期制品提交可以切换该路径。需要在同一次失败中核对操作类型、选定代次和当前代次，才能判定该次失败的来源。
+
+优先验证中断续读能否沿原所有者证明恢复已完成活动，并继续发现缺少的后继。验收时分别核对原断言、执行关系、回执、后继能力和最终汇总。随后验证每条事实的当前版本查询次数、记录编码次数及页间时间。保留来源变化拒绝、恢复完整性检查、每页原子提交及 30 分钟上限。
 
 ## 已确认问题与修复
 
