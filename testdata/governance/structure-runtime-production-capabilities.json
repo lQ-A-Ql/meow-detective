@@ -457,8 +457,8 @@
       {"producer_id": "source_reconstruction::deleted_recovery::ntfs", "capability_id": "downstream.deleted-recovery"},
       {"producer_id": "source_reconstruction::deleted_recovery::ext4", "capability_id": "downstream.deleted-recovery"},
       {"producer_id": "source_reconstruction::deleted_recovery::xfs", "capability_id": "downstream.deleted-recovery"},
-      {"producer_id": "source_reconstruction::mount_service::EmulationService::prepare", "capability_id": "downstream.emulation"},
-      {"producer_id": "source_reconstruction::mount_service::emulation_preflight", "capability_id": "downstream.emulation"},
+      {"producer_id": "emulation_services::emulation_plan::EmulationService::prepare", "capability_id": "downstream.emulation"},
+      {"producer_id": "emulation_services::emulation_plan::emulation_preflight", "capability_id": "downstream.emulation"},
       {"producer_id": "evidence_access::structure_access::OperationReader", "capability_id": "downstream.registered-range"},
       {"producer_id": "evidence_access::structure_access::LeafContentReader", "capability_id": "downstream.registered-range"},
       {"producer_id": "import_core::native_catalog_service::build_native_catalog", "entrypoint_id": "entry.import-auto", "code": {"path": "crates/import-core/src/native_catalog_service/execution.rs", "anchor": "pub fn build_native_catalog("}},
@@ -612,7 +612,7 @@
       "id": "entry.unlocked-catalog",
       "trigger": "explicit active-case BitLocker unlocked partition catalog import",
       "code": [
-        {"path": "apps/desktop/src-tauri/src/commands/file_commands/bitlocker/catalog.rs", "anchor": "schedule_unlocked_catalog("},
+        {"path": "apps/desktop/src-tauri/src/commands/bitlocker_commands/catalog.rs", "anchor": "schedule_unlocked_catalog("},
         {"path": "crates/app-services/src/structure_unlocked_import_service.rs", "anchor": "pub fn schedule_unlocked_catalog("},
         {"path": "crates/app-services/src/bitlocker_service/catalog/configuration.rs", "anchor": "pub(crate) fn register("}
       ],
@@ -624,7 +624,7 @@
       "code": [
         {"path": "crates/source-reconstruction/src/mount_service/open.rs", "anchor": "prepare_mount_session"},
         {"path": "crates/source-reconstruction/src/deleted_recovery/query.rs", "anchor": "list_deleted_recoveries"},
-        {"path": "crates/source-reconstruction/src/mount_service/emulation_resources.rs", "anchor": "pub fn prepare("}
+        {"path": "crates/emulation-services/src/emulation_plan/emulation_resources.rs", "anchor": "pub fn prepare("}
       ],
       "boundaries": ["These requests retain their explicit trigger; unified import does not launch them automatically", "Read-only original evidence and controlled derived/export destinations"]
     }
@@ -2630,11 +2630,11 @@
     },
     {
       "id": "downstream.emulation", "group": "downstream", "production_state": "explicit",
-      "producer_ids": ["source_reconstruction::mount_service::EmulationService::prepare", "source_reconstruction::mount_service::emulation_preflight"], "entrypoint_ids": ["entry.manual-services"],
+      "producer_ids": ["emulation_services::emulation_plan::EmulationService::prepare", "emulation_services::emulation_plan::emulation_preflight"], "entrypoint_ids": ["entry.manual-services"],
       "format": "Controlled source-bound COW emulation", "features": ["Preflight/source identity, current partition/native readers and COW writes"],
       "fields": ["source manifest", "partition plan", "preflight identity", "COW block bytes"],
       "boundaries": ["Original evidence stays read-only; no automatic emulation launch", "Full guest boot is separate acceptance"],
-      "retained_code": [{"path": "crates/source-reconstruction/src/mount_service/emulation_resources.rs", "anchor": "pub fn prepare("}, {"path": "crates/source-reconstruction/src/mount_service/emulation_parent.rs", "anchor": "fn prepare_parent_layout("}],
+      "retained_code": [{"path": "crates/emulation-services/src/emulation_plan/emulation_resources.rs", "anchor": "pub fn prepare("}, {"path": "crates/emulation-services/src/emulation_plan/emulation_parent.rs", "anchor": "fn prepare_parent_layout("}],
       "planned_capabilities": ["block_range", "namespace"], "test_ids": ["test.emulation"], "fixture_ids": ["fixture.downstream"], "gaps": ["Full Windows/Linux guest boot and controlled-helper acceptance unexecuted"]
     },
     {
