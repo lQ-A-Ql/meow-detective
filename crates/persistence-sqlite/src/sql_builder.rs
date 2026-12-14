@@ -71,10 +71,6 @@ impl ClauseBuilder {
         self
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.clauses.is_empty()
-    }
-
     /// Render accumulated clauses as a `WHERE ...` fragment (`AND`-joined),
     /// or an empty string if nothing was pushed.
     pub fn where_clause(&self) -> String {

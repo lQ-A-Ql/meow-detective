@@ -19,7 +19,6 @@ fn clause_builder_tracks_param_indices() {
 #[test]
 fn empty_builder_produces_empty_where_clause() {
     let builder = ClauseBuilder::new();
-    assert!(builder.is_empty());
     assert_eq!(builder.where_clause(), "");
 }
 

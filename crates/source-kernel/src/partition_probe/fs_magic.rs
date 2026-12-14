@@ -2,6 +2,8 @@ use super::{ImageFilesystemKind, Result};
 use std::io::{Read, Seek, SeekFrom};
 
 pub const SECTOR_SIZE: u64 = 512;
+const F2FS_SUPER_MAGIC: u32 = 0xf2f5_2010;
+const EROFS_SUPER_MAGIC: u32 = 0xe0f5_e1e2;
 
 pub fn kind_label(kind: ImageFilesystemKind) -> String {
     kind.as_str().to_string()
@@ -65,8 +67,8 @@ where
     let mut android_magic = [0u8; 4];
     if reader.read_exact(&mut android_magic).is_ok() {
         match u32::from_le_bytes(android_magic) {
-            fs_f2fs::F2FS_MAGIC => return Ok(Some(ImageFilesystemKind::F2fs)),
-            fs_erofs::EROFS_MAGIC => return Ok(Some(ImageFilesystemKind::Erofs)),
+            F2FS_SUPER_MAGIC => return Ok(Some(ImageFilesystemKind::F2fs)),
+            EROFS_SUPER_MAGIC => return Ok(Some(ImageFilesystemKind::Erofs)),
             _ => {}
         }
     }

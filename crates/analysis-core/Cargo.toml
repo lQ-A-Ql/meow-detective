@@ -39,7 +39,7 @@ artifacts-linux.workspace = true
 containers-pst.workspace = true
 tempfile.workspace = true
 analysis-plugins.workspace = true
-plugin-api = { path = "../plugin-api" }
+plugin-api.workspace = true
 
 [dev-dependencies]
 transport.workspace = true

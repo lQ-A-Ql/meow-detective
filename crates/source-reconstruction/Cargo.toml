@@ -45,8 +45,6 @@ evidence-emulation.workspace = true
 analysis-core.workspace = true
 import-core.workspace = true
 artifacts-linux.workspace = true
-fs-btrfs.workspace = true
-fs-exfat.workspace = true
 fs-ext4.workspace = true
 fs-fat.workspace = true
 fs-lvm.workspace = true
@@ -59,3 +57,4 @@ rusqlite = { workspace = true, features = ["functions"] }
 tempfile.workspace = true
 sha2.workspace = true
 testing.workspace = true
+fs-btrfs.workspace = true

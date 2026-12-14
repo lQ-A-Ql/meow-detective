@@ -257,6 +257,7 @@ ceph-reconstruction = { path = "crates/ceph-reconstruction" }
 evidence-access = { path = "crates/evidence-access" }
 analysis-core = { path = "crates/analysis-core" }
 analysis-plugins = { path = "crates/analysis-plugins" }
+plugin-api = { path = "crates/plugin-api" }
 emulation-services = { path = "crates/emulation-services" }
 import-core = { path = "crates/import-core" }
 source-reconstruction = { path = "crates/source-reconstruction" }
