@@ -91,6 +91,10 @@ impl Readiness {
         self.ready.pop_first()
     }
 
+    pub(super) fn ready_len(&self) -> usize {
+        self.ready.len()
+    }
+
     pub(in crate::structure_runtime) fn defer_ready(&mut self, key: String) {
         self.ready.insert(key);
     }

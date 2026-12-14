@@ -1,5 +1,10 @@
 use crate::{catalog_fixture as fixture, lineage_query};
 
+#[path = "../support/timeline_publication_observation.rs"]
+mod publication_observation;
+
+use std::sync::Arc;
+
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef, LineageDirection, ReceiptRef};
 use import_core::import_analysis::ImportAnalysisMode;
 use persistence_sqlite::repositories::evidence_lineage_repo::{
@@ -23,12 +28,12 @@ fn single_cpu_timeline_preparation_preserves_parent_receipts_and_releases_worksp
 
 fn verify_timeline_parents(cpu: u32) {
     let case = fixture::Fixture::new();
+    let history = (0..if cpu > 1 { 96 } else { 2 })
+        .map(|index| format!("#{}\necho evidence-{index}\n", 1_700_000_000 + index))
+        .collect::<String>();
     let input = case.observed_directory_with_files(
         "timeline-parent",
-        &[(
-            "home/analyst/.bash_history",
-            b"#1700000000\nwhoami\n#1700000001\nid\n",
-        )],
+        &[("home/analyst/.bash_history", history.as_bytes())],
     );
     let mut request = case.request(vec![input.capture.clone()]);
     request
@@ -38,6 +43,12 @@ fn verify_timeline_parents(cpu: u32) {
     request.resource_policy.page_rows = 2;
     request.resource_policy.cpu = cpu;
     let owner = case.running(&request, "timeline-parent");
+    let observation = Arc::new(
+        publication_observation::TimelinePublicationObservation::new(
+            case.root.path().join("app.db"),
+            owner.clone(),
+        ),
+    );
     let mut registry = ExecutableRegistry::new(16).unwrap();
     register_published_catalog(&mut registry).unwrap();
     register_selected_native_processing(
@@ -50,7 +61,7 @@ fn verify_timeline_parents(cpu: u32) {
         },
         NativeProcessingSelection::All,
         Default::default(),
-        None,
+        Some(observation.clone()),
     )
     .unwrap();
     let submission = domain::structure::StructureSubmission::from_registered(&request).unwrap();
@@ -76,6 +87,21 @@ fn verify_timeline_parents(cpu: u32) {
         .unwrap()
     };
     let report = execute();
+    let publication_states = observation.states();
+    assert_eq!(publication_states.len(), 1);
+    assert_eq!(publication_states[0].0, "completed");
+    let artifacts = report
+        .analysis_results
+        .values()
+        .find(|result| result.details["kind"] == "artifacts")
+        .unwrap();
+    assert_eq!(publication_states[0].2, artifacts.receipt.id);
+    if cpu > 1 {
+        assert!(matches!(
+            publication_states[0].1.as_str(),
+            "pending" | "running"
+        ));
+    }
     let source_root = case
         .root
         .path()

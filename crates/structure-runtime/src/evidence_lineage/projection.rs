@@ -294,6 +294,20 @@ fn claim(
         tx.commit().map_err(persistence_sqlite::DbError::from)?;
         return Ok(false);
     }
+    if intent.state == ProjectionState::Running
+        && !repository.recover_expired_projection_for_run_in_transaction(
+            &tx,
+            &recovered.pages.manifest.binding.owner.key,
+            &checkpoint.intent_id,
+            &intent.projection,
+            now_ms()?,
+        )?
+    {
+        return Err(
+            persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::LostProjectionOwner
+                .into(),
+        );
+    }
     let claim = repository.claim_projection_in_transaction(
         &tx,
         &checkpoint.case_id,

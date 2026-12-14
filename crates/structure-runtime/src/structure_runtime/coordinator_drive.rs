@@ -27,6 +27,19 @@ impl PublicationQueues {
         self.canonical.len() + self.investigations.len()
     }
 
+    fn cancel(&mut self, runtime: &mut Coordinator<'_>) {
+        *self = Self::default();
+        runtime.recovery = Default::default();
+        for key in std::mem::take(&mut runtime.publishing) {
+            runtime.withhold_output(
+                &key,
+                TargetFailure::Cancelled {
+                    scope: CancellationScope::Run,
+                },
+            );
+        }
+    }
+
     fn advance(&mut self, runtime: &mut Coordinator<'_>) -> Result<(), RuntimeError> {
         let recovering = runtime.recovery.resident() != 0;
         if self.investigation_turn || (self.canonical.is_empty() && !recovering) {
@@ -90,16 +103,7 @@ impl Coordinator<'_> {
                     workers.stop();
                     self.cancel_active()?;
                     retained.clear();
-                    publications = PublicationQueues::default();
-                    self.recovery = Default::default();
-                    for key in std::mem::take(&mut self.publishing) {
-                        self.withhold_output(
-                            &key,
-                            TargetFailure::Cancelled {
-                                scope: CancellationScope::Run,
-                            },
-                        );
-                    }
+                    publications.cancel(self);
                 } else {
                     self.retry_preparations(&mut workers, &mut retained)?;
                     self.admit_recovery(
@@ -215,9 +219,14 @@ impl Coordinator<'_> {
         workers: &mut ActivityWorkerPool<'_, Workspace>,
         publishing: usize,
     ) -> Result<bool, RuntimeError> {
-        while workers.snapshot().outstanding < workers.limits().workers()
-            && workers.snapshot().outstanding + publishing < workers.limits().capacity()
-        {
+        let mut waiting = false;
+        let mut deferred = Vec::new();
+        for _ in 0..self.readiness.ready_len() {
+            if workers.snapshot().outstanding >= workers.limits().workers()
+                || workers.snapshot().outstanding + publishing >= workers.limits().capacity()
+            {
+                break;
+            }
             self.refresh_target_control()?;
             let Some(key) = self.readiness.pop_ready() else {
                 break;
@@ -243,11 +252,17 @@ impl Coordinator<'_> {
                 self.fail_operation(&key, super::proof_state::classify(error))?;
                 continue;
             }
+            if self.awaiting_publication(&key)? {
+                deferred.push(key);
+                waiting = true;
+                continue;
+            }
             let permit = match self.resources.try_activity(&cancel) {
                 Ok(permit) => permit,
                 Err(ResourceError::Busy) => {
-                    self.readiness.defer_ready(key);
-                    return Ok(true);
+                    deferred.push(key);
+                    waiting = true;
+                    break;
                 }
                 Err(error) => {
                     self.fail_operation(&key, super::proof_state::classify(error.into_io()))?;
@@ -279,6 +294,20 @@ impl Coordinator<'_> {
                 }
             }
         }
-        Ok(false)
+        for key in deferred {
+            self.readiness.defer_ready(key);
+        }
+        Ok(waiting)
+    }
+
+    fn awaiting_publication(&self, key: &str) -> Result<bool, RuntimeError> {
+        let definition = self.dag.get(key).ok_or(RuntimeError::InvalidDefinition)?;
+        Ok(definition.work.input_capability_versions.iter().any(|id| {
+            self.target_control
+                .consumers
+                .producers
+                .get(id)
+                .is_some_and(|producer| self.publishing.contains(producer))
+        }))
     }
 }

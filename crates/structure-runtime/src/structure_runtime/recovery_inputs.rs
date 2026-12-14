@@ -46,7 +46,26 @@ impl Coordinator<'_> {
                 let parent = repository
                     .get_activity(&owner.key, &owner.attempt_id, dependency)?
                     .ok_or(RuntimeError::MissingDependency)?;
-                if !parent.registration.activity.state.is_terminal() {
+                if !parent.registration.activity.state.is_terminal()
+                    || repository.activity_lineage_pending(owner, dependency)?
+                {
+                    self.restore_record(parent, visiting)?;
+                }
+            }
+        }
+        for id in &definition.work.input_capability_versions {
+            if self.capabilities.get(id)?.is_some() {
+                continue;
+            }
+            if let Some(producer) =
+                repository.capability_producer(&owner.key, &owner.attempt_id, id)?
+            {
+                if self.dag.get(&producer.work_key).is_none()
+                    && repository.activity_lineage_pending(owner, &producer.work_key)?
+                {
+                    let parent = repository
+                        .get_activity(&owner.key, &owner.attempt_id, &producer.work_key)?
+                        .ok_or(RuntimeError::MissingDependency)?;
                     self.restore_record(parent, visiting)?;
                 }
             }
@@ -94,6 +113,14 @@ impl Coordinator<'_> {
         self.capabilities
             .restore_metadata(std::slice::from_ref(&entry), &mut self.frontier)
             .map_err(super::completion_fence::publication_error)?;
+        if repository.activity_lineage_pending(owner, &producer.work_key)? {
+            let parent = repository
+                .get_activity(&owner.key, &owner.attempt_id, &producer.work_key)?
+                .ok_or(RuntimeError::MissingDependency)?;
+            self.restore_record(parent, &mut BTreeSet::new())?;
+            self.record_control_capabilities(&producer.work_key, std::slice::from_ref(&entry))?;
+            return Ok(());
+        }
         if let Some(failure) =
             repository.activity_unavailability(&owner.key, &owner.attempt_id, &producer.work_key)?
         {

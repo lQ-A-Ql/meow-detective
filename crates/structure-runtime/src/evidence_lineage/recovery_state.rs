@@ -16,20 +16,6 @@ pub(super) fn prepare(
     if manifest.binding.owner.key != owner.key {
         return Err(LineagePublicationError::Binding);
     }
-    if intent.state == ProjectionState::Running {
-        let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-        if !EvidenceLineageRepo::new(&tx).recover_expired_projection_for_run_in_transaction(
-            &tx,
-            &owner.key,
-            &intent.intent_id,
-            &intent.projection,
-            now,
-        )? {
-            return Err(LineageRepoError::LostProjectionOwner.into());
-        }
-        tx.commit().map_err(persistence_sqlite::DbError::from)?;
-    }
     let available = EvidenceLineageRepo::new(connection)
         .availability(&EvidenceRef::receipt(manifest.binding.receipt.clone())?)?;
     if available.is_available() {
@@ -38,6 +24,23 @@ pub(super) fn prepare(
     let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
         .map_err(persistence_sqlite::DbError::from)?;
     let repo = EvidenceLineageRepo::new(&tx);
+    let current = repo
+        .projection_intent(&intent.case_id, &intent.intent_id)?
+        .ok_or(LineagePublicationError::Binding)?;
+    if &current != intent {
+        return Err(LineageRepoError::LostProjectionOwner.into());
+    }
+    if current.state == ProjectionState::Running
+        && !repo.recover_expired_projection_for_run_in_transaction(
+            &tx,
+            &owner.key,
+            &intent.intent_id,
+            &intent.projection,
+            now,
+        )?
+    {
+        return Err(LineageRepoError::LostProjectionOwner.into());
+    }
     let claim = repo.claim_projection_in_transaction(
         &tx,
         &intent.case_id,

@@ -11,6 +11,7 @@ pub(crate) struct CapabilityIndex {
     role_limit: usize,
     role_count: usize,
     entries: BTreeMap<String, CapabilityEntry>,
+    published: BTreeSet<String>,
     by_prerequisite: BTreeMap<BindingPrerequisite, BTreeSet<String>>,
 }
 
@@ -18,6 +19,7 @@ pub(crate) struct PreparedCapabilityBatch<'a> {
     index: &'a mut CapabilityIndex,
     frontier: &'a mut Frontier,
     entries: Vec<(CapabilityEntry, bool)>,
+    discover: bool,
 }
 
 impl PreparedCapabilityBatch<'_> {
@@ -26,7 +28,12 @@ impl PreparedCapabilityBatch<'_> {
         let mut ids = Vec::with_capacity(self.entries.len());
         for (entry, enqueue) in self.entries {
             let id = entry.capability.id.clone();
-            self.index.insert_entry(entry);
+            if !self.index.entries.contains_key(&id) {
+                self.index.insert_entry(entry);
+            }
+            if self.discover {
+                self.index.published.insert(id.clone());
+            }
             if enqueue {
                 self.frontier.enqueue(id.clone());
             }
@@ -45,6 +52,7 @@ impl CapabilityIndex {
             role_limit,
             role_count: 0,
             entries: BTreeMap::new(),
+            published: BTreeSet::new(),
             by_prerequisite: BTreeMap::new(),
         })
     }
@@ -85,25 +93,32 @@ impl CapabilityIndex {
                 }
                 continue;
             }
-            if let Some(existing) = self.entries.get(&entry.capability.id) {
+            let existing = self.entries.get(&entry.capability.id);
+            if let Some(existing) = existing {
                 if existing != entry {
                     return Err(FrontierError::CapabilityConflict);
                 }
-                continue;
+                if !discover || self.published.contains(&entry.capability.id) {
+                    continue;
+                }
             }
             entry.validate()?;
-            require_capacity(
-                entry_count,
-                1,
-                self.entry_limit,
-                FrontierResource::CapabilityEntries,
-            )?;
-            require_capacity(
-                role_count,
-                entry.native_roles.len(),
-                self.role_limit,
-                FrontierResource::CapabilityRoles,
-            )?;
+            if existing.is_none() {
+                require_capacity(
+                    entry_count,
+                    1,
+                    self.entry_limit,
+                    FrontierResource::CapabilityEntries,
+                )?;
+                require_capacity(
+                    role_count,
+                    entry.native_roles.len(),
+                    self.role_limit,
+                    FrontierResource::CapabilityRoles,
+                )?;
+                entry_count += 1;
+                role_count += entry.native_roles.len();
+            }
             let enqueue = discover && !frontier.queued.contains(&entry.capability.id);
             if enqueue {
                 require_capacity(
@@ -114,8 +129,6 @@ impl CapabilityIndex {
                 )?;
                 queued_count += 1;
             }
-            entry_count += 1;
-            role_count += entry.native_roles.len();
             staged.insert(&entry.capability.id, entry);
             added.push((entry.clone(), enqueue));
         }
@@ -123,6 +136,7 @@ impl CapabilityIndex {
             index: self,
             frontier,
             entries: added,
+            discover,
         })
     }
 
@@ -157,6 +171,7 @@ impl CapabilityIndex {
         let Some(entry) = self.entries.remove(id) else {
             return;
         };
+        self.published.remove(id);
         for prerequisite in entry.prerequisites() {
             let ids = self
                 .by_prerequisite

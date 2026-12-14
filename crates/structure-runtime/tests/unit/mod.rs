@@ -5,6 +5,7 @@ mod structure_lineage_process_recovery;
 mod structure_namespace_inventory_reuse;
 mod structure_native_catalog_probe;
 mod structure_native_physical_scope;
+mod structure_pending_publication;
 mod structure_runtime_batch_one;
 mod structure_runtime_dag;
 mod structure_runtime_derived_native;
