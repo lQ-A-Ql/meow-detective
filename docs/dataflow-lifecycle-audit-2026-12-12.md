@@ -245,6 +245,143 @@ Namespace 按真实执行关联的账本序列核算，排除清单根断言，�
 
 `.codex-tmp/real-lifecycle-30992.log` 在 74.196 秒捕获过资源拒绝，经 worker 的谱系准备进入错误分类；断点未展开错误值，且只捕获首个命中，无法据此判定资源种类、总次数或累计等待。所审阅的后续采样没有出现此前的 Fjall 数据库重复恢复调用链。当前证据尚不能证明剩余写入存在二次复杂度，也不能把全部页间时间归于 WAL checkpoint。
 
+## 后续修复方案：发布所有权、调度及编码
+
+方案依据为提交 `6ea9b409e` 的生产实现，以及上节固定二进制和账本证据。本节属于设计，验收项均未执行。不修改 Protobuf Schema、案件数据库结构、摘要算法、审计顺序和持久化页面格式；进程内继续传递普通 Rust 类型。实现使用现有 Coordinator、验证 Memo、资源池、Rayon、Serde RawValue、页面存储及投影意图。
+
+### 目标调用流程
+
+```mermaid
+flowchart TD
+    A[活动计算与封存] --> B[提交活动回执、检查点及两类投影意图]
+    B --> C[规范谱系页面发布]
+    C --> D[提交规范投影完成状态]
+    D --> E[转交输出能力并调度后继]
+    D --> F[调查投影有界队列]
+    E --> G[Timeline、Search 等后继计算]
+    F --> H[每轮推进一个查询投影页面]
+    G --> I[运行最终确认]
+    H --> I
+    I --> J[已确认结果查询与报告]
+```
+
+活动的成功状态和回执仍由当前 `commit_success` 事务产生。后继能力的准入还要求规范投影完成。调查投影使用已确认的原清单和回执，在同一个运行所有者下继续处理。最终运行确认等待所有已准入计算和投影处理结束；调查投影已有的独立失败记录及非致命语义保持，失败不会改写原成功回执。
+
+实现次序为 R1、R2、R3、R4。每阶段通过自己的受影响验收后单独提交，后续阶段使用该提交继续工作。
+
+### R1：由同连接发布会话管理验证结果和引用登记
+
+**目标。** 其他已知发布任务的提交不再使当前任务全部重新解析；共享引用在同一有效会话中完成一次正文核对和登记。
+
+当前 `ProjectionExecutionCache` 同时保存不可变执行绑定、已确认活动和回执，以及可用性 Memo。`resume` 使用连接的 `total_changes` 判定有效性，轮转任务之间的正常写入会使整个对象失效。保留这些已有数据和 Memo，将连接变化的判定集中到一个短生命周期 `ProjectionSession<'connection>`。
+
+会话由当前 Coordinator 持有，绑定一个案件连接和当前运行。它记录已观察的本连接修改数量、`data_version`、当前活动投影缓存，以及有界的已登记引用。字段不公开，外部调用方不能自行声明某项数据库修改安全。
+
+页面提交采用以下顺序：
+
+1. 在 Immediate 事务内读取实际投影意图，核对 claim、租期、清单、进度和原所有者。来源存储仍在读取及提交边界验证。
+2. 外部 `data_version` 改变，或本连接修改数量超出会话已确认的提交范围时，清理会话验证结果，执行原有完整解析。
+3. 正常规范发布记录本页实际新增的必需输出主体；调查投影记录查询模型写入。记录来自真实仓储操作结果，采用私有的 `ProjectionEffects`，不能由调用方按 SQL 文本推断。
+4. 仓储仍按原算法写入事实和检查点。事务提交成功后，会话才能接收新缓存、引用登记结果和 `ProjectionEffects`；事务撤销时全部舍弃。
+5. 已知发布提交通过现有 `ValidationMemo::invalidate` 使受影响主体和传递消费者失效。无关结果保留，连接观察值随成功提交更新。下一页仍核对实际 claim 和进度。
+
+现有 Registered、Available、ReceiptInputs、Generation 的语义继续分别保存。引用正文登记单独缓存完整不可变 `EvidenceRef` 与已登记 ID；命中时核对完整引用相等，未命中时仍执行原有正文冲突检查。正文登记命中不能代替来源、代次或可用性验证。
+
+验证 Memo 沿用 4096 项和 16384 条关系的限制。引用登记缓存最多 4096 项，同时限制累计编码字节不超过本次 `page_bytes` 预算；淘汰后重新执行真实核对。当前页尚未提交的登记结果只放在页面临时状态中，不进入跨页缓存。
+
+| 增删改位置 | 具体处理 |
+|---|---|
+| 新增 `crates/persistence-sqlite/src/repositories/evidence_lineage_repo/projection_session.rs` | 实现连接观察值、提交后接收结果、已知修改影响及有界引用登记；保持 crate 内部封装 |
+| 修改 `projection_cache.rs`、`projection_execution.rs` | 保留绑定、活动、回执及 Memo；改为经会话复用，不再由每个缓存独自把其他正常发布写入视为未知修改 |
+| 修改 `projection_validation.rs`、其 `memo.rs` | 复用已有依赖失效算法，接收提交后的影响集合；保持未知修改和外部提交的完整失效 |
+| 修改 `references.rs`、`projection_publication.rs` | 统一正文登记，产生实际登记结果及输出依赖影响；保留唯一 SQL 写入实现 |
+| 修改 Runtime 的 `projection.rs`、`completion_fence.rs`、`coordinator.rs` | 当前连接只创建一个发布会话；页面事务提交后才转交缓存结果 |
+| 删除的实现 | 每个 PendingPublication 独自维护全连接修改判断的路径；投影内重复编码、查询已登记共享引用的路径；替换对应调用签名 |
+
+验收：两个真实投影在同一连接交替提交，未受影响的回执、清单和检查点验证保持复用；新增必需依赖使全部实际消费者失效。未知本连接修改、独立连接提交、来源删除、回执或 claim 改变均拒绝使用旧结果。事务失败后，下一页必须真实核对未提交的引用和记录。引用正文冲突继续返回原错误。使用现有测试中的 SQLite authorizer 和指令统计核对查询次数，生产代码不增加计数器。
+
+对应目标为 `persistence-sqlite` 的 `evidence_lineage_repo`，只选择 `projection_cache`、`projection_validation`、`projection_recovery_efficiency` 和相关引用冲突用例。
+
+### R2：规范确认后调度后继，调查投影由原运行继续拥有
+
+**目标。** 后继计算只等待其规范输入确认；查询模型的处理继续有界、可恢复，并参与运行结束和关闭流程。
+
+保留当前 `PendingPublication` 表示规范发布，新增单一用途的 `PendingInvestigation`，拥有原工作身份、`RecoveredLineage` 和原 `Workspace`。当前 `Workspace::drop` 会使子资源池停止准入，调查投影仍需要从该池申请预读资源，因此不能提前释放该对象或只保留一个池引用。活动输出在规范提交后转交给 Coordinator；调查对象仅保留继续发布所需的现有资源所有权。
+
+规范最后一页提交后，按以下顺序转换：
+
+1. 保持原 claim 和游标核对，确认规范投影已经持久化完成。
+2. 公开能力前刷新当前 owner、取消范围和输入 fence，通过原 `publish_output` 一次性公开仍获准使用的能力、更新 readiness，并调用原 `target_control.completed`。仅依赖规范来源数据的 Timeline、Search 可以立即被发现和执行。已经提交的规范证据保留，取消范围内停止准入新消费者。
+3. 有调查投影意图时，按值转交页面存储、Workspace 和运行身份给 `PendingInvestigation`；调用方不能重复转交。将 `begin_investigation(&mut self)` 替换为消费所有者的转换入口。
+4. Coordinator 继续轮转处理两类队列，每次最多提交一个投影页面，同时继续接收 worker 结果和调度 ready 工作。
+
+计算 worker 数量、驻留对象数量和字节预算分别核对。调查对象占用驻留对象与实际内存额度，参与 `active_work_items` 上限；它不占用计算 worker。队列达到驻留上限时优先推进已有页面，释放其所有者后继续准入，不创建无界后台队列。
+
+窗口回收按“规范发布是否完成”判定，不再要求全部调查队列为空。调查任务持有完整绑定和存储所有者，可以独立于已回收的 DAG 节点继续执行。取消、来源撤销、案件关闭仍由原运行取消标记和租约处理，返回关闭结果前必须等待预读和计算线程结束。
+
+恢复流程同样进入这两类队列。`restore_outputs` 使用原检查点、原回执和原证明恢复；规范未完成的活动进入现有 publishing 状态，readiness 不得提前完成，也不得再次执行计算。规范已完成的活动可恢复能力，未完成的调查意图继续进入调查队列。恢复继续调用原 `recover_resolved` 完整核对页面链和记录集合，不省略历史输入验证。
+
+最终退出条件同时检查 worker、保留完成消息、规范发布、调查发布和待加载恢复游标。调查失败沿用 `record_failure` 持久化并结束该任务；最终报告保留既有投影状态。运行成功回执、已经确认的事实、目标取消范围及调查失败的现有非致命规则保持。
+
+| 增删改位置 | 具体处理 |
+|---|---|
+| 新增 `crates/structure-runtime/src/structure_runtime/investigation_task.rs` | 定义调查任务的所有权和一次页面推进，不增加公开 Service 或全局运行时 |
+| 修改 `completion_fence.rs`、`lineage_completion.rs` | 规范提交后转交输出，调查阶段按值转交所有者；明确规范完成和全部处理结束两个结果 |
+| 修改 `coordinator.rs`、`coordinator_drive.rs`、`coordinator_work.rs` | 两类有界队列、ready 调度、worker 准入及最终排空条件 |
+| 修改 `window.rs`、`output_recovery.rs`、`target_control/coordination.rs` | 窗口回收与恢复遵守同一个规范发布边界，成功活动沿原回执恢复 |
+| 修改 `evidence_lineage/projection.rs`、`pending.rs`、`investigation.rs`、`recovery.rs` | 复用实际意图和恢复算法，按队列推进；恢复入口同时覆盖首次运行和中断继续 |
+| 删除的实现 | 调查投影完成后才公开全部后继能力的布尔完成条件；协调器启动前同步排空全部调查投影的路径；仅因调查任务存在就禁止回收全部活动窗口的条件 |
+
+验收：真实制品的规范页面提交后、调查意图仍为 pending/running 时，实际 Timeline 已进入执行并使用相同已确认输入。调查写入失败后规范事实、原回执和后继结果保持有效，失败状态可以真实恢复。覆盖规范末页提交前后、能力转交前后、调查中途的子进程中断。恢复后同一计算活动及原回执不重复产生，后继只准入一次。低 CPU、低内存、队列饱和、目标取消、整运行取消、来源撤销、窗口回收和案件关闭均无资源遗留。
+
+对应目标为 Runtime 的 `structure_lineage_projection_failure`、`structure_namespace_inventory_reuse`、`structure_lineage_process_recovery`、窗口与目标控制相关用例，以及 app-services 的 `structure_run_control_service`、`case_close_results`。现有等待真实投影租期的中断用例包含固定 300 秒等待，只在本阶段执行一次，并保留 WinDbg 跟踪。
+
+### R3：编码结果沿所有者传递，页面计算与数据库写入形成有界流水
+
+**目标。** 同一份事实只生成一次持久化页面编码，发布所需的纯计算使用现有计算通道；SQLite 状态校验和顺序提交继续由协调器执行。
+
+页面生成使用一个私有的 `EncodedLineageFact`，由实际 `SealedLineageFact` 通过 Serde `to_raw_value` 创建，保存不可变事实和 `Box<RawValue>`。不存在接收任意“事实加编码字节”的公开构造函数。成员验证消费实际事实，PageWriter 消费该对象并仅保留 RawValue。页头、字段顺序和 facts 数组继续由 Serde 编码；写入时直接输出已有事实 JSON，完整页面摘要仍覆盖实际写入的全部字节。
+
+因此删除 `PageWriter::push` 中编码后只保留长度的实现。长度直接取 RawValue 的实际字节数，页头在页面创建和前驱改变时编码一次。Namespace、Timeline、范围轨迹和其他事实生产者统一交给这一个编码入口。现有页面格式和摘要链必须逐字节相同。
+
+发布侧引入 `PreparedProjectionBatch`，字段私有，包含按原页面顺序准备的版本正文、执行关系正文及支持关系身份。它的输入来自 `VerifiedLineagePage` 和原绑定，纯计算使用已有 `record_batch`。版本、关系、回执及编码始终从同一份不可变输入产生；事务内仍按原 authority 核对绑定，不能凭准备对象跳过输入验证。
+
+以当前页面为原子提交单位，以有界记录分组作为计算和消费单位。首组在写事务之前准备；写入当前组时计算下一组。最多同时保留当前组和下一组，写事务期间不再申请新增页面字节。两组缓冲在启动生产者之前共同准入；分组数量受记录数、字节上限和已准入计算通道限制。每条序列化结果继续受现有单记录上限约束，整个分组受已取得的字节许可约束。
+
+扩展现有 PagePrefetch 的所有权和完成消息，承载已验证页面及有界准备结果。它继续只有一个下一页，不增加独立线程池。计算线程不持有 SQLite 连接、Transaction、写权限或可变 ledger；按输入序号返回结果。当前线程的 CPU 许可与额外 Rayon 通道只计算一次，使用一个 CPU 的配置也调用同一准备算法。
+
+事务内统一执行原状态相关算法：当前版本条件、正文冲突、支持关系环检查、可用性、审计链、执行关联、检查点、取消和来源有效性。`prepare_support_links` 的纯身份计算与组写入职责分离，共用原有关系构造算法。普通发布和投影发布共用同一个 SQL 写入主体。准备或写入出错时撤销整页，所有者保留原游标，失败页可以真实重读。
+
+| 增删改位置 | 具体处理 |
+|---|---|
+| 新增 `crates/structure-runtime/src/evidence_lineage/encoded_fact.rs` | 私有事实编码所有者，使用 Serde RawValue，无文件格式解析器 |
+| 修改 `definition.rs`、`preparation.rs`、`namespace.rs`、`timeline.rs`、`timeline_batch.rs`、`range_trace/support.rs` | 所有事实生产者迁移到唯一编码入口，保持成员校验顺序和记录集合摘要 |
+| 修改 `page_writer.rs`、`page_storage.rs` | 按实际 RawValue 长度分页，复用已有字节生成完整页面和摘要 |
+| 新增 `crates/persistence-sqlite/src/repositories/evidence_lineage_repo/prepared_projection.rs` | 私有准备结果、不可变版本及执行关系编码，供唯一发布算法消费 |
+| 修改 `projection_execution.rs`、`projection_publication.rs`、`versions.rs`、`execution.rs`、`support.rs` | 准备器复用已有 ExecutionBinding 的不可变视图，复用准备结果并保留一个 SQL 发布实现；权限仍从当前事务取得，不在 Runtime 定义重复绑定模型 |
+| 修改 `page_prefetch.rs`、`record_batch.rs`、`projection.rs` | 准备组与顺序写入交叉执行，统一 CPU、字节许可和完成消息所有权 |
+| 删除的实现 | 逐事实测长后丢弃编码、整页再次遍历事实编码、投影事务内重复生成同一版本正文及执行关系正文的路径；更新全部旧签名和专用测试 |
+
+验收：包含引号、反斜杠、控制字符转义及非 ASCII 文本的真实事实，其页面字节、前驱、摘要和清单与当前格式一致。CPU 1/2/8、不同资源占用和跨页场景具有相同结果。故障覆盖准备阶段、当前组写入、下一组错误、提交失败、取消及来源撤销；独立连接看不到部分页面，原游标不推进，资源全部释放。支持关系、ledger 和实际输入字节保持一致。
+
+对应目标为 `lineage_sealed_pages`、`lineage_projection_cache`、`lineage_projection_validation`、`timeline_batch`、实际 Namespace/Timeline 谱系、范围轨迹及真实子进程恢复。测试继续放在各 crate 的物理 `tests/` 目录。
+
+### R4：固定版本的真实生命周期验收
+
+每阶段仅执行受影响的并行 Nextest；Windows 构建与链接并行数保持 2。格式、相关库及测试 Clippy 和受影响结构检查通过后提交。Rust 函数和模块仍遵守当前大小限制，不增加通用 Manager、DI 容器、全局缓存或生产探针。
+
+最终分别执行 Windows、Linux E01 新建案件的完整生命周期。使用同一最终提交及构建配置，验收期间停止其他构建和性能查询；编译时间单独记录，每个来源仍为 30 分钟执行上限。WinDbg 固定记录页面纯计算、SQLite 写入、后继活动启动和资源拒绝的实际错误值。
+
+| 验收条件 | 所需证据 |
+|---|---|
+| 原有版本边界完整 | 来源、代次、回执、事实与实际证据字节一致；来源替换和撤销继续拒绝提交 |
+| 后继与查询投影能够交叉执行 | 持久化规范完成时间早于实际后继执行，且后继启动时调查投影尚未结束；最终状态保持一致 |
+| 缓存消除重复工作 | 同连接交替发布的实际测试中，共享引用和未受影响验证的查询次数按独立身份及失效次数增长；容量淘汰和未知修改仍真实重验 |
+| 有界资源与确定性结果 | CPU 1/2/8 结果一致，队列、页面、许可和存储句柄均在限额内，取消与关闭后全部释放 |
+| 完整生命周期通过 | 导入、分析确认、查询、预览与提取字节核对、四种报告、关闭重新打开、ledger、来源删除及案件删除全部通过；两类样本分别在执行上限内结束 |
+
+记录逐页工作量、实际 SQL 准备和读取次数、页内与页间时间、运行状态及进程资源。验证计数使用既有测试接口和 SQLite 原生统计，生产代码保持无探针。任何样本达到上限即终止并保留阶段证据，该项仍为未验收；不延长时限或改用较早阶段的通过结果。
+
 ## 已确认问题与修复
 
 ### 构建与发布状态混用
