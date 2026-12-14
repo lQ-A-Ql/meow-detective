@@ -1,5 +1,5 @@
+use containers_bolt::worker_wire as wire;
 use prost::Message;
-use transport::proto::meow::worker::bolt::v1 as wire;
 
 #[test]
 fn bolt_binary_report_preserves_uint64_binary_keys_and_value_presence() {

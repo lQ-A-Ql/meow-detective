@@ -114,7 +114,7 @@ pub fn get_linux_artifact_summary(
         cache::read_page::<LinuxArtifactSummaryDto>(conn, revisions, offset, limit)?
     {
         summary.result = conn.result();
-        bind_cached_identities(conn, &mut summary)?;
+        cache::bind_cached_identities(conn, &mut summary)?;
         tracing::debug!(
             offset,
             limit,
@@ -182,34 +182,4 @@ fn load_linux_artifact_summary_uncached(
     let mut summary = summary;
     summary.result = conn.result();
     Ok((snapshot, summary))
-}
-
-fn bind_cached_identities(
-    source: &dyn AnalysisQuerySource,
-    summary: &mut LinuxArtifactSummaryDto,
-) -> Result<(), AnalysisServiceError> {
-    macro_rules! bind {
-        ($($field:ident),+ $(,)?) => {$(
-            for row in &mut summary.$field {
-                row.identity = source.record_identity(&row.artifact_id)?;
-            }
-        )+};
-    }
-    bind!(
-        journal_entries,
-        login_records,
-        bash_commands,
-        apt_events,
-        cron_jobs,
-        sudo_events,
-        system_configs,
-        web_sites,
-        web_access_logs,
-        web_error_logs,
-        web_findings,
-        mysql_configs,
-        mysql_logs,
-        mysql_findings
-    );
-    Ok(())
 }

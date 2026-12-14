@@ -1,25 +1,6 @@
 import type * as Wire from '@/gen/proto/meow/analysis/v1/registry_pb';
 import type { Projected } from '@/lib/api/analysis-projection';
 
-export interface RegistryBrowserValue {
-  name: string;
-  valueType: string;
-  decoded: string;
-  rawHex: string;
-  cellOffset: number;
-}
-export interface RegistryBrowserKey {
-  path: string;
-  name: string;
-  overlaySource: 'base' | 'recovered' | 'merged';
-  overlayWarning?: string;
-  cellOffset: number;
-  lastWriteTime?: bigint;
-  subkeyCount: number;
-  valueCount: number;
-  values: import('@/gen/proto/meow/preview/registry/v1/registry_pb').RegistryValue[];
-  subkeys: string[];
-}
 export type RegistryExtractionSummary = Projected<Wire.RegistryExtractionSummary>;
 export type RegistryValue = Projected<Wire.RegistryValue>;
 export type SamUserAccount = Projected<Wire.SamUserAccount>;

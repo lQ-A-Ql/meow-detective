@@ -624,7 +624,7 @@ fn every_dimension_reports_the_actual_request_and_limit_through_io() {
                 "limit": limit.to_string(),
             })
         );
-        let restored: transport::ApiErrorDto =
+        let restored: transport::CommandError =
             serde_json::from_str(&serde_json::to_string(&command).unwrap()).unwrap();
         assert_eq!(serde_json::to_value(restored).unwrap(), wire);
         let failure = domain::structure::TargetFailure::ResourceLimit {

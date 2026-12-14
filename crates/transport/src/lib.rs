@@ -40,4 +40,4 @@ pub mod structure_runs;
 pub mod timeline;
 pub mod viewer;
 
-pub use errors::{ApiErrorDto, CommandError};
+pub use errors::CommandError;

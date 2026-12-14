@@ -1,4 +1,7 @@
-use artifacts_linux::{parse_os_release, parse_os_release_bytes, MAX_OS_RELEASE_BYTES};
+use artifacts_linux::{
+    parse_os_release, parse_os_release_bytes, resolve_os_release, OsReleaseFileInput,
+    MAX_OS_RELEASE_BYTES,
+};
 
 #[test]
 fn duplicate_fields_quotes_escapes_and_literal_variables_share_posix_semantics() {
@@ -44,4 +47,42 @@ fn byte_and_text_entry_points_return_identical_fields() {
         parse_os_release_bytes(content).unwrap(),
         parse_os_release(std::str::from_utf8(content).unwrap()).unwrap()
     );
+}
+
+#[test]
+fn resolve_os_release_follows_priority_and_rejects_broken_or_escaping_symlinks() {
+    let files = std::collections::BTreeMap::from([
+        (
+            "etc/os-release",
+            OsReleaseFileInput {
+                unix_mode: Some(0o120777),
+                bytes: b"../usr/lib/os-release".to_vec(),
+            },
+        ),
+        (
+            "usr/lib/os-release",
+            OsReleaseFileInput {
+                unix_mode: Some(0o100644),
+                bytes: b"ID=centos\nPRETTY_NAME='CentOS Linux'\n".to_vec(),
+            },
+        ),
+    ]);
+    let resolved = resolve_os_release(|path| Ok(files.get(path).cloned()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(resolved.id.as_deref(), Some("centos"));
+
+    for target in [b"../../outside".as_slice(), b"os-release", b"../missing"] {
+        let broken = resolve_os_release(|path| {
+            if path == "etc/os-release" {
+                Ok(Some(OsReleaseFileInput {
+                    unix_mode: Some(0o120777),
+                    bytes: target.to_vec(),
+                }))
+            } else {
+                Ok(None)
+            }
+        });
+        assert!(broken.is_err(), "{target:?}");
+    }
 }

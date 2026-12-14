@@ -4,6 +4,13 @@ use std::collections::BTreeMap;
 
 pub const OS_RELEASE_PATHS: [&str; 2] = ["etc/os-release", "usr/lib/os-release"];
 pub const MAX_OS_RELEASE_BYTES: usize = 64 * 1024;
+const MAX_SYMLINK_DEPTH: usize = 8;
+
+#[derive(Debug, Clone)]
+pub struct OsReleaseFileInput {
+    pub unix_mode: Option<u32>,
+    pub bytes: Vec<u8>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OsReleaseInfo {
@@ -55,6 +62,63 @@ pub fn parse_os_release(content: &str) -> Result<OsReleaseInfo, LinuxArtifactErr
 pub fn parse_os_release_bytes(content: &[u8]) -> Result<OsReleaseInfo, LinuxArtifactError> {
     let content = std::str::from_utf8(content).map_err(|_| parse_error("invalid UTF-8"))?;
     parse_os_release(content)
+}
+
+/// Resolve and parse the primary Linux OS identity file (`etc/os-release`,
+/// falling back to `usr/lib/os-release`), following bounded relative/absolute
+/// POSIX symlinks inside the target root.
+pub fn resolve_os_release(
+    mut load: impl FnMut(&str) -> Result<Option<OsReleaseFileInput>, LinuxArtifactError>,
+) -> Result<Option<OsReleaseInfo>, LinuxArtifactError> {
+    let mut selected = None;
+    for path in OS_RELEASE_PATHS {
+        if let Some(input) = load(path)? {
+            selected = Some((path.to_string(), input));
+            break;
+        }
+    }
+    let Some((mut path, mut input)) = selected else {
+        return Ok(None);
+    };
+    for _ in 0..MAX_SYMLINK_DEPTH {
+        if input
+            .unix_mode
+            .is_some_and(|mode| mode & 0o170000 == 0o120000)
+        {
+            let target = std::str::from_utf8(&input.bytes)
+                .map_err(|_| parse_error("invalid symlink encoding"))?;
+            path = resolve_symlink(&path, target)?;
+            input = load(&path)?.ok_or_else(|| parse_error("symlink target is unavailable"))?;
+        } else {
+            return parse_os_release_bytes(&input.bytes).map(Some);
+        }
+    }
+    Err(parse_error("symlink depth exceeds limit"))
+}
+
+fn resolve_symlink(path: &str, target: &str) -> Result<String, LinuxArtifactError> {
+    if target.is_empty() || target.contains('\0') {
+        return Err(parse_error("invalid symlink target"));
+    }
+    let mut components = if target.starts_with('/') {
+        Vec::new()
+    } else {
+        path.rsplit_once('/')
+            .map(|(parent, _)| parent.split('/').collect::<Vec<_>>())
+            .ok_or_else(|| parse_error("invalid source path"))?
+    };
+    for component in target.split('/') {
+        match component {
+            "" | "." => {}
+            ".." => {
+                if components.pop().is_none() {
+                    return Err(parse_error("symlink escapes filesystem root"));
+                }
+            }
+            component => components.push(component),
+        }
+    }
+    Ok(components.join("/"))
 }
 
 fn parse_error(message: &str) -> LinuxArtifactError {

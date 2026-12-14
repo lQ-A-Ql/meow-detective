@@ -1280,7 +1280,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
- "transport",
  "windows-sys 0.61.2",
 ]
 
@@ -2117,8 +2116,6 @@ dependencies = [
 name = "evidence-access"
 version = "0.1.1"
 dependencies = [
- "artifacts-linux",
- "artifacts-windows",
  "base64 0.22.1",
  "ceph-reconstruction",
  "chrono",
@@ -2168,7 +2165,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
- "transport",
  "uuid",
  "volume-bitlocker",
  "windows-sys 0.61.2",

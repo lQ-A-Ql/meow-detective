@@ -1,6 +1,5 @@
-use domain::evidence_io::{DocumentPreview, TextPreview};
-use domain::registry_browser::RegistryBrowserKey;
-use domain::{evidence_io::BoundFilePreview, CaseId};
+use domain::evidence_io::{BoundFilePreview, DocumentPreview, TextPreview};
+use domain::CaseId;
 use evidence_access::file_service;
 use fs_ntfs::NtfsTechnicalFile;
 use image_inspection::{ImageAnalysisReport, StegReport};
@@ -110,25 +109,6 @@ impl EvidenceService {
             case_root,
             case_id,
             handle_id,
-        )
-    }
-
-    pub fn registry_preview(
-        &self,
-        connection: &rusqlite::Connection,
-        case_root: &std::path::Path,
-        case_id: &CaseId,
-        handle_id: &str,
-        key_path: &str,
-    ) -> Result<BoundFilePreview<RegistryBrowserKey>, file_service::FileServiceError> {
-        file_service::session_preview::registry_for_session(
-            &self.preview,
-            &self.bitlocker,
-            connection,
-            case_root,
-            case_id,
-            handle_id,
-            key_path,
         )
     }
 }

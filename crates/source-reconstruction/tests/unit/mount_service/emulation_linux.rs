@@ -158,3 +158,47 @@ fn reads_os_release_from_the_usr_lib_fallback() {
     assert!(!probe.fstab_present);
     assert!(probe.risk_notes.iter().any(|note| note == "no-fstab"));
 }
+
+#[test]
+fn selected_identity_obeys_priority_and_resolves_evidence_symlinks() {
+    let fs = open_fs(
+        testing::builders::ext4::linux_root_ext4_image_os_release_files(
+            b"ID=primary\nPRETTY_NAME='Primary Linux'\n",
+            b"ID=vendor\nPRETTY_NAME='Vendor Linux'\n",
+        ),
+    );
+    assert_eq!(
+        os_release_from_filesystem(&fs)
+            .unwrap()
+            .unwrap()
+            .id
+            .as_deref(),
+        Some("primary")
+    );
+    let fs = open_fs(
+        testing::builders::ext4::linux_root_ext4_image_os_release_symlink(b"../usr/lib/os-release"),
+    );
+    assert_eq!(
+        os_release_from_filesystem(&fs)
+            .unwrap()
+            .unwrap()
+            .id
+            .as_deref(),
+        Some("centos")
+    );
+}
+
+#[test]
+fn selected_invalid_file_and_broken_link_return_errors() {
+    let fs = open_fs(
+        testing::builders::ext4::linux_root_ext4_image_os_release_files(
+            b"ID=\"invalid",
+            b"ID=vendor\n",
+        ),
+    );
+    assert!(os_release_from_filesystem(&fs).is_err());
+    for target in [b"../../outside".as_slice(), b"os-release", b"../missing"] {
+        let fs = open_fs(testing::builders::ext4::linux_root_ext4_image_os_release_symlink(target));
+        assert!(os_release_from_filesystem(&fs).is_err(), "{target:?}");
+    }
+}

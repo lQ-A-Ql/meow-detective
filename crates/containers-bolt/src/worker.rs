@@ -2,8 +2,8 @@ mod input;
 mod limits;
 mod output;
 
+use crate::worker_wire as wire;
 use crate::{read_bolt_file, BoltError, BoltReadReport, BoltWorkerInput};
-use transport::proto::meow::worker::bolt::v1 as wire;
 
 pub fn exit_code() -> i32 {
     match run() {

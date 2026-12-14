@@ -1,6 +1,6 @@
+use containers_bolt::worker_wire as wire;
 use containers_bolt::{BoltEntry, BoltMetadata, BoltReadReport, BoltWorkerInput};
 use prost::Message;
-use transport::proto::meow::worker::bolt::v1 as wire;
 
 use super::BoltReadError;
 

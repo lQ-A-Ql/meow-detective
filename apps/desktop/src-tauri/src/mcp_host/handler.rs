@@ -391,17 +391,13 @@ fn supports_tasks(name: &str, context: &RequestContext<RoleServer>) -> bool {
         .is_some_and(|capabilities| capabilities.supports_tasks())
 }
 
-fn error_response(error: CommandError) -> CallToolResult {
+fn error_response(mut error: CommandError) -> CallToolResult {
     let mut response = CallToolResult::error(vec![ContentBlock::text(error.message.clone())]);
+    if error.recoverable.is_none() {
+        error.recoverable = Some(false);
+    }
     response.structured_content = Some(serde_json::json!({
-        "error":transport::ApiErrorDto {
-            code: error.code,
-            message: error.message,
-            category: Some(error.category),
-            details: error.details.map(|value| *value),
-            recoverable: error.recoverable.unwrap_or(false),
-            suggestion: error.suggestion,
-        }
+        "error": error,
     }));
     response
 }

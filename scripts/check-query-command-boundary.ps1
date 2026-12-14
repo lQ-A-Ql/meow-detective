@@ -42,7 +42,6 @@ $policies = [ordered]@{
   )
   "file_commands/ntfs.rs" = @("inspect_ntfs_file")
   "file_commands/media.rs" = @("get_media_url")
-  "file_commands/registry.rs" = @("browse_registry_key")
   "registry_browser_commands/discovery.rs" = @("list_registry_hives")
   "registry_browser_commands/opening.rs" = @("open_registry_hive")
   "registry_browser_commands/resolve.rs" = @("resolve_registry_key")

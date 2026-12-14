@@ -1,6 +1,6 @@
+use crate::worker_wire as wire;
 use prost::Message;
 use std::io::{self, Write};
-use transport::proto::meow::worker::bolt::v1 as wire;
 
 pub(super) fn write(
     response: &wire::ReadResponse,

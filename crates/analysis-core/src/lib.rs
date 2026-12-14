@@ -8,6 +8,7 @@
 
 pub mod analysis_service;
 pub mod linux_evidence_facts;
+pub mod linux_identity_service;
 pub mod registry_browser_service;
 
 #[cfg(test)]

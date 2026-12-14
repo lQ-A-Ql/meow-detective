@@ -9,7 +9,6 @@ mod media;
 mod ntfs;
 pub(crate) mod preview;
 mod recovery;
-mod registry;
 mod support;
 mod viewer;
 
@@ -36,7 +35,6 @@ pub use recovery::{
     export_deleted_recovery, list_deleted_recoveries, read_deleted_recovery_range,
     run_deleted_recovery, search_deleted_recoveries_by_hash,
 };
-pub use registry::browse_registry_key;
 pub use viewer::{close_file_handle, open_file_handle_request, read_file_range};
 
 #[cfg(test)]

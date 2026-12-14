@@ -1,5 +1,6 @@
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::AnalysisQuerySource;
+use domain::analysis_query::LinuxArtifactSummaryDto;
 use persistence_source::fjall::{encode_key, KeyPart, KeyspaceName, PersistMode};
 use persistence_sqlite::repositories::analysis_scan_repo::AnalysisScanRepo;
 use rusqlite::Connection;
@@ -138,5 +139,35 @@ fn write<T: Serialize>(
     store
         .write_raw(KeyspaceName::Meta, key, value, PersistMode::SyncData)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
+    Ok(())
+}
+
+pub(super) fn bind_cached_identities(
+    source: &dyn AnalysisQuerySource,
+    summary: &mut LinuxArtifactSummaryDto,
+) -> Result<(), AnalysisServiceError> {
+    macro_rules! bind {
+        ($($field:ident),+ $(,)?) => {$(
+            for row in &mut summary.$field {
+                row.identity = source.record_identity(&row.artifact_id)?;
+            }
+        )+};
+    }
+    bind!(
+        journal_entries,
+        login_records,
+        bash_commands,
+        apt_events,
+        cron_jobs,
+        sudo_events,
+        system_configs,
+        web_sites,
+        web_access_logs,
+        web_error_logs,
+        web_findings,
+        mysql_configs,
+        mysql_logs,
+        mysql_findings
+    );
     Ok(())
 }

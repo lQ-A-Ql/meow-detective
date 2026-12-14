@@ -1,41 +1,7 @@
 use super::RegistryHiveReader;
-use crate::registry::lookup::{
-    browser::RegistryBrowserValue,
-    parse_value_data,
-    types::{NkRecord, RegistryValue},
-};
+use crate::registry::lookup::types::{NkRecord, RegistryValue};
 
 impl RegistryHiveReader<'_> {
-    pub(crate) fn read_browser_values(
-        &self,
-        key: &NkRecord,
-    ) -> Result<Vec<RegistryBrowserValue>, String> {
-        let mut values = Vec::new();
-        for offset in self.value_offsets(key)? {
-            let value = self
-                .view
-                .value_metadata(offset)
-                .map_err(|error| error.to_string())?;
-            if value.byte_length > 64 * 1024 {
-                continue;
-            }
-            let bytes = self
-                .view
-                .value_bytes(&value)
-                .map_err(|error| error.to_string())?;
-            let decoded = parse_value_data(value.type_code, std::borrow::Cow::Borrowed(&bytes))?;
-            let (value_type, decoded) = super::super::browser::value_text(&decoded);
-            values.push(RegistryBrowserValue {
-                name: value.name,
-                value_type: value_type.into(),
-                decoded,
-                raw_hex: hex::encode(bytes),
-                cell_offset: offset,
-            });
-        }
-        Ok(values)
-    }
-
     pub(crate) fn read_value(
         &self,
         key: &NkRecord,

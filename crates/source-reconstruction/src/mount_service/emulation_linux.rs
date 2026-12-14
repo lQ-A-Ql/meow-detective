@@ -167,8 +167,7 @@ pub(crate) fn probe_linux_fs_root(
         || has_file(fs, "lib/systemd/systemd")
         || has_file(fs, "usr/lib/systemd/systemd")
         || has_file(fs, "bin/init");
-    let pretty_name = evidence_access::linux_identity_service::from_filesystem(fs)?
-        .and_then(|info| info.pretty_name);
+    let pretty_name = os_release_from_filesystem(fs)?.and_then(|info| info.pretty_name);
     let kernel_present = match fs.list_children("boot") {
         Ok(children) => children.iter().any(|node| {
             !node.is_dir && (node.name.starts_with("vmlinuz") || node.name.starts_with("bzImage"))
@@ -321,8 +320,7 @@ pub(super) fn inspect_guest_profile(
         }
         let fs = open_linux_fs(context, record)?;
         if distro_id.is_none() {
-            distro_id = evidence_access::linux_identity_service::from_filesystem(fs.as_ref())?
-                .and_then(|info| info.id);
+            distro_id = os_release_from_filesystem(fs.as_ref())?.and_then(|info| info.id);
         }
         if network_pci_slot.is_none() {
             network_pci_slot = linux_network_pci_slot(fs.as_ref());
@@ -337,6 +335,47 @@ pub(super) fn inspect_guest_profile(
         disk_adapter: controller.adapter,
         disk_adapter_reason: controller.reason.to_string(),
         network_pci_slot: network_pci_slot.unwrap_or(33),
+    })
+}
+
+pub(super) fn os_release_from_filesystem(
+    fs: &dyn FileSystemReader,
+) -> Result<Option<artifacts_linux::OsReleaseInfo>, artifacts_linux::LinuxArtifactError> {
+    artifacts_linux::resolve_os_release(|path| {
+        let (parent, name) = path.rsplit_once('/').ok_or_else(|| {
+            artifacts_linux::LinuxArtifactError::ParseError {
+                parser: "os-release",
+                message: "invalid source path".into(),
+            }
+        })?;
+        let children = match fs.list_children(parent) {
+            Ok(children) => children,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let Some(node) = children
+            .into_iter()
+            .find(|node| node.name == name && !node.is_dir)
+        else {
+            return Ok(None);
+        };
+        if node.size > artifacts_linux::MAX_OS_RELEASE_BYTES as u64 {
+            return Err(artifacts_linux::LinuxArtifactError::ParseError {
+                parser: "os-release",
+                message: "input exceeds byte limit".into(),
+            });
+        }
+        let bytes = fs.read_file_range(path, 0, artifacts_linux::MAX_OS_RELEASE_BYTES + 1)?;
+        if bytes.len() as u64 != node.size {
+            return Err(artifacts_linux::LinuxArtifactError::ParseError {
+                parser: "os-release",
+                message: "input was truncated".into(),
+            });
+        }
+        Ok(Some(artifacts_linux::OsReleaseFileInput {
+            unix_mode: node.unix_mode,
+            bytes,
+        }))
     })
 }
 

@@ -8,7 +8,6 @@ mod file_metadata;
 mod file_page;
 mod ntfs_inspector;
 mod preview;
-mod registry_browser;
 mod shared;
 
 pub use browse::{
@@ -25,8 +24,6 @@ pub use preview::{
     image_preview_for_source_case, media_preview_plan_for_source_case,
     read_preview_bytes_for_source_case, text_preview_for_source_case,
 };
-pub use registry_browser::browse_registry_for_context;
-pub use registry_browser::browse_registry_key_for_case;
 pub(crate) use shared::{bind_catalog_file_scope, catalog_scope};
 pub use shared::{open_source_for_file_id, resolve_catalog_file_reference};
 

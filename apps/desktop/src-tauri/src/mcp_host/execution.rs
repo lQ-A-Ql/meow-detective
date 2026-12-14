@@ -373,8 +373,7 @@ fn dispatch_tool(
     }
     if matches!(
         request.name.as_str(),
-        "forensics.browse_registry_key"
-            | "forensics.open_registry_hive"
+        "forensics.open_registry_hive"
             | "forensics.resolve_registry_key"
             | "forensics.list_registry_subkeys"
             | "forensics.list_registry_values"

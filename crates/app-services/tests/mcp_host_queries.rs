@@ -115,7 +115,7 @@ fn host_catalog_is_complete_and_policy_validation_rejects_unknown_tools() {
         "forensics.read_file",
         "forensics.close_file",
         "forensics.analyze_image_steg",
-        "forensics.browse_registry_key",
+        "forensics.open_registry_hive",
         "forensics.query_graph",
         "forensics.get_provenance_chain",
         "forensics.list_jobs",

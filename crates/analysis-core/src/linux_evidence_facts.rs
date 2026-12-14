@@ -119,7 +119,7 @@ pub fn collect_linux_evidence_facts(
     if let Some(entry) = find_entry(&entries, &["etc/hostname"]) {
         facts.hostname = read_entry(entry, &mut context).and_then(|bytes| clean_text(&bytes));
     }
-    match evidence_access::linux_identity_service::from_catalog(&entries, &mut context) {
+    match crate::linux_identity_service::from_catalog(&entries, &mut context) {
         Ok(Some(info)) => {
             facts.operating_system = info
                 .pretty_name

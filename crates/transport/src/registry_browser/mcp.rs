@@ -2,9 +2,6 @@ use serde_json::Value;
 
 pub fn request_schema(tool_name: &str) -> Option<Value> {
     let document = match tool_name {
-        "forensics.browse_registry_key" => {
-            include_str!("../../schema/meow/mcp/v1/files.BrowseRegistryKeyRequest.schema.json")
-        }
         "forensics.open_registry_hive" => include_str!(
             "../../schema/meow/registry/browser/v1/browser.OpenHiveRequest.schema.json"
         ),

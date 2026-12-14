@@ -371,28 +371,3 @@ pub struct RegistryHiveSession {
     pub diagnostics: Vec<RegistryBrowserDiagnostic>,
     pub recovery: Option<RegistryRecovery>,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RegistryBrowserValue {
-    pub name: String,
-    pub value_type: String,
-    pub decoded: String,
-    pub raw_hex: String,
-    pub cell_offset: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RegistryBrowserKey {
-    pub overlay_source: RegistryOverlaySource,
-    pub overlay_warning: Option<String>,
-    pub path: String,
-    pub name: String,
-    pub cell_offset: u32,
-    pub last_write_time: Option<u64>,
-    pub subkey_count: u32,
-    pub value_count: u32,
-    pub values: Vec<RegistryBrowserValue>,
-    pub subkeys: Vec<String>,
-}

@@ -34,7 +34,8 @@ pub use mysql::{
     parse_mysql_log_with_stats, MysqlConfigEntry, MysqlFinding, MysqlLogEntry,
 };
 pub use os_release::{
-    parse_os_release, parse_os_release_bytes, OsReleaseInfo, MAX_OS_RELEASE_BYTES, OS_RELEASE_PATHS,
+    parse_os_release, parse_os_release_bytes, resolve_os_release, OsReleaseFileInput,
+    OsReleaseInfo, MAX_OS_RELEASE_BYTES, OS_RELEASE_PATHS,
 };
 pub use shadow_edit::{
     parse_shadow_accounts, set_shadow_login_password, set_shadow_password_hash, ShadowAccount,

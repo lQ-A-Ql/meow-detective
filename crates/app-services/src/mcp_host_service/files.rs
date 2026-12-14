@@ -4,10 +4,7 @@ use std::{
 };
 
 use serde_json::Value;
-use transport::{
-    proto::meow::{mcp::v1 as file_wire, registry::browser::v1 as registry_wire},
-    registry_browser as codec,
-};
+use transport::{proto::meow::registry::browser::v1 as registry_wire, registry_browser as codec};
 
 use super::{
     arguments::validate_arguments, McpFileExtractionRequest, McpHostQueryContext,
@@ -50,8 +47,7 @@ pub fn execute_file_tool(
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
     match name {
-        "forensics.browse_registry_key"
-        | "forensics.open_registry_hive"
+        "forensics.open_registry_hive"
         | "forensics.resolve_registry_key"
         | "forensics.list_registry_subkeys"
         | "forensics.list_registry_values"
@@ -74,7 +70,6 @@ fn execute_registry_tool(
         preview: context.preview_runtime,
     };
     match name {
-        "forensics.browse_registry_key" => browse_registry_key(context, arguments),
         "forensics.open_registry_hive" => open_registry_hive(context, &registry_context, arguments),
         "forensics.resolve_registry_key" => {
             let request: registry_wire::ResolveKeyRequest = transport::proto_json::from_value(
@@ -167,36 +162,6 @@ fn close_registry_hive(
     )
     .map_err(McpHostServiceError::Registry)?;
     Ok(serde_json::json!({"closed":true}))
-}
-
-fn browse_registry_key(
-    context: &McpHostFileQueryContext<'_>,
-    arguments: &Value,
-) -> Result<Value, McpHostServiceError> {
-    let request: file_wire::BrowseRegistryKeyRequest = transport::proto_json::from_value(
-        "meow.mcp.v1.BrowseRegistryKeyRequest",
-        arguments.clone(),
-    )?;
-    let file_ref = transport::evidence_reference::file_from_proto(
-        &request.file_ref.ok_or(McpHostServiceError::InvalidInput)?,
-    )
-    .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
-    let result = file_service::browse_registry_key_for_case(
-        context.bitlocker_runtime,
-        context.query.connection,
-        context.query.case_root,
-        &context.query.case_meta.id,
-        &file_ref,
-        &request.key_path,
-    )
-    .map_err(|source| McpHostServiceError::FileRead {
-        file_id: file_ref
-            .local_id()
-            .expect("file reference has a local ID")
-            .to_owned(),
-        source,
-    })?;
-    Ok(serde_json::to_value(result)?)
 }
 
 fn open_registry_hive(

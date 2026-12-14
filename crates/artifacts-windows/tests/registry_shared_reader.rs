@@ -39,12 +39,11 @@ fn extraction_and_browsing_share_the_snapshot_and_segmented_value_data() {
         view.value_range(&value, 16_340, 16).unwrap().bytes,
         expected[16_340..16_356]
     );
-    let key = artifacts_windows::browse_registry_hive(&snapshot, "Policy\\Secrets\\Token").unwrap();
-    assert_eq!(key.value_count, 1);
-    assert_eq!(
-        key.cell_offset,
-        view.resolve("Policy\\Secrets\\Token").unwrap().offset
-    );
+    let resolved = view.resolve("Policy\\Secrets\\Token").unwrap();
+    assert_eq!(resolved.value_count, 1);
+    let page = view.values(&resolved, 0, 10).unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].0, value_offset);
 }
 
 #[test]
@@ -129,8 +128,7 @@ fn a_root_in_a_later_hbin_is_read_by_both_query_and_browser_interfaces() {
     bytes[at + 0x4c..at + 0x4e].copy_from_slice(&4u16.to_le_bytes());
     bytes[at + 0x50..at + 0x54].copy_from_slice(b"ROOT");
     let snapshot = RegistrySnapshot::from_owned(bytes, None, None).unwrap();
-    assert_eq!(snapshot.view().unwrap().root_key().unwrap().offset, root);
-    let key = artifacts_windows::browse_registry_hive(&snapshot, "").unwrap();
-    assert_eq!(key.cell_offset, root);
-    assert_eq!(key.name, "ROOT");
+    let root_key = snapshot.view().unwrap().root_key().unwrap();
+    assert_eq!(root_key.offset, root);
+    assert_eq!(root_key.name, "ROOT");
 }

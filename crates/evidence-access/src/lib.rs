@@ -22,7 +22,6 @@ pub mod datasource_service;
 pub mod digest_service;
 pub mod file_service;
 pub mod hash_service;
-pub mod linux_identity_service;
 pub mod lvm;
 pub mod mdraid;
 pub mod partition_capabilities;

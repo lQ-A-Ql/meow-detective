@@ -10,7 +10,6 @@ use crate::registry::{
 pub(super) fn node(key: BrowserKey) -> NkRecord {
     NkRecord {
         cell_offset: key.offset,
-        name: key.name,
         last_write_time: key.filetime,
         num_subkeys: key.subkey_count,
         num_values: key.value_count,

@@ -5,6 +5,7 @@ mod read;
 mod walk;
 #[cfg(feature = "worker")]
 mod worker;
+pub mod worker_wire;
 
 pub use error::BoltError;
 pub use model::{

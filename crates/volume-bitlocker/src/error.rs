@@ -1,7 +1,7 @@
 //! Error classification for the BitLocker volume layer.
 //!
 //! Every variant carries a stable machine code so the service layer can map it
-//! into `transport::errors::ApiErrorDto` without string matching.
+//! into `transport::CommandError` without string matching.
 //!
 //! # Why no credential ever appears here
 //!

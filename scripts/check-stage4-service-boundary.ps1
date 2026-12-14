@@ -264,8 +264,8 @@ foreach ($packageName in @('app-services', 'analysis-core', 'analysis-plugins', 
 }
 
 foreach ($packageName in @(
-  'source-kernel', 'analysis-core', 'analysis-plugins', 'emulation-services',
-  'import-core', 'source-reconstruction', 'structure-runtime'
+  'containers-bolt', 'evidence-access', 'source-kernel', 'analysis-core', 'analysis-plugins',
+  'emulation-services', 'import-core', 'source-reconstruction', 'structure-runtime'
 )) {
   $package = @($metadata.packages | Where-Object { $_.name -ceq $packageName })
   if ($package.Count -ne 1) {
@@ -278,13 +278,13 @@ foreach ($packageName in @(
     }
   }
 }
-foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'crates/evidence-access/src') -Recurse -File -Filter '*.rs') {
-  $relative = $file.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
-  if ($relative -ceq 'crates/evidence-access/src/bolt_reader_service/process/protocol.rs') {
-    continue
-  }
-  if ((Get-MaskedRust (Read-StrictUtf8 $file.FullName)) -match '\btransport\s*(?:::|\bas\b)') {
-    $errors.Add("evidence-access protocol types belong only to the Bolt process adapter: $relative")
+
+$evidenceAccessPackage = @($metadata.packages | Where-Object { $_.name -ceq 'evidence-access' })
+if ($evidenceAccessPackage.Count -eq 1) {
+  foreach ($dependency in @($evidenceAccessPackage[0].dependencies)) {
+    if ($dependency.kind -cne 'dev' -and $dependency.name -in @('artifacts-windows', 'artifacts-linux', 'artifacts-android')) {
+      $errors.Add("evidence-access production code must not depend on platform artifact parser $($dependency.name)")
+    }
   }
 }
 

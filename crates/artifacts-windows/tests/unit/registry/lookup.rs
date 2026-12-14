@@ -51,14 +51,15 @@ fn parses_base_block_and_node_names() {
     let data = empty_hive("SYSTEM");
     let hive = RegistryHiveReader::new(&data).unwrap();
     assert_eq!(hive.root_cell_offset, 0x20);
-    assert_eq!(hive.parse_nk(0x20).unwrap().name, "SYSTEM");
+    assert_eq!(hive.view.key(0x20, String::new()).unwrap().name, "SYSTEM");
 
     let mut utf16 = empty_hive("ROOT");
     write_nk_utf16_name(&mut utf16, 0x20, "SYST\u{00c8}M");
     assert_eq!(
         RegistryHiveReader::new(&utf16)
             .unwrap()
-            .parse_nk(0x20)
+            .view
+            .key(0x20, String::new())
             .unwrap()
             .name,
         "SYST\u{00c8}M"

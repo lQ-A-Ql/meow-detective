@@ -1,3 +1,4 @@
+use crate::worker_wire as wire;
 use crate::{BoltReadOptions, BoltWorkerInput, BoltWorkerLimits};
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -5,7 +6,6 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, Read},
 };
-use transport::proto::meow::worker::bolt::v1 as wire;
 
 pub(super) fn request() -> Result<BoltWorkerInput, Box<dyn std::error::Error>> {
     let mut bytes = Vec::new();

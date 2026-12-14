@@ -61,12 +61,6 @@ fn file_tools() -> Vec<HostTool> {
             vec!["fileId"],
         ),
         (
-            "forensics.browse_registry_key",
-            "读取 source-scoped Registry hive 的指定键，返回键元数据、值和子键。",
-            json!({"fileId":identifier(), "keyPath":{"type":"string","maxLength":4096,"default":""}}),
-            vec!["fileId"],
-        ),
-        (
             "forensics.open_registry_hive",
             "打开 source-scoped Registry hive 只读会话。",
             json!({"fileId":identifier(), "view":{"type":"string","enum":["base","recovered"],"default":"base"}}),

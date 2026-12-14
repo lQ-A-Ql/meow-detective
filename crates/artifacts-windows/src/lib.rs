@@ -25,7 +25,7 @@ pub use registry::lookup::lsa::{
     decrypt_lsa_secrets, DpapiSystemKeys, LsaDecryptedSecret, LsaDecryptedSecrets, TbalSecret,
 };
 pub use registry::lookup::{
-    browse_registry_hive, extract_amcache_entries, extract_appcompat_layers_from_ntuser_hive,
+    extract_amcache_entries, extract_appcompat_layers_from_ntuser_hive,
     extract_appcompat_layers_from_software_hive, extract_cached_credentials_from_security_hive,
     extract_installed_software, extract_lsa_packages_from_system_hive,
     extract_lsa_secrets_from_security_hive, extract_machine_run_keys_from_software_hive,
@@ -43,11 +43,10 @@ pub use registry::lookup::{
     AmcacheApplicationFileEntry, AmcacheInfo, AppCompatLayerEntry, CachedCredentialEntry,
     InstalledSoftwareInfo, LastVisitedMruEntry, LsaPackages, LsaSecretEntry, MountedDeviceEntry,
     MuiCacheEntry, NetworkAdapterInfo, NetworkProfileEntry, NtuserInfo, OpenSaveMruEntry,
-    ParsedRegistryField, PortableDeviceEntry, RegistryBrowserKey, RegistryBrowserValue,
-    RegistryRunKey, RunMruEntry, SamGroup, SamInfo, SamUser, SecurityPolicyEntry, ServiceStartType,
-    ServiceType, ShellbagEntry, ShimCacheEntry, ShutdownTimeEntry, SoftwareHiveInfo,
-    SystemHiveInfo, SystemServiceEntry, SystemServiceInfo, UsbDeviceHistoryEntry, UsbVolumeEntry,
-    UserAssistEntry, WinlogonConfig,
+    ParsedRegistryField, PortableDeviceEntry, RegistryRunKey, RunMruEntry, SamGroup, SamInfo,
+    SamUser, SecurityPolicyEntry, ServiceStartType, ServiceType, ShellbagEntry, ShimCacheEntry,
+    ShutdownTimeEntry, SoftwareHiveInfo, SystemHiveInfo, SystemServiceEntry, SystemServiceInfo,
+    UsbDeviceHistoryEntry, UsbVolumeEntry, UserAssistEntry, WinlogonConfig,
 };
 pub use registry::recovery::{
     scan_deleted_registry_cells, RecoverResult, RecoveredKey, RecoveredValue,
