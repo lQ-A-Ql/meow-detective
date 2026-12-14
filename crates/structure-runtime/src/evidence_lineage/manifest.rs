@@ -8,7 +8,8 @@ use super::{page_storage, LineageManifest, LineagePublicationResult};
 
 pub(super) const PROJECTION: &str =
     persistence_sqlite::repositories::evidence_lineage_repo::NATIVE_EXECUTION_PROJECTION;
-pub(super) const INVESTIGATION: &str = "native-investigation-v1";
+pub(super) const INVESTIGATION: &str =
+    persistence_sqlite::repositories::evidence_lineage_repo::NATIVE_INVESTIGATION_PROJECTION;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

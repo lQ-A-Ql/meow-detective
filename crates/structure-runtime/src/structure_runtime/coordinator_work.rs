@@ -8,11 +8,11 @@ use super::{
     ActivityDefinition, RuntimeError,
 };
 
-pub(super) enum CompletionStatus<'case> {
+pub(super) enum CompletionStatus {
     Finished,
     Waiting,
     Retry(Box<ActivityCompletion<Workspace>>),
-    Publishing(Box<PendingPublication<'case>>),
+    Publishing(Box<PendingPublication>),
 }
 
 impl<'case> Coordinator<'case> {
@@ -69,7 +69,7 @@ impl<'case> Coordinator<'case> {
     pub(super) fn accept_completion(
         &mut self,
         completion: ActivityCompletion<Workspace>,
-    ) -> Result<CompletionStatus<'case>, RuntimeError> {
+    ) -> Result<CompletionStatus, RuntimeError> {
         let ActivityCompletion {
             key,
             result,

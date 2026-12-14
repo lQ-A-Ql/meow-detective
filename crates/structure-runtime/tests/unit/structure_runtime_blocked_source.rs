@@ -43,7 +43,9 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
     let cancel = Arc::new(AtomicBool::new(false));
     let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
     let _resource_scope = resources.enter();
+    let projection_memory = resources.projection_memory(&cancel).unwrap();
     let mut runtime = Coordinator {
+        recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
             &request,
         )
@@ -97,6 +99,15 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
         )
         .unwrap(),
         resources,
+        projection:
+            persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
+                &fixture.connection,
+                &fixture.case_id.0,
+                request.resource_policy.active_work_items as usize,
+                request.resource_policy.page_bytes as usize,
+            )
+            .unwrap(),
+        _projection_memory: projection_memory,
     };
     publish(&mut runtime, &seeds);
     runtime.discover(&seeds[0].capability.id).unwrap();
@@ -152,7 +163,12 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
             .complete(&parent, &definition, output, permit, preparation)
             .unwrap(),
     );
-    while !runtime.advance_publication(&mut publication).unwrap() {}
+    while publication.is_some() {
+        assert!(runtime
+            .advance_publication(&mut publication)
+            .unwrap()
+            .is_none());
+    }
     runtime.discover(&capability.capability.id).unwrap();
     let successor = runtime
         .dag

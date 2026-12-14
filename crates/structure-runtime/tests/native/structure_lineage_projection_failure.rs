@@ -112,7 +112,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
     case.connection
         .execute_batch("DROP TRIGGER reject_investigation")
         .unwrap();
-    let recovered = structure_runtime::evidence_lineage::recover_investigation_for_run(
+    let recovered = structure_runtime::evidence_lineage::recover_pending_for_run(
         &case.connection,
         case.root.path(),
         &owner,
@@ -131,7 +131,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         .unwrap();
     assert_eq!(links, 2);
     assert_eq!(
-        structure_runtime::evidence_lineage::recover_investigation_for_run(
+        structure_runtime::evidence_lineage::recover_pending_for_run(
             &case.connection,
             case.root.path(),
             &owner,

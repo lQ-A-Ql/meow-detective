@@ -1,7 +1,6 @@
 //! Publishes native execution facts through the existing lineage repository.
 
 mod analysis;
-mod analysis_links;
 mod definition;
 mod error;
 mod investigation;
@@ -26,6 +25,7 @@ mod record_batch;
 mod recovery;
 mod recovery_manifest;
 mod recovery_state;
+mod restore;
 mod source_metadata;
 mod timeline;
 mod timeline_batch;
@@ -33,14 +33,14 @@ mod topology;
 mod topology_projection;
 
 pub use error::LineagePublicationError;
-pub use investigation::recover as recover_investigation_for_run;
 pub use manifest::LineageCheckpoint;
 pub use pages::{
     LineageBinding, LineageManifest, LineageOrigin, LineagePageCursor, LineageVerification,
 };
+pub(crate) use pending::RecoveryCursor;
 pub use pending::{recover_pending_for_run, RunLineageRecoveryReport};
 pub use preparation::{prepare, PreparedLineage};
-pub(crate) use projection::drain_cached;
+pub(crate) use projection::drain_in_session;
 pub use projection::{drain, LineageDrainReport};
 pub use publication::stage_in_transaction;
 pub use recovery::{recover, RecoveredLineage};

@@ -4,18 +4,62 @@ use domain::structure::{ActivityState, CancellationScope, TargetFailure};
 use source_kernel::resource_budget::{ResourceError, Workspace};
 
 use super::{
+    completion_fence::PendingPublication,
     coordinator::Coordinator,
     coordinator_work::CompletionStatus,
+    investigation_task::PendingInvestigation,
     workers::{
         ActivityWorkItem, ActivityWorkerPool, SubmitError, WorkerContext, MAX_COMPLETION_WAIT,
     },
     RuntimeError,
 };
 
+#[derive(Default)]
+struct PublicationQueues {
+    canonical: VecDeque<Box<PendingPublication>>,
+    investigations: VecDeque<Box<PendingInvestigation>>,
+    investigation_turn: bool,
+    recovery_turn: bool,
+}
+
+impl PublicationQueues {
+    fn len(&self) -> usize {
+        self.canonical.len() + self.investigations.len()
+    }
+
+    fn advance(&mut self, runtime: &mut Coordinator<'_>) -> Result<(), RuntimeError> {
+        let recovering = runtime.recovery.resident() != 0;
+        if self.investigation_turn || (self.canonical.is_empty() && !recovering) {
+            if let Some(mut task) = self.investigations.pop_front() {
+                self.investigation_turn = false;
+                if !task.advance(runtime)? {
+                    self.investigations.push_back(task);
+                }
+                return Ok(());
+            }
+        }
+        self.investigation_turn = true;
+        if recovering && (self.recovery_turn || self.canonical.is_empty()) {
+            self.recovery_turn = false;
+            runtime.advance_recovery()?;
+        } else if let Some(task) = self.canonical.pop_front() {
+            self.recovery_turn = true;
+            let mut pending = Some(task);
+            if let Some(investigation) = runtime.advance_publication(&mut pending)? {
+                self.investigations.push_back(investigation);
+            }
+            if let Some(task) = pending {
+                self.canonical.push_back(task);
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Coordinator<'_> {
     pub(super) fn drive(&mut self) -> Result<(), RuntimeError> {
         self.refresh_target_control()?;
-        if self.states.is_empty() {
+        if self.states.is_empty() && self.start.cancel.load(Ordering::Acquire) {
             self.discover_frontier()?;
         }
         let batch = self.batch.clone();
@@ -37,50 +81,71 @@ impl Coordinator<'_> {
             )?;
             let mut retained: VecDeque<Box<super::workers::ActivityCompletion<Workspace>>> =
                 VecDeque::with_capacity(workers.limits().workers());
-            let mut publications = VecDeque::with_capacity(workers.limits().workers());
+            let mut publications = PublicationQueues::default();
             loop {
                 self.refresh_target_control()?;
                 let mut waiting_for_resources = false;
+                let mut advanced = false;
                 if self.start.cancel.load(Ordering::Acquire) {
                     workers.stop();
                     self.cancel_active()?;
                     retained.clear();
+                    publications = PublicationQueues::default();
+                    self.recovery = Default::default();
+                    for key in std::mem::take(&mut self.publishing) {
+                        self.withhold_output(
+                            &key,
+                            TargetFailure::Cancelled {
+                                scope: CancellationScope::Run,
+                            },
+                        );
+                    }
                 } else {
                     self.retry_preparations(&mut workers, &mut retained)?;
-                    if publications.is_empty() {
+                    self.admit_recovery(
+                        &mut publications.investigations,
+                        workers.snapshot().outstanding
+                            + retained.len()
+                            + publications.canonical.len(),
+                    )?;
+                    if !self.recovery.canonical_pending() || !self.target_control.is_retry() {
                         self.retire_completed_window()?;
-                    }
-                    self.discover_frontier()?;
-                    self.refresh_target_control()?;
-                    self.register_demanded()?;
-                    while let Some(key) = self.readiness.pop_blocked() {
-                        self.fail(
-                            &key,
-                            ActivityState::Blocked,
-                            TargetFailure::RequiredDependencyFailed,
+                        self.discover_frontier()?;
+                        self.refresh_target_control()?;
+                        self.register_demanded()?;
+                        while let Some(key) = self.readiness.pop_blocked() {
+                            self.fail(
+                                &key,
+                                ActivityState::Blocked,
+                                TargetFailure::RequiredDependencyFailed,
+                            )?;
+                        }
+                        waiting_for_resources = self.submit_ready(
+                            &mut workers,
+                            publications.len() + self.recovery.resident() + retained.len(),
                         )?;
                     }
-                    waiting_for_resources |= self.submit_ready(&mut workers, publications.len())?;
-                }
-                if let Some(publication) = publications.pop_front() {
-                    let mut publication = Some(publication);
-                    self.advance_publication(&mut publication)?;
-                    if let Some(publication) = publication {
-                        publications.push_back(publication);
+                    if publications.len() + self.recovery.resident() > 0 {
+                        publications.advance(self)?;
+                        advanced = true;
                     }
                 }
-                if workers.snapshot().outstanding == 0
+                if !advanced
+                    && workers.snapshot().outstanding == 0
                     && retained.is_empty()
-                    && publications.is_empty()
+                    && !self.recovery.is_pending()
                     && !waiting_for_resources
                     && (self.start.cancel.load(Ordering::Acquire) || self.frontier.is_empty())
                 {
+                    if !self.publishing.is_empty() {
+                        return Err(RuntimeError::LostOwner);
+                    }
                     break;
                 }
-                let timeout = if publications.is_empty() {
-                    MAX_COMPLETION_WAIT
-                } else {
+                let timeout = if advanced {
                     std::time::Duration::ZERO
+                } else {
+                    MAX_COMPLETION_WAIT
                 };
                 if let Some(completion) = workers.wait(timeout)? {
                     self.refresh_target_control()?;
@@ -89,11 +154,11 @@ impl Coordinator<'_> {
                         CompletionStatus::Waiting => waiting_for_resources = true,
                         CompletionStatus::Retry(completion) => retained.push_back(completion),
                         CompletionStatus::Publishing(publication) => {
-                            publications.push_back(publication)
+                            publications.canonical.push_back(publication)
                         }
                     }
                 }
-                if waiting_for_resources && workers.snapshot().outstanding == 0 {
+                if waiting_for_resources && !advanced && workers.snapshot().outstanding == 0 {
                     std::thread::park_timeout(MAX_COMPLETION_WAIT);
                 }
             }

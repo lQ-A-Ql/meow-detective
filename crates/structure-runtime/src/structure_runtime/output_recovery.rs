@@ -11,6 +11,23 @@ use super::{
 };
 
 impl Coordinator<'_> {
+    pub(super) fn defer_unpublished_outputs(
+        &mut self,
+        keys: &mut BTreeSet<String>,
+    ) -> Result<(), RuntimeError> {
+        let runs = StructureRunRepo::new(self.start.connection);
+        for key in keys.iter() {
+            if self.states[key] == ActivityState::Succeeded
+                && runs.activity_lineage_pending(self.start.owner, key)?
+            {
+                self.publishing.insert(key.clone());
+                self.states.insert(key.clone(), ActivityState::Running);
+            }
+        }
+        keys.retain(|key| !self.publishing.contains(key));
+        Ok(())
+    }
+
     pub(super) fn restore_outputs(&mut self, keys: &BTreeSet<String>) -> Result<(), RuntimeError> {
         for key in super::persistence::registration_order(&self.dag, keys)? {
             if self.states[&key] == ActivityState::Succeeded {
@@ -20,7 +37,7 @@ impl Coordinator<'_> {
         Ok(())
     }
 
-    fn restore_output(&mut self, key: &str) -> Result<(), RuntimeError> {
+    pub(super) fn restore_output(&mut self, key: &str) -> Result<(), RuntimeError> {
         let owner = self.start.owner;
         let repository = StructureRunRepo::new(self.start.connection);
         let activity = StructureActivityRepo::new(self.start.connection)
@@ -65,12 +82,8 @@ impl Coordinator<'_> {
             }
             Err(error) => return Err(error),
         };
-        let ids = self
-            .capabilities
-            .prepare_batch(&output.capabilities, &mut self.frontier)
-            .map_err(super::completion_fence::publication_error)?
-            .publish();
-        self.publish_output(key, output, ids)
+        self.release_output(key, output)?;
+        Ok(())
     }
 
     fn restore_unavailable(
@@ -82,7 +95,7 @@ impl Coordinator<'_> {
         self.capabilities
             .restore_metadata(stored.capabilities(), &mut self.frontier)?;
         self.record_control_capabilities(key, stored.capabilities())?;
-        self.target_control.record_unavailable(key, failure);
+        self.withhold_output(key, failure);
         Ok(())
     }
 

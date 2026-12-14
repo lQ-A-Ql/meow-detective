@@ -122,8 +122,10 @@ impl Coordinator<'_> {
             self.target_control.window.binding.as_ref(),
         )?;
         self.states.extend(states);
+        let mut schedulable = keys;
+        self.defer_unpublished_outputs(&mut schedulable)?;
         self.readiness.register_with_completed(
-            &keys,
+            &schedulable,
             &self.dag,
             &self.states,
             &self.target_control.window.completed_dependencies,
@@ -131,8 +133,8 @@ impl Coordinator<'_> {
         if self.start.cancel.load(Ordering::Acquire) {
             return Ok(());
         }
-        self.restore_outputs(&keys)?;
-        self.block_unavailable_inputs(&keys)?;
+        self.restore_outputs(&schedulable)?;
+        self.block_unavailable_inputs(&schedulable)?;
         Ok(())
     }
 

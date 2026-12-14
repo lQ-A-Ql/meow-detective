@@ -31,6 +31,10 @@ pub(in crate::structure_runtime) struct RuntimeTargetControl {
 }
 
 impl RuntimeTargetControl {
+    pub(in crate::structure_runtime) fn is_retry(&self) -> bool {
+        self.retry
+    }
+
     pub(in crate::structure_runtime) fn new(
         connection: &Connection,
         owner: &RunOwner,

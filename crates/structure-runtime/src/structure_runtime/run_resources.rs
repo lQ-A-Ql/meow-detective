@@ -9,7 +9,7 @@ use std::{
 use domain::structure::StructureResourcePolicy;
 use evidence_core::reader::ReaderAllocationScope;
 use source_kernel::resource_budget::{
-    global_pool, ResourceError, ResourcePool, ResourceScope, Resources, Workspace,
+    global_pool, ResourceError, ResourcePermit, ResourcePool, ResourceScope, Resources, Workspace,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -63,6 +63,24 @@ impl RunResources {
 
     pub fn enter(&self) -> ResourceScope {
         self.pool().enter()
+    }
+
+    pub(super) fn projection_memory(
+        &self,
+        cancel: &AtomicBool,
+    ) -> Result<Option<ResourcePermit>, ResourceError> {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(None);
+        }
+        self.pool()
+            .acquire(
+                Resources {
+                    bytes: self.page_bytes,
+                    ..Default::default()
+                },
+                None,
+            )
+            .map(Some)
     }
 
     pub fn reader_scope(&self, cancel: &Arc<AtomicBool>) -> Arc<dyn ReaderAllocationScope> {

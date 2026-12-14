@@ -5,23 +5,6 @@ use crate::evidence_lineage::{self, LineagePublicationError, PreparedLineage};
 
 use super::{ActivityDefinition, ActivityOutput, RuntimeError, RuntimeStart};
 
-pub(super) fn recover(start: &RuntimeStart<'_>) -> Result<(), RuntimeError> {
-    let recovered = evidence_lineage::recover_pending_for_run(
-        start.connection,
-        start.case_root,
-        start.owner,
-        &start.request.resource_policy,
-        start.cancel,
-    )?;
-    if recovered.unavailable_intents != 0 {
-        tracing::warn!(
-            unavailable_intents = recovered.unavailable_intents,
-            "Historical lineage inputs are unavailable"
-        );
-    }
-    Ok(())
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_output(
     connection: &rusqlite::Connection,
@@ -84,37 +67,25 @@ pub(super) fn save_checkpoint(
 
 pub(super) fn drain_page<'connection>(
     start: &RuntimeStart<'connection>,
-    prepared: &mut Option<crate::evidence_lineage::RecoveredLineage>,
-    validation: &mut Option<
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionExecutionCache<
-            'connection,
-        >,
+    recovered: &mut crate::evidence_lineage::RecoveredLineage,
+    session: &mut persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession<
+        'connection,
     >,
 ) -> Result<bool, RuntimeError> {
-    let Some(recovered) = prepared else {
-        return Ok(true);
-    };
-    let report = match evidence_lineage::drain_cached(
+    let report = evidence_lineage::drain_in_session(
         start.connection,
         recovered,
         &start.owner.owner_id,
         &start.request.resource_policy,
         start.cancel,
         Some(1),
-        validation,
-    ) {
-        Ok(report) => report,
-        Err(LineagePublicationError::Database(error)) if recovered.is_investigation() => {
-            recovered.finish_investigation_failure(start.connection)?;
-            tracing::warn!(%error, "Investigation projection remains pending recovery");
-            return Ok(true);
-        }
-        Err(error) => return Err(classify(error)),
-    };
-    Ok(report.complete && !recovered.begin_investigation())
+        session,
+    )
+    .map_err(classify)?;
+    Ok(report.complete)
 }
 
-fn classify(error: LineagePublicationError) -> RuntimeError {
+pub(super) fn classify(error: LineagePublicationError) -> RuntimeError {
     match error {
         LineagePublicationError::Io(error) => super::proof_state::classify(error),
         LineagePublicationError::Resource(error) => super::proof_state::classify(error.into_io()),

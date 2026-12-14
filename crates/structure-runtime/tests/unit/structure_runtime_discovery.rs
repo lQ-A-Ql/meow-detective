@@ -97,6 +97,7 @@ fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_nati
     };
     let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
     let _resource_scope = resources.enter();
+    let projection_memory = resources.projection_memory(&cancel).unwrap();
     let target_control = crate::structure_runtime::target_control::RuntimeTargetControl::new(
         &fixture.connection,
         &owner,
@@ -105,6 +106,7 @@ fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_nati
     )
     .unwrap();
     let mut runtime = Coordinator {
+        recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
             &request,
         )
@@ -144,6 +146,15 @@ fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_nati
         read_plans: BTreeMap::new(),
         target_control,
         resources,
+        projection:
+            persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
+                &fixture.connection,
+                &fixture.case_id.0,
+                request.resource_policy.active_work_items as usize,
+                request.resource_policy.page_bytes as usize,
+            )
+            .unwrap(),
+        _projection_memory: projection_memory,
     };
     publish(&mut runtime, std::slice::from_ref(member_ref));
     runtime.drive().unwrap();
@@ -307,7 +318,9 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
     let cancel = Arc::new(AtomicBool::new(false));
     let resources = Arc::new(RunResources::new(&request.resource_policy).unwrap());
     let _resource_scope = resources.enter();
+    let projection_memory = resources.projection_memory(&cancel).unwrap();
     let mut runtime = Coordinator {
+        recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
             &request,
         )
@@ -361,6 +374,15 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
         )
         .unwrap(),
         resources,
+        projection:
+            persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
+                &fixture.connection,
+                &fixture.case_id.0,
+                request.resource_policy.active_work_items as usize,
+                request.resource_policy.page_bytes as usize,
+            )
+            .unwrap(),
+        _projection_memory: projection_memory,
     };
     publish(&mut runtime, std::slice::from_ref(&namespace));
     let analysis = registry

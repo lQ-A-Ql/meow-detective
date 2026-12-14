@@ -95,9 +95,7 @@ pub(crate) fn run_validated(
         .activity_run_id()
         .map_err(|_| RuntimeError::InvalidDefinition)?;
     let _resource_scope = resources.enter();
-    if !start.cancel.load(std::sync::atomic::Ordering::Acquire) {
-        super::lineage_completion::recover(&start)?;
-    }
+    let recovery = super::lineage_recovery::LineageRecovery::new(&start)?;
     let scope_id = source_scope_id(start.request)?;
     if seeds.iter().any(|entry| entry.scope_id != scope_id) {
         return Err(RuntimeError::InvalidDefinition);
@@ -112,6 +110,17 @@ pub(crate) fn run_validated(
         start.submission,
     )?;
     let report_identity = super::goal_requirements::RequestIdentity::new(start.request)?;
+    let projection_memory = resources
+        .projection_memory(start.cancel)
+        .map_err(|error| super::proof_state::classify(error.into_io()))?;
+    let projection =
+        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
+            start.connection,
+            &start.owner.key.case_id,
+            limit,
+            start.request.resource_policy.page_bytes as usize,
+        )
+        .map_err(crate::evidence_lineage::LineagePublicationError::from)?;
     let mut runtime = Coordinator {
         authorized_captures: start
             .request
@@ -144,6 +153,9 @@ pub(crate) fn run_validated(
         target_control,
         report_identity,
         resources,
+        recovery,
+        projection,
+        _projection_memory: projection_memory,
     };
     runtime.target_control.window.seeds = seeds
         .iter()
@@ -209,6 +221,10 @@ pub(super) struct Coordinator<'a> {
     pub(super) target_control: super::target_control::RuntimeTargetControl,
     pub(super) report_identity: super::goal_requirements::RequestIdentity<'a>,
     pub(super) resources: Arc<super::run_resources::RunResources>,
+    pub(super) recovery: super::lineage_recovery::LineageRecovery,
+    pub(super) projection:
+        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession<'a>,
+    _projection_memory: Option<source_kernel::resource_budget::ResourcePermit>,
 }
 
 #[cfg(test)]

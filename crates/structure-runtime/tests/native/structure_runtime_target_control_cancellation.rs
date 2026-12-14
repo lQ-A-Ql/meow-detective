@@ -43,12 +43,12 @@ fn until(boundary: &str, mut condition: impl FnMut() -> bool) {
     }
 }
 
-fn activity_state(
+fn target_activity(
     connection: &rusqlite::Connection,
     owner: &RunOwner,
     target: &str,
     operation: &str,
-) -> Option<ActivityState> {
+) -> Option<persistence_sqlite::repositories::structure_activity_repo::ActivityRecord> {
     StructureRunRepo::new(connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap()
@@ -58,7 +58,7 @@ fn activity_state(
             entry.registration.activity.target_id == target
                 && entry.registration.definition["work"]["operationId"] == operation
         })
-        .map(|entry| entry.registration.activity.state)
+        .map(|entry| entry.registration.activity)
 }
 
 fn cancel_waiting_target(
@@ -73,11 +73,14 @@ fn cancel_waiting_target(
     let pool = pool.recv_timeout(Duration::from_secs(10)).unwrap();
     let connection = persistence_sqlite::open_existing(&path).unwrap();
     until("independent completion", || {
-        let state = activity_state(&connection, &owner, &completed, completed_operation);
+        let Some(activity) = target_activity(&connection, &owner, &completed, completed_operation)
+        else {
+            return false;
+        };
         assert!(
             !matches!(
-                state,
-                Some(ActivityState::Failed | ActivityState::Blocked | ActivityState::Cancelled)
+                activity.state,
+                ActivityState::Failed | ActivityState::Blocked | ActivityState::Cancelled
             ),
             "independent target ended before completion: {:#?}",
             StructureRunRepo::new(&connection)
@@ -85,7 +88,10 @@ fn cancel_waiting_target(
                 .unwrap()
                 .entries
         );
-        state == Some(ActivityState::Succeeded)
+        activity.state == ActivityState::Succeeded
+            && !StructureRunRepo::new(&connection)
+                .activity_lineage_pending(&owner, &activity.work_key)
+                .unwrap()
     });
     let before = pool.snapshot().0;
     let hold = pool

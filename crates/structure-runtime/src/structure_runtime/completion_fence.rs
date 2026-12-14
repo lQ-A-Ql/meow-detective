@@ -8,8 +8,8 @@ use rusqlite::{Transaction, TransactionBehavior};
 use source_kernel::resource_budget::Workspace;
 
 use super::{
-    coordinator::Coordinator, frontier::FrontierError, proof_state, ActivityDefinition,
-    ActivityOutput, ActivityProof, RuntimeError, RuntimeStart,
+    coordinator::Coordinator, frontier::FrontierError, investigation_task::PendingInvestigation,
+    proof_state, ActivityDefinition, ActivityOutput, ActivityProof, RuntimeError, RuntimeStart,
 };
 
 impl<'case> Coordinator<'case> {
@@ -20,7 +20,7 @@ impl<'case> Coordinator<'case> {
         mut output: ActivityOutput,
         permit: Workspace,
         prepared: super::workers::PreparedCompletion,
-    ) -> Result<Box<PendingPublication<'case>>, RuntimeError> {
+    ) -> Result<Box<PendingPublication>, RuntimeError> {
         source_kernel::source_runtime::range_view::check_active(
             self.start.cancel,
             self.start.request.resource_policy.deadline_unix_ms,
@@ -80,7 +80,6 @@ impl<'case> Coordinator<'case> {
                 .map(|prepared| prepared.into_projection())
                 .transpose()?,
             permit,
-            validation: None,
         }))
     }
 
@@ -119,46 +118,108 @@ impl<'case> Coordinator<'case> {
     }
 }
 
-pub(super) struct PendingPublication<'case> {
+pub(super) struct PendingPublication {
     pub key: String,
     output: ActivityOutput,
     lineage: Option<crate::evidence_lineage::RecoveredLineage>,
     permit: Workspace,
-    validation: Option<
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionExecutionCache<'case>,
-    >,
 }
 
 impl<'case> Coordinator<'case> {
     pub(super) fn advance_publication(
         &mut self,
-        pending: &mut Option<Box<PendingPublication<'case>>>,
-    ) -> Result<bool, RuntimeError> {
+        pending: &mut Option<Box<PendingPublication>>,
+    ) -> Result<Option<Box<PendingInvestigation>>, RuntimeError> {
         let publication = pending.as_mut().ok_or(RuntimeError::InvalidOutput)?;
         let _scope = publication.permit.pool().enter();
-        let unavailable = match super::lineage_completion::drain_page(
-            &self.start,
-            &mut publication.lineage,
-            &mut publication.validation,
-        ) {
-            Ok(false) => return Ok(false),
-            Ok(true) => None,
-            Err(RuntimeError::Target(failure)) => Some(failure),
+        if let Some(lineage) = &mut publication.lineage {
+            match super::lineage_completion::drain_page(&self.start, lineage, &mut self.projection)
+            {
+                Ok(false) => return Ok(None),
+                Ok(true) => {}
+                Err(RuntimeError::Target(failure)) => {
+                    let publication = pending.take().ok_or(RuntimeError::InvalidOutput)?;
+                    self.withhold_output(&publication.key, failure);
+                    return Ok(None);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let PendingPublication {
+            key,
+            output,
+            lineage,
+            permit,
+        } = *pending.take().ok_or(RuntimeError::InvalidOutput)?;
+        if !self.release_output(&key, output)? {
+            return Ok(None);
+        }
+        Ok(lineage
+            .and_then(crate::evidence_lineage::RecoveredLineage::into_investigation)
+            .map(|lineage| Box::new(PendingInvestigation::new(lineage, permit))))
+    }
+
+    pub(super) fn withhold_output(&mut self, key: &str, failure: domain::structure::TargetFailure) {
+        self.publishing.remove(key);
+        self.states.insert(key.into(), ActivityState::Succeeded);
+        self.readiness.completed(key, ActivityState::Blocked);
+        self.target_control.completed(key);
+        self.target_control.record_unavailable(key, failure);
+    }
+
+    pub(super) fn release_output(
+        &mut self,
+        key: &str,
+        mut output: ActivityOutput,
+    ) -> Result<bool, RuntimeError> {
+        self.refresh_target_control()?;
+        let definition = self.dag.get(key).ok_or(RuntimeError::InvalidDefinition)?;
+        let guards = definition
+            .work
+            .input_capability_versions
+            .iter()
+            .filter_map(|id| self.proofs.get(id))
+            .chain(std::iter::once(&output.proof))
+            .map(|proof| proof.publication_guard())
+            .collect::<Vec<_>>();
+        let admission = (|| {
+            super::persistence::require_running_owner(&self.start)?;
+            let fence = source_kernel::source_runtime::lease::SourcePublicationFence::for_guards(
+                self.start.connection,
+                guards,
+            )
+            .map_err(proof_state::classify)?;
+            if self.start.cancel.load(std::sync::atomic::Ordering::Acquire) {
+                return Err(RuntimeError::cancelled(
+                    domain::structure::CancellationScope::Run,
+                ));
+            }
+            if !self.target_control.plan.needs(key) {
+                return Err(RuntimeError::cancelled(
+                    domain::structure::CancellationScope::Target,
+                ));
+            }
+            Ok(fence)
+        })();
+        let _fence = match admission {
+            Ok(fence) => fence,
+            Err(RuntimeError::Target(failure)) => {
+                self.withhold_output(key, failure);
+                return Ok(false);
+            }
             Err(error) => return Err(error),
         };
-        let publication = pending.take().ok_or(RuntimeError::InvalidOutput)?;
-        self.publishing.remove(&publication.key);
+        self.target_control
+            .plan
+            .retain_target_results(&mut output.target_results);
         let ids = self
             .capabilities
-            .prepare_batch(&publication.output.capabilities, &mut self.frontier)
+            .prepare_batch(&output.capabilities, &mut self.frontier)
             .map_err(publication_error)?
             .publish();
-        self.publish_output(&publication.key, publication.output, ids)?;
-        self.target_control.completed(&publication.key);
-        if let Some(failure) = unavailable {
-            self.target_control
-                .record_unavailable(&publication.key, failure);
-        }
+        self.publishing.remove(key);
+        self.publish_output(key, output, ids)?;
+        self.target_control.completed(key);
         Ok(true)
     }
 }
