@@ -1,5 +1,5 @@
 //! Verify source integrity and build the read-only guest parent view.
-use super::MountServiceError;
+use super::EmulationPlanError;
 use domain::emulation::DerivedNtfsDisk as DerivedNtfsDiskDto;
 use evidence_block::BlockProvider;
 use evidence_emulation::{NtfsBootDisk, ParentIdentity, SourceVolumeMapping};
@@ -17,19 +17,19 @@ pub(super) fn prepare_parent_layout(
     mut parent: PreparedEmulationParent,
     geometry: Option<&domain::emulation::DirectNtfsVolume>,
     recovery_media_available: bool,
-) -> Result<PreparedEmulationParent, MountServiceError> {
+) -> Result<PreparedEmulationParent, EmulationPlanError> {
     if let Some(volume) = geometry {
         if !recovery_media_available {
-            return Err(MountServiceError::DirectVolumeRecoveryRequired);
+            return Err(EmulationPlanError::DirectVolumeRecoveryRequired);
         }
         let length = volume
             .verified_extent_bytes
-            .ok_or(MountServiceError::DirectVolumeRecoveryRequired)?;
+            .ok_or(EmulationPlanError::DirectVolumeRecoveryRequired)?;
         if volume.bytes_per_sector != 512
             || length == 0
             || length / 512 > u64::from(u32::MAX) - 2048
         {
-            return Err(MountServiceError::Unsupported(
+            return Err(EmulationPlanError::Unsupported(
                 "derived NTFS boot disks require a verified 512-byte MBR-sized volume".into(),
             ));
         }

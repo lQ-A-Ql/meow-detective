@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::tests::mount_service::registered_case;
+use crate::tests::registered_case;
 
 fn install() -> EmulationInstallDto {
     super::super::emulation_linux::linux_install_skeleton(2)
@@ -190,7 +190,7 @@ fn gpt_disk_image(esp: Option<&[u8]>, bios_boot: bool) -> Vec<u8> {
 
 fn assess_disk(
     image: &[u8],
-) -> Result<Option<BootPathAssessment>, super::super::MountServiceError> {
+) -> Result<Option<BootPathAssessment>, super::super::EmulationPlanError> {
     let source = registered_case::RegisteredCase::new(image);
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
         &source.connection,

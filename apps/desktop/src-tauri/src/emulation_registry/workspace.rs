@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
+use emulation_services::emulation_plan::PreparedEmulationResources;
 use evidence_emulation::{VmOptions, VmwareFirmware};
 use serde::Serialize;
-use source_reconstruction::mount_service::PreparedEmulationResources;
 use thiserror::Error;
 
 const EXTENT_READY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -253,7 +253,7 @@ impl<'a> EmulationProvenance<'a> {
         resources: &PreparedEmulationResources,
         guest: ProvenanceGuest<'a>,
         recovery_media: Option<RecoveryMediaProvenance<'a>>,
-    ) -> Result<Self, source_reconstruction::mount_service::MountServiceError> {
+    ) -> Result<Self, emulation_services::emulation_plan::EmulationPlanError> {
         let identity = &resources.single_parent()?.identity;
         Ok(Self {
             schema_version: 5,

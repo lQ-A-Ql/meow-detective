@@ -1,7 +1,7 @@
 use std::{path::Path, sync::Arc};
 
 use super::{MountServiceError, PreparedPhysicalImageKind};
-use domain::{structure::SourceRevisionRef, CaseId, DataSourceId};
+use domain::{CaseId, DataSourceId};
 use evidence_block::{BlockProvider, EvidenceReaderBlockProvider, ReadOnlyScsiDevice};
 use evidence_mount::{MountReadPolicy, MountSession};
 use persistence_sqlite::repositories::{
@@ -58,7 +58,11 @@ impl<'a> MountService<'a> {
         let reference = SourceRevisionRepo::new(&transaction)
             .current(&self.case.0, &source.0)?
             .0;
-        let scope = catalog_scope(&transaction, self.root, &reference)?;
+        let scope = evidence_access::source_runtime::media::catalog_scope(
+            &transaction,
+            self.root,
+            &reference,
+        )?;
         let session = super::open::prepare_mount_session(
             &transaction,
             self.root,
@@ -95,8 +99,12 @@ impl<'a> MountService<'a> {
         let reference = SourceRevisionRepo::new(&transaction)
             .current(&self.case.0, &source_id.0)?
             .0;
-        let scope = catalog_scope(&transaction, self.root, &reference)?;
-        let reader = super::emulation_media_reader::open_for_scope(
+        let scope = evidence_access::source_runtime::media::catalog_scope(
+            &transaction,
+            self.root,
+            &reference,
+        )?;
+        let reader = evidence_access::source_runtime::media::open_for_scope(
             &transaction,
             self.root,
             self.case,
@@ -110,23 +118,6 @@ impl<'a> MountService<'a> {
         provider.validate_read_scope()?;
         Ok(PreparedPhysicalMount { provider, scope })
     }
-}
-
-pub(super) fn catalog_scope(
-    conn: &Connection,
-    root: &Path,
-    reference: &SourceRevisionRef,
-) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, MountServiceError> {
-    let kind = DataSourceRepo::new(conn).source_kind(&DataSourceId(reference.source_id.clone()))?;
-    if matches!(
-        kind,
-        domain::DataSourceKind::Raw | domain::DataSourceKind::E01
-    ) {
-        return Ok(
-            evidence_access::source_runtime::content::acquire_catalog_scope(conn, root, reference)?,
-        );
-    }
-    super::emulation_media::media_source_scope(conn, root, reference)
 }
 
 #[cfg(test)]

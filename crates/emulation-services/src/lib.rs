@@ -13,4 +13,9 @@ pub mod emulation_fs_repair;
 pub mod emulation_linux_bypass;
 pub mod emulation_lvm_view;
 pub mod emulation_osdata;
+pub mod emulation_plan;
 mod lvm_mapping;
+
+#[cfg(test)]
+#[path = "../tests/unit/mod.rs"]
+mod tests;

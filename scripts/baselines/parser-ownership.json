@@ -46,7 +46,7 @@
       "id": "D07", "name": "OS release",
       "owners": ["crates/artifacts-linux/src/os_release.rs"],
       "references": [
-        {"path":"crates/source-reconstruction/src/mount_service/emulation_linux.rs","marker":"artifacts_linux::resolve_os_release"},
+        {"path":"crates/emulation-services/src/emulation_plan/emulation_linux.rs","marker":"artifacts_linux::resolve_os_release"},
         {"path":"crates/analysis-core/src/linux_evidence_facts.rs","marker":"linux_identity_service"}
       ]
     },

@@ -68,7 +68,7 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
 
     let preflight = active
         .with_conn(|case_conn| {
-            source_reconstruction::mount_service::emulation_preflight(
+            emulation_services::emulation_plan::emulation_preflight(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -283,7 +283,7 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let preflight = active
         .with_conn(|case_conn| {
-            source_reconstruction::mount_service::emulation_preflight(
+            emulation_services::emulation_plan::emulation_preflight(
                 case_conn,
                 &case_root,
                 &case_id,
@@ -494,7 +494,7 @@ fn osdata_cleanup_removes_the_entry_through_the_overlay() {
     let (case_id, case_root) = (active.meta.id.clone(), active.case_root.clone());
     let preflight = active
         .with_conn(|case_conn| {
-            source_reconstruction::mount_service::emulation_preflight(
+            emulation_services::emulation_plan::emulation_preflight(
                 case_conn,
                 &case_root,
                 &case_id,

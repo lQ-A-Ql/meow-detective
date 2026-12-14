@@ -288,6 +288,15 @@ if ($evidenceAccessPackage.Count -eq 1) {
   }
 }
 
+$sourceReconstructionPackage = @($metadata.packages | Where-Object { $_.name -ceq 'source-reconstruction' })
+if ($sourceReconstructionPackage.Count -eq 1) {
+  foreach ($dependency in @($sourceReconstructionPackage[0].dependencies)) {
+    if ($dependency.kind -cne 'dev' -and $dependency.name -in @('evidence-emulation', 'artifacts-linux')) {
+      $errors.Add("source-reconstruction production code must not depend on emulation/platform crate $($dependency.name)")
+    }
+  }
+}
+
 $serviceRoots = @(
   (Join-Path $repoRoot 'crates/app-services/src'),
   (Join-Path $repoRoot 'crates/analysis-core/src'),

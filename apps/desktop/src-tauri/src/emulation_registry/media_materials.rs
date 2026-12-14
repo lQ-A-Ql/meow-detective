@@ -3,9 +3,9 @@ use super::{
     workspace::{ProvenanceIds, SessionWorkspace},
     EmulationRegistryError,
 };
+use emulation_services::emulation_plan::EmulationPlanError;
+use emulation_services::emulation_plan::PreparedEmulationResources;
 use evidence_emulation::{VmOptions, VmdkDescriptor, VmwareFirmware, VmxConfig};
-use source_reconstruction::mount_service::MountServiceError;
-use source_reconstruction::mount_service::PreparedEmulationResources;
 
 pub(super) fn write_machine(
     workspace: &SessionWorkspace,
@@ -21,10 +21,10 @@ pub(super) fn write_machine(
         .media_plan
         .as_ref()
         .ok_or_else(|| {
-            MountServiceError::SourceNotReady("composed media plan is missing".into())
+            EmulationPlanError::SourceNotReady("composed media plan is missing".into())
         })?;
     if media.len() != resources.media().len() || media.is_empty() {
-        return Err(MountServiceError::SourceNotReady("composed media changed".into()).into());
+        return Err(EmulationPlanError::SourceNotReady("composed media changed".into()).into());
     }
     let mut paths = Vec::new();
     for (index, (item, expected)) in media.iter().zip(resources.media()).enumerate() {
@@ -32,12 +32,12 @@ pub(super) fn write_machine(
             || item.identity != expected.parent().identity
             || item.disk.len() != expected.parent().identity.logical_length()
         {
-            return Err(MountServiceError::SourceNotReady("composed media changed".into()).into());
+            return Err(EmulationPlanError::SourceNotReady("composed media changed".into()).into());
         }
         let descriptor = VmdkDescriptor::new(&item.identity, "mount/disk.raw", guest.disk_adapter)?;
         if item.workspace.extent_length().map_err(workspace_error)? != item.disk.len() {
             return Err(
-                MountServiceError::SourceNotReady("mounted media length changed".into()).into(),
+                EmulationPlanError::SourceNotReady("mounted media length changed".into()).into(),
             );
         }
         item.workspace
@@ -48,7 +48,7 @@ pub(super) fn write_machine(
     let firmware = match plan.firmware.as_str() {
         "efi" => VmwareFirmware::Efi,
         "bios" => VmwareFirmware::Bios,
-        _ => return Err(MountServiceError::SourceNotReady("boot firmware changed".into()).into()),
+        _ => return Err(EmulationPlanError::SourceNotReady("boot firmware changed".into()).into()),
     };
     let vmx = VmxConfig::new(&paths[0], firmware)?
         .with_guest_os(&guest.guest_os)?

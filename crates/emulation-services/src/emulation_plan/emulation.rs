@@ -8,7 +8,7 @@ use persistence_source::repositories::file_repo::FileRepo;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use rusqlite::Connection;
 
-use super::MountServiceError;
+use super::EmulationPlanError;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use source_kernel::source_db::{self, ReadySourceError};
 
@@ -23,7 +23,7 @@ pub fn emulation_preflight(
     case_root: &std::path::Path,
     case_id: &CaseId,
     data_source_id: &DataSourceId,
-) -> Result<EmulationPreflightDto, MountServiceError> {
+) -> Result<EmulationPreflightDto, EmulationPlanError> {
     super::preflight_cache::read(case_conn, case_root, case_id, data_source_id)
 }
 
@@ -32,7 +32,7 @@ pub(super) fn inspect_preflight(
     case_root: &std::path::Path,
     case_id: &CaseId,
     input: &super::emulation_resources::ResolvedInput,
-) -> Result<super::preflight_cache::Facts, MountServiceError> {
+) -> Result<super::preflight_cache::Facts, EmulationPlanError> {
     let data_source_id = &input.source.id;
     if let Some(plan) = &input.plan {
         return super::emulation_media_preflight::inspect(
@@ -110,7 +110,7 @@ fn windows_preflight(
     source: &source_kernel::source_db::ReadySourceConnection,
     repo: &FileRepo<'_>,
     data_source_id: &DataSourceId,
-) -> Result<EmulationPreflightDto, MountServiceError> {
+) -> Result<EmulationPreflightDto, EmulationPlanError> {
     let mut installs = Vec::new();
     for partition in
         PartitionRepo::new(&source.connection).find_by_data_source(&data_source_id.0)?
@@ -184,7 +184,7 @@ pub(super) fn linux_preflight(
     source: &source_kernel::source_db::ReadySourceConnection,
     repo: &FileRepo<'_>,
     data_source_id: &DataSourceId,
-) -> Result<super::preflight_cache::Facts, MountServiceError> {
+) -> Result<super::preflight_cache::Facts, EmulationPlanError> {
     let partitions = PartitionRepo::new(&source.connection);
     let records = partitions.find_by_data_source(&data_source_id.0)?;
     let mut installs =
@@ -236,7 +236,7 @@ fn path_present(
     data_source_id: &DataSourceId,
     partition_index: usize,
     path: &str,
-) -> Result<bool, MountServiceError> {
+) -> Result<bool, EmulationPlanError> {
     Ok(repo
         .find_by_partition_and_path_ci(data_source_id, partition_index, path)?
         .is_some())
@@ -249,7 +249,7 @@ fn enrich_installs_from_fs(
     data_source_id: &DataSourceId,
     source: &source_kernel::source_db::ReadySourceConnection,
     installs: &mut [EmulationInstallDto],
-) -> Result<(), MountServiceError> {
+) -> Result<(), EmulationPlanError> {
     if installs.is_empty() {
         return Ok(());
     }
@@ -325,10 +325,10 @@ fn probe_install_from_fs(
     partitions: &PartitionRepo<'_>,
     data_source_id: &DataSourceId,
     partition_index: u32,
-) -> Result<FsInstallProbe, MountServiceError> {
+) -> Result<FsInstallProbe, EmulationPlanError> {
     let record = partitions
         .find_by_data_source_and_index(&data_source_id.0, partition_index as usize)?
-        .ok_or_else(|| MountServiceError::NotFound("Windows system partition".into()))?;
+        .ok_or_else(|| EmulationPlanError::NotFound("Windows system partition".into()))?;
     let reader = context.reader()?;
     let length = (record.length > 0).then_some(record.length);
     let window = evidence_core::PartitionWindowReader::new(reader, record.offset, length)?;
@@ -359,14 +359,16 @@ fn probe_install_from_fs(
     })
 }
 
-fn preflight_source_error(error: ReadySourceError) -> MountServiceError {
+fn preflight_source_error(error: ReadySourceError) -> EmulationPlanError {
     match error {
-        ReadySourceError::Db(error) => MountServiceError::Database(error),
-        ReadySourceError::NotFound { .. } => MountServiceError::NotFound("data source".to_string()),
-        other => MountServiceError::SourceNotReady(other.to_string()),
+        ReadySourceError::Db(error) => EmulationPlanError::Database(error),
+        ReadySourceError::NotFound { .. } => {
+            EmulationPlanError::NotFound("data source".to_string())
+        }
+        other => EmulationPlanError::SourceNotReady(other.to_string()),
     }
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mount_service/emulation.rs"]
+#[path = "../../tests/unit/emulation_plan/emulation.rs"]
 mod tests;

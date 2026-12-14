@@ -14,7 +14,7 @@ fn handle(fixture: &RegisteredCase, size: usize) -> FilesystemRangeHandle {
     let filesystem: SharedFilesystem = Arc::new(Mutex::new(Box::new(
         ArchiveFsReader::open(&fixture.source.source_path, "registered-source").unwrap(),
     )));
-    let scope = crate::mount_service::service::catalog_scope(
+    let scope = evidence_access::source_runtime::media::catalog_scope(
         &fixture.connection,
         fixture.root.path(),
         &fixture.reference,

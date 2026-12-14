@@ -9,6 +9,7 @@ pub(crate) mod composite_resources;
 pub mod content;
 pub mod factory;
 pub mod identity;
+pub mod media;
 pub mod nested_range;
 pub mod partition;
 pub mod snapshot;

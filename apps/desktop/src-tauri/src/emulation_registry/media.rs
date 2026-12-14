@@ -4,8 +4,8 @@ use super::{
     EmulationState,
 };
 use domain::{CaseId, DataSourceId, DataSourceKind};
+use emulation_services::emulation_plan::EmulationPlanError;
 use evidence_emulation::{CowDisk, CowDiskConfig, VmOptions};
-use source_reconstruction::mount_service::MountServiceError;
 use std::{collections::BTreeMap, sync::Arc};
 
 pub(super) struct SessionMedia {
@@ -50,7 +50,7 @@ impl EmulationRegistry {
         root: &std::path::Path,
         case: &CaseId,
         source: &DataSourceId,
-        resources: source_reconstruction::mount_service::PreparedEmulationResources,
+        resources: emulation_services::emulation_plan::PreparedEmulationResources,
         options: VmOptions,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
         resources.validate()?;
@@ -60,7 +60,7 @@ impl EmulationRegistry {
             .preflight
             .media_plan
             .as_ref()
-            .ok_or_else(|| MountServiceError::Unsupported("missing media plan".into()))?;
+            .ok_or_else(|| EmulationPlanError::Unsupported("missing media plan".into()))?;
         let session_id = format!("emulation-{}", uuid::Uuid::new_v4());
         let mut preparation = WorkspacePreparation(Some(
             SessionWorkspace::create(root, &session_id).map_err(workspace_error)?,
@@ -112,7 +112,7 @@ fn selected_logical_view(
 ) -> Result<Arc<CowDisk>, EmulationRegistryError> {
     if selected.kind != DataSourceKind::LvmLogicalVolume {
         return Err(
-            MountServiceError::Unsupported("source has no emulation block view".into()).into(),
+            EmulationPlanError::Unsupported("source has no emulation block view".into()).into(),
         );
     }
     let parents = media
@@ -129,7 +129,7 @@ fn selected_logical_view(
 
 fn build_media(
     workspace: &SessionWorkspace,
-    resources: &source_reconstruction::mount_service::PreparedEmulationResources,
+    resources: &emulation_services::emulation_plan::PreparedEmulationResources,
 ) -> Result<Vec<SessionMedia>, EmulationRegistryError> {
     let mut media = Vec::new();
     for (index, source) in resources.media().iter().enumerate() {

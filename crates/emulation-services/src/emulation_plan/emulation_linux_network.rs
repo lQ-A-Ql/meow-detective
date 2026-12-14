@@ -59,5 +59,5 @@ fn interface_names_from_config(content: &[u8]) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mount_service/emulation_linux_network.rs"]
+#[path = "../../tests/unit/emulation_plan/emulation_linux_network.rs"]
 mod tests;

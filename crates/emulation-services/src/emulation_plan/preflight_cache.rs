@@ -1,5 +1,5 @@
 use super::emulation_resources::ResolvedInput;
-use super::{emulation::inspect_preflight, MountServiceError};
+use super::{emulation::inspect_preflight, EmulationPlanError};
 use domain::emulation::EmulationPreflight as EmulationPreflightDto;
 use domain::{CaseId, DataSourceId};
 use moka::sync::Cache;
@@ -46,9 +46,9 @@ fn identity(
     case: &CaseId,
     source: &DataSourceId,
     input: &ResolvedInput,
-) -> Result<Identity, MountServiceError> {
+) -> Result<Identity, EmulationPlanError> {
     source_kernel::source_db::resolve_ready_source_platform(conn, case, source)
-        .map_err(|error| MountServiceError::SourceNotReady(error.to_string()))?;
+        .map_err(|error| EmulationPlanError::SourceNotReady(error.to_string()))?;
     let repo = DataSourceRepo::new(conn);
     input.scope.validate_full()?;
     let mut media_identity = vec![input.scope.fingerprint().to_owned()];
@@ -60,7 +60,7 @@ fn identity(
     }
     let generation = persistence_source::control::current_source_generation_root(root, source)?;
     let manifest = persistence_source::fjall::source_generation_manifest_digest(&generation)
-        .map_err(|error| MountServiceError::Catalog(error.to_string()))?;
+        .map_err(|error| EmulationPlanError::Catalog(error.to_string()))?;
     Ok(Identity {
         case: case.0.clone(),
         source: source.0.clone(),
@@ -82,21 +82,21 @@ pub(super) fn prepare_resolved(
     root: &Path,
     case: &CaseId,
     input: &ResolvedInput,
-) -> Result<Facts, MountServiceError> {
+) -> Result<Facts, EmulationPlanError> {
     let source = &input.source.id;
     let key = identity(conn, root, case, source, input)?;
     let result = CACHE.try_get_with(key.clone(), || {
         let started = std::time::Instant::now();
         let result = inspect_preflight(conn, root, case, input)?;
         if identity(conn, root, case, source, input)? != key {
-            return Err(MountServiceError::SourceNotReady("source changed during preflight".into()));
+            return Err(EmulationPlanError::SourceNotReady("source changed during preflight".into()));
         }
         tracing::info!(case_id = %case.0, data_source_id = %source.0, elapsed_ms = started.elapsed().as_millis() as u64, "Emulation preflight computed");
         Ok(result)
-    }).map_err(MountServiceError::Preflight)?;
+    }).map_err(EmulationPlanError::Preflight)?;
     if identity(conn, root, case, source, input)? != key {
         CACHE.invalidate(&key);
-        return Err(MountServiceError::SourceNotReady(
+        return Err(EmulationPlanError::SourceNotReady(
             "source changed during preflight".into(),
         ));
     }
@@ -108,7 +108,7 @@ pub(super) fn read(
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
-) -> Result<EmulationPreflightDto, MountServiceError> {
+) -> Result<EmulationPreflightDto, EmulationPlanError> {
     Ok(super::EmulationService::new(conn, root, case)
         .preflight(source)?
         .preflight)

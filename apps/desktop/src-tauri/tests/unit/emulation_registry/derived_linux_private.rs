@@ -208,7 +208,7 @@ fn validate_vm(
     output: &std::path::Path,
 ) {
     let start = Instant::now();
-    let preflight = source_reconstruction::mount_service::emulation_preflight(
+    let preflight = emulation_services::emulation_plan::emulation_preflight(
         conn,
         &case.case_root,
         &case.meta.id,

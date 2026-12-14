@@ -20,7 +20,7 @@ pub(crate) fn annotate_xfs_log_risk(
     partitions: &PartitionRepo<'_>,
     data_source_id: &DataSourceId,
     installs: &mut [EmulationInstallDto],
-) -> Result<(), super::MountServiceError> {
+) -> Result<(), super::EmulationPlanError> {
     use fs_xfs::log::{assess_log_state, XfsLogState, XFS_LOG_MAX_SNAPSHOT_BYTES};
 
     if installs.is_empty() {
@@ -36,7 +36,7 @@ pub(crate) fn annotate_xfs_log_risk(
         let xfs = fs_xfs::XfsReader::open(reader, 0)?;
         let snapshot = xfs
             .read_internal_log_snapshot(XFS_LOG_MAX_SNAPSHOT_BYTES)
-            .map_err(|error| super::MountServiceError::Reader(error.to_string()))?;
+            .map_err(|error| super::EmulationPlanError::Reader(error.to_string()))?;
         let assessment = match assess_log_state(&snapshot) {
             XfsLogState::Clean => XfsLogAssessment::Clean,
             XfsLogState::Dirty => XfsLogAssessment::Dirty,
@@ -57,7 +57,7 @@ pub(crate) fn annotate_ext4_journal_risk(
     partitions: &PartitionRepo<'_>,
     data_source_id: &DataSourceId,
     installs: &mut [EmulationInstallDto],
-) -> Result<(), super::MountServiceError> {
+) -> Result<(), super::EmulationPlanError> {
     if installs.is_empty() {
         return Ok(());
     }
@@ -73,7 +73,7 @@ pub(crate) fn annotate_ext4_journal_risk(
             Ok(true) => assessments.push(Ext4JournalAssessment::Dirty),
             Ok(false) => assessments.push(Ext4JournalAssessment::Clean),
             Err(error) => {
-                return Err(super::MountServiceError::Reader(error.to_string()));
+                return Err(super::EmulationPlanError::Reader(error.to_string()));
             }
         }
     }
@@ -132,7 +132,7 @@ pub(super) fn add_install_risk(install: &mut EmulationInstallDto, risk: &str) {
 pub(crate) fn annotate_boot_path_risk(
     context: &EvidenceContext,
     installs: &mut [EmulationInstallDto],
-) -> Result<(), super::MountServiceError> {
+) -> Result<(), super::EmulationPlanError> {
     if installs.is_empty() {
         return Ok(());
     }
@@ -163,7 +163,7 @@ fn annotate_boot_path_assessment(
 /// Returns `None` for disks without a GPT table.
 fn assess_gpt_disk_boot_path(
     context: &EvidenceContext,
-) -> Result<Option<BootPathAssessment>, super::MountServiceError> {
+) -> Result<Option<BootPathAssessment>, super::EmulationPlanError> {
     use evidence_core::volume::gpt::{
         classify_partition_type, read_gpt_partitions, GptPartitionType, BIOS_BOOT_PARTITION_GUID,
     };
@@ -194,9 +194,9 @@ fn assess_gpt_disk_boot_path(
 fn esp_fallback_loader_present(
     reader: Box<dyn evidence_core::EvidenceReader>,
     esp: &evidence_core::volume::gpt::GptPartition,
-) -> Result<bool, super::MountServiceError> {
+) -> Result<bool, super::EmulationPlanError> {
     let invalid_partition =
-        || super::MountServiceError::Reader("invalid ESP partition range".into());
+        || super::EmulationPlanError::Reader("invalid ESP partition range".into());
     let esp_offset = esp
         .start_lba
         .checked_mul(512)
@@ -217,5 +217,5 @@ fn esp_fallback_loader_present(
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mount_service/emulation_linux_boot.rs"]
+#[path = "../../tests/unit/emulation_plan/emulation_linux_boot.rs"]
 mod tests;

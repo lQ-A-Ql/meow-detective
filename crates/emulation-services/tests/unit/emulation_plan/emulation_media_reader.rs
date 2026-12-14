@@ -3,7 +3,7 @@ use std::io::Read;
 use domain::DataSourceKind;
 use persistence_source::fjall::instrumentation::ProcessMeasurement;
 
-use crate::tests::mount_service::registered_case::RegisteredCase;
+use crate::tests::registered_case::RegisteredCase;
 
 #[test]
 fn raw_and_e01_block_ranges_validate_the_source_only_at_delivery_boundaries() {
@@ -20,7 +20,7 @@ fn raw_and_e01_block_ranges_validate_the_source_only_at_delivery_boundaries() {
             std::fs::copy(&e01_path, path).unwrap();
         }),
     ] {
-        let scope = crate::mount_service::service::catalog_scope(
+        let scope = evidence_access::source_runtime::media::catalog_scope(
             &fixture.connection,
             fixture.root.path(),
             &fixture.reference,

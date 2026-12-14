@@ -42,15 +42,15 @@ fn existing_case_direct_volume_preflight_is_read_only_and_explicit() {
     conn.pragma_update(None, "query_only", true).unwrap();
     let started = Instant::now();
     let preflight =
-        source_reconstruction::mount_service::emulation_preflight(&conn, &root, &case, &source)
+        emulation_services::emulation_plan::emulation_preflight(&conn, &root, &case, &source)
             .unwrap();
     let geometry = preflight.direct_volume.unwrap();
     assert!(geometry.declared_volume_bytes > 0);
     assert!(geometry.verified_extent_bytes.is_some());
     assert!(matches!(
-        source_reconstruction::mount_service::EmulationService::new(&conn, &root, &case)
+        emulation_services::emulation_plan::EmulationService::new(&conn, &root, &case)
             .prepare(&source, false),
-        Err(source_reconstruction::mount_service::MountServiceError::DirectVolumeRecoveryRequired)
+        Err(emulation_services::emulation_plan::EmulationPlanError::DirectVolumeRecoveryRequired)
     ));
     println!(
         "read-only preflightMs={} mediaBytes={} declaredBytes={} verifiedBytes={:?} serial={}",

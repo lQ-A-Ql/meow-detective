@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use domain::{CaseId, DataSourceId};
+use emulation_services::emulation_plan::EmulationPlanError;
 use evidence_block::BlockDeviceError;
 use evidence_emulation::{CowDisk, CowDiskConfig, EmulationError, VmOptions, VmwareFirmware};
-use source_reconstruction::mount_service::MountServiceError;
 use thiserror::Error;
 
 use crate::emulation_backend::{self, EmulationBackendHandle};
@@ -77,7 +77,7 @@ pub enum EmulationRegistryError {
     #[error("the data source already has an active emulation session ({session_id})")]
     AlreadyActive { session_id: String },
     #[error("emulation source validation failed: {0}")]
-    Source(#[from] MountServiceError),
+    Source(#[from] EmulationPlanError),
     #[error("emulation block provider failed: {0}")]
     Block(#[from] BlockDeviceError),
     #[error("emulation disk failed: {0}")]
@@ -130,7 +130,7 @@ struct EmulationEntry {
     disk: Option<Arc<CowDisk>>,
     media: Vec<media::SessionMedia>,
     media_plan: Option<domain::emulation::EmulationMediaPlan>,
-    source_resources: Option<source_reconstruction::mount_service::PreparedEmulationResources>,
+    source_resources: Option<emulation_services::emulation_plan::PreparedEmulationResources>,
     dependencies: Vec<domain::structure::SourceRevisionRef>,
     backend: Option<EmulationBackendHandle>,
     vmware: Option<VmwareControl>,

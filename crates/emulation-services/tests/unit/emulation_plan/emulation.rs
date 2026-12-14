@@ -1,8 +1,8 @@
 use domain::error::ServiceErrorCategory;
 use evidence_emulation::{CowDisk, CowDiskConfig};
 
-use crate::mount_service::{EmulationService, MountServiceError};
-use crate::tests::mount_service::{concurrent_revision, registered_case::RegisteredCase};
+use crate::emulation_plan::{EmulationPlanError, EmulationService};
+use crate::tests::{concurrent_revision, registered_case::RegisteredCase};
 
 #[test]
 fn prepared_emulation_retains_capture_and_scoped_reader() {
@@ -40,7 +40,7 @@ fn preflight_cache_checks_the_registered_backing_identity() {
 #[test]
 fn preflight_reader_rejects_a_revision_change_after_resolving_the_input() {
     let fixture = RegisteredCase::new(&vec![0x71; 1024]);
-    let scope = super::super::service::catalog_scope(
+    let scope = evidence_access::source_runtime::media::catalog_scope(
         &fixture.connection,
         fixture.root.path(),
         &fixture.reference,
@@ -154,7 +154,7 @@ fn direct_ntfs_admission_requires_recovery_media() {
     };
     assert!(matches!(
         error,
-        MountServiceError::DirectVolumeRecoveryRequired
+        EmulationPlanError::DirectVolumeRecoveryRequired
     ));
     assert!(matches!(
         error.category(),

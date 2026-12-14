@@ -136,7 +136,7 @@ impl AppState {
         case_id: &str,
         timeout: Duration,
     ) -> Result<bool, CommandError> {
-        source_reconstruction::mount_service::clear_emulation_preflight_cache();
+        emulation_services::emulation_plan::clear_emulation_preflight_cache();
         self.registry_browser
             .invalidate_case(case_id)
             .map_err(CommandError::from_typed_service_error)?;

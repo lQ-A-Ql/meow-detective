@@ -19,7 +19,7 @@ use persistence_source::repositories::file_repo::FileRepo;
 use super::emulation::EvidenceContext;
 use super::emulation_linux_controller::LinuxControllerEvidence;
 use super::emulation_linux_network::linux_network_pci_slot;
-use super::MountServiceError;
+use super::EmulationPlanError;
 
 /// Catalog-only detection: a partition holding `/etc/os-release` (or the
 /// `/usr/lib/os-release` fallback location) is a Linux system root
@@ -29,7 +29,7 @@ pub(crate) fn linux_installs_from_catalog(
     repo: &FileRepo<'_>,
     data_source_id: &DataSourceId,
     partitions: &[evidence_access::partition_query_service::PartitionRecord],
-) -> Result<Vec<EmulationInstallDto>, MountServiceError> {
+) -> Result<Vec<EmulationInstallDto>, EmulationPlanError> {
     let mut installs = Vec::new();
     for partition in partitions {
         let partition_index = partition.partition_index as usize;
@@ -63,7 +63,7 @@ fn path_present(
     data_source_id: &DataSourceId,
     partition_index: usize,
     path: &str,
-) -> Result<bool, MountServiceError> {
+) -> Result<bool, EmulationPlanError> {
     Ok(repo
         .find_by_partition_and_path(data_source_id, partition_index, path)?
         .is_some())
@@ -76,14 +76,14 @@ pub(crate) fn enrich_linux_installs_from_fs(
     partitions: &PartitionRepo<'_>,
     data_source_id: &DataSourceId,
     installs: &mut [EmulationInstallDto],
-) -> Result<LinuxControllerEvidence, MountServiceError> {
+) -> Result<LinuxControllerEvidence, EmulationPlanError> {
     let all_partitions = partitions.find_by_data_source(&data_source_id.0)?;
     let mut controllers = LinuxControllerEvidence::default();
     for install in installs.iter_mut() {
         let Some(probe) =
             probe_linux_install(context, partitions, data_source_id, install.partition_index)?
         else {
-            return Err(MountServiceError::NotFound(
+            return Err(EmulationPlanError::NotFound(
                 "Linux system partition".to_string(),
             ));
         };
@@ -94,7 +94,7 @@ pub(crate) fn enrich_linux_installs_from_fs(
         let record = all_partitions
             .iter()
             .find(|record| record.partition_index == install.partition_index)
-            .ok_or_else(|| MountServiceError::NotFound("Linux system partition".into()))?;
+            .ok_or_else(|| EmulationPlanError::NotFound("Linux system partition".into()))?;
         let root = open_linux_fs(context, record)?;
         let assets = super::emulation_boot_binding::inspect_bound_boot(root.as_ref(), |spec| {
             let mut matches = all_partitions.iter().filter(|record| {
@@ -112,7 +112,7 @@ pub(crate) fn enrich_linux_installs_from_fs(
                 return Ok(None);
             };
             if matches.next().is_some() {
-                return Err(MountServiceError::Unsupported(
+                return Err(EmulationPlanError::Unsupported(
                     "ambiguous /boot volume".into(),
                 ));
             }
@@ -140,7 +140,7 @@ fn probe_linux_install(
     partitions: &PartitionRepo<'_>,
     data_source_id: &DataSourceId,
     partition_index: u32,
-) -> Result<Option<LinuxFsProbe>, MountServiceError> {
+) -> Result<Option<LinuxFsProbe>, EmulationPlanError> {
     let Some(record) =
         partitions.find_by_data_source_and_index(&data_source_id.0, partition_index as usize)?
     else {
@@ -155,11 +155,11 @@ fn probe_linux_install(
 pub(crate) fn probe_linux_fs_root(
     fs: &dyn FileSystemReader,
     fs_label: &str,
-) -> Result<Option<LinuxFsProbe>, MountServiceError> {
+) -> Result<Option<LinuxFsProbe>, EmulationPlanError> {
     let etc = match fs.list_children("etc") {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(MountServiceError::SourceMetadata(error)),
+        Err(error) => return Err(EmulationPlanError::SourceMetadata(error)),
     };
     // /sbin/init is a symlink chain on usrmerge/systemd layouts; check the
     // physical target too in case the reader does not follow symlinks.
@@ -173,7 +173,7 @@ pub(crate) fn probe_linux_fs_root(
             !node.is_dir && (node.name.starts_with("vmlinuz") || node.name.starts_with("bzImage"))
         }),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(error) => return Err(MountServiceError::SourceMetadata(error)),
+        Err(error) => return Err(EmulationPlanError::SourceMetadata(error)),
     };
     let fstab_present = etc.iter().any(|node| !node.is_dir && node.name == "fstab");
     let mut risk_notes = Vec::new();
@@ -218,7 +218,7 @@ pub fn linux_guest_os_id(distro_id: Option<&str>) -> &'static str {
 pub(super) fn open_linux_fs(
     context: &EvidenceContext,
     record: &evidence_access::partition_query_service::PartitionRecord,
-) -> Result<std::rc::Rc<dyn FileSystemReader>, MountServiceError> {
+) -> Result<std::rc::Rc<dyn FileSystemReader>, EmulationPlanError> {
     if let Some(fs) = context
         .filesystems
         .borrow_mut()
@@ -229,7 +229,7 @@ pub(super) fn open_linux_fs(
     let fs_label = record
         .filesystem
         .as_deref()
-        .ok_or_else(|| MountServiceError::Reader("Linux filesystem type is missing".into()))?;
+        .ok_or_else(|| EmulationPlanError::Reader("Linux filesystem type is missing".into()))?;
     let reader = open_linux_volume_reader(context, record)?;
     let fs: std::rc::Rc<dyn FileSystemReader> = open_fs_by_label(reader, fs_label)?.into();
     context
@@ -244,7 +244,7 @@ pub(super) fn open_linux_fs(
 pub(super) fn open_linux_volume_reader(
     context: &EvidenceContext,
     record: &evidence_access::partition_query_service::PartitionRecord,
-) -> Result<Box<dyn EvidenceReader>, MountServiceError> {
+) -> Result<Box<dyn EvidenceReader>, EmulationPlanError> {
     if record.lvm_lv_name.is_some() {
         return open_lvm_lv_reader(context, record);
     }
@@ -257,13 +257,13 @@ pub(super) fn open_linux_volume_reader(
 fn open_lvm_lv_reader(
     context: &EvidenceContext,
     record: &evidence_access::partition_query_service::PartitionRecord,
-) -> Result<Box<dyn EvidenceReader>, MountServiceError> {
+) -> Result<Box<dyn EvidenceReader>, EmulationPlanError> {
     let candidate = evidence_access::file_service::preview_partition_candidate_from_record(record)
-        .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+        .map_err(|error| EmulationPlanError::Reader(error.to_string()))?;
     let identity = candidate
         .lvm_identity
         .as_ref()
-        .ok_or_else(|| MountServiceError::Reader("LVM identity is missing".into()))?;
+        .ok_or_else(|| EmulationPlanError::Reader("LVM identity is missing".into()))?;
     let reader = context
         .lvm
         .borrow_mut()
@@ -285,22 +285,22 @@ fn open_lvm_lv_reader(
             .map_err(std::io::Error::other)
             .and_then(|reader| context.scope.wrap(reader))
         })
-        .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+        .map_err(|error| EmulationPlanError::Reader(error.to_string()))?;
     Ok(context.scope.wrap(reader)?)
 }
 
 fn open_fs_by_label(
     reader: Box<dyn EvidenceReader>,
     fs_label: &str,
-) -> Result<Box<dyn FileSystemReader>, MountServiceError> {
+) -> Result<Box<dyn FileSystemReader>, EmulationPlanError> {
     let kind = fs_label.parse().map_err(
         |error: evidence_access::datasource_service::DataSourceError| {
-            MountServiceError::Unsupported(error.to_string())
+            EmulationPlanError::Unsupported(error.to_string())
         },
     )?;
     let filesystem: Box<dyn FileSystemReader> =
         evidence_access::file_service::open_block_filesystem(kind, reader, 0, None)
-            .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+            .map_err(|error| EmulationPlanError::Reader(error.to_string()))?;
     Ok(filesystem)
 }
 
@@ -308,7 +308,7 @@ pub(super) fn inspect_guest_profile(
     context: &EvidenceContext,
     all_partitions: &[evidence_access::partition_query_service::PartitionRecord],
     controller_evidence: LinuxControllerEvidence,
-) -> Result<LinuxGuestProfile, MountServiceError> {
+) -> Result<LinuxGuestProfile, EmulationPlanError> {
     let mut distro_id = None;
     let mut network_pci_slot = None;
     for record in all_partitions {
@@ -389,5 +389,5 @@ pub struct LinuxGuestProfile {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mount_service/emulation_linux.rs"]
+#[path = "../../tests/unit/emulation_plan/emulation_linux.rs"]
 mod tests;

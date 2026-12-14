@@ -76,7 +76,7 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
 
     let preflight = active
         .with_conn(|case_conn| {
-            source_reconstruction::mount_service::emulation_preflight(
+            emulation_services::emulation_plan::emulation_preflight(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -114,7 +114,7 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
 
     let profile = active
         .with_conn(|case_conn| {
-            source_reconstruction::mount_service::EmulationService::new(
+            emulation_services::emulation_plan::EmulationService::new(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,

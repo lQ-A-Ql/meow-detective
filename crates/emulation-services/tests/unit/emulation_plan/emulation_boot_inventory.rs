@@ -49,7 +49,7 @@ fn private_linux_parent_preserves_the_boot_chain_and_logical_root_files() {
         .expect("set FORENSICS_DERIVED_BOOT_E01");
     let open = || {
         evidence_access::datasource_service::open_evidence_reader(&path, &DataSourceKind::E01)
-            .map_err(MountServiceError::from)
+            .map_err(EmulationPlanError::from)
     };
     let mut inventory = BootInventory::default();
     let firmware = inventory.inspect_disk(open).unwrap();
@@ -73,7 +73,7 @@ fn private_linux_parent_preserves_the_boot_chain_and_logical_root_files() {
         let result = inventory.inspect_filesystems(|| {
             pool.open_volume(index)
                 .map(|reader| Box::new(reader) as Box<dyn EvidenceReader>)
-                .map_err(|error| MountServiceError::Reader(error.to_string()))
+                .map_err(|error| EmulationPlanError::Reader(error.to_string()))
         });
         if volume.name == "root" {
             result.unwrap();
@@ -108,7 +108,7 @@ fn retained_derived_source_preflight_requires_the_current_root_mount_and_complet
         std::env::var("FORENSICS_DATA_SOURCE_ID").expect("explicit source ID"),
     );
     let conn = persistence_sqlite::open_existing_case_read_only(&root.join("app.db")).unwrap();
-    let facts = crate::mount_service::emulation_preflight(&conn, &root, &case, &source).unwrap();
+    let facts = crate::emulation_plan::emulation_preflight(&conn, &root, &case, &source).unwrap();
     let plan = facts.media_plan.unwrap();
     assert!(plan.blockers.is_empty(), "{:?}", plan.blockers);
     assert!(!plan.media.is_empty());

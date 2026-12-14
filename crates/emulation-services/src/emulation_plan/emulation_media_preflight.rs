@@ -6,7 +6,7 @@ use domain::{CaseId, DataSourceId};
 use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
 use std::{collections::BTreeSet, path::Path};
 
-use super::{emulation_media::EmulationMediaPlan, MountServiceError};
+use super::{emulation_media::EmulationMediaPlan, EmulationPlanError};
 
 struct InspectedMedia {
     media: Vec<EmulationMediaDto>,
@@ -20,10 +20,10 @@ pub(super) fn inspect(
     source: &DataSourceId,
     plan: &EmulationMediaPlan,
     scope: &SourceReadScope,
-) -> Result<super::preflight_cache::Facts, MountServiceError> {
+) -> Result<super::preflight_cache::Facts, EmulationPlanError> {
     let ready =
         source_kernel::source_db::open_ready_source_read_only_by_id(conn, root, case, source)
-            .map_err(|error| MountServiceError::SourceNotReady(error.to_string()))?;
+            .map_err(|error| EmulationPlanError::SourceNotReady(error.to_string()))?;
     let repo = persistence_source::repositories::file_repo::FileRepo::new(&ready.connection);
     let context = super::emulation::EvidenceContext::new(
         &case.0,
@@ -111,7 +111,7 @@ fn inspect_media(
     case: &CaseId,
     plan: &EmulationMediaPlan,
     inventory: &mut super::emulation_boot_inventory::BootInventory,
-) -> Result<InspectedMedia, MountServiceError> {
+) -> Result<InspectedMedia, EmulationPlanError> {
     let mut media = Vec::with_capacity(plan.media.len());
     let mut bindings = Vec::with_capacity(plan.media.len());
     for medium in &plan.media {
@@ -152,7 +152,7 @@ fn media_guest_profile(
     source: &domain::DataSource,
     controllers: super::emulation_linux_controller::LinuxControllerEvidence,
     media_count: usize,
-) -> Result<super::emulation_linux::LinuxGuestProfile, MountServiceError> {
+) -> Result<super::emulation_linux::LinuxGuestProfile, EmulationPlanError> {
     let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(connection)
         .find_by_data_source(&source.id.0)?;
     let mut guest =
@@ -170,7 +170,7 @@ fn annotate_installs(
     source_conn: &rusqlite::Connection,
     source: &domain::DataSource,
     context: &super::emulation::EvidenceContext,
-) -> Result<super::emulation_linux_controller::LinuxControllerEvidence, MountServiceError> {
+) -> Result<super::emulation_linux_controller::LinuxControllerEvidence, EmulationPlanError> {
     if preflight.installs.is_empty() {
         blockers.insert("no-linux-install".into());
     }
@@ -179,7 +179,7 @@ fn annotate_installs(
     for install in &mut preflight.installs {
         let record = partitions
             .find_by_data_source_and_index(&source.id.0, install.partition_index as usize)?
-            .ok_or_else(|| MountServiceError::NotFound("Linux system partition".into()))?;
+            .ok_or_else(|| EmulationPlanError::NotFound("Linux system partition".into()))?;
         let fs = super::emulation_linux::open_linux_fs(context, &record)?;
         let assets = super::emulation_boot_binding::inspect_bound_boot(fs.as_ref(), |spec| {
             super::emulation_boot_binding::lookup_assets(&inventory.volumes, spec)

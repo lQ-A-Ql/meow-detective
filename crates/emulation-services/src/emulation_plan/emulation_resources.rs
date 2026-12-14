@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
 
 use super::{
-    emulation_media::EmulationMediaPlan, EmulationPreflightFacts, MountServiceError,
+    emulation_media::EmulationMediaPlan, EmulationPlanError, EmulationPreflightFacts,
     PreparedEmulationParent,
 };
 
@@ -70,7 +70,7 @@ impl PreparedEmulationMedium {
 }
 
 impl PreparedEmulationResources {
-    pub fn validate(&self) -> Result<(), MountServiceError> {
+    pub fn validate(&self) -> Result<(), EmulationPlanError> {
         self.scope.validate_full()?;
         for medium in &self.media {
             medium.scope.validate_full()?;
@@ -98,9 +98,9 @@ impl PreparedEmulationResources {
         binding_for_scope(&self.scope)
     }
 
-    pub fn single_parent(&self) -> Result<&PreparedEmulationParent, MountServiceError> {
+    pub fn single_parent(&self) -> Result<&PreparedEmulationParent, EmulationPlanError> {
         if self.facts.preflight.media_plan.is_some() || self.media.len() != 1 {
-            return Err(MountServiceError::Unsupported(
+            return Err(EmulationPlanError::Unsupported(
                 "emulation source requires multiple media".into(),
             ));
         }
@@ -120,7 +120,7 @@ impl<'a> EmulationService<'a> {
     pub fn preflight(
         &self,
         source: &DataSourceId,
-    ) -> Result<EmulationPreflightFacts, MountServiceError> {
+    ) -> Result<EmulationPreflightFacts, EmulationPlanError> {
         let input = self.resolve(source)?;
         self.inspect(&input)
     }
@@ -129,7 +129,7 @@ impl<'a> EmulationService<'a> {
         &self,
         source: &DataSourceId,
         recovery_available: bool,
-    ) -> Result<PreparedEmulationResources, MountServiceError> {
+    ) -> Result<PreparedEmulationResources, EmulationPlanError> {
         let input = self.resolve(source)?;
         let facts = self.inspect(&input)?;
         let media = match &input.plan {
@@ -145,9 +145,9 @@ impl<'a> EmulationService<'a> {
                 let provider: Arc<dyn BlockProvider> =
                     Arc::new(EvidenceReaderBlockProvider::new(reader));
                 let fingerprint = hex::decode(input.scope.fingerprint())
-                    .map_err(|error| MountServiceError::Catalog(error.to_string()))?;
+                    .map_err(|error| EmulationPlanError::Catalog(error.to_string()))?;
                 let digest = fingerprint.try_into().map_err(|_| {
-                    MountServiceError::Catalog("invalid emulation source fingerprint".into())
+                    EmulationPlanError::Catalog("invalid emulation source fingerprint".into())
                 })?;
                 let parent = PreparedEmulationParent {
                     identity: ParentIdentity::new(provider.len(), digest)?,
@@ -179,18 +179,21 @@ impl<'a> EmulationService<'a> {
         Ok(resources)
     }
 
-    fn inspect(&self, input: &ResolvedInput) -> Result<EmulationPreflightFacts, MountServiceError> {
+    fn inspect(
+        &self,
+        input: &ResolvedInput,
+    ) -> Result<EmulationPreflightFacts, EmulationPlanError> {
         super::preflight_cache::prepare_resolved(self.connection, self.root, self.case, input)
     }
 
-    fn resolve(&self, source: &DataSourceId) -> Result<ResolvedInput, MountServiceError> {
+    fn resolve(&self, source: &DataSourceId) -> Result<ResolvedInput, EmulationPlanError> {
         let transaction = self
             .connection
             .unchecked_transaction()
             .map_err(persistence_sqlite::DbError::from)?;
         let source = DataSourceRepo::new(&transaction)
             .find_by_id(self.case, source)?
-            .ok_or_else(|| MountServiceError::NotFound("emulation source".into()))?;
+            .ok_or_else(|| EmulationPlanError::NotFound("emulation source".into()))?;
         let reference = SourceRevisionRepo::new(&transaction)
             .current(&self.case.0, &source.id.0)?
             .0;
@@ -205,12 +208,16 @@ impl<'a> EmulationService<'a> {
                 )
             })
             .transpose()?;
-        let scope = super::service::catalog_scope(&transaction, self.root, &reference)?;
+        let scope = evidence_access::source_runtime::media::catalog_scope(
+            &transaction,
+            self.root,
+            &reference,
+        )?;
         if plan
             .as_ref()
             .is_some_and(|plan| plan.dependencies != scope.dependencies())
         {
-            return Err(MountServiceError::SourceNotReady(
+            return Err(EmulationPlanError::SourceNotReady(
                 "emulation media dependencies changed".into(),
             ));
         }
@@ -229,12 +236,12 @@ impl<'a> EmulationService<'a> {
         &self,
         plan: &EmulationMediaPlan,
         facts: &EmulationPreflightFacts,
-    ) -> Result<Vec<PreparedEmulationMedium>, MountServiceError> {
+    ) -> Result<Vec<PreparedEmulationMedium>, EmulationPlanError> {
         let expected = facts.preflight.media_plan.as_ref().ok_or_else(|| {
-            MountServiceError::Catalog("composed preflight has no media plan".into())
+            EmulationPlanError::Catalog("composed preflight has no media plan".into())
         })?;
         if !expected.blockers.is_empty() {
-            return Err(MountServiceError::Unsupported(format!(
+            return Err(EmulationPlanError::Unsupported(format!(
                 "derived boot prerequisites: {}",
                 expected.blockers.join(", ")
             )));
@@ -248,7 +255,7 @@ impl<'a> EmulationService<'a> {
                 .as_ref()
                 .is_none_or(|boot| !plan.media.iter().any(|medium| medium.source.id.0 == *boot))
         {
-            return Err(MountServiceError::SourceNotReady(
+            return Err(EmulationPlanError::SourceNotReady(
                 "preflight media changed".into(),
             ));
         }
@@ -282,7 +289,7 @@ impl<'a> EmulationService<'a> {
                         parent.identity.logical_length(),
                     )
             {
-                return Err(MountServiceError::SourceNotReady(
+                return Err(EmulationPlanError::SourceNotReady(
                     "preflight media changed".into(),
                 ));
             }

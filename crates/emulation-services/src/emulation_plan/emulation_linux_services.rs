@@ -98,5 +98,5 @@ fn add_risk(risks: &mut Vec<String>, risk: &str) {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mount_service/emulation_linux_services.rs"]
+#[path = "../../tests/unit/emulation_plan/emulation_linux_services.rs"]
 mod tests;

@@ -1,17 +1,17 @@
 use std::io::{Cursor, Read};
 
-use super::{MountServiceError, MAX_INITRAMFS_BYTES};
+use super::{EmulationPlanError, MAX_INITRAMFS_BYTES};
 
 const MAX_CPIO_ENTRIES: usize = 1_000_000;
 const MAX_DECODE_DEPTH: usize = 4;
 
 pub(super) fn inspect_initramfs_driver_names(
     bytes: &[u8],
-) -> Result<(bool, bool), MountServiceError> {
+) -> Result<(bool, bool), EmulationPlanError> {
     inspect_segments(bytes, 0)
 }
 
-fn inspect_segments(mut bytes: &[u8], depth: usize) -> Result<(bool, bool), MountServiceError> {
+fn inspect_segments(mut bytes: &[u8], depth: usize) -> Result<(bool, bool), EmulationPlanError> {
     let mut ide = false;
     let mut lsi = false;
     let mut found = false;
@@ -25,7 +25,7 @@ fn inspect_segments(mut bytes: &[u8], depth: usize) -> Result<(bool, bool), Moun
             bytes = &bytes[consumed..];
         } else {
             if depth >= MAX_DECODE_DEPTH {
-                return Err(MountServiceError::Unsupported(
+                return Err(EmulationPlanError::Unsupported(
                     "initramfs compression nesting exceeds 4".into(),
                 ));
             }
@@ -35,14 +35,14 @@ fn inspect_segments(mut bytes: &[u8], depth: usize) -> Result<(bool, bool), Moun
         }
     }
     if !found {
-        return Err(MountServiceError::Reader(
+        return Err(EmulationPlanError::Reader(
             "initramfs has no CPIO archive".into(),
         ));
     }
     Ok((ide, lsi))
 }
 
-fn decode_compressed(bytes: &[u8]) -> Result<Vec<u8>, MountServiceError> {
+fn decode_compressed(bytes: &[u8]) -> Result<Vec<u8>, EmulationPlanError> {
     let input = Cursor::new(bytes);
     let mut reader: Box<dyn Read + '_> = if bytes.starts_with(&[0x1f, 0x8b]) {
         Box::new(flate2::read::MultiGzDecoder::new(input))
@@ -53,7 +53,7 @@ fn decode_compressed(bytes: &[u8]) -> Result<Vec<u8>, MountServiceError> {
     } else if bytes.starts_with(&[0x04, 0x22, 0x4d, 0x18]) {
         Box::new(lz4_flex::frame::FrameDecoder::new(input))
     } else {
-        return Err(MountServiceError::Unsupported(
+        return Err(EmulationPlanError::Unsupported(
             "initramfs compression format".into(),
         ));
     };
@@ -63,14 +63,14 @@ fn decode_compressed(bytes: &[u8]) -> Result<Vec<u8>, MountServiceError> {
         .take(MAX_INITRAMFS_BYTES as u64 + 1)
         .read_to_end(&mut decoded)?;
     if decoded.len() > MAX_INITRAMFS_BYTES {
-        return Err(MountServiceError::Unsupported(
+        return Err(EmulationPlanError::Unsupported(
             "initramfs exceeds 128 MiB".into(),
         ));
     }
     Ok(decoded)
 }
 
-fn inspect_cpio(bytes: &[u8]) -> Result<((bool, bool), usize), MountServiceError> {
+fn inspect_cpio(bytes: &[u8]) -> Result<((bool, bool), usize), EmulationPlanError> {
     let mut input = Cursor::new(bytes);
     let mut ide = false;
     let mut lsi = false;
@@ -79,7 +79,7 @@ fn inspect_cpio(bytes: &[u8]) -> Result<((bool, bool), usize), MountServiceError
         let trailer = entry.entry().is_trailer();
         let expected_size = entry.entry().file_size() as u64;
         if trailer && expected_size != 0 {
-            return Err(MountServiceError::Reader(
+            return Err(EmulationPlanError::Reader(
                 "CPIO trailer contains data".into(),
             ));
         }
@@ -100,7 +100,7 @@ fn inspect_cpio(bytes: &[u8]) -> Result<((bool, bool), usize), MountServiceError
             }
         }
         if size != expected_size || expected_checksum.is_some_and(|expected| expected != checksum) {
-            return Err(MountServiceError::Reader(
+            return Err(EmulationPlanError::Reader(
                 "CPIO entry data is incomplete or corrupt".into(),
             ));
         }
@@ -111,7 +111,7 @@ fn inspect_cpio(bytes: &[u8]) -> Result<((bool, bool), usize), MountServiceError
         ide |= entry_ide;
         lsi |= entry_lsi;
     }
-    Err(MountServiceError::Unsupported(
+    Err(EmulationPlanError::Unsupported(
         "CPIO entry count exceeds 1000000".into(),
     ))
 }

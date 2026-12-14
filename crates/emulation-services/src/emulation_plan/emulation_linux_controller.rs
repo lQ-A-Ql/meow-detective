@@ -3,7 +3,7 @@ use std::io::Read;
 use evidence_core::FileSystemReader;
 use evidence_emulation::VmdkAdapter;
 
-use super::MountServiceError;
+use super::EmulationPlanError;
 
 mod initramfs;
 use initramfs::{inspect_initramfs_driver_names, is_kernel_module_entry};
@@ -26,7 +26,7 @@ impl LinuxControllerEvidence {
     pub(crate) fn decision_for_media(
         self,
         count: usize,
-    ) -> Result<LinuxControllerDecision, MountServiceError> {
+    ) -> Result<LinuxControllerDecision, EmulationPlanError> {
         if count > 2 && self.lsi {
             Ok(LinuxControllerDecision {
                 adapter: VmdkAdapter::LsiLogic,
@@ -42,7 +42,7 @@ impl LinuxControllerEvidence {
         self.lsi |= other.lsi;
     }
 
-    pub(crate) fn decision(self) -> Result<LinuxControllerDecision, MountServiceError> {
+    pub(crate) fn decision(self) -> Result<LinuxControllerDecision, EmulationPlanError> {
         if self.ide {
             return Ok(LinuxControllerDecision {
                 adapter: VmdkAdapter::Ide,
@@ -55,7 +55,7 @@ impl LinuxControllerEvidence {
                 reason: "initramfs contains mptspi; selected LsiLogic",
             });
         }
-        Err(MountServiceError::Unsupported(
+        Err(EmulationPlanError::Unsupported(
             "no supported initramfs storage driver was found".into(),
         ))
     }
@@ -64,10 +64,10 @@ impl LinuxControllerEvidence {
 pub(crate) fn inspect_initramfs(
     fs: &dyn FileSystemReader,
     path: &str,
-) -> Result<LinuxControllerEvidence, MountServiceError> {
+) -> Result<LinuxControllerEvidence, EmulationPlanError> {
     let mut evidence = inspect_builtin_modules(fs, path)?;
     let bytes = read_file_bounded(fs, path, MAX_INITRAMFS_BYTES)?
-        .ok_or_else(|| MountServiceError::NotFound("initramfs".into()))?;
+        .ok_or_else(|| EmulationPlanError::NotFound("initramfs".into()))?;
     let (ide, lsi) = inspect_initramfs_driver_names(&bytes)?;
     evidence.merge(LinuxControllerEvidence { ide, lsi });
     Ok(evidence)
@@ -76,7 +76,7 @@ pub(crate) fn inspect_initramfs(
 fn inspect_builtin_modules(
     fs: &dyn FileSystemReader,
     initramfs: &str,
-) -> Result<LinuxControllerEvidence, MountServiceError> {
+) -> Result<LinuxControllerEvidence, EmulationPlanError> {
     let name = initramfs.rsplit('/').next().unwrap_or(initramfs);
     let version = name.strip_prefix("initrd.img-").or_else(|| {
         name.strip_prefix("initramfs-")
@@ -103,16 +103,16 @@ fn read_file_bounded(
     fs: &dyn FileSystemReader,
     path: &str,
     limit: usize,
-) -> Result<Option<Vec<u8>>, MountServiceError> {
+) -> Result<Option<Vec<u8>>, EmulationPlanError> {
     let file = match fs.open_file(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(MountServiceError::SourceMetadata(error)),
+        Err(error) => return Err(EmulationPlanError::SourceMetadata(error)),
     };
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > limit {
-        return Err(MountServiceError::Unsupported(
+        return Err(EmulationPlanError::Unsupported(
             "Linux boot metadata exceeds read budget".into(),
         ));
     }
@@ -120,5 +120,5 @@ fn read_file_bounded(
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mount_service/emulation_linux_controller.rs"]
+#[path = "../../tests/unit/emulation_plan/emulation_linux_controller.rs"]
 mod tests;

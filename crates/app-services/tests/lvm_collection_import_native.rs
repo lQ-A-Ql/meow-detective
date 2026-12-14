@@ -152,7 +152,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     .unwrap();
     let logical = &logical;
     assert_eq!(logical.kind, domain::DataSourceKind::LvmLogicalVolume);
-    let media = source_reconstruction::mount_service::plan_emulation_media(
+    let media = emulation_services::emulation_plan::plan_emulation_media(
         &connection,
         &case.case_root,
         &case.meta.id,
@@ -161,19 +161,19 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     .unwrap();
     assert_eq!(media.media.len(), 2);
     assert_eq!(media.dependencies.len(), 3);
-    let error = source_reconstruction::mount_service::emulation_preflight(
+    let error = emulation_services::emulation_plan::emulation_preflight(
         &connection,
         &case.case_root,
         &case.meta.id,
         &logical.id,
     )
     .unwrap_err();
-    let source_reconstruction::mount_service::MountServiceError::Preflight(error) = error else {
+    let emulation_services::emulation_plan::EmulationPlanError::Preflight(error) = error else {
         panic!("nonbootable LVM media must fail preflight");
     };
     assert!(matches!(
         error.as_ref(),
-        source_reconstruction::mount_service::MountServiceError::Unsupported(reason)
+        emulation_services::emulation_plan::EmulationPlanError::Unsupported(reason)
             if reason == "no supported initramfs storage driver was found"
     ));
     let summary = cluster_service::get_linux_evidence_set_summary(

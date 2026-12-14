@@ -1,5 +1,5 @@
 use super::emulation_boot_binding::{inspect_assets, BootVolume};
-use super::MountServiceError;
+use super::EmulationPlanError;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use source_kernel::partition_probe::{
     probe::detect_image_filesystem_from_tables, tables::PartitionTables,
@@ -18,14 +18,14 @@ pub(super) struct BootInventory {
 impl BootInventory {
     pub fn inspect_disk(
         &mut self,
-        mut open: impl FnMut() -> Result<Box<dyn EvidenceReader>, MountServiceError>,
-    ) -> Result<Option<String>, MountServiceError> {
+        mut open: impl FnMut() -> Result<Box<dyn EvidenceReader>, EmulationPlanError>,
+    ) -> Result<Option<String>, EmulationPlanError> {
         let mut reader = open()?;
         let efi_before = self.efi_loader_count;
         let tables = PartitionTables::read(&mut reader)?;
         let firmware = tables.boot_firmware().map(str::to_string);
         let probe = detect_image_filesystem_from_tables(&mut reader, &tables)
-            .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+            .map_err(|error| EmulationPlanError::Reader(error.to_string()))?;
         self.inspect_candidates(&probe, open)?;
         if firmware.as_deref() == Some("efi") && self.efi_loader_count == efi_before {
             return Ok(None);
@@ -35,22 +35,22 @@ impl BootInventory {
 
     pub fn inspect_filesystems(
         &mut self,
-        mut open: impl FnMut() -> Result<Box<dyn EvidenceReader>, MountServiceError>,
-    ) -> Result<(), MountServiceError> {
+        mut open: impl FnMut() -> Result<Box<dyn EvidenceReader>, EmulationPlanError>,
+    ) -> Result<(), EmulationPlanError> {
         let mut reader = open()?;
         reader.seek(SeekFrom::Start(0))?;
         let probe = evidence_access::datasource_service::detect_image_filesystem(&mut reader)
-            .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+            .map_err(|error| EmulationPlanError::Reader(error.to_string()))?;
         self.inspect_candidates(&probe, open)
     }
 
     fn inspect_candidates(
         &mut self,
         probe: &source_kernel::partition_probe::ImageFilesystemProbe,
-        mut open: impl FnMut() -> Result<Box<dyn EvidenceReader>, MountServiceError>,
-    ) -> Result<(), MountServiceError> {
+        mut open: impl FnMut() -> Result<Box<dyn EvidenceReader>, EmulationPlanError>,
+    ) -> Result<(), EmulationPlanError> {
         if probe.candidates.len() > 64 {
-            return Err(MountServiceError::Unsupported(
+            return Err(EmulationPlanError::Unsupported(
                 "boot partition count exceeds 64".into(),
             ));
         }
@@ -63,7 +63,7 @@ impl BootInventory {
                 continue;
             }
             let fs = evidence_access::file_service::open_source_filesystem(open()?, candidate)
-                .map_err(|error| MountServiceError::Reader(error.to_string()))?;
+                .map_err(|error| EmulationPlanError::Reader(error.to_string()))?;
             let partition = probe
                 .partitions
                 .iter()
@@ -83,7 +83,7 @@ impl BootInventory {
         Ok(())
     }
 
-    fn inspect_fs(&mut self, fs: &dyn FileSystemReader) -> Result<(), MountServiceError> {
+    fn inspect_fs(&mut self, fs: &dyn FileSystemReader) -> Result<(), EmulationPlanError> {
         for path in [
             "boot/grub/grub.cfg",
             "boot/grub2/grub.cfg",
@@ -97,7 +97,7 @@ impl BootInventory {
         let directories = match fs.list_children("EFI") {
             Ok(directories) => directories,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(MountServiceError::SourceMetadata(error)),
+            Err(error) => return Err(EmulationPlanError::SourceMetadata(error)),
         };
         let mut vendor = false;
         for node in directories.into_iter().filter(|node| node.is_dir) {
@@ -111,14 +111,14 @@ impl BootInventory {
     }
 }
 
-fn file_present(fs: &dyn FileSystemReader, path: &str) -> Result<bool, MountServiceError> {
+fn file_present(fs: &dyn FileSystemReader, path: &str) -> Result<bool, EmulationPlanError> {
     match fs.open_file(path) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(MountServiceError::SourceMetadata(error)),
+        Err(error) => Err(EmulationPlanError::SourceMetadata(error)),
     }
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/mount_service/emulation_boot_inventory.rs"]
+#[path = "../../tests/unit/emulation_plan/emulation_boot_inventory.rs"]
 mod tests;

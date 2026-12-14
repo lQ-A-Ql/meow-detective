@@ -3,7 +3,7 @@ use std::{
     path::Path,
 };
 
-use super::MountServiceError;
+use super::EmulationPlanError;
 use domain::{structure::SourceRevisionRef, CaseId, DataSource, DataSourceId, DataSourceKind};
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -28,13 +28,13 @@ pub fn plan_emulation_media(
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
-) -> Result<EmulationMediaPlan, MountServiceError> {
+) -> Result<EmulationMediaPlan, EmulationPlanError> {
     let transaction = conn
         .unchecked_transaction()
         .map_err(persistence_sqlite::DbError::from)?;
     let selected = DataSourceRepo::new(&transaction)
         .find_by_id(case, source)?
-        .ok_or_else(|| MountServiceError::NotFound(source.0.clone()))?;
+        .ok_or_else(|| EmulationPlanError::NotFound(source.0.clone()))?;
     let reference = SourceRevisionRepo::new(&transaction)
         .current(&case.0, &source.0)?
         .0;
@@ -54,7 +54,7 @@ pub(super) fn resolve_media(
     case: &CaseId,
     selected: DataSource,
     reference: SourceRevisionRef,
-) -> Result<EmulationMediaPlan, MountServiceError> {
+) -> Result<EmulationMediaPlan, EmulationPlanError> {
     let repo = DataSourceRepo::new(conn);
     let sources = repo
         .find_by_case(case)?
@@ -72,14 +72,14 @@ pub(super) fn resolve_media(
         }
         let item = sources
             .get(&reference.source_id)
-            .ok_or_else(|| MountServiceError::NotFound(reference.source_id.clone()))?;
+            .ok_or_else(|| EmulationPlanError::NotFound(reference.source_id.clone()))?;
         if !matches!(
             repo.find_storage(&item.id)?
                 .map(|storage| storage.import_state)
                 .as_deref(),
             Some("ready" | "ready_metadata")
         ) {
-            return Err(MountServiceError::SourceNotReady(item.id.0.clone()));
+            return Err(EmulationPlanError::SourceNotReady(item.id.0.clone()));
         }
         if matches!(
             item.kind,
@@ -87,7 +87,7 @@ pub(super) fn resolve_media(
         ) {
             let parents = revisions.inputs(&case.0, &item.id.0)?;
             if parents.is_empty() {
-                return Err(MountServiceError::SourceNotReady(
+                return Err(EmulationPlanError::SourceNotReady(
                     "derived source has no parent media".into(),
                 ));
             }
@@ -109,12 +109,12 @@ pub(super) fn resolve_media(
                 },
             );
         } else {
-            return Err(MountServiceError::Unsupported(
+            return Err(EmulationPlanError::Unsupported(
                 "source does not provide block media".into(),
             ));
         }
         if media.len() > MAX_EMULATION_MEDIA {
-            return Err(MountServiceError::Unsupported(
+            return Err(EmulationPlanError::Unsupported(
                 "emulation media count exceeds 15".into(),
             ));
         }
@@ -130,22 +130,8 @@ pub fn media_source_scope(
     conn: &Connection,
     root: &Path,
     reference: &SourceRevisionRef,
-) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, MountServiceError> {
-    let scope = evidence_access::structure_access::acquire_registered_scope(conn, root, reference)
-        .map_err(|error| MountServiceError::Reader(error.to_string()))?;
-    for dependency in scope.dependencies() {
-        let id = DataSourceId(dependency.source_id.clone());
-        if matches!(
-            DataSourceRepo::new(conn).source_kind(&id)?,
-            DataSourceKind::Raw | DataSourceKind::E01
-        ) {
-            let (content, _permit) =
-                evidence_access::source_runtime::content::load_registered_content(
-                    conn, root, dependency,
-                )?;
-            content.snapshot.validate()?;
-        }
-    }
-    scope.validate_full()?;
-    Ok(scope)
+) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, EmulationPlanError> {
+    Ok(evidence_access::source_runtime::media::media_source_scope(
+        conn, root, reference,
+    )?)
 }

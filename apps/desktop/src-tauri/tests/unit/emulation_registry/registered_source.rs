@@ -128,9 +128,9 @@ impl RegisteredSource {
     pub fn resources(
         &self,
         recovery: bool,
-    ) -> source_reconstruction::mount_service::PreparedEmulationResources {
+    ) -> emulation_services::emulation_plan::PreparedEmulationResources {
         let connection = self.active.connection().unwrap();
-        source_reconstruction::mount_service::EmulationService::new(
+        emulation_services::emulation_plan::EmulationService::new(
             &connection,
             &self.active.case_root,
             &self.active.meta.id,

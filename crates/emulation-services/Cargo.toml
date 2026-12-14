@@ -6,16 +6,28 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+cpio.workspace = true
+flate2.workspace = true
+hex.workspace = true
+lru.workspace = true
+lz4_flex.workspace = true
+moka.workspace = true
+mount-fstab.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 rusqlite.workspace = true
+xz2.workspace = true
+zstd.workspace = true
 
 domain.workspace = true
+evidence-block.workspace = true
 evidence-core.workspace = true
 evidence-emulation.workspace = true
 evidence-access.workspace = true
 source-kernel.workspace = true
+persistence-source.workspace = true
 persistence-sqlite.workspace = true
 artifacts-linux.workspace = true
 artifacts-windows.workspace = true
@@ -26,11 +38,11 @@ fs-ntfs.workspace = true
 fs-xfs.workspace = true
 
 [dev-dependencies]
-flate2.workspace = true
-sha2.workspace = true
 chrono.workspace = true
 tempfile.workspace = true
-evidence-block.workspace = true
 ceph-wire.workspace = true
-persistence-source.workspace = true
+fs-btrfs.workspace = true
+image-e01.workspace = true
+rusqlite = { workspace = true, features = ["functions"] }
 testing.workspace = true
+uuid.workspace = true

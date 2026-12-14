@@ -8,7 +8,7 @@ struct SingleSessionRequest<'a> {
     data_source_id: &'a DataSourceId,
     recovery_iso: Option<&'a Path>,
     options: VmOptions,
-    resources: source_reconstruction::mount_service::PreparedEmulationResources,
+    resources: emulation_services::emulation_plan::PreparedEmulationResources,
     guest: super::guest::GuestProfile,
 }
 
@@ -23,7 +23,7 @@ impl EmulationRegistry {
         options: VmOptions,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
         self.reject_duplicate(case_root, case_id, data_source_id)?;
-        let resources = source_reconstruction::mount_service::EmulationService::new(
+        let resources = emulation_services::emulation_plan::EmulationService::new(
             case_conn, case_root, case_id,
         )
         .prepare(data_source_id, recovery_iso.is_some())?;
@@ -155,7 +155,7 @@ impl EmulationRegistry {
         disk: Arc<CowDisk>,
         backend: EmulationBackendHandle,
         maintenance_media: bool,
-        resources: source_reconstruction::mount_service::PreparedEmulationResources,
+        resources: emulation_services::emulation_plan::PreparedEmulationResources,
     ) -> Result<EmulationSessionStatus, EmulationRegistryError> {
         let status = descriptor_ready_status(
             ids.session_id,
@@ -186,7 +186,7 @@ impl EmulationRegistry {
 
 fn prepare_single_materials(
     workspace: &SessionWorkspace,
-    resources: &source_reconstruction::mount_service::PreparedEmulationResources,
+    resources: &emulation_services::emulation_plan::PreparedEmulationResources,
     spec: materials::MachineSpec<'_>,
     ids: ProvenanceIds<'_>,
     recovery: Option<&RecoveryMedia>,
@@ -234,7 +234,7 @@ fn open_recovery_media(
 
 fn build_session_disk(
     workspace: &SessionWorkspace,
-    parent: &source_reconstruction::mount_service::PreparedEmulationParent,
+    parent: &emulation_services::emulation_plan::PreparedEmulationParent,
 ) -> Result<(Arc<CowDisk>, VmwareFirmware, EmulationBackendHandle), EmulationRegistryError> {
     let disk = Arc::new(CowDisk::create(
         workspace.overlay_path(),
