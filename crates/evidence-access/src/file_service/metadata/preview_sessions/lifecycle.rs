@@ -21,16 +21,6 @@ pub fn close_preview_session_for_case(
     registry.close_session(&case_id.0, handle_id)
 }
 
-pub fn preview_session_file_id(
-    registry: &PreviewRuntimeRegistry,
-    case_id: &CaseId,
-    handle_id: &str,
-) -> Result<String, FileServiceError> {
-    registry
-        .get_session(&case_id.0, handle_id)
-        .map(|session| session.global_file_id().to_string())
-}
-
 pub fn preview_session_metadata(
     registry: &PreviewRuntimeRegistry,
     case_id: &CaseId,

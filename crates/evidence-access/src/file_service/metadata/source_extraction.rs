@@ -87,28 +87,6 @@ pub fn extract_file_to_destination_for_case_with_bitlocker_and_progress(
     })
 }
 
-pub fn extract_file_to_managed_destination_for_case(
-    bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-    case_conn: &Connection,
-    case_root: &Path,
-    case_id: &CaseId,
-    file_ref: &EvidenceRef,
-    destination_path: &Path,
-    overwrite: bool,
-) -> Result<FileExtractionResult, FileServiceError> {
-    extract_routed_file(ExtractionRouteRequest {
-        bitlocker_runtime,
-        case_conn,
-        case_root,
-        case_id,
-        file_ref,
-        destination_path,
-        overwrite,
-        case_managed: true,
-        progress: None,
-    })
-}
-
 struct ExtractionRouteRequest<'a> {
     bitlocker_runtime: Option<&'a Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
     case_conn: &'a Connection,

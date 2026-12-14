@@ -56,7 +56,7 @@ pub fn rename_data_source_real(
     Ok(())
 }
 
-pub fn get_recent_objects_real(conn: &Connection) -> Result<Vec<RecentObject>, FileServiceError> {
+fn get_recent_objects_real(conn: &Connection) -> Result<Vec<RecentObject>, FileServiceError> {
     let file_repo = FileRepo::new(conn);
     let roots = file_repo.find_root_entries()?;
     let mut recent = Vec::new();

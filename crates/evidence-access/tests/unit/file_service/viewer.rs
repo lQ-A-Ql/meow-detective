@@ -1773,9 +1773,12 @@ fn prepared_ntfs_session_rejects_source_revision_changes() {
         offset,
         length: marker.len() as u32,
     };
-    let read =
-        || crate::file_service::read_preview_session_range_for_case(&registry, &case_id, &request);
-    assert_eq!(read().unwrap().raw_bytes, marker);
+    let read = || {
+        crate::file_service::read_bound_preview_session_range_for_case(
+            &registry, &case_id, &request,
+        )
+    };
+    assert_eq!(read().unwrap().range.raw_bytes, marker);
     let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
         &connection,
     );

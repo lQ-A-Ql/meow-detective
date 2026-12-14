@@ -1,11 +1,11 @@
 use std::{path::Path, sync::Arc};
 
 use domain::evidence_io::{DocumentPreview, TextPreview};
+use domain::image_inspection::{ImageAnalysisReport, StegReport};
 use domain::{
     evidence_io::{BoundFilePreview, ImagePreview},
     CaseId,
 };
-use image_inspection::{ImageAnalysisReport, StegReport};
 use rusqlite::Connection;
 
 use super::context::with_session_file;

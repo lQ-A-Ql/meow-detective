@@ -3,7 +3,7 @@ use domain::CaseId;
 
 use crate::file_service::{FileServiceError, PreviewRuntimeRegistry};
 
-pub fn read_preview_session_range_for_case(
+fn read_preview_session_range_for_case(
     registry: &PreviewRuntimeRegistry,
     case_id: &CaseId,
     request: &FileRangeRequest,
