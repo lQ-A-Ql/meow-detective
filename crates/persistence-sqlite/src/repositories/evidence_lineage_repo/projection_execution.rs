@@ -30,6 +30,8 @@ pub struct ProjectionExecutionAuthority<'tx, 'connection> {
     pub(super) validation: super::projection_validation::ProjectionValidation,
     pub(super) manifest_sha256: String,
     pub(super) receipt_key: String,
+    pub(super) effects: super::projection_session::ProjectionEffects,
+    pub(super) session: Option<super::projection_session::SessionPage>,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -140,12 +142,12 @@ impl EvidenceLineageRepo<'_> {
         }
         let receipt = self.projection_receipt(&binding)?;
         let dependencies = receipt.dependency_revisions().to_vec();
+        let receipt_key =
+            self.store_reference_body(&EvidenceRef::receipt(binding.receipt.clone())?)?;
         let validation = super::projection_validation::ProjectionValidation::new(
             dependencies,
             transaction.total_changes(),
         );
-        let receipt_key =
-            self.store_reference_body(&EvidenceRef::receipt(binding.receipt.clone())?)?;
         Ok(ProjectionExecutionAuthority {
             transaction,
             binding,
@@ -155,6 +157,8 @@ impl EvidenceLineageRepo<'_> {
             validation,
             manifest_sha256: intent.manifest_sha256,
             receipt_key,
+            effects: Default::default(),
+            session: None,
         })
     }
 
@@ -201,6 +205,7 @@ impl ProjectionExecutionAuthority<'_, '_> {
         repository: &EvidenceLineageRepo<'_>,
     ) -> LineageRepoResult<()> {
         if self.validation.refresh(self.transaction.total_changes()) {
+            self.effects.reset = true;
             super::receipt_validation::resolve(repository.conn, &self.binding.receipt)?;
             repository
                 .store_reference_body(&EvidenceRef::receipt(self.binding.receipt.clone())?)?;

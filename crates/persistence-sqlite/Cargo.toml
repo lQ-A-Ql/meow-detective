@@ -20,5 +20,6 @@ r2d2.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+rusqlite = { workspace = true, features = ["trace"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 tempfile.workspace = true

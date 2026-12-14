@@ -28,18 +28,28 @@ impl EvidenceLineageRepo<'_> {
     ) -> LineageRepoResult<String> {
         let id = reference.canonical_id()?;
         let json = storage::encode(reference)?;
-        if let Some(prior) = self.reference_json(reference.case_id(), &id)? {
+        self.store_encoded_reference(reference, &id, &json)?;
+        Ok(id)
+    }
+
+    pub(super) fn store_encoded_reference(
+        &self,
+        reference: &EvidenceRef,
+        id: &str,
+        json: &str,
+    ) -> LineageRepoResult<()> {
+        if let Some(prior) = self.reference_json(reference.case_id(), id)? {
             if prior != json {
                 return Err(LineageRepoError::Conflict("reference body"));
             }
-            return Ok(id);
+            return Ok(());
         }
         self.conn.prepare_cached(
             "INSERT INTO lineage_evidence_refs(case_id,ref_id,kind,reference_json) VALUES(?1,?2,?3,?4)",
         )?.execute(
             params![reference.case_id(), id, storage::tag(&reference.kind())?, json],
         )?;
-        Ok(id)
+        Ok(())
     }
 
     fn reference_json(

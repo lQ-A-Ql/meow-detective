@@ -44,6 +44,7 @@ enum Visit {
 }
 
 pub(super) struct ProjectionValidation {
+    pub(super) registered: super::projection_registration::RegisteredReferences,
     dependencies: Vec<SourceRevisionRef>,
     memo: ValidationMemo,
     snapshot_checkpoint: Option<(Option<String>, Option<String>)>,
@@ -53,6 +54,7 @@ pub(super) struct ProjectionValidation {
 impl ProjectionValidation {
     pub(super) fn new(dependencies: Vec<SourceRevisionRef>, changes: u64) -> Self {
         Self {
+            registered: Default::default(),
             dependencies,
             memo: ValidationMemo::new(MAX_VALIDATED_REFERENCES, MAX_PENDING_REFERENCES),
             snapshot_checkpoint: None,
@@ -76,6 +78,7 @@ impl ProjectionValidation {
     }
 
     pub(super) fn clear(&mut self) {
+        self.registered.clear();
         self.memo.clear();
         self.snapshot_checkpoint = None;
     }
@@ -102,12 +105,9 @@ impl ProjectionValidation {
         Ok(())
     }
 
-    pub(super) fn invalidate_output(&mut self, subject: &EvidenceRef) -> LineageRepoResult<()> {
-        self.memo.invalidate(&ValidationKey::Reference(
-            Requirement::Available,
-            subject.canonical_id()?,
-        ));
-        Ok(())
+    pub(super) fn invalidate_output_id(&mut self, id: &str) {
+        self.memo
+            .invalidate(&ValidationKey::Reference(Requirement::Available, id.into()));
     }
 
     pub(super) fn require_available(
@@ -184,7 +184,12 @@ impl ProjectionValidation {
                     if let Some(generation) = generation {
                         self.require_generation(repository, generation)?;
                     }
-                    repository.projection_available_inputs(&reference, published, generation)?
+                    repository.projection_available_inputs(
+                        &reference,
+                        published,
+                        generation,
+                        &self.registered,
+                    )?
                 }
                 Requirement::ReceiptInputs => repository.projection_receipt_inputs(
                     &reference,
@@ -232,6 +237,7 @@ impl EvidenceLineageRepo<'_> {
         reference: &EvidenceRef,
         published: Option<&AssertionSemanticVersion>,
         generation: Option<&GenerationRef>,
+        registered: &super::projection_registration::RegisteredReferences,
     ) -> LineageRepoResult<Vec<EvidenceRef>> {
         if reference.assertion_identity().is_none() {
             self.require_reference_with_generation(reference, generation)?;
@@ -247,7 +253,11 @@ impl EvidenceLineageRepo<'_> {
             )
         } else {
             (
-                self.reference_gap_with_generation(reference, generation.is_some())?,
+                self.reference_gap_with_validation(
+                    reference,
+                    generation.is_some(),
+                    Some(registered),
+                )?,
                 vec![],
             )
         };
@@ -313,6 +323,7 @@ impl EvidenceLineageRepo<'_> {
                     validation.require(self, reference, Requirement::Registered, None)?;
                 }
                 validation.require_receipt_inputs(self, reference)?;
+                return validation.registered.store(self, reference);
             }
         }
         self.store_reference_body(reference)

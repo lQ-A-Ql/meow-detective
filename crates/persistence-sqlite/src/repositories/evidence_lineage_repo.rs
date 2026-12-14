@@ -9,6 +9,7 @@ mod execution_range;
 mod execution_snapshot;
 mod execution_validation;
 mod heads;
+mod investigation_links;
 mod pages;
 mod projection_cache;
 mod projection_claims;
@@ -17,6 +18,8 @@ mod projection_intents;
 mod projection_publication;
 mod projection_query;
 mod projection_records;
+mod projection_registration;
+mod projection_session;
 mod projection_validation;
 mod query;
 mod receipt_validation;
@@ -37,6 +40,9 @@ pub use projection_cache::ProjectionExecutionCache;
 pub use projection_execution::{ProjectionExecutionAuthority, NATIVE_EXECUTION_PROJECTION};
 pub use projection_records::{
     ProjectionClaim, ProjectionIntent, ProjectionProgress, ProjectionRequest, ProjectionState,
+};
+pub use projection_session::{
+    ProjectionPageCommit, ProjectionSession, NATIVE_INVESTIGATION_PROJECTION,
 };
 pub use records::{
     AdjacencyQuery, AssertionHeadChange, AssertionPublication, AssertionPublicationResult,

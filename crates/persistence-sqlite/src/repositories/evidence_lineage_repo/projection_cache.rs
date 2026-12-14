@@ -10,20 +10,27 @@ use super::{
 use crate::repositories::structure_receipt_repo::StoredStructureReceipt;
 
 pub struct ProjectionExecutionCache<'connection> {
-    connection: &'connection Connection,
+    pub(super) connection: &'connection Connection,
     binding: ExecutionBinding,
-    claim: ProjectionClaim,
-    progress: ProjectionProgress,
+    pub(super) claim: ProjectionClaim,
+    pub(super) progress: ProjectionProgress,
     data_version: u64,
-    changes: u64,
-    validation: ProjectionValidation,
+    pub(super) changes: u64,
+    pub(super) validation: ProjectionValidation,
     receipt: Arc<StoredStructureReceipt>,
     activity: Arc<ExecutionActivity>,
-    manifest_sha256: String,
+    pub(super) manifest_sha256: String,
     receipt_key: String,
+    pub(super) effects: super::projection_session::ProjectionEffects,
+    pub(super) session: Option<super::projection_session::SessionPage>,
 }
 
 impl ProjectionExecutionCache<'_> {
+    pub(super) fn rebase(&mut self, changes: u64, data_version: u64) {
+        self.changes = changes;
+        self.data_version = data_version;
+        self.validation.finish(changes, true);
+    }
     pub(super) fn resume<'tx, 'connection>(
         self,
         transaction: &'tx rusqlite::Transaction<'connection>,
@@ -47,6 +54,8 @@ impl ProjectionExecutionCache<'_> {
             validation: self.validation,
             manifest_sha256: self.manifest_sha256,
             receipt_key: self.receipt_key,
+            effects: Default::default(),
+            session: None,
         }))
     }
 }
@@ -102,6 +111,8 @@ impl ProjectionExecutionAuthority<'_, '_> {
             activity: self.activity,
             manifest_sha256: self.manifest_sha256,
             receipt_key: self.receipt_key,
+            effects: self.effects,
+            session: self.session,
         })
     }
 }

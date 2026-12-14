@@ -189,13 +189,14 @@ impl EvidenceLineageRepo<'_> {
         &self,
         reference: &EvidenceRef,
     ) -> LineageRepoResult<Option<UnavailableReason>> {
-        self.reference_gap_with_generation(reference, false)
+        self.reference_gap_with_validation(reference, false, None)
     }
 
-    pub(super) fn reference_gap_with_generation(
+    pub(super) fn reference_gap_with_validation(
         &self,
         reference: &EvidenceRef,
         generation_verified: bool,
+        registered: Option<&super::projection_registration::RegisteredReferences>,
     ) -> LineageRepoResult<Option<UnavailableReason>> {
         if let Some(source) = reference.source() {
             let case: Option<String> = self
@@ -278,11 +279,16 @@ impl EvidenceLineageRepo<'_> {
                 | EvidenceKind::Timeline
                 | EvidenceKind::Report
                 | EvidenceKind::Finding
-        ) && self
-            .reference(reference.case_id(), &reference.canonical_id()?)?
-            .is_none()
-        {
-            return Ok(Some(UnavailableReason::LegacyUnlinked));
+        ) {
+            let id = reference.canonical_id()?;
+            if let Some(registered) = registered {
+                if registered.contains(&id, reference)? {
+                    return Ok(None);
+                }
+            }
+            if self.reference(reference.case_id(), &id)?.is_none() {
+                return Ok(Some(UnavailableReason::LegacyUnlinked));
+            }
         }
         Ok(None)
     }

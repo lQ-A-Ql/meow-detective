@@ -116,9 +116,13 @@ impl EvidenceLineageRepo<'_> {
                     | EvidenceKind::Finding
             )
         {
-            authority
-                .validation
-                .invalidate_output(&publication.version.definition().subject)?;
+            let id = publication.version.definition().subject.canonical_id()?;
+            authority.validation.invalidate_output_id(&id);
+            if authority.effects.outputs.len() < 4096 {
+                authority.effects.outputs.insert(id);
+            } else {
+                authority.effects.reset = true;
+            }
         }
         authority
             .validation
