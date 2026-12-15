@@ -75,6 +75,7 @@ AGENTS.md
 # remain workstation-local.
 /docs/**
 !/docs/analysis-extraction-scheduling.md
+!/docs/architecture-audit-remediation-2026-12-15.md
 !/docs/case-lifecycle-dataflow-protocol.md
 !/docs/benchmark-baseline.md
 !/docs/bitlocker-dependency-decision.md

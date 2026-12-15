@@ -47,6 +47,7 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | 磁盘取证优化开发文档 | `docs/disk-forensics-optimization-development.md` |
 | SQLite + Fjall 审计与修复登记 | `docs/database-fjall-audit-20261103.md` |
 | 案件数据流与调度生命周期审计 | `docs/dataflow-lifecycle-audit-2026-12-12.md` |
+| 模块封装与数据流协议修复方案 | `docs/architecture-audit-remediation-2026-12-15.md` |
 | 依赖治理 | `docs/dependency-advisory-policy.md`、`docs/dependency-decisions.md` |
 | EVTX 依赖决策 | `docs/evtx-dependency-decision.md` |
 | BitLocker 依赖决策 | `docs/bitlocker-dependency-decision.md` |
