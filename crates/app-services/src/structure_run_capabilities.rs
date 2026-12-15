@@ -9,9 +9,9 @@ use evidence_access::{
 use import_core::application_events::{
     publish_application_event, ApplicationEvent, ApplicationEventSink, JobChange,
 };
-use structure_runtime::structure_runtime::{
-    CapabilityEntry, ExecutableRegistry, RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort,
-    RuntimeError,
+use structure_runtime::{
+    AnalysisExecutionPort, CapabilityEntry, ExecutableRegistry, RunLifecyclePort, RunTaskEvent,
+    RunTaskPhase, RunTelemetryPort, RuntimeError, VolumeRegistrationPort,
 };
 
 use crate::bitlocker_service::catalog::BitLockerReaderPort;
@@ -19,30 +19,41 @@ use crate::bitlocker_service::catalog::BitLockerReaderPort;
 pub use import_core::native_processing_service::NativeProcessingProgress;
 use import_core::native_processing_service::TimelineProjectionPolicy;
 
-#[derive(Clone)]
-pub struct StructureRunCapabilityPort {
-    bitlocker: BitLockerReaderPort,
-    analysis_plugins: Option<analysis_plugins::plugin_loader::PluginLoadReport>,
+#[derive(Clone, Default)]
+struct RunTelemetryConfig {
     processing_progress:
         Option<Arc<dyn import_core::native_processing_service::NativeProcessingProgress>>,
     import_events: Option<Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>>,
     import_profiler: Option<import_core::native_catalog_service::ImportProfiler>,
+}
+
+#[derive(Clone, Default)]
+struct RunExecutionConfig {
+    analysis_plugins: Option<analysis_plugins::plugin_loader::PluginLoadReport>,
+    timeline_policy: TimelineProjectionPolicy,
+}
+
+#[derive(Clone, Default)]
+struct RunLifecycleConfig {
     application_events: Option<Arc<dyn ApplicationEventSink>>,
     processing_run: Option<Arc<crate::post_import_service::ProcessingRunLifecycle>>,
-    timeline_policy: TimelineProjectionPolicy,
+}
+
+#[derive(Clone)]
+pub struct StructureRunCapabilityPort {
+    bitlocker: BitLockerReaderPort,
+    execution: RunExecutionConfig,
+    telemetry: RunTelemetryConfig,
+    lifecycle: RunLifecycleConfig,
 }
 
 impl StructureRunCapabilityPort {
     pub fn ordinary() -> Self {
         Self {
             bitlocker: BitLockerReaderPort::Unavailable,
-            analysis_plugins: None,
-            processing_progress: None,
-            import_events: None,
-            import_profiler: None,
-            application_events: None,
-            processing_run: None,
-            timeline_policy: TimelineProjectionPolicy::default(),
+            execution: RunExecutionConfig::default(),
+            telemetry: RunTelemetryConfig::default(),
+            lifecycle: RunLifecycleConfig::default(),
         }
     }
 
@@ -52,13 +63,9 @@ impl StructureRunCapabilityPort {
     ) -> Self {
         Self {
             bitlocker: BitLockerReaderPort::Registered { preview, registry },
-            analysis_plugins: None,
-            processing_progress: None,
-            import_events: None,
-            import_profiler: None,
-            application_events: None,
-            processing_run: None,
-            timeline_policy: TimelineProjectionPolicy::default(),
+            execution: RunExecutionConfig::default(),
+            telemetry: RunTelemetryConfig::default(),
+            lifecycle: RunLifecycleConfig::default(),
         }
     }
 
@@ -66,74 +73,39 @@ impl StructureRunCapabilityPort {
         &self,
         progress: Arc<dyn import_core::native_processing_service::NativeProcessingProgress>,
     ) -> Self {
-        Self {
-            bitlocker: self.bitlocker.clone(),
-            analysis_plugins: self.analysis_plugins.clone(),
-            processing_progress: Some(progress),
-            import_events: self.import_events.clone(),
-            import_profiler: self.import_profiler.clone(),
-            application_events: self.application_events.clone(),
-            processing_run: self.processing_run.clone(),
-            timeline_policy: self.timeline_policy,
-        }
+        let mut configured = self.clone();
+        configured.telemetry.processing_progress = Some(progress);
+        configured
     }
 
     pub fn with_import_events(
         &self,
         events: Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>,
     ) -> Self {
-        Self {
-            bitlocker: self.bitlocker.clone(),
-            analysis_plugins: self.analysis_plugins.clone(),
-            processing_progress: self.processing_progress.clone(),
-            import_events: Some(events),
-            import_profiler: self.import_profiler.clone(),
-            application_events: self.application_events.clone(),
-            processing_run: self.processing_run.clone(),
-            timeline_policy: self.timeline_policy,
-        }
+        let mut configured = self.clone();
+        configured.telemetry.import_events = Some(events);
+        configured
     }
 
     pub fn with_import_profiler(
         &self,
         profiler: import_core::native_catalog_service::ImportProfiler,
     ) -> Self {
-        Self {
-            bitlocker: self.bitlocker.clone(),
-            analysis_plugins: self.analysis_plugins.clone(),
-            processing_progress: self.processing_progress.clone(),
-            import_events: self.import_events.clone(),
-            import_profiler: Some(profiler),
-            application_events: self.application_events.clone(),
-            processing_run: self.processing_run.clone(),
-            timeline_policy: self.timeline_policy,
-        }
+        let mut configured = self.clone();
+        configured.telemetry.import_profiler = Some(profiler);
+        configured
     }
 
     pub fn with_timeline_policy(&self, policy: TimelineProjectionPolicy) -> Self {
-        Self {
-            bitlocker: self.bitlocker.clone(),
-            analysis_plugins: self.analysis_plugins.clone(),
-            processing_progress: self.processing_progress.clone(),
-            import_events: self.import_events.clone(),
-            import_profiler: self.import_profiler.clone(),
-            application_events: self.application_events.clone(),
-            processing_run: self.processing_run.clone(),
-            timeline_policy: policy,
-        }
+        let mut configured = self.clone();
+        configured.execution.timeline_policy = policy;
+        configured
     }
 
     pub fn with_application_events(&self, events: Arc<dyn ApplicationEventSink>) -> Self {
-        Self {
-            bitlocker: self.bitlocker.clone(),
-            analysis_plugins: self.analysis_plugins.clone(),
-            processing_progress: self.processing_progress.clone(),
-            import_events: self.import_events.clone(),
-            import_profiler: self.import_profiler.clone(),
-            application_events: Some(events),
-            processing_run: self.processing_run.clone(),
-            timeline_policy: self.timeline_policy,
-        }
+        let mut configured = self.clone();
+        configured.lifecycle.application_events = Some(events);
+        configured
     }
 
     pub(crate) fn with_processing_run(
@@ -141,23 +113,23 @@ impl StructureRunCapabilityPort {
         processing: Arc<crate::post_import_service::ProcessingRunLifecycle>,
     ) -> Self {
         let mut configured = self.clone();
-        configured.processing_run = Some(processing);
+        configured.lifecycle.processing_run = Some(processing);
         configured
     }
 
     pub fn with_plugins(&self, plugins: analysis_plugins::plugin_loader::PluginLoadReport) -> Self {
         let mut configured = self.clone();
-        configured.analysis_plugins = Some(plugins);
+        configured.execution.analysis_plugins = Some(plugins);
         configured
     }
 }
 
-impl RuntimeCapabilityPort for StructureRunCapabilityPort {
+impl RunLifecyclePort for StructureRunCapabilityPort {
     fn run_task_event(&self, event: RunTaskEvent<'_>) -> std::io::Result<()> {
-        if let Some(processing) = &self.processing_run {
+        if let Some(processing) = &self.lifecycle.processing_run {
             return processing.notify(event);
         }
-        let Some(events) = &self.application_events else {
+        let Some(events) = &self.lifecycle.application_events else {
             return Ok(());
         };
         let job = persistence_sqlite::repositories::job_repo::JobRepo::new(event.connection)
@@ -186,9 +158,11 @@ impl RuntimeCapabilityPort for StructureRunCapabilityPort {
             },
         )
     }
+}
 
+impl AnalysisExecutionPort for StructureRunCapabilityPort {
     fn timeline_policy(&self) -> TimelineProjectionPolicy {
-        self.timeline_policy
+        self.execution.timeline_policy
     }
 
     fn analysis_runtime(&self) -> analysis_core::analysis_service::AnalysisSourceReadRuntime {
@@ -200,27 +174,32 @@ impl RuntimeCapabilityPort for StructureRunCapabilityPort {
                 AnalysisSourceReadRuntime::with_bitlocker_runtime(Arc::clone(registry))
             }
         };
-        match &self.analysis_plugins {
+        match &self.execution.analysis_plugins {
             Some(plugins) => runtime.with_plugins(plugins.clone()),
             None => runtime,
         }
     }
+}
 
+impl RunTelemetryPort for StructureRunCapabilityPort {
     fn import_profiler(&self) -> Option<import_core::native_catalog_service::ImportProfiler> {
-        self.import_profiler.clone()
+        self.telemetry.import_profiler.clone()
     }
 
     fn import_events(
         &self,
     ) -> Option<Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>> {
-        self.import_events.clone()
+        self.telemetry.import_events.clone()
     }
+
     fn processing_progress(
         &self,
     ) -> Option<Arc<dyn import_core::native_processing_service::NativeProcessingProgress>> {
-        self.processing_progress.clone()
+        self.telemetry.processing_progress.clone()
     }
+}
 
+impl VolumeRegistrationPort for StructureRunCapabilityPort {
     fn configure(
         &self,
         connection: &rusqlite::Connection,

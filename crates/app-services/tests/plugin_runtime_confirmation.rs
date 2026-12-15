@@ -37,7 +37,7 @@ use persistence_sqlite::repositories::{
     structure_run_repo::{RunPageRequest, StructureRunRepo},
 };
 use source_kernel::task_runtime::TaskManager;
-use structure_runtime::structure_runtime::RuntimeCapabilityPort;
+use structure_runtime::AnalysisExecutionPort;
 
 use plugin_runtime::PluginCase;
 

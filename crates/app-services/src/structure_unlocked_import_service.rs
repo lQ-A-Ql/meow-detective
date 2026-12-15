@@ -206,8 +206,9 @@ pub fn finish_unlocked_catalog(
             None => break,
         }
     }
-    let connection =
-        source_kernel::connection::open_existing_case_db(&request.root.join("app.db"))?;
+    let connection = source_kernel::connection::open_existing_case_db(
+        &source_kernel::connection::case_db_path(&request.root),
+    )?;
     let record =
         persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&connection)
             .get(&request.owner.key)

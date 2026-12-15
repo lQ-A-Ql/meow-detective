@@ -8,7 +8,7 @@ use structure_runtime::structure_runtime::{
     native_processing::{
         register_selected_native_processing, NativeProcessingSelection, NativeProcessingSettings,
     },
-    ExecutableRegistry, RuntimeCapabilityPort,
+    AnalysisExecutionPort, ExecutableRegistry,
 };
 
 #[test]

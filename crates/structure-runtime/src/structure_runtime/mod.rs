@@ -57,7 +57,10 @@ pub(crate) use analysis_inputs::match_inputs;
 pub use analysis_inputs::{
     AnalysisInputError, AnalysisInputMatch, AnalysisInputRequirement, MinimumIntegrity,
 };
-pub use capability_port::{RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort};
+pub use capability_port::{
+    AnalysisExecutionPort, RunLifecyclePort, RunTaskEvent, RunTaskPhase, RunTelemetryPort,
+    RuntimeCapabilityPort, VolumeRegistrationPort,
+};
 pub(crate) use coordinator::run_validated;
 pub use coordinator::{run, RuntimeReport, RuntimeStart, RuntimeWindowStats};
 pub(crate) use dag::ActivityDag;

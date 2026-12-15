@@ -22,8 +22,8 @@ use persistence_sqlite::repositories::{
 use structure_runtime::structure_runtime::{
     native_catalog::{published_source_seed, register_published_catalog},
     native_unlocked_catalog::UnlockedCatalogResult,
-    registered_registry, run, source_scope_id, NativeActivityResult, RuntimeCapabilityPort,
-    RuntimeReport, RuntimeStart,
+    registered_registry, run, source_scope_id, NativeActivityResult, RuntimeReport, RuntimeStart,
+    VolumeRegistrationPort,
 };
 use volume_bitlocker::{read_volume_identities, unlock_volume_with_recovery_password, Passphrase};
 
