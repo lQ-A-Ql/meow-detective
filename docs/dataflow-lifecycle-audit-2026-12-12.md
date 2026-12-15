@@ -396,6 +396,33 @@ Timeline 进度回调在双 CPU 测试中读取原活动回执对应的两类投
 
 R3 页面编码与有界计算流水、R4 Windows/Linux E01 新建案件生命周期仍待验收。此前的性能资料和阶段计划继续作为这些工作的依据，本记录只覆盖已列明的 R1/R2 验收范围。
 
+## R3/R4 实施验收记录
+
+实施日期：2026-12-15。
+
+R3 已提交为 `dd6075f1d`、`c9d2bc3f6` 和 `875476526`，并在固定验收中定位修补了一处历史 `native_processing` 并发代次竞态，最终代码提交为 `92e3226a3`：
+
+- `dd6075f1d`：新增私有 `EncodedLineageFact`（基于 `serde_json::value::to_raw_value`），所有事实生产者统一经单一入口编码；`PageWriter` 按实际 `RawValue` 字节数分页并在单次编码基础上输出完整页面与摘要链，删除逐事实测长丢弃编码与整页二次遍历编码路径。
+- `c9d2bc3f6`：在 `persistence-sqlite` 新增私有 `PreparedProjectionBatch` / `PreparedProjectionItem`，从 `VerifiedLineagePage` 与不可变 `ExecutionBinding` 离线准备版本正文、执行关系正文及支持关系身份；`prepare_support_entries` 与事务内 `store_support_groups` / `store_support_links` 职责分离；普通发布与投影发布共用唯一 SQL 写入主体（`versions::publish_body` 与 `execution::record_execution_body`），删除旧 `publish_projection_page_in_transaction`。
+- `875476526`：在 `structure-runtime` 新增 `projection_pipeline.rs`，实现当前组与下一组双缓冲有界流水（`std::thread::scope` + `sync_channel(0)`），启动生产者与打开 SQLite 写事务前联合准入两组字节及 CPU 许可，写事务期间不再申请页面字节或 CPU 许可；`ComputeLanes` 统一当前线程与额外 Rayon 通道计数，`cpu = 1` 调用同一准备算法；扩展 `PagePrefetch` 承载 `ReadyPage { page, first_batch, permit }` 并在 `Drop` 时发取消信号。
+- `92e3226a3`：通过 `cdb.exe -hd` 捕获并静态审计既有 `evidence_timeline_parent_lineage` 偶发 `Conflicted { reason: InputChanged }` 根因（`NativeProcessingSelection::All` 下 `Platform`/`Graph` 与写代次的 `Artifacts` 同监听 `native-catalog-namespace`，双 CPU 并发切换 `source_meta[fjall_root]` 导致 `execute_native_processing` 返回 `NativeProcessingError::GenerationChanged` `tag: 0x6`），将单源 `All` 链路收口为 `Platform -> Graph -> Artifacts/Android -> Timeline -> Search`（多源间仍并行，`Artifacts` 调查投影与 `Timeline` 仍交叠）。
+
+在固定提交 `92e3226a3`（构建与链接并行数 `-j 2` / `--build-jobs 2`，无生产探针）上的验证结果如下：
+
+- **Clippy 与格式**：`cargo fmt --check` 及 `persistence-sqlite`、`structure-runtime`、`app-services` 的 `cargo clippy --all-targets -j 2 -- -D warnings` 全部通过（0 警告）。
+- **结构守卫**：`check-module-size.ps1`、`check-rust-function-size.ps1`（17,488 个生产函数，0 新增违规）、`check-rust-test-layout.ps1`（0 违规）、`check-stage4-service-boundary.ps1`、`check-stage6-persistence-boundary.ps1` 全部通过。
+- **受影响 Nextest（`92e3226a3`）**：
+  - `persistence-sqlite --test evidence_lineage_repo`：63/63 通过（`47.625s`，含 `lineage_sealed_pages`、`lineage_projection_cache`、`lineage_projection_validation`、`lineage_projection_session`、查询缓存 SQL 计数与版本边界验证）。
+  - `structure-runtime --lib`（`projection_pipeline` + `timeline_batch`）：12/12 通过（`18.304s`，含引号/反斜杠/控制字符/非 ASCII 逐字节一致、CPU 1/2/8 与受限预算跨页确定性、准备/当前组写入/下一组准备/提交/取消/来源撤销故障与写事务零字节分配验证）；`structure_runtime_native_processing`：14/14 通过（`10.636s`）；`structure-runtime --test native`：84/84 通过（`846.661s`），且 `actual_timeline_events_keep_unique_file_parents_and_exact_record_set_receipts` 单跑 20/20 与 4 路并发 20/20 均零失败。
+  - `app-services` 8 个受影响验收套件（`structure_run_control_service`、`case_close_results`、`evidence_lineage_query`、`structure_lineage_range_native`、`case_projection_recovery`、`post_import_lifecycle`、`report_export_acceptance`、`structure_analysis_resources`）：50/50 通过（`185.290s`，2 项忽略；编译时间单独记录为 `7m 26s`）。
+  - R3 收口阶段另验证 `structure-runtime --lib` 的 `structure_lineage_process_recovery`（5/5 通过，真实子进程崩溃与 300s 租约到期恢复）、`structure_runtime_native_catalog`（27/27 通过）、`registered_range_paging`（1/1 通过）、`structure_runtime_batch_one`（6/6 通过）及 `--test structure_runtime_run_resources`（11/11 通过）。
+- **固定提交 `92e3226a3` 的 WinDbg（`cdb.exe -hd`）跟踪证据**（`structure_runtime-c868da624bee0be5.exe` SHA-256 `C831D27D916D3BFE1BAFDC595D5E8B1B6DA89D27A35F67D451B533C550500DD0`；`native-09366209df573c15.exe` SHA-256 `5596E828D78B8F111CFF70759982656B6B97CFEB783C4F6CC25F6F3FD25F2B5B`）：
+  - 页面纯计算与 SQLite 写入（5 配置 × 3 页 × 72 事实）：`EncodedLineageFact::encode` 命中 1,080 次、`prepare_page_pipeline` 15 次、`PagePrefetch::start` 10 次、`prepare_prefetched_first_batch` 6 次、`publish_inline` 5 次、`publish_pipelined` 10 次、`EvidenceLineageRepo::publish_prepared_projection_batch_in_transaction` 75 次，用例通过（`21.54s`）。
+  - 后继活动与调查投影交叠：`TimelinePublicationObservation::timeline` 命中 24 次、`evidence_lineage::timeline::prepare` 命中 2 次、`native_processing::control::processing_error` 命中 0 次，用例通过（`6.94s`），确认 `Timeline` 启动时规范投影为 `completed` 且调查投影仍为 `pending`/`running`。
+  - 资源与记录上限拒绝实际错误值：分别在 `From<ResourceError>` 与 `From<LineageRepoError>` 断点记录到 `source_kernel::resource_budget::ResourceError::Busy`（`tag: 0x1`）与 `persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::Limit("record bytes")`（`Variant11`，`tag: 0xb`），对应故障回滚用例均通过。
+
+**R4 真实样本验收状态（未验收项明确说明）**：当前工作区与环境中未配置 `FORENSICS_PERF_WINDOWS_E01` 与 `FORENSICS_PERF_LINUX_E01`（`testdata/` 仅含公共小夹具 `tiny.E01`），因此 `real_sample_e01_lifecycle_acceptance` 中的 `windows_real_sample_performance_acceptance` 与 `linux_real_sample_performance_acceptance`（分别 30 分钟上限的 Windows/Linux E01 新建案件完整生命周期）**仍为未验收状态**；不以合成/集成测试或较早阶段结果替代，待提供两类真实 E01 样本路径后在同一提交 `92e3226a3` 上单独执行并补充最终记录。
+
 ## 已确认问题与修复
 
 ### 构建与发布状态混用
