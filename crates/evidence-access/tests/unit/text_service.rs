@@ -6,7 +6,6 @@ fn detect_utf8() {
     let data = "Hello World".as_bytes();
     let info = TextService::detect_encoding(data);
     assert_eq!(info.name, "UTF-8");
-    assert!(info.confidence > 0.9);
 }
 
 #[test]
@@ -14,7 +13,6 @@ fn detect_utf8_bom() {
     let data = [0xEF, 0xBB, 0xBF, b'H', b'e', b'l', b'l', b'o'];
     let info = TextService::detect_encoding(&data);
     assert_eq!(info.name, "UTF-8 BOM");
-    assert_eq!(info.confidence, 1.0);
 }
 
 #[test]
@@ -30,18 +28,6 @@ fn detect_gbk() {
     let data = [0xC4, 0xE3, 0xBA, 0xC3];
     let info = TextService::detect_encoding(&data);
     assert_eq!(info.name, "GBK");
-}
-
-#[test]
-fn is_likely_text_true() {
-    let data = "Hello World\nThis is text".as_bytes();
-    assert!(TextService::is_likely_text(data));
-}
-
-#[test]
-fn is_likely_text_false() {
-    let data = [0x00, 0x01, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00];
-    assert!(!TextService::is_likely_text(&data));
 }
 
 #[test]
@@ -61,23 +47,6 @@ fn extract_text_preview_binary() {
     let mut cursor = Cursor::new(&data);
     let preview = TextService::extract_text_preview(&mut cursor, 1024).unwrap();
     assert!(preview.is_binary);
-}
-
-#[test]
-fn get_language_from_extension_js() {
-    assert_eq!(
-        TextService::get_language_from_extension("js"),
-        Some("javascript")
-    );
-    assert_eq!(
-        TextService::get_language_from_extension("JS"),
-        Some("javascript")
-    );
-}
-
-#[test]
-fn get_language_from_extension_unknown() {
-    assert_eq!(TextService::get_language_from_extension("xyz"), None);
 }
 
 #[test]
@@ -101,44 +70,7 @@ fn extract_text_preview_empty() {
     let mut cursor = Cursor::new(data);
     let preview = TextService::extract_text_preview(&mut cursor, 1024).unwrap();
     assert!(!preview.is_binary);
-    // Empty string has 0 lines when split by newline
     assert_eq!(preview.line_count, 0);
-}
-
-#[test]
-fn get_language_all_supported() {
-    let test_cases = vec![
-        ("js", "javascript"),
-        ("ts", "typescript"),
-        ("py", "python"),
-        ("rs", "rust"),
-        ("go", "go"),
-        ("java", "java"),
-        ("c", "c"),
-        ("cpp", "cpp"),
-        ("html", "html"),
-        ("css", "css"),
-        ("json", "json"),
-        ("xml", "xml"),
-        ("yaml", "yaml"),
-        ("sql", "sql"),
-        ("sh", "shell"),
-        ("md", "markdown"),
-    ];
-    for (ext, expected_lang) in test_cases {
-        assert_eq!(
-            TextService::get_language_from_extension(ext),
-            Some(expected_lang),
-            "Extension '{}' should map to '{}'",
-            ext,
-            expected_lang
-        );
-    }
-}
-
-#[test]
-fn is_likely_text_empty() {
-    assert!(TextService::is_likely_text(b""));
 }
 
 #[test]

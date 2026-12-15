@@ -10,7 +10,6 @@ pub use collection_publication::validate_collection_publication;
 mod etcd_bolt;
 mod etcd_wal;
 mod events;
-mod kind;
 mod kubeconfig_parser;
 mod kubernetes_analysis;
 mod kubernetes_dispatch;
@@ -36,7 +35,7 @@ pub mod kubernetes_paths;
 pub use ::analysis_core::linux_evidence_facts::{
     collect_linux_evidence_facts, persist_linux_evidence_facts,
 };
-pub use kind::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
+pub use domain::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
 pub use kubernetes_paths::KubernetesArtifactKind;
 pub use topology_projection::{observe_source_topology, SourceTopologyFacts};
 
