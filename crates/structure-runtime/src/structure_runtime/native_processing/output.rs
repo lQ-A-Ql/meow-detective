@@ -75,11 +75,21 @@ fn output_roles(
     if parameters.native_roles.contains(&capture_role) {
         roles.insert(capture_role);
     }
+    if kind == NativeProcessingKind::Platform {
+        roles.insert("native-processing-graph-input".into());
+    }
+    if kind == NativeProcessingKind::Graph {
+        let next = if platform == DataSourcePlatform::Unknown {
+            "native-processing-timeline-input"
+        } else {
+            "native-processing-analysis-input"
+        };
+        roles.insert(next.into());
+    }
     if matches!(
         kind,
         NativeProcessingKind::Artifacts | NativeProcessingKind::Android
-    ) || (kind == NativeProcessingKind::Platform && platform == DataSourcePlatform::Unknown)
-    {
+    ) {
         roles.insert("native-processing-timeline-input".into());
     }
     if kind == NativeProcessingKind::Timeline {

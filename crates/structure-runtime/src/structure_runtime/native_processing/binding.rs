@@ -52,6 +52,13 @@ impl StructureOperation for ProcessingOperation {
             stage: StructureStage::InvestigationAnalysis,
             input_kind: CapabilityKind::Namespace,
             input_role: match (self.selection, self.kind) {
+                (NativeProcessingSelection::All, NativeProcessingKind::Graph) => {
+                    "native-processing-graph-input"
+                }
+                (
+                    NativeProcessingSelection::All,
+                    NativeProcessingKind::Artifacts | NativeProcessingKind::Android,
+                ) => "native-processing-analysis-input",
                 (NativeProcessingSelection::All, NativeProcessingKind::Timeline) => {
                     "native-processing-timeline-input"
                 }

@@ -25,10 +25,12 @@ fn native_import_search_waits_for_analysis_and_timeline_publication_on_each_sour
     request.resource_policy.cpu = 2;
     let entry = support::seed(&fixture, &request, &capture);
     let registry = support::registry(ImportAnalysisMode::MetadataOnly, Some(1));
-    assert!(!registry
+    let matched = registry
         .matching(&entry)
-        .iter()
-        .any(|operation| operation.descriptor().operation_id == "process-search"));
+        .into_iter()
+        .map(|operation| operation.descriptor().operation_id)
+        .collect::<Vec<_>>();
+    assert_eq!(matched, vec!["process-platform"]);
     let owner = fixture.running(&request, "ordered-native-publication");
     let report = run(
         RuntimeStart {
@@ -69,6 +71,8 @@ fn native_import_search_waits_for_analysis_and_timeline_publication_on_each_sour
             )
             .unwrap()
     };
+    assert!(events("platform", "succeeded") < events("graph", "running"));
+    assert!(events("graph", "succeeded") < events("artifacts", "running"));
     assert!(events("artifacts", "succeeded") < events("timeline", "running"));
     assert!(events("timeline", "succeeded") < events("search", "running"));
     let source = persistence_source::runtime::open_source_read_only(
