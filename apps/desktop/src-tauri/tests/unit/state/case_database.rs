@@ -155,3 +155,61 @@ fn missing_case_database_is_not_created_by_writer_checkout() {
     assert!(state.get_connection().is_err());
     assert!(!missing.exists());
 }
+
+#[tokio::test]
+async fn opaque_session_retains_the_captured_case_until_blocking_read_exits() {
+    let (_temp, state) = case();
+    let expected = require_active_case(&state).unwrap();
+    let worker_state = state.clone();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let task = tokio::spawn(async move {
+        tauri::async_runtime::spawn_blocking(move || {
+            worker_state.with_case_read_session(&expected, |session| {
+                started_tx.send(()).unwrap();
+                release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                app_services::notebook_service::list_steps(
+                    session,
+                    &expected.case_id,
+                    &domain::notebook::StepFilters::default(),
+                    None,
+                )
+                .map_err(CommandError::from_typed_service_error)
+            })
+        })
+        .await
+    });
+    started_rx.await.unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    assert!(state.case_lifecycle.try_write().is_err());
+    assert!(state.read_pool.try_lock().is_ok());
+    release_tx.send(()).unwrap();
+    let transition = tokio::time::timeout(Duration::from_secs(5), state.case_lifecycle.write())
+        .await
+        .unwrap();
+    drop(transition);
+    let expected = require_active_case(&state).unwrap();
+    state
+        .with_case_read_session(&expected, |session| {
+            assert!(session.current_schema_version().unwrap().is_some());
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn opaque_session_rejects_a_foreign_capture_and_returns_pool_slots_after_error() {
+    let (_temp, state) = case();
+    let (_other_temp, other_state) = case();
+    let foreign = require_active_case(&other_state).unwrap();
+    assert!(state.with_case_read_session(&foreign, |_| Ok(())).is_err());
+    let expected = require_active_case(&state).unwrap();
+    for _ in 0..6 {
+        let result: Result<(), CommandError> = state.with_case_read_session(&expected, |_| {
+            Err(CommandError::invalid_input("fixture failure"))
+        });
+        assert!(result.is_err());
+    }
+    state.with_case_read_session(&expected, |_| Ok(())).unwrap();
+}

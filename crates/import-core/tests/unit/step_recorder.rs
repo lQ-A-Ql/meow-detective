@@ -5,21 +5,25 @@ use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::F
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
-    notebook_repo::{NotebookRepo, StepFilters},
+    notebook_repo::StepFilters,
 };
 use persistence_sqlite::runner;
 use test_support::mark_source_projection_complete;
 
 struct TestCase {
-    // Holds the tempdir alive for the case root's lifetime.
-    _root: tempfile::TempDir,
-    case_root: std::path::PathBuf,
     conn: Connection,
+    case_root: std::path::PathBuf,
+    // Drop the database before removing its temporary case root.
+    _root: tempfile::TempDir,
 }
 
 fn setup(case_id: &str) -> TestCase {
     let root = tempfile::TempDir::new().unwrap();
     let conn = Connection::open_in_memory().unwrap();
+    initialize(root, conn, case_id)
+}
+
+fn initialize(root: tempfile::TempDir, conn: Connection, case_id: &str) -> TestCase {
     runner::run_all(&conn).unwrap();
     CaseRepo::new(&conn)
         .create(&CaseMeta {
@@ -265,7 +269,9 @@ fn record_step_failure_captures_error_code() {
 
 #[test]
 fn recorded_steps_are_persisted_and_listable() {
-    let case = setup("case-persist");
+    let root = tempfile::tempdir().unwrap();
+    let conn = persistence_sqlite::open_or_create(&root.path().join("app.db")).unwrap();
+    let case = initialize(root, conn, "case-persist");
     record_step(
         &case.conn,
         &case.case_root,
@@ -293,18 +299,18 @@ fn recorded_steps_are_persisted_and_listable() {
     )
     .unwrap();
 
-    let all = NotebookRepo::new(&case.conn)
-        .list_steps("case-persist", &StepFilters::default())
-        .unwrap();
+    let reader = persistence_sqlite::CaseReadSession::open(&case.case_root.join("app.db")).unwrap();
+    let all =
+        persistence_sqlite::notebook::list_steps(&reader, "case-persist", &StepFilters::default())
+            .unwrap();
     assert_eq!(all.len(), 2);
 
     let search_filter = StepFilters {
         step_kind: Some("search".to_string()),
         ..Default::default()
     };
-    let filtered = NotebookRepo::new(&case.conn)
-        .list_steps("case-persist", &search_filter)
-        .unwrap();
+    let filtered =
+        persistence_sqlite::notebook::list_steps(&reader, "case-persist", &search_filter).unwrap();
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].step_kind, "search");
     assert_eq!(filtered[0].duration_ms, Some(42));

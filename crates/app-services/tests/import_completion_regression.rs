@@ -7,10 +7,7 @@ use domain::source_query::DataSourceSummary;
 use domain::{structure::RunState, DataSourcePlatform};
 use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    notebook_repo::{NotebookRepo, StepFilters},
-};
+use persistence_sqlite::repositories::{job_repo::JobRepo, notebook_repo::StepFilters};
 use std::{
     fs,
     sync::{
@@ -121,9 +118,13 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
             )
             .unwrap();
             assert_eq!(result.state, RunState::Cancelled);
-            let steps = NotebookRepo::new(connection)
-                .list_steps(&active.meta.id.0, &StepFilters::default())
-                .unwrap();
+            let reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+            let steps = persistence_sqlite::notebook::list_steps(
+                &reader,
+                &active.meta.id.0,
+                &StepFilters::default(),
+            )
+            .unwrap();
             assert_eq!(steps.len(), 1);
             assert_eq!(steps[0].success, Some(false));
             assert_eq!(steps[0].error_code.as_deref(), Some("CANCELLED"));
@@ -232,9 +233,13 @@ fn finalization_journal_failure_prevents_ready_and_successful_outcome() {
             let failure = transport::CommandError::from_typed_service_error(failure);
             assert_eq!(failure.category, "io");
             assert_eq!(failure.code, "IMPORT_PROFILE_OUTPUT");
-            let steps = NotebookRepo::new(connection)
-                .list_steps(&active.meta.id.0, &StepFilters::default())
-                .unwrap();
+            let reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
+            let steps = persistence_sqlite::notebook::list_steps(
+                &reader,
+                &active.meta.id.0,
+                &StepFilters::default(),
+            )
+            .unwrap();
             assert_eq!(steps.len(), 1);
             assert_eq!(steps[0].success, Some(false));
             assert_eq!(

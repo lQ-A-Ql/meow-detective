@@ -312,7 +312,7 @@ impl<'a> NotebookRepo<'a> {
     }
 
     /// List investigation steps for a case with optional filters, ordered by timestamp descending.
-    pub fn list_steps(
+    pub(crate) fn list_steps(
         &self,
         case_id: &str,
         filters: &StepFilters,

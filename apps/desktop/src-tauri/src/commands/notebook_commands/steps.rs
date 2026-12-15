@@ -24,18 +24,20 @@ pub fn list_investigation_steps(
     let state = state.inner().clone();
     async move {
         let result = match decoded {
-            Ok((filters, cursor, expected)) => {
-                super::access::read(state, expected, move |connection, case, _| {
+            Ok((filters, cursor, expected)) => tauri::async_runtime::spawn_blocking(move || {
+                state.with_case_read_session(&expected, |session| {
                     app_services::notebook_service::list_steps(
-                        connection,
-                        case,
+                        session,
+                        &expected.case_id,
                         &filters,
                         cursor.as_deref(),
                     )
                     .map_err(CommandError::from_typed_service_error)
                 })
-                .await
-            }
+            })
+            .await
+            .map_err(CommandError::from_join_error)
+            .and_then(|result| result),
             Err(error) => Err(error),
         };
         Response::new(super::codec::steps_response(result))

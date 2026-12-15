@@ -88,7 +88,7 @@ pub fn list_entries(
     let transaction = conn.unchecked_transaction()?;
     let repo = NotebookRepo::new(&transaction);
     let state = paging::begin(
-        &repo,
+        repo.entries_revision(case_id)?,
         case_id,
         paging::Collection::Entries,
         &(
@@ -126,7 +126,7 @@ pub fn get_thread(
     require_entry(&transaction, case_id, entry_id)?;
     let repository = NotebookRepo::new(&transaction);
     let state = paging::begin(
-        &repository,
+        repository.entries_revision(case_id)?,
         case_id,
         paging::Collection::Thread,
         &(entry_id, limit),

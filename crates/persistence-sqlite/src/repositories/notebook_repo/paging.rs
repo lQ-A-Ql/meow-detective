@@ -27,7 +27,7 @@ impl NotebookRepo<'_> {
             .map_err(Into::into)
     }
 
-    pub fn steps_revision(&self, case_id: &str) -> DbResult<u64> {
+    pub(crate) fn steps_revision(&self, case_id: &str) -> DbResult<u64> {
         self.conn
             .query_row(
                 "SELECT steps_revision FROM notebook_query_revisions WHERE case_id=?1",

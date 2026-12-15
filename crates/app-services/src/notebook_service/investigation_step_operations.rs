@@ -1,6 +1,6 @@
-use persistence_sqlite::repositories::notebook_repo::{
-    InvestigationStep, NotebookRepo, StepFilters,
-};
+use domain::notebook::{InvestigationStep, NotebookPageKey, StepFilters};
+use persistence_sqlite::repositories::notebook_repo::NotebookRepo;
+use persistence_sqlite::{notebook, CaseReadSession};
 use rusqlite::Connection;
 use uuid::Uuid;
 
@@ -39,30 +39,27 @@ pub fn record_step(
 
 /// List investigation steps for a case, with optional filters.
 pub fn list_steps(
-    conn: &Connection,
+    session: &mut CaseReadSession,
     case_id: &str,
     filters: &StepFilters,
     cursor: Option<&str>,
 ) -> Result<NotebookPage<InvestigationStep>, NotebookError> {
     let limit = paging::limit(filters.limit)?;
-    let transaction = conn.unchecked_transaction()?;
-    let repo = NotebookRepo::new(&transaction);
-    let state = paging::begin(
-        &repo,
-        case_id,
-        paging::Collection::Steps,
-        &(&filters.step_kind, filters.success, limit),
-        cursor,
-    )?;
-    let mut bounded = filters.clone();
-    bounded.limit = Some(limit + 1);
-    bounded.after = state.after().cloned();
-    let steps = repo.list_steps(case_id, &bounded)?;
-    transaction.commit()?;
-    state.finish(steps, limit, |step| {
-        persistence_sqlite::repositories::notebook_repo::NotebookPageKey {
+    session.with_read_snapshot(|snapshot| {
+        let state = paging::begin(
+            notebook::steps_revision(snapshot, case_id)?,
+            case_id,
+            paging::Collection::Steps,
+            &(&filters.step_kind, filters.success, limit),
+            cursor,
+        )?;
+        let mut bounded = filters.clone();
+        bounded.limit = Some(limit + 1);
+        bounded.after = state.after().cloned();
+        let steps = notebook::list_steps(snapshot, case_id, &bounded)?;
+        state.finish(steps, limit, |step| NotebookPageKey {
             timestamp: step.timestamp.clone(),
             id: step.id.clone(),
-        }
+        })
     })
 }

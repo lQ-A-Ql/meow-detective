@@ -13,7 +13,10 @@ use transport::proto::meow::notebook::v1 as wire;
 use transport::proto::meow::notebook::{citations::v1 as citations, steps::v1 as steps};
 
 fn connection() -> Connection {
-    let connection = Connection::open_in_memory().unwrap();
+    initialize(Connection::open_in_memory().unwrap())
+}
+
+fn initialize(connection: Connection) -> Connection {
     runner::run_all(&connection).unwrap();
     CaseRepo::new(&connection)
         .create(&CaseMeta {
@@ -120,7 +123,9 @@ fn notebook_binary_adapter_preserves_service_entry_and_explicit_empty_update() {
 
 #[test]
 fn notebook_steps_preserve_database_presence_and_full_duration() {
-    let connection = connection();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("app.db");
+    let connection = initialize(persistence_sqlite::open_or_create(&path).unwrap());
     let repository = NotebookRepo::new(&connection);
     for (id, duration_ms, success) in [
         ("pending", None, None),
@@ -140,8 +145,9 @@ fn notebook_steps_preserve_database_presence_and_full_duration() {
             })
             .unwrap();
     }
+    let mut reader = persistence_sqlite::CaseReadSession::open(&path).unwrap();
     let steps = app_services::notebook_service::list_steps(
-        &connection,
+        &mut reader,
         "case-1",
         &StepFilters::default(),
         None,

@@ -3,10 +3,10 @@ pub fn read(session: &persistence_source::SourceReadSession) {
     let _ = handle.read_snapshot();
 }
 pub fn snapshot(session: &mut persistence_source::SourceReadSession) {
-    let _: Result<(), persistence_sqlite::DbError> = session.with_read_snapshot(|snapshot| {
-        let handle: persistence_source::store::SourceReadHandle = snapshot.require_store()?;
-        let _ = handle.read_snapshot();
-        Ok(())
+    let _ = session.with_read_snapshot(|snapshot| {
+        snapshot.require_store().map(|handle| {
+            let _ = handle.read_snapshot();
+        })
     });
 }
 pub fn write(session: &mut persistence_source::SourceWriteSession) {

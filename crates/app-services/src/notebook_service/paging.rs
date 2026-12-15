@@ -1,5 +1,5 @@
+use domain::notebook::NotebookPageKey;
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
-use persistence_sqlite::repositories::notebook_repo::{NotebookPageKey, NotebookRepo};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use super::NotebookError;
@@ -37,16 +37,12 @@ pub(super) fn limit(value: Option<u32>) -> Result<u32, NotebookError> {
 }
 
 pub(super) fn begin<Key: Serialize + DeserializeOwned>(
-    repo: &NotebookRepo<'_>,
+    revision: u64,
     case_id: &str,
     collection: Collection,
     query: &impl Serialize,
     cursor: Option<&str>,
 ) -> Result<Cursor<Key>, NotebookError> {
-    let revision = match collection {
-        Collection::Entries | Collection::Thread => repo.entries_revision(case_id)?,
-        Collection::Steps => repo.steps_revision(case_id)?,
-    };
     let query = domain::structure::canonical_identity("notebook-query-v1", query)
         .map_err(|error| NotebookError::Other(error.to_string()))?;
     if let Some(encoded) = cursor {

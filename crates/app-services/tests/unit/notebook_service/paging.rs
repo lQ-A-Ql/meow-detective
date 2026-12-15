@@ -95,7 +95,7 @@ fn notebook_pages_reject_updated_results_and_changed_filters() {
 
 #[test]
 fn notebook_page_limits_are_rejected_for_entries_and_steps() {
-    let connection = setup();
+    let (_directory, connection, mut reader) = setup_step_listing();
     for limit in [0, 501, u32::MAX] {
         let entries = NotebookEntryFilters {
             limit: Some(limit),
@@ -110,7 +110,7 @@ fn notebook_page_limits_are_rejected_for_entries_and_steps() {
             Err(NotebookError::Invalid(_))
         ));
         assert!(matches!(
-            list_steps(&connection, "case-1", &steps, None),
+            list_steps(&mut reader, "case-1", &steps, None),
             Err(NotebookError::Invalid(_))
         ));
         assert!(matches!(
@@ -229,7 +229,7 @@ fn thread_response_is_bounded_at_the_maximum_page_size() {
 
 #[test]
 fn step_pages_have_stable_keys_and_reject_new_records() {
-    let connection = setup();
+    let (_directory, connection, mut reader) = setup_step_listing();
     for id in ["step-a", "step-b"] {
         NotebookRepo::new(&connection)
             .record_step(
@@ -251,10 +251,10 @@ fn step_pages_have_stable_keys_and_reject_new_records() {
         limit: Some(1),
         ..Default::default()
     };
-    let first = list_steps(&connection, "case-1", &filters, None).unwrap();
+    let first = list_steps(&mut reader, "case-1", &filters, None).unwrap();
     assert_eq!(first.items[0].id, "step-b");
     let second = list_steps(
-        &connection,
+        &mut reader,
         "case-1",
         &filters,
         first.next_cursor.as_deref(),
@@ -276,7 +276,7 @@ fn step_pages_have_stable_keys_and_reject_new_records() {
     .unwrap();
     assert!(matches!(
         list_steps(
-            &connection,
+            &mut reader,
             "case-1",
             &filters,
             first.next_cursor.as_deref()

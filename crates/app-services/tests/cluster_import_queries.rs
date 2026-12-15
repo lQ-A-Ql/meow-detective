@@ -7,7 +7,7 @@ use fs_lvm::mdraid::MdRaidSuperblock;
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
-    notebook_repo::{NotebookRepo, StepFilters},
+    notebook_repo::StepFilters,
 };
 use rusqlite::Connection;
 use serde_json::Value;
@@ -53,11 +53,15 @@ fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
         assert_eq!(step.error_code.as_deref(), error);
         assert!(step.case_state_hash.is_some());
     }
+    let reader = persistence_sqlite::CaseReadSession::open(&case.db_path()).unwrap();
     assert_eq!(
-        NotebookRepo::new(&conn)
-            .list_steps(&case.meta.id.0, &StepFilters::default())
-            .unwrap()
-            .len(),
+        persistence_sqlite::notebook::list_steps(
+            &reader,
+            &case.meta.id.0,
+            &StepFilters::default(),
+        )
+        .unwrap()
+        .len(),
         4
     );
     conn.execute("UPDATE investigation_steps SET params_json='invalid-json' WHERE id=(SELECT id FROM investigation_steps LIMIT 1)", []).unwrap();
@@ -78,10 +82,13 @@ fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
         Err(ClusterServiceError::Db(_))
     ));
     assert_eq!(
-        NotebookRepo::new(&conn)
-            .list_steps(&case.meta.id.0, &StepFilters::default())
-            .unwrap()
-            .len(),
+        persistence_sqlite::notebook::list_steps(
+            &reader,
+            &case.meta.id.0,
+            &StepFilters::default(),
+        )
+        .unwrap()
+        .len(),
         4,
         "Query failure must not append a false first attempt"
     );

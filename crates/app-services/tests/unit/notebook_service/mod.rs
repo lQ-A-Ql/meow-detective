@@ -5,11 +5,22 @@ use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     notebook_repo::{NotebookEntryFilters, NotebookRepo, StepFilters},
 };
-use persistence_sqlite::runner;
+use persistence_sqlite::{runner, CaseReadSession};
 use rusqlite::Connection;
 
 fn setup() -> Connection {
-    let connection = Connection::open_in_memory().unwrap();
+    initialize(Connection::open_in_memory().unwrap())
+}
+
+fn setup_step_listing() -> (tempfile::TempDir, Connection, CaseReadSession) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("app.db");
+    let connection = initialize(persistence_sqlite::open_or_create(&path).unwrap());
+    let reader = CaseReadSession::open(&path).unwrap();
+    (directory, connection, reader)
+}
+
+fn initialize(connection: Connection) -> Connection {
     runner::run_all(&connection).unwrap();
     CaseRepo::new(&connection)
         .create(&CaseMeta {
@@ -298,7 +309,7 @@ fn add_citation_and_retrieve() {
 
 #[test]
 fn record_and_list_steps() {
-    let connection = setup();
+    let (_directory, connection, mut reader) = setup_step_listing();
     let success = record_step(
         &connection,
         "case-1",
@@ -329,14 +340,14 @@ fn record_and_list_steps() {
     assert_eq!(failure.success, Some(false));
     assert_eq!(failure.error_code.as_deref(), Some("E_PARSE_FAILED"));
     assert_eq!(
-        list_steps(&connection, "case-1", &StepFilters::default(), None)
+        list_steps(&mut reader, "case-1", &StepFilters::default(), None)
             .unwrap()
             .items
             .len(),
         2
     );
     let filtered = list_steps(
-        &connection,
+        &mut reader,
         "case-1",
         &StepFilters {
             step_kind: Some("import".into()),
@@ -348,7 +359,7 @@ fn record_and_list_steps() {
     assert_eq!(filtered.items.len(), 1);
     assert_eq!(filtered.items[0].id, success.id);
     let filtered = list_steps(
-        &connection,
+        &mut reader,
         "case-1",
         &StepFilters {
             success: Some(false),

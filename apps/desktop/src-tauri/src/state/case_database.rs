@@ -141,6 +141,20 @@ impl AppState {
         Ok(CaseReadConnection::new(connection, access))
     }
 
+    /// Borrow an opaque session while the captured case lease remains held.
+    pub(crate) fn with_case_read_session<T>(
+        &self,
+        expected: &super::case_access::ActiveCaseSnapshot,
+        operation: impl FnOnce(&mut persistence_sqlite::CaseReadSession) -> Result<T, CommandError>,
+    ) -> Result<T, CommandError> {
+        self.with_active_case(expected, |_| Ok(()))?;
+        let pool = self.read_pool_for(&expected.db_path())?;
+        let mut session = pool
+            .acquire_session()
+            .map_err(CommandError::from_typed_service_error)?;
+        operation(&mut session)
+    }
+
     fn read_pool_for(
         &self,
         db_path: &std::path::Path,
