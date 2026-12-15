@@ -16,6 +16,7 @@ benchmark 输出、release drill、roadmap、runbook、walkthrough 和编辑器�
 |---|---|
 | IPC 事件 | `docs/ipc-event-contract.md` |
 | 案件生命周期统一数据流协议与验收 | `docs/case-lifecycle-dataflow-protocol.md` |
+| 分析提取调度与资源所有权 | `docs/analysis-extraction-scheduling.md` |
 | Parser 支持矩阵 | `docs/parser-support-matrix.md` |
 | 已知不支持格式 | `docs/known-unsupported-formats.md` |
 | PST/OST/mbox 支持规范 | `docs/pst-ost-mbox-support.md` |
@@ -45,6 +46,7 @@ invalid-input，而不是静默拼接不同快照。仍需支持的 offset 请�
 | MCP 安全模型 | `docs/mcp-security-model.md` |
 | 磁盘取证优化开发文档 | `docs/disk-forensics-optimization-development.md` |
 | SQLite + Fjall 审计与修复登记 | `docs/database-fjall-audit-20261103.md` |
+| 案件数据流与调度生命周期审计 | `docs/dataflow-lifecycle-audit-2026-12-12.md` |
 | 依赖治理 | `docs/dependency-advisory-policy.md`、`docs/dependency-decisions.md` |
 | EVTX 依赖决策 | `docs/evtx-dependency-decision.md` |
 | BitLocker 依赖决策 | `docs/bitlocker-dependency-decision.md` |
