@@ -141,3 +141,37 @@ fn read_session_opens_registered_source_isolates_snapshot_and_pins_gc() {
     let gc_guard = try_begin_generation_gc(&dir_path).unwrap();
     assert!(gc_guard.is_some());
 }
+
+#[test]
+fn read_store_and_snapshot_keep_generation_alive_after_control_session_closes() {
+    let (_dir, root, source, _case_db) = setup_registered_source("source-read-pin");
+    let writer = SourceWriteSession::open_or_create(&root, &source).unwrap();
+    let store = writer.open_store_for_write().unwrap().unwrap();
+    let path = store.database().path().to_path_buf();
+    drop(store);
+    drop(writer);
+
+    let reader =
+        SourceReadSession::open_at_path(&source_dir(&root, &source).join("source.db")).unwrap();
+    let handle = reader.require_store().unwrap();
+    let snapshot = handle.read_snapshot();
+    assert_eq!(handle.path(), path);
+    drop(reader);
+    assert!(
+        persistence_source::runtime::close_source_store_at_path(&path)
+            .unwrap()
+            .is_none()
+    );
+    drop(handle);
+    assert!(
+        persistence_source::runtime::close_source_store_at_path(&path)
+            .unwrap()
+            .is_none()
+    );
+    drop(snapshot);
+    assert!(
+        persistence_source::runtime::close_source_store_at_path(&path)
+            .unwrap()
+            .is_some()
+    );
+}

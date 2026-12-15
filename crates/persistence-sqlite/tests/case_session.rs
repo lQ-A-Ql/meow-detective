@@ -163,3 +163,35 @@ fn read_snapshot_isolates_concurrent_commits_and_pool_honors_cancellation() {
 
     assert!(pool.acquire_session().is_ok());
 }
+
+#[test]
+fn panic_rolls_back_the_write_and_releases_the_scoped_read_transaction() {
+    let (_dir, _root, path) = setup_case_db();
+    let mut writer = CaseWriteSession::open_existing(&path).unwrap();
+    let case = make_case("panic-case", "Must not commit");
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _: Result<(), DbError> = writer.with_immediate_tx(|tx| {
+            CaseRepo::create_in(tx, &case)?;
+            panic!("abort scoped write");
+        });
+    }));
+    assert!(result.is_err());
+    assert!(!writer.in_transaction());
+    let mut reader = CaseReadSession::open(&path).unwrap();
+    assert!(CaseRepo::find_by_id_in(&reader, &case.id)
+        .unwrap()
+        .is_none());
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _: Result<(), DbError> = reader.with_read_snapshot(|snapshot| {
+            assert!(CaseRepo::find_by_id_in(snapshot, &case.id)?.is_none());
+            panic!("abort scoped read");
+        });
+    }));
+    assert!(result.is_err());
+    reader
+        .with_read_snapshot(|snapshot| CaseRepo::find_by_id_in(snapshot, &case.id))
+        .unwrap();
+    writer
+        .with_immediate_tx(|tx| CaseRepo::create_in(tx, &case))
+        .unwrap();
+}

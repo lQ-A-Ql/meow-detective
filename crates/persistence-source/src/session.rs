@@ -3,7 +3,7 @@ use crate::{
     runtime,
 };
 use domain::DataSourceId;
-use persistence_fjall::SourceStore;
+use persistence_fjall::{SourceReadHandle, SourceStore};
 use persistence_sqlite::{
     migrations::runner,
     repositories::datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -17,21 +17,23 @@ use std::sync::Arc;
 mod sealed {
     use rusqlite::Connection;
 
+    pub struct AccessKey;
+
     pub trait ReadConn {
-        fn raw_conn(&self) -> &Connection;
+        fn raw_conn(&self, _key: AccessKey) -> &Connection;
     }
 
     pub trait WriteConn: ReadConn {}
 
     impl<T: ReadConn + ?Sized> ReadConn for &T {
-        fn raw_conn(&self) -> &Connection {
-            (**self).raw_conn()
+        fn raw_conn(&self, _key: AccessKey) -> &Connection {
+            (**self).raw_conn(_key)
         }
     }
 
     impl<T: ReadConn + ?Sized> ReadConn for &mut T {
-        fn raw_conn(&self) -> &Connection {
-            (**self).raw_conn()
+        fn raw_conn(&self, _key: AccessKey) -> &Connection {
+            (**self).raw_conn(_key)
         }
     }
 
@@ -104,12 +106,14 @@ impl SourceReadSession {
         runner::current_version(&self.conn)
     }
 
-    pub fn open_store(&self) -> DbResult<Option<Arc<SourceStore>>> {
-        runtime::open_store(&self.conn)
+    pub fn open_store(&self) -> DbResult<Option<SourceReadHandle>> {
+        Ok(runtime::open_store(&self.conn)?.map(|store| store.database().read_handle()))
     }
 
-    pub fn require_store(&self) -> DbResult<Arc<SourceStore>> {
-        runtime::require_source_store(&self.conn)
+    pub fn require_store(&self) -> DbResult<SourceReadHandle> {
+        Ok(runtime::require_source_store(&self.conn)?
+            .database()
+            .read_handle())
     }
 
     pub fn verify_integrity(&self) -> DbResult<()> {
@@ -150,12 +154,14 @@ impl SourceReadSnapshot<'_> {
         generation::bound_source_generation_root(&self.tx, data_source_id)
     }
 
-    pub fn open_store(&self) -> DbResult<Option<Arc<SourceStore>>> {
-        runtime::open_store(&self.tx)
+    pub fn open_store(&self) -> DbResult<Option<SourceReadHandle>> {
+        Ok(runtime::open_store(&self.tx)?.map(|store| store.database().read_handle()))
     }
 
-    pub fn require_store(&self) -> DbResult<Arc<SourceStore>> {
-        runtime::require_source_store(&self.tx)
+    pub fn require_store(&self) -> DbResult<SourceReadHandle> {
+        Ok(runtime::require_source_store(&self.tx)?
+            .database()
+            .read_handle())
     }
 }
 
@@ -321,21 +327,21 @@ impl SourceWriteTx<'_> {
 }
 
 impl sealed::ReadConn for SourceReadSession {
-    fn raw_conn(&self) -> &Connection {
+    fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
         &self.conn
     }
 }
 impl SourceReadAccess for SourceReadSession {}
 
 impl sealed::ReadConn for SourceReadSnapshot<'_> {
-    fn raw_conn(&self) -> &Connection {
+    fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
         &self.tx
     }
 }
 impl SourceReadAccess for SourceReadSnapshot<'_> {}
 
 impl sealed::ReadConn for SourceWriteSession {
-    fn raw_conn(&self) -> &Connection {
+    fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
         &self.conn
     }
 }
@@ -344,7 +350,7 @@ impl SourceReadAccess for SourceWriteSession {}
 impl SourceWriteAccess for SourceWriteSession {}
 
 impl sealed::ReadConn for SourceWriteTx<'_> {
-    fn raw_conn(&self) -> &Connection {
+    fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
         &self.tx
     }
 }

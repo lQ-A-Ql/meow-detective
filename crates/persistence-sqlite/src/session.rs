@@ -15,21 +15,23 @@ use std::path::{Path, PathBuf};
 mod sealed {
     use rusqlite::Connection;
 
+    pub struct AccessKey;
+
     pub trait ReadConn {
-        fn raw_conn(&self) -> &Connection;
+        fn raw_conn(&self, _key: AccessKey) -> &Connection;
     }
 
     pub trait WriteConn: ReadConn {}
 
     impl<T: ReadConn + ?Sized> ReadConn for &T {
-        fn raw_conn(&self) -> &Connection {
-            (**self).raw_conn()
+        fn raw_conn(&self, _key: AccessKey) -> &Connection {
+            (**self).raw_conn(_key)
         }
     }
 
     impl<T: ReadConn + ?Sized> ReadConn for &mut T {
-        fn raw_conn(&self) -> &Connection {
-            (**self).raw_conn()
+        fn raw_conn(&self, _key: AccessKey) -> &Connection {
+            (**self).raw_conn(_key)
         }
     }
 
@@ -49,11 +51,11 @@ impl<T: CaseWriteAccess + ?Sized> CaseWriteAccess for &T {}
 impl<T: CaseWriteAccess + ?Sized> CaseWriteAccess for &mut T {}
 
 pub(crate) fn read_conn<S: CaseReadAccess + ?Sized>(session: &S) -> &Connection {
-    session.raw_conn()
+    session.raw_conn(sealed::AccessKey)
 }
 
 pub(crate) fn write_conn<S: CaseWriteAccess + ?Sized>(session: &S) -> &Connection {
-    session.raw_conn()
+    session.raw_conn(sealed::AccessKey)
 }
 
 enum ReadBackend {
@@ -244,21 +246,21 @@ impl CaseWriteTx<'_> {
 }
 
 impl sealed::ReadConn for CaseReadSession {
-    fn raw_conn(&self) -> &Connection {
+    fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
         self.inner.conn()
     }
 }
 impl CaseReadAccess for CaseReadSession {}
 
 impl sealed::ReadConn for CaseReadSnapshot<'_> {
-    fn raw_conn(&self) -> &Connection {
+    fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
         &self.tx
     }
 }
 impl CaseReadAccess for CaseReadSnapshot<'_> {}
 
 impl sealed::ReadConn for CaseWriteSession {
-    fn raw_conn(&self) -> &Connection {
+    fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
         &self.conn
     }
 }
@@ -267,7 +269,7 @@ impl CaseReadAccess for CaseWriteSession {}
 impl CaseWriteAccess for CaseWriteSession {}
 
 impl sealed::ReadConn for CaseWriteTx<'_> {
-    fn raw_conn(&self) -> &Connection {
+    fn raw_conn(&self, _key: sealed::AccessKey) -> &Connection {
         &self.tx
     }
 }
