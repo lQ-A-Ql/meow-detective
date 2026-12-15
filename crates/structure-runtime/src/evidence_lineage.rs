@@ -19,6 +19,7 @@ mod pages;
 mod pending;
 mod preparation;
 mod projection;
+mod projection_pipeline;
 mod publication;
 mod range;
 mod range_trace;

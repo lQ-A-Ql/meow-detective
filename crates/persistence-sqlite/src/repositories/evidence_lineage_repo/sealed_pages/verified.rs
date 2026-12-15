@@ -56,24 +56,32 @@ impl VerifiedLineagePage {
                     .map_err(|_| LineageRepoError::Limit("sealed lineage fact bytes"))
             })
             .collect::<LineageRepoResult<Vec<_>>>()?;
-        let chunk_size = encoded.facts.len().div_ceil(workers.get());
-        let batches = encoded
-            .facts
-            .par_chunks(chunk_size)
-            .map(|facts| {
-                facts
-                    .iter()
-                    .map(|fact| serde_json::from_str(fact.get()))
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .collect::<Vec<_>>();
-        let facts = batches.into_iter().try_fold(
-            Vec::with_capacity(encoded.facts.len()),
-            |mut ordered, batch| -> LineageRepoResult<_> {
-                ordered.extend(batch?);
-                Ok(ordered)
-            },
-        )?;
+        let facts = if workers.get() == 1 {
+            encoded
+                .facts
+                .iter()
+                .map(|fact| serde_json::from_str(fact.get()))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            let chunk_size = encoded.facts.len().div_ceil(workers.get());
+            let batches = encoded
+                .facts
+                .par_chunks(chunk_size)
+                .map(|facts| {
+                    facts
+                        .iter()
+                        .map(|fact| serde_json::from_str(fact.get()))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .collect::<Vec<_>>();
+            batches.into_iter().try_fold(
+                Vec::with_capacity(encoded.facts.len()),
+                |mut ordered, batch| -> LineageRepoResult<_> {
+                    ordered.extend(batch?);
+                    Ok(ordered)
+                },
+            )?
+        };
         let page = SealedLineagePage {
             binding_sha256: encoded.binding_sha256,
             index: encoded.index,

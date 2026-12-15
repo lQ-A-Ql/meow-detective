@@ -5,9 +5,8 @@ use std::{
 
 use domain::structure::StructureResourcePolicy;
 use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, PreparedProjectionBatch, ProjectionClaim, ProjectionPageCommit,
-    ProjectionProgress, ProjectionSession, ProjectionState, SnapshotExecutionEvidence,
-    VerifiedLineagePage,
+    EvidenceLineageRepo, ProjectionClaim, ProjectionPageCommit, ProjectionProgress,
+    ProjectionSession, ProjectionState, SnapshotExecutionEvidence, VerifiedLineagePage,
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -15,6 +14,7 @@ use super::{
     manifest::{self, LineageCheckpoint},
     page_storage,
     pages::LineageManifest,
+    projection_pipeline::{self, PreparedPagePipeline},
     recovery::RecoveredLineage,
     LineagePublicationError, LineagePublicationResult, PreparedLineage,
 };
@@ -147,6 +147,35 @@ pub(crate) fn drain_in_session<'connection>(
     Ok(report(recovered, checkpoint))
 }
 
+type LoadedPage = (
+    VerifiedLineagePage,
+    Option<persistence_sqlite::repositories::evidence_lineage_repo::PreparedProjectionBatch>,
+    Option<source_kernel::resource_budget::ResourcePermit>,
+);
+
+fn load_current_page(
+    recovered: &mut RecoveredLineage,
+    cursor: &super::pages::LineagePageCursor,
+    cancel: &AtomicBool,
+) -> LineagePublicationResult<LoadedPage> {
+    match recovered.prefetch.take() {
+        Some(pending) => {
+            let ready = pending.finish(cursor, cancel)?;
+            Ok((ready.page, ready.first_batch, Some(ready.permit)))
+        }
+        None => Ok((
+            page_storage::read_page(
+                recovered.pages.native.store()?,
+                &recovered.pages.manifest,
+                cursor,
+                cancel,
+            )?,
+            None,
+            None,
+        )),
+    }
+}
+
 fn drain_page<'connection>(
     connection: &'connection Connection,
     recovered: &mut RecoveredLineage,
@@ -156,14 +185,8 @@ fn drain_page<'connection>(
     session: &mut ProjectionSession<'connection>,
 ) -> LineagePublicationResult<()> {
     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-    let verified = match recovered.prefetch.take() {
-        Some(pending) => pending.finish(cursor)?,
-        None => page_storage::read_page(
-            recovered.pages.native.store()?,
-            &recovered.pages.manifest,
-            cursor,
-        )?,
-    };
+    let (verified, prefetched_batch, prefetched_permit) =
+        load_current_page(recovered, cursor, cancel)?;
     let snapshot_page = recovered
         .snapshot
         .as_mut()
@@ -171,17 +194,6 @@ fn drain_page<'connection>(
         .transpose()?;
     let evidence = snapshot_page.as_ref().map(|page| page.evidence());
     let next = verified.page().previous.clone();
-    let next_page = next
-        .as_ref()
-        .map(|cursor| {
-            super::page_prefetch::PagePrefetch::start(
-                recovered.pages.native.store()?,
-                &recovered.pages.manifest,
-                cursor,
-            )
-        })
-        .transpose()?
-        .flatten();
     let completed = recovered
         .completed_pages
         .checked_add(1)
@@ -190,9 +202,35 @@ fn drain_page<'connection>(
         completed_items: completed,
         cursor: next.as_ref().map(serde_json::to_string).transpose()?,
     };
-    let prepared = (!recovered.investigation)
-        .then(|| prepare_page_batch(&recovered.pages.manifest, &verified))
-        .transpose()?;
+    let pipeline = if recovered.investigation {
+        drop(prefetched_batch);
+        drop(prefetched_permit);
+        None
+    } else {
+        Some(projection_pipeline::prepare_page_pipeline(
+            &verified,
+            &recovered.pages.manifest,
+            prefetched_batch,
+            prefetched_permit,
+            next.is_some(),
+            cancel,
+            policy.deadline_unix_ms,
+        )?)
+    };
+    let next_page = next
+        .as_ref()
+        .map(|cursor| {
+            super::page_prefetch::PagePrefetch::start(
+                recovered.pages.native.store()?,
+                &recovered.pages.manifest,
+                cursor,
+                !recovered.investigation,
+                cancel,
+                policy.deadline_unix_ms,
+            )
+        })
+        .transpose()?
+        .flatten();
     let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
         .map_err(persistence_sqlite::DbError::from)?;
     recovered.pages.native.store()?;
@@ -208,10 +246,12 @@ fn drain_page<'connection>(
             investigation: recovered.investigation,
         },
         &verified,
-        prepared.as_ref(),
+        pipeline,
         evidence,
         session,
         &progress,
+        cancel,
+        policy.deadline_unix_ms,
     )?;
     evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
     recovered.pages.native.store()?;
@@ -225,33 +265,18 @@ fn drain_page<'connection>(
     Ok(())
 }
 
-fn prepare_page_batch(
-    manifest: &LineageManifest,
-    verified: &VerifiedLineagePage,
-) -> LineagePublicationResult<PreparedProjectionBatch> {
-    let binding = manifest.binding.execution_binding();
-    let max_bytes = usize::try_from(manifest.page_bytes)
-        .map_err(|_| LineagePublicationError::Binding)?
-        .saturating_mul(16)
-        .max(1024 * 1024);
-    Ok(PreparedProjectionBatch::prepare_serial(
-        verified,
-        &binding,
-        0..verified.page().facts.len(),
-        max_bytes,
-    )?)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn publish_page<'connection>(
     connection: &'connection Connection,
     tx: &Transaction<'connection>,
     projection: PageProjection<'_>,
     verified: &VerifiedLineagePage,
-    prepared: Option<&PreparedProjectionBatch>,
+    pipeline: Option<PreparedPagePipeline>,
     evidence: Option<&SnapshotExecutionEvidence>,
     session: &mut ProjectionSession<'connection>,
     progress: &ProjectionProgress,
+    cancel: &AtomicBool,
+    deadline_unix_ms: Option<u64>,
 ) -> LineagePublicationResult<ProjectionPageCommit<'connection>> {
     let claim = projection.claim;
     if projection.investigation {
@@ -270,14 +295,15 @@ fn publish_page<'connection>(
             LEASE_MS,
         )?);
     }
-    let batch = prepared.ok_or(LineagePublicationError::Binding)?;
+    let pipeline = pipeline.ok_or(LineagePublicationError::Binding)?;
     let mut authority = session.authority(tx, claim, now_ms()?)?;
-    EvidenceLineageRepo::new(tx).publish_prepared_projection_batch_in_transaction(
+    pipeline.publish(
         tx,
-        batch,
-        "system",
-        evidence,
         &mut authority,
+        verified,
+        evidence,
+        cancel,
+        deadline_unix_ms,
     )?;
     Ok(ProjectionPageCommit::Canonical(Box::new(
         authority.complete_page(

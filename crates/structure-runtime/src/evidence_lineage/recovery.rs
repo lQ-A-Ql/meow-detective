@@ -165,7 +165,8 @@ fn verify_pages(
     let mut facts = 0u64;
     for index in 0..manifest.page_count {
         evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        let (cursor, verified) = page_storage::read_index(native.store()?, manifest, index)?;
+        let (cursor, verified) =
+            page_storage::read_index(native.store()?, manifest, index, cancel)?;
         let page = verified.page();
         if page.previous != prior {
             return Err(LineagePublicationError::Binding);

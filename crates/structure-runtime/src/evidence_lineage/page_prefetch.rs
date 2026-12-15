@@ -1,16 +1,28 @@
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
-use persistence_sqlite::repositories::evidence_lineage_repo::VerifiedLineagePage;
+use persistence_sqlite::repositories::evidence_lineage_repo::{
+    PreparedProjectionBatch, VerifiedLineagePage,
+};
 use source_kernel::resource_budget::{current_pool, ResourceError, ResourcePermit, Resources};
 
-use super::{page_storage, LineageManifest, LineagePageCursor, LineagePublicationResult};
+use super::{
+    page_storage, projection_pipeline, record_batch::ComputeLanes, LineageManifest,
+    LineagePageCursor, LineagePublicationError, LineagePublicationResult,
+};
 
-struct ReadyPage {
-    page: VerifiedLineagePage,
-    _permit: ResourcePermit,
+pub(super) struct ReadyPage {
+    pub page: VerifiedLineagePage,
+    pub first_batch: Option<PreparedProjectionBatch>,
+    pub permit: ResourcePermit,
 }
 
 pub(super) struct PagePrefetch {
     cursor: LineagePageCursor,
+    cancel: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<LineagePublicationResult<ReadyPage>>>,
 }
 
@@ -19,14 +31,20 @@ impl PagePrefetch {
         store: &ReadOnlySourceStorageHandle,
         manifest: &LineageManifest,
         cursor: &LineagePageCursor,
+        prepare_first_batch: bool,
+        cancel: &AtomicBool,
+        deadline_unix_ms: Option<u64>,
     ) -> LineagePublicationResult<Option<Self>> {
+        if cancel.load(Ordering::Acquire) {
+            return Ok(None);
+        }
         let pool = current_pool();
         let permit = match pool.acquire(
             Resources {
                 bytes: manifest
                     .page_bytes
                     .checked_mul(2)
-                    .ok_or(super::LineagePublicationError::Binding)?,
+                    .ok_or(LineagePublicationError::Binding)?,
                 ..Default::default()
             },
             None,
@@ -50,18 +68,40 @@ impl PagePrefetch {
         let store = store.clone();
         let manifest = manifest.clone();
         let expected = cursor.clone();
+        let worker_cancel = Arc::new(AtomicBool::new(false));
+        let thread_cancel = Arc::clone(&worker_cancel);
         let worker = std::thread::Builder::new()
             .name("lineage-page-read".into())
             .spawn(move || {
                 let _scope = pool.enter();
                 let _execution = execution;
+                let lanes = ComputeLanes::extend_existing(manifest.page_rows as usize, 0)?;
+                let page = page_storage::read_page_with_lanes(
+                    &store,
+                    &manifest,
+                    &expected,
+                    lanes.lanes(),
+                )?;
+                let first_batch = if prepare_first_batch && !thread_cancel.load(Ordering::Acquire) {
+                    projection_pipeline::prepare_prefetched_first_batch(
+                        &page,
+                        &manifest,
+                        &lanes,
+                        &thread_cancel,
+                        deadline_unix_ms,
+                    )?
+                } else {
+                    None
+                };
                 Ok(ReadyPage {
-                    page: page_storage::read_page(&store, &manifest, &expected)?,
-                    _permit: permit,
+                    page,
+                    first_batch,
+                    permit,
                 })
             })?;
         Ok(Some(Self {
             cursor: cursor.clone(),
+            cancel: worker_cancel,
             worker: Some(worker),
         }))
     }
@@ -69,22 +109,27 @@ impl PagePrefetch {
     pub fn finish(
         mut self,
         cursor: &LineagePageCursor,
-    ) -> LineagePublicationResult<VerifiedLineagePage> {
+        cancel: &AtomicBool,
+    ) -> LineagePublicationResult<ReadyPage> {
         if cursor != &self.cursor {
-            return Err(super::LineagePublicationError::Binding);
+            self.cancel.store(true, Ordering::Release);
+            return Err(LineagePublicationError::Binding);
         }
-        let ready = self
-            .worker
+        if cancel.load(Ordering::Acquire) {
+            self.cancel.store(true, Ordering::Release);
+            return Err(ResourceError::Cancelled.into());
+        }
+        self.worker
             .take()
             .expect("pending page worker")
             .join()
-            .expect("lineage page worker panicked")?;
-        Ok(ready.page)
+            .expect("lineage page worker panicked")
     }
 }
 
 impl Drop for PagePrefetch {
     fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {
             let _completed = worker.join().expect("lineage page worker panicked");
         }

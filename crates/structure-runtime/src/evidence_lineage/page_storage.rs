@@ -1,3 +1,5 @@
+use std::{num::NonZeroUsize, sync::atomic::AtomicBool};
+
 use persistence_source::{
     analysis_results::SourcePageStorage,
     runtime::SourceStorageHandle,
@@ -72,8 +74,26 @@ pub(super) fn read_page<Mode>(
     native: &SourceStorageHandle<Mode>,
     manifest: &LineageManifest,
     cursor: &LineagePageCursor,
+    cancel: &AtomicBool,
 ) -> LineagePublicationResult<VerifiedLineagePage> {
-    Ok(read_at(native, manifest, cursor.index, Some(&cursor.page_sha256))?.1)
+    let lanes = super::record_batch::ComputeLanes::acquire(manifest.page_rows as usize, 0, cancel)?;
+    read_page_with_lanes(native, manifest, cursor, lanes.lanes())
+}
+
+pub(super) fn read_page_with_lanes<Mode>(
+    native: &SourceStorageHandle<Mode>,
+    manifest: &LineageManifest,
+    cursor: &LineagePageCursor,
+    lanes: NonZeroUsize,
+) -> LineagePublicationResult<VerifiedLineagePage> {
+    Ok(read_at(
+        native,
+        manifest,
+        cursor.index,
+        Some(&cursor.page_sha256),
+        lanes,
+    )?
+    .1)
 }
 
 fn read_at<Mode>(
@@ -81,6 +101,7 @@ fn read_at<Mode>(
     manifest: &LineageManifest,
     index: u64,
     expected_digest: Option<&str>,
+    lanes: NonZeroUsize,
 ) -> LineagePublicationResult<(LineagePageCursor, VerifiedLineagePage)> {
     let binding_key = binding_digest(&manifest.binding)?;
     let record = read_meta_record(
@@ -105,35 +126,14 @@ fn read_at<Mode>(
         index,
         page_sha256: record.record_id,
     };
-    let pool = source_kernel::resource_budget::current_pool();
-    let mut permits = Vec::new();
-    let available = pool.available();
-    for _ in 0..available
-        .cpu
-        .min(available.workers)
-        .min(manifest.page_rows as u64)
-    {
-        match pool.acquire(
-            source_kernel::resource_budget::Resources {
-                cpu: 1,
-                workers: 1,
-                ..Default::default()
-            },
-            None,
-        ) {
-            Ok(permit) => permits.push(permit),
-            Err(source_kernel::resource_budget::ResourceError::Busy) => break,
-            Err(error) => return Err(error.into()),
-        }
-    }
     let page = VerifiedLineagePage::decode(
         &record.payload,
         &cursor,
-        &binding_digest(&manifest.binding)?,
+        &binding_key,
         manifest.page_count,
         manifest.page_rows,
         manifest.page_bytes,
-        std::num::NonZeroUsize::new(permits.len().max(1)).expect("one decoding lane"),
+        lanes,
     )?;
     Ok((cursor, page))
 }
@@ -200,8 +200,10 @@ pub(super) fn read_index<Mode>(
     native: &SourceStorageHandle<Mode>,
     manifest: &LineageManifest,
     index: u64,
+    cancel: &AtomicBool,
 ) -> LineagePublicationResult<(LineagePageCursor, VerifiedLineagePage)> {
-    read_at(native, manifest, index, None)
+    let lanes = super::record_batch::ComputeLanes::acquire(manifest.page_rows as usize, 0, cancel)?;
+    read_at(native, manifest, index, None, lanes.lanes())
 }
 
 pub(super) fn binding_digest(binding: &LineageBinding) -> LineagePublicationResult<String> {
