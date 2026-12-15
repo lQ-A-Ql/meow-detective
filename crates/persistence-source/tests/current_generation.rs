@@ -1,10 +1,13 @@
 use domain::{structure::RevisionReadLease, DataSourceId};
 use persistence_source::control::generation::{bind_generation, bind_generation_if_current};
 use persistence_source::control::{open_source_db, source_db_path};
-use persistence_source::fjall::{KeyspaceName, PersistMode, VersionedEnvelope};
 use persistence_source::runtime::{
     open_source_read_only, open_source_read_write, source_storage_root,
     ReadOnlySourceStorageHandle, ReadWriteStorageRuntime,
+};
+use persistence_source::store::{
+    test_fixtures::{KeyspaceName, VersionedEnvelope},
+    PersistMode,
 };
 use std::path::Path;
 
@@ -20,7 +23,7 @@ fn write_generation(path: &Path, source: &str, value: &[u8]) {
             PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         runtime.source().source_store(),
         source,
         "generation-test",
@@ -183,7 +186,9 @@ fn current_generation_rejects_a_missing_seal() {
     let control = open_source_db(root.path(), &id).unwrap();
     let path = persistence_source::control::bound_source_generation_root(&control, &id).unwrap();
     write_generation(&path, &id.0, b"sealed");
-    std::fs::remove_file(path.join(persistence_source::fjall::SOURCE_GENERATION_SEAL_FILE))
-        .unwrap();
+    std::fs::remove_file(
+        path.join(persistence_source::store::test_fixtures::SOURCE_GENERATION_SEAL_FILE),
+    )
+    .unwrap();
     assert!(open_source_read_only(root.path(), &id.0).is_err());
 }

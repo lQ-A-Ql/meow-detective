@@ -102,7 +102,7 @@ impl Fixture {
         let store = persistence_source::runtime::open_store_for_write(&source_conn)
             .unwrap()
             .unwrap();
-        persistence_source::fjall::replace_source_generation(
+        persistence_source::store::replace_source_generation(
             &store,
             "source",
             "registry-browser-session",

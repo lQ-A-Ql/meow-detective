@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use domain::structure::RunState;
-use persistence_source::fjall::{
+use persistence_source::store::{
     ArtifactRecordStore, PersistMode, ScanDirection, SourceStore, TimelineRecordStore,
 };
 use persistence_sqlite::repositories::job_repo::JobRepo;

@@ -4,7 +4,7 @@ use analysis_core::analysis_service::{
     run_bound_analysis, AnalysisBaseline, AnalysisRequest, AnalysisServiceError,
     AnalysisSourceReadRuntime,
 };
-use persistence_source::fjall::instrumentation;
+use persistence_source::store::instrumentation;
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 
 #[path = "support/bound_analysis.rs"]

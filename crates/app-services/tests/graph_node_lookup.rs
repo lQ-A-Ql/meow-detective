@@ -6,8 +6,11 @@ use std::sync::atomic::AtomicBool;
 use app_services::graph_service::{self, GraphServiceError};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, GraphNode, NodeType};
 use persistence_source::{
-    fjall::{KeyPart, KeyspaceName, PersistMode, VersionedEnvelope, WriteAction},
     runtime::StorageRuntimeError,
+    store::{
+        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope, WriteAction},
+        PersistMode,
+    },
 };
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -107,7 +110,7 @@ fn scoped_lookup_requires_a_complete_source_projection() {
                 )])
                 .unwrap();
             let store = persistence_source::runtime::require_source_store(&source).unwrap();
-            let key = persistence_source::fjall::encode_key(
+            let key = persistence_source::store::test_fixtures::encode_key(
                 "projection",
                 &[KeyPart::Text("source-a".into())],
             )

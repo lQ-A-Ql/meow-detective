@@ -590,20 +590,20 @@ fn changed_artifact_records_cannot_complete_a_formal_report() {
     let runtime = persistence_source::runtime::ReadWriteStorageRuntime::open(&path).unwrap();
     let handle = runtime.source();
     let store = handle.source_store().clone();
-    let records = persistence_source::fjall::ArtifactRecordStore::from_source_store(store);
+    let records = persistence_source::store::ArtifactRecordStore::from_source_store(store);
     let mut page = records
         .list_by_source(
             &records.read_snapshot(),
             &source.data_source_id,
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             1,
         )
         .unwrap();
     let mut record = page.records.remove(0);
     record.attrs["record_change"] = serde_json::json!("changed after confirmation");
     records
-        .upsert_batch_independent(&[record], persistence_source::fjall::PersistMode::SyncAll)
+        .upsert_batch_independent(&[record], persistence_source::store::PersistMode::SyncAll)
         .unwrap();
     assert!(export_report_for_case(context(&active, &connection, &selected, &cancel)).is_err());
     let history = get_report_history(&connection, &active.meta.id.0).unwrap();

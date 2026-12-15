@@ -3,7 +3,7 @@ use app_services::{case_service, structure_run_capabilities};
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::control as source_db;
-use persistence_source::fjall::instrumentation;
+use persistence_source::store::instrumentation;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::{
     path::Path,

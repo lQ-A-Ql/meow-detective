@@ -1,9 +1,12 @@
 use domain::DataSourcePlatform;
-use persistence_source::fjall::{
-    clone_catalog_generation_with_control, clone_verified_generation_with_control,
+use persistence_source::store::{
     pin_verified_immutable_catalog, seal_source_generation_with_control,
-    source_generation_catalog_path, CatalogRecordStore, DatabaseConfig, KeyspaceName, PersistMode,
-    ScanDirection, SourceStore,
+    source_generation_catalog_path,
+    test_fixtures::{
+        clone_catalog_generation_with_control, clone_verified_generation_with_control,
+        DatabaseConfig, KeyspaceName,
+    },
+    CatalogRecordStore, PersistMode, ScanDirection, SourceStore,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -146,7 +149,7 @@ fn catalog_update_from_analysis_generation_copies_catalog_and_current_mutable_re
         .is_none());
     assert!(matches!(
         pin_verified_immutable_catalog(&target, id, &cancel),
-        Err(persistence_source::fjall::FjallStorageError::MissingManifest(_)),
+        Err(persistence_source::store::StorageError::MissingManifest(_)),
     ));
 }
 
@@ -170,7 +173,7 @@ fn catalog_update_rejects_cancelled_copy_and_another_source_identity() {
             &cancelled,
             |_| {},
         ),
-        Err(persistence_source::fjall::FjallStorageError::Cancelled),
+        Err(persistence_source::store::StorageError::Cancelled),
     ));
     assert!(!destination.exists());
     let result = clone_catalog_generation_with_control(
@@ -183,7 +186,7 @@ fn catalog_update_rejects_cancelled_copy_and_another_source_identity() {
     );
     assert!(matches!(
         result,
-        Err(persistence_source::fjall::FjallStorageError::InvalidEnvelope(_))
+        Err(persistence_source::store::StorageError::InvalidEnvelope(_))
     ));
     assert!(!destination.exists());
 }
@@ -218,7 +221,7 @@ fn catalog_publication_fence_rejects_a_real_mutable_write_after_copy() {
         .unwrap();
     assert!(matches!(
         source.catalog_update_fence(sequence),
-        Err(persistence_source::fjall::FjallStorageError::WriteConflict),
+        Err(persistence_source::store::StorageError::WriteConflict),
     ));
     assert_eq!(
         source

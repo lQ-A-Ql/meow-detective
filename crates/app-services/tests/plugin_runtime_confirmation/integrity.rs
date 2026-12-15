@@ -150,13 +150,13 @@ fn validated_baseline_reuse_rejects_a_later_mutation_without_rescanning() {
         .require_reused_generation(&result.manifest.generation)
         .unwrap();
     integrity_fixture::modify_artifact(&fixture);
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     assert!(matches!(
         baseline.require_reused_generation(&result.manifest.generation),
         Err(AnalysisServiceError::InvalidInput(_))
     ));
-    let work = persistence_source::fjall::instrumentation::snapshot();
+    let work = persistence_source::store::instrumentation::snapshot();
     assert_eq!(work.scan_calls, 0);
     assert_eq!(work.write_batches, 0);
 }

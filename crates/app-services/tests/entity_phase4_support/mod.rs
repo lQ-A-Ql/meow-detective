@@ -58,7 +58,7 @@ pub fn source_db() -> SourceFixture {
     let store = persistence_source::runtime::open_store_for_write(&conn)
         .expect("open source detail store")
         .expect("source detail store is configured");
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &store,
         SOURCE_ID,
         "rule-pack-fixture",

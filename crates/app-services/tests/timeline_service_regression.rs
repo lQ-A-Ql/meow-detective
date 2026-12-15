@@ -159,10 +159,10 @@ fn mark_source_projection_complete(
             persistence_sqlite::DbError::System("source fixture has no builder".into())
         })?;
     let (timeline_key, timeline_marker) =
-        persistence_source::fjall::timeline_projection_marker_envelope(
+        persistence_source::store::test_fixtures::timeline_projection_marker_envelope(
             source_id,
-            &persistence_source::fjall::TimelineProjectionStatePayload::new(
-                persistence_source::fjall::TimelineProjectionState::Complete,
+            &persistence_source::store::TimelineProjectionStatePayload::new(
+                persistence_source::store::TimelineProjectionState::Complete,
                 "test-timeline",
                 0,
                 0,
@@ -173,20 +173,20 @@ fn mark_source_projection_complete(
         .unwrap();
     source
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             timeline_key,
             &timeline_marker,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
             source_id.to_string(),
         )],
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{source_id}"),
@@ -196,13 +196,13 @@ fn mark_source_projection_complete(
     );
     let receipt = source
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &source,
         source_id,
         "timeline-service-fixture",
@@ -784,7 +784,7 @@ fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
                 .timeline_delete(
                     "source-a",
                     "oldest",
-                    persistence_source::fjall::PersistMode::SyncAll,
+                    persistence_source::store::PersistMode::SyncAll,
                 )
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             drop(source);
@@ -871,7 +871,7 @@ fn timeline_cursor_rejects_equal_count_replacement() {
                     .timeline_delete(
                         "source-a",
                         event,
-                        persistence_source::fjall::PersistMode::Buffer,
+                        persistence_source::store::PersistMode::Buffer,
                     )
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             }
@@ -880,11 +880,11 @@ fn timeline_cursor_rejects_equal_count_replacement() {
                     event, "source-a",
                 );
                 source
-                    .timeline_upsert(&record, persistence_source::fjall::PersistMode::Buffer)
+                    .timeline_upsert(&record, persistence_source::store::PersistMode::Buffer)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             }
             source
-                .persist(persistence_source::fjall::PersistMode::SyncAll)
+                .persist(persistence_source::store::PersistMode::SyncAll)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
 
             let stale = query_timeline_filtered_for_case(

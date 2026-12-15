@@ -1,6 +1,8 @@
 use super::*;
-use persistence_source::fjall::{
-    encode_key, instrumentation, KeyPart, KeyspaceName, PersistMode, WriteAction,
+use persistence_source::store::{
+    instrumentation,
+    test_fixtures::{encode_key, KeyPart, KeyspaceName, WriteAction},
+    PersistMode,
 };
 
 fn type_count_key(source_id: &str) -> Vec<u8> {

@@ -6,7 +6,7 @@ use domain::analysis_query::{
 };
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::control as source_db;
-use persistence_source::fjall::{ParserRecord, ParserRecordStore, PersistMode, ScanDirection};
+use persistence_source::store::{ParserRecord, ParserRecordStore, PersistMode, ScanDirection};
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},

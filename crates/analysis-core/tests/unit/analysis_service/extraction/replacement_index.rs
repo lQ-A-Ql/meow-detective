@@ -3,7 +3,7 @@ use crate::analysis_service::extraction::state::{
     AnalysisOutputProducer, AnalysisOutputReplacement,
 };
 use chrono::DateTime;
-use persistence_source::fjall::{ArtifactRecord, TimelineRecord};
+use persistence_source::store::{ArtifactRecord, TimelineRecord};
 use std::collections::BTreeMap;
 
 const DATA_SOURCE_ID: &str = "source-1";

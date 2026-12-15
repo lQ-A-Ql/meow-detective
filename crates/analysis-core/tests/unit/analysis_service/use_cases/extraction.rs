@@ -171,7 +171,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
     let store = persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &store,
         &source_id.0,
         "cancel",

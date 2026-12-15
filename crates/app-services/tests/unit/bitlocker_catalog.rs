@@ -389,7 +389,7 @@ impl Fixture {
         .capture
     }
 
-    fn generation(&self) -> (PathBuf, persistence_source::fjall::SourceGenerationManifest) {
+    fn generation(&self) -> (PathBuf, persistence_source::store::SourceGenerationManifest) {
         let native =
             persistence_source::runtime::open_source_read_only(self.root.path(), &self.source.id.0)
                 .unwrap()

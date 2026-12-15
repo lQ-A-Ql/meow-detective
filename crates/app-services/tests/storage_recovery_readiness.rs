@@ -1,11 +1,11 @@
 use app_services::storage_recovery_service::{scan_case, RecoveryDisposition};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::control::import_state::{record_import_target, ImportedSourceState};
-use persistence_source::fjall::{
-    encode_key, KeyPart, KeyspaceName, PersistMode, SourceBuildLayout, SourceStore,
-    VersionedEnvelope, WriteAction,
-};
 use persistence_source::runtime::search_marker::SearchProjectionMarker;
+use persistence_source::store::{
+    test_fixtures::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope, WriteAction},
+    PersistMode, SourceBuildLayout, SourceStore,
+};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationRecord, StorageOperationState,
@@ -101,7 +101,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
         )
         .unwrap();
     let digest = hex::encode(receipt.batch_digest);
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         &source.0,
         "recovery-attempt",
@@ -112,7 +112,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
     .unwrap();
     drop(store);
     if published {
-        persistence_source::fjall::publish_source_generation(
+        persistence_source::store::publish_source_generation(
             layout.build_path(),
             layout.published_path(),
         )

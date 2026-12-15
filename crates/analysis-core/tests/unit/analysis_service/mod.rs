@@ -122,13 +122,13 @@ pub(crate) fn reseal_source_generation(connection: &Connection) {
     if store
         .database()
         .path()
-        .join(persistence_source::fjall::SOURCE_GENERATION_SEAL_FILE)
+        .join(persistence_source::store::test_fixtures::SOURCE_GENERATION_SEAL_FILE)
         .try_exists()
         .unwrap()
     {
         return;
     }
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         &source_id,
         "analysis-fixture",
@@ -257,10 +257,10 @@ fn evtx_summary_pages_the_requested_view_and_counts_the_full_dataset() {
         .insert_batch(&artifacts, "case-analysis", &data_source_id.0)
         .unwrap();
 
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     let first_page = get_evtx_event_summary(&conn, Some(EvtxEventViewDto::Process), 0, 1).unwrap();
-    let reads = persistence_source::fjall::instrumentation::snapshot();
+    let reads = persistence_source::store::instrumentation::snapshot();
     assert_eq!(reads.scan_entries, 3);
     let second_page = get_evtx_event_summary(&conn, Some(EvtxEventViewDto::Process), 1, 1).unwrap();
     let third_page = get_evtx_event_summary(&conn, Some(EvtxEventViewDto::Process), 2, 1).unwrap();

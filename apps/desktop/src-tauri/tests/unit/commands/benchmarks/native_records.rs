@@ -1,11 +1,12 @@
 use chrono::{TimeZone, Utc};
 use domain::{Artifact, ArtifactId, FileEntry};
 use persistence_source::{
-    fjall::{
-        timeline_projection_marker_envelope, KeyspaceName, PersistMode, TimelineProjectionState,
-        TimelineProjectionStatePayload, TimelineRecord, TimelineRecordStore,
-    },
     repositories::artifact_repo::ArtifactRepo,
+    store::{
+        test_fixtures::{timeline_projection_marker_envelope, KeyspaceName},
+        PersistMode, TimelineProjectionState, TimelineProjectionStatePayload, TimelineRecord,
+        TimelineRecordStore,
+    },
 };
 
 use super::native_fixture::NativeFixture;

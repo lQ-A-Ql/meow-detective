@@ -244,7 +244,7 @@ fn source_bound_sessions_read_once_and_reject_foreign_ids_cursors_and_generation
 
 #[test]
 fn hive_pages_reuse_one_bounded_snapshot_without_repeating_catalog_scans() {
-    use persistence_source::fjall::instrumentation;
+    use persistence_source::store::instrumentation;
 
     let case = fixture::BrowserCase::new();
     let registry = RegistryBrowserRegistry::default();

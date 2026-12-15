@@ -1,5 +1,5 @@
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
-use persistence_source::fjall::{DatabaseConfig, SourceStore, TimelineRecordStore};
+use persistence_source::store::{test_fixtures::DatabaseConfig, SourceStore, TimelineRecordStore};
 use persistence_sqlite::repositories::graph_repo::GraphRepo;
 use serde_json::json;
 use std::{path::PathBuf, time::Instant};
@@ -46,8 +46,8 @@ fn retained_timeline_graph_diagnostic() {
     let mut edges_time = std::time::Duration::ZERO;
     let mut reports = Vec::new();
     let created = chrono::Utc::now().to_rfc3339();
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     for page_index in 0..128 {
         let read_started = Instant::now();
         let page = timeline
@@ -105,8 +105,8 @@ fn retained_timeline_graph_diagnostic() {
     }
     let commit_started = Instant::now();
     transaction.commit().unwrap();
-    let storage = persistence_source::fjall::instrumentation::snapshot();
-    persistence_source::fjall::instrumentation::disable();
+    let storage = persistence_source::store::instrumentation::snapshot();
+    persistence_source::store::instrumentation::disable();
     let commit_ms = commit_started.elapsed().as_millis();
     assert_eq!(
         storage.point_reads, 0,

@@ -1,7 +1,7 @@
 use std::io::Read;
 
 use domain::DataSourceKind;
-use persistence_source::fjall::instrumentation::ProcessMeasurement;
+use persistence_source::store::instrumentation::ProcessMeasurement;
 
 use crate::tests::registered_case::RegisteredCase;
 

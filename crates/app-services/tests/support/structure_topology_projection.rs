@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use domain::structure::RunOwner;
 use persistence_source::{
-    analysis_results::AnalysisResult, fjall::ScanDirection::Forward, runtime::open_source_read_only,
+    analysis_results::AnalysisResult, runtime::open_source_read_only, store::ScanDirection::Forward,
 };
 use persistence_sqlite::repositories::{
     environment_object_repo::EnvironmentObjectRepo,

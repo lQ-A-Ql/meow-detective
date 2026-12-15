@@ -2,7 +2,7 @@ use analysis_core::analysis_service;
 use app_services::case_service;
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::control as source_db;
-use persistence_source::fjall::{CatalogRecordStore, ScanDirection};
+use persistence_source::store::{CatalogRecordStore, ScanDirection};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use serde_json::json;
 use source_kernel::active_case::ActiveCase;

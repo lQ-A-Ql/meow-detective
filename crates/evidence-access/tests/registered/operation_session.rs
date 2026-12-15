@@ -7,7 +7,7 @@ use domain::structure::{ReadOperation, SourceRevisionRef, NATIVE_READ_PAGE_BYTES
 use evidence_access::structure_access::{
     open_verified_view, plan_registered_access, RegisteredAccessRequest,
 };
-use persistence_source::fjall::instrumentation;
+use persistence_source::store::instrumentation;
 use source_kernel::source_runtime::{
     leaf_admission::global_leaf_admission, leaf_cache::global_leaf_cache,
 };

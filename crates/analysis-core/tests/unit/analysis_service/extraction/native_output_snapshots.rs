@@ -185,12 +185,14 @@ fn unconfirmed_baseline(
         .upsert_source_local_metadata(&case_id, &input)
         .unwrap();
     let store = persistence_source::runtime::require_source_store(source).unwrap();
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text("source-1".into())],
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
+            "source-1".into(),
+        )],
     )
     .unwrap();
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         "source-1",
@@ -200,7 +202,7 @@ fn unconfirmed_baseline(
     );
     store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,

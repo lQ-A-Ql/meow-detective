@@ -7,7 +7,7 @@ use domain::{
         RunKey, RunOwner, SnapshotAnalysisReceipt, SourceRevisionRef, StructureAttemptRef,
     },
 };
-use persistence_source::fjall::TimelineRecord;
+use persistence_source::store::TimelineRecord;
 use source_kernel::resource_budget::{ResourcePool, Resources};
 
 use super::*;

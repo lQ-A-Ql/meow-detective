@@ -3,8 +3,9 @@ use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::partition_query_service::PartitionQueryRepo;
 use persistence_source::control as source_db;
-use persistence_source::fjall::{
-    encode_key, KeyPart, PartitionRecord, PersistMode, VersionedEnvelope,
+use persistence_source::store::{
+    test_fixtures::{encode_key, KeyPart, VersionedEnvelope},
+    PartitionRecord, PersistMode,
 };
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -62,13 +63,13 @@ fn published_partition_reads_use_fjall_and_unpublished_sources_fail() {
     );
     let receipt = source
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             encode_key("projection", &[KeyPart::Text(source_id.0.clone())]).unwrap(),
             &marker,
             PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         source.source_store(),
         &source_id.0,
         "partition-query-fixture",
@@ -156,7 +157,7 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
     let receipt = published
         .write_envelope(keyspace, key, &marker, PersistMode::SyncAll)
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         published.source_store(),
         &source_id.0,
         "partition-build-fixture",
@@ -166,7 +167,7 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
     )
     .unwrap();
     drop(published);
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         &active.case_root,
         &source_id.0,
         attempt_id,

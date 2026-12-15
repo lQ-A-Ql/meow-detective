@@ -47,7 +47,7 @@ fn derived_source_connection() -> (tempfile::TempDir, Connection) {
     let partitions = [1u32, 2u32]
         .into_iter()
         .map(
-            |partition_index| persistence_source::fjall::PartitionRecord {
+            |partition_index| persistence_source::store::PartitionRecord {
                 id: format!("partition-{partition_index}"),
                 data_source_id: "derived-linux".to_owned(),
                 partition_index,
@@ -75,7 +75,7 @@ fn derived_source_connection() -> (tempfile::TempDir, Connection) {
         .partition_replace_by_source(
             "derived-linux",
             &partitions,
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .expect("insert XFS partitions");
     storage
@@ -84,13 +84,13 @@ fn derived_source_connection() -> (tempfile::TempDir, Connection) {
     let receipt = storage
         .source_store()
         .write_raw(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             b"candidate-order-fixture".to_vec(),
             b"xfs".to_vec(),
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         storage.source_store(),
         "derived-linux",
         "candidate-order",

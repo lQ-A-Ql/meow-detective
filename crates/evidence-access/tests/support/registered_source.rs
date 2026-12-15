@@ -141,17 +141,19 @@ pub fn seal(control: &rusqlite::Connection, source: &str, attempt: &str, digest:
     let store = persistence_source::runtime::open_store_for_write(control)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::replace_source_generation(&store, source, attempt, digest).unwrap();
-    let key = persistence_source::fjall::encode_key(
+    persistence_source::store::replace_source_generation(&store, source, attempt, digest).unwrap();
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(source.into())],
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
+            source.into(),
+        )],
     )
     .unwrap();
     store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
-            &persistence_source::fjall::VersionedEnvelope::new(
+            &persistence_source::store::test_fixtures::VersionedEnvelope::new(
                 "source_projection_complete",
                 1,
                 format!("projection:{source}"),
@@ -159,7 +161,7 @@ pub fn seal(control: &rusqlite::Connection, source: &str, attempt: &str, digest:
                 1,
                 source.as_bytes().to_vec(),
             ),
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
 }

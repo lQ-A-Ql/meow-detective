@@ -1,4 +1,4 @@
-use persistence_source::fjall::{encode_key, KeyPart, KeyspaceName, WriteAction};
+use persistence_source::store::test_fixtures::{encode_key, KeyPart, KeyspaceName, WriteAction};
 
 use super::*;
 use crate::analysis_service::{

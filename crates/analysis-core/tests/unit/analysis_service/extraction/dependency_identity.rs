@@ -1,6 +1,6 @@
 use super::*;
 use domain::FileEntryId;
-use persistence_source::fjall::FileEntryRecord;
+use persistence_source::store::FileEntryRecord;
 use std::{fs, path::Path};
 
 fn workspace() -> tempfile::TempDir {

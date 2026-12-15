@@ -1,4 +1,4 @@
-use persistence_source::fjall::TimelineProjectionStatePayload;
+use persistence_source::store::TimelineProjectionStatePayload;
 use sha2::{Digest, Sha256};
 
 use super::ImportedCase;

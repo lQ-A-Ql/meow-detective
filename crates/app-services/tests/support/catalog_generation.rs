@@ -1,5 +1,6 @@
-use persistence_source::fjall::{
-    DatabaseConfig, PersistMode, ScanBounds, SourceStore, WriteAction,
+use persistence_source::store::{
+    test_fixtures::{DatabaseConfig, ScanBounds, WriteAction},
+    PersistMode, SourceStore,
 };
 
 pub fn prepare_update(connection: &rusqlite::Connection) {

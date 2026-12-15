@@ -1,6 +1,8 @@
 use super::*;
-use persistence_source::fjall::{DatabaseConfig, PersistMode, SourceBuildLayout, SourceStore};
-use persistence_source::fjall::{KeyspaceName, WriteAction};
+use persistence_source::store::test_fixtures::{KeyspaceName, WriteAction};
+use persistence_source::store::{
+    test_fixtures::DatabaseConfig, PersistMode, SourceBuildLayout, SourceStore,
+};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
@@ -40,8 +42,10 @@ fn native_digest_page_cancellation_preserves_an_existing_generation_manifest() {
     )
     .unwrap();
     let path = layout.published_path();
-    let manifest_path = path.join(persistence_source::fjall::SOURCE_GENERATION_MANIFEST_FILE);
-    let seal_path = path.join(persistence_source::fjall::SOURCE_GENERATION_SEAL_FILE);
+    let manifest_path =
+        path.join(persistence_source::store::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE);
+    let seal_path =
+        path.join(persistence_source::store::test_fixtures::SOURCE_GENERATION_SEAL_FILE);
     let manifest = std::fs::read(&manifest_path).unwrap();
     let seal = std::fs::read(&seal_path).unwrap();
     let cancel = AtomicBool::new(false);
@@ -76,7 +80,7 @@ fn native_digest_page_cancellation_preserves_an_existing_generation_manifest() {
     assert_eq!(std::fs::read(&seal_path).unwrap(), seal);
     let native = SourceStore::open(&path, DatabaseConfig::default()).unwrap();
     let mut verified = 0;
-    let actual = persistence_source::fjall::verify_source_generation_with_control(
+    let actual = persistence_source::store::verify_source_generation_with_control(
         &native,
         "source",
         &AtomicBool::new(false),

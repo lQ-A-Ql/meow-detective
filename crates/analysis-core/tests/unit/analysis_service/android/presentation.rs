@@ -97,7 +97,7 @@ impl Fixture {
             .unwrap()
             .unwrap();
         test_support::mark_source_projection_complete(&self.source, "source");
-        persistence_source::fjall::replace_source_generation(
+        persistence_source::store::replace_source_generation(
             &store,
             "source",
             "android-presentations",

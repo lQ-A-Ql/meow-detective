@@ -1,5 +1,5 @@
 use evidence_access::file_service::SourceReadContext;
-use persistence_source::fjall::{CatalogEntryType, FileEntryRecord, ScanDirection};
+use persistence_source::store::{CatalogEntryType, FileEntryRecord, ScanDirection};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;

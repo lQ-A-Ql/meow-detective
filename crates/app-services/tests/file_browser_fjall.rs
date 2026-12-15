@@ -3,7 +3,7 @@ use chrono::Utc;
 use domain::file_catalog::FileRowsRequest;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, FileEntryId};
 use evidence_access::file_service;
-use persistence_source::fjall::{
+use persistence_source::store::{
     CatalogEntryType, FileEntryRecord, PersistMode, WriteBatchReceipt,
 };
 use persistence_source::{control as source_db, runtime::ReadWriteSourceStorageHandle};
@@ -182,7 +182,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     let fjall =
         persistence_source::runtime::open_source_for_build(&source_conn, &source.id).unwrap();
     let receipt = write_catalog(&fjall);
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         fjall.source_store(),
         &source.id.0,
         "fixture",

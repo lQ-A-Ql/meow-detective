@@ -11,7 +11,7 @@ use std::{
 
 use domain::structure::{AcquisitionId, SourceRevisionContent};
 use evidence_core::RawImageReader;
-use persistence_source::fjall;
+use persistence_source::store::{self, test_fixtures};
 use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
 use source_kernel::source_runtime::{read_scope::SourceReadScope, SourceInvalidated};
 
@@ -54,12 +54,12 @@ fn clone_generation(fixture: &Fixture, name: &str) -> PathBuf {
     let source = persistence_source::runtime::require_source_store(&control).unwrap();
     let target = source.database().path().parent().unwrap().join(name);
     let cancel = AtomicBool::new(false);
-    let (cloned, receipt) = fjall::clone_verified_generation_with_control(
+    let (cloned, receipt) = test_fixtures::clone_verified_generation_with_control(
         &source,
         &source.database().read_snapshot(),
         &fixture.source.source_id,
         &target,
-        fjall::DatabaseConfig::default(),
+        test_fixtures::DatabaseConfig::default(),
         &cancel,
         |_| {},
     )
@@ -76,26 +76,30 @@ fn publish_changed_catalog(fixture: &Fixture, name: &str) {
     let source = persistence_source::runtime::require_source_store(&control).unwrap();
     let target = source.database().path().parent().unwrap().join(name);
     let cancel = AtomicBool::new(false);
-    let successor = fjall::clone_catalog_generation_with_control(
+    let successor = test_fixtures::clone_catalog_generation_with_control(
         &source,
         &fixture.source.source_id,
         target,
-        fjall::DatabaseConfig::default(),
+        test_fixtures::DatabaseConfig::default(),
         &cancel,
         |_| {},
     )
     .unwrap();
     let mut changed = fixture::entry(1, None, false);
     changed.data_source_id = domain::DataSourceId(fixture.source.source_id.clone());
-    fjall::CatalogRecordStore::from_source_store(successor.clone())
+    store::CatalogRecordStore::from_source_store(successor.clone())
         .upsert(
             &persistence_source::repositories::file_repo::file_record(&changed),
-            fjall::PersistMode::SyncAll,
+            store::PersistMode::SyncAll,
         )
         .unwrap();
     let source_id = &fixture.source.source_id;
-    let key = fjall::encode_key("projection", &[fjall::KeyPart::Text(source_id.clone())]).unwrap();
-    let marker = fjall::VersionedEnvelope::new(
+    let key = test_fixtures::encode_key(
+        "projection",
+        &[test_fixtures::KeyPart::Text(source_id.clone())],
+    )
+    .unwrap();
+    let marker = test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{source_id}"),
@@ -105,13 +109,13 @@ fn publish_changed_catalog(fixture: &Fixture, name: &str) {
     );
     let receipt = successor
         .write_envelope(
-            fjall::KeyspaceName::Meta,
+            test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
-            fjall::PersistMode::SyncAll,
+            store::PersistMode::SyncAll,
         )
         .unwrap();
-    fjall::seal_source_generation_with_control(
+    store::seal_source_generation_with_control(
         &successor,
         source_id,
         name,
@@ -120,7 +124,7 @@ fn publish_changed_catalog(fixture: &Fixture, name: &str) {
         |_, _| {},
     )
     .unwrap();
-    fjall::pin_verified_immutable_catalog(&successor, source_id, &cancel).unwrap();
+    store::pin_verified_immutable_catalog(&successor, source_id, &cancel).unwrap();
     persistence_source::control::generation::bind_generation_if_current(&control, &previous, name)
         .unwrap();
 }
@@ -302,12 +306,12 @@ fn published_generation_scope_remains_bound_after_the_source_revision_changes() 
         .join("source.fjall.build.published-read");
     let source_store = persistence_source::runtime::require_source_store(&control).unwrap();
     let cancel = AtomicBool::new(false);
-    let (successor, receipt) = fjall::clone_verified_generation_with_control(
+    let (successor, receipt) = test_fixtures::clone_verified_generation_with_control(
         &source_store,
         &source_store.database().read_snapshot(),
         &fixture.source.source_id,
         &replacement,
-        fjall::DatabaseConfig::default(),
+        test_fixtures::DatabaseConfig::default(),
         &cancel,
         |_| {},
     )
@@ -375,8 +379,8 @@ fn unchanged_database_versions_do_not_hide_pinned_or_current_generation_file_cha
     let control = fixture.control();
     for path in [original, current] {
         for name in [
-            fjall::SOURCE_GENERATION_SEAL_FILE,
-            fjall::SOURCE_GENERATION_MANIFEST_FILE,
+            test_fixtures::SOURCE_GENERATION_SEAL_FILE,
+            test_fixtures::SOURCE_GENERATION_MANIFEST_FILE,
         ] {
             let case_version = data_version(&fixture.case);
             let control_version = data_version(&control);

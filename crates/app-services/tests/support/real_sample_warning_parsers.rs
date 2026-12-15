@@ -1,5 +1,5 @@
 use artifacts_core::{ArtifactContext, ArtifactExtractor, VecSink};
-use persistence_source::fjall::FileEntryRecord;
+use persistence_source::store::FileEntryRecord;
 use serde_json::{json, Value};
 use std::io::Cursor;
 

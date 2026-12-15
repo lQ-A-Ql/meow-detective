@@ -88,7 +88,7 @@ fn seed_partitions_table(conn: &Connection) {
         .partition_replace_by_source(
             DS_ID,
             &[
-                persistence_source::fjall::PartitionRecord {
+                persistence_source::store::PartitionRecord {
                     id: "part-0".to_string(),
                     data_source_id: DS_ID.to_string(),
                     partition_index: 0,
@@ -110,7 +110,7 @@ fn seed_partitions_table(conn: &Connection) {
                     gpt_partition_uuid: None,
                     filesystem_uuid: None,
                 },
-                persistence_source::fjall::PartitionRecord {
+                persistence_source::store::PartitionRecord {
                     id: "part-1".to_string(),
                     data_source_id: DS_ID.to_string(),
                     partition_index: 1,
@@ -133,7 +133,7 @@ fn seed_partitions_table(conn: &Connection) {
                     filesystem_uuid: None,
                 },
             ],
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
     storage.partition_projection_publish(DS_ID).unwrap();
@@ -148,12 +148,14 @@ fn publish_source_projection(conn: &Connection) {
     let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(DS_ID.to_string())],
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
+            DS_ID.to_string(),
+        )],
     )
     .unwrap();
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{DS_ID}"),
@@ -163,13 +165,13 @@ fn publish_source_projection(conn: &Connection) {
     );
     let receipt = store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         DS_ID,
         "fixture",
@@ -182,7 +184,7 @@ fn publish_source_projection(conn: &Connection) {
 
 fn catalog_records(
     storage: &persistence_source::runtime::ReadWriteSourceStorageHandle,
-) -> Vec<persistence_source::fjall::FileEntryRecord> {
+) -> Vec<persistence_source::store::FileEntryRecord> {
     let snapshot = storage.snapshot();
     let mut cursor = None;
     let mut records = Vec::new();
@@ -192,7 +194,7 @@ fn catalog_records(
                 &snapshot,
                 DS_ID,
                 cursor.as_deref(),
-                persistence_source::fjall::ScanDirection::Forward,
+                persistence_source::store::ScanDirection::Forward,
                 512,
             )
             .unwrap();
@@ -494,7 +496,7 @@ fn redirected_lvm_placeholder_root_can_be_removed_on_resume_repair() {
         .partition_replace_by_source(
             DS_ID,
             &[
-                persistence_source::fjall::PartitionRecord {
+                persistence_source::store::PartitionRecord {
                     id: "part-lvm-pool".to_string(),
                     data_source_id: DS_ID.to_string(),
                     partition_index: 1,
@@ -516,7 +518,7 @@ fn redirected_lvm_placeholder_root_can_be_removed_on_resume_repair() {
                     gpt_partition_uuid: None,
                     filesystem_uuid: None,
                 },
-                persistence_source::fjall::PartitionRecord {
+                persistence_source::store::PartitionRecord {
                     id: "part-root-lv".to_string(),
                     data_source_id: DS_ID.to_string(),
                     partition_index: 2,
@@ -539,7 +541,7 @@ fn redirected_lvm_placeholder_root_can_be_removed_on_resume_repair() {
                     filesystem_uuid: None,
                 },
             ],
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
     storage.partition_projection_publish(DS_ID).unwrap();

@@ -7,7 +7,7 @@ mod successor;
 use domain::file_catalog::FileRowsRequest;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
-use persistence_source::fjall::{PersistMode, ScanDirection};
+use persistence_source::store::{PersistMode, ScanDirection};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -30,21 +30,21 @@ fn publish_source(source_conn: &rusqlite::Connection, source_id: &domain::DataSo
     let store = persistence_source::runtime::open_store_for_write(source_conn)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &store,
         &source_id.0,
         "fixture",
         &"a".repeat(64),
     )
     .unwrap();
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source_id.0),
@@ -54,7 +54,7 @@ fn publish_source(source_conn: &rusqlite::Connection, source_id: &domain::DataSo
     );
     store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,
@@ -748,7 +748,7 @@ fn encrypted_file_export_fails_before_creating_destination() {
                     persistence_sqlite::DbError::System("source storage is missing".to_string())
                 })?;
             let catalog =
-                persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
+                persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
             let snapshot = catalog.read_snapshot();
             let mut record = catalog
                 .list_all(&snapshot, &source_id.0, None, ScanDirection::Forward, 512)
@@ -764,7 +764,7 @@ fn encrypted_file_export_fails_before_creating_destination() {
             let file_id = record.id.clone();
             record.encrypted = Some(true);
             successor::publish(&source_conn, |target| {
-                persistence_source::fjall::CatalogRecordStore::from_source_store(target.clone())
+                persistence_source::store::CatalogRecordStore::from_source_store(target.clone())
                     .upsert(&record, PersistMode::SyncAll)
                     .unwrap();
             });

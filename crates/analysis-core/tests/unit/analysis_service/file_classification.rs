@@ -69,13 +69,13 @@ fn native_source(entries: &[FileEntry]) -> test_support::NativeSourceFixture {
 fn native_source_with_unknown_encryption(entry: FileEntry) -> test_support::NativeSourceFixture {
     let source_id = entry.data_source_id.clone();
     let fixture = test_support::NativeSourceFixture::new(&source_id.0, "case-classification");
-    let record = persistence_source::fjall::FileEntryRecord {
+    let record = persistence_source::store::FileEntryRecord {
         id: entry.id.0,
         parent_id: entry.parent_id.map(|id| id.0),
         data_source_id: entry.data_source_id.0,
         path: entry.path,
         name: entry.name,
-        entry_type: persistence_source::fjall::CatalogEntryType::File,
+        entry_type: persistence_source::store::CatalogEntryType::File,
         size: entry.size,
         ext: entry.ext,
         deleted: entry.deleted,
@@ -95,8 +95,8 @@ fn native_source_with_unknown_encryption(entry: FileEntry) -> test_support::Nati
     let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone())
-        .upsert(&record, persistence_source::fjall::PersistMode::SyncAll)
+    persistence_source::store::CatalogRecordStore::from_source_store((*store).clone())
+        .upsert(&record, persistence_source::store::PersistMode::SyncAll)
         .unwrap();
     fixture.seal();
     fixture
@@ -315,8 +315,8 @@ fn unknown_encryption_status_is_not_reported_as_efs() {
     let fixture = native_source_with_unknown_encryption(unknown);
     let mut read_calls = 0usize;
     let _store = persistence_source::runtime::require_source_store(&fixture.connection).unwrap();
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
 
     let board = build_file_classification_board(
         &fixture.connection,
@@ -329,7 +329,7 @@ fn unknown_encryption_status_is_not_reported_as_efs() {
     )
     .expect("classify unknown-encryption metadata");
 
-    let counters = persistence_source::fjall::instrumentation::snapshot();
+    let counters = persistence_source::store::instrumentation::snapshot();
     assert_eq!(counters.scan_entries, 1, "{counters:?}");
     assert_eq!(read_calls, 0, "unknown content must not reach the reader");
     assert!(board

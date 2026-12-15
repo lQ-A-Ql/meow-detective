@@ -46,7 +46,7 @@ fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
         .unwrap();
     let fjall = persistence_source::runtime::open_source_for_build(&source_conn, &source).unwrap();
     let receipt = projection_support::mark_source_projection_complete(&fjall, &source.0);
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         fjall.source_store(),
         &source.0,
         "capability-fixture",

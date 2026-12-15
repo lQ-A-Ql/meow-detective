@@ -71,7 +71,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 .find(|file| file.name == "payload.txt")
                 .unwrap();
             let store = require_source_store(&source_connection)?;
-            let before = persistence_source::fjall::verify_source_generation_with_control(
+            let before = persistence_source::store::verify_source_generation_with_control(
                 &store,
                 &source_id.0,
                 &AtomicBool::new(false),
@@ -134,7 +134,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
             .unwrap();
             let row = page.rows.iter().find(|row| row.id == global).unwrap();
             assert_eq!(row.hash_sha256.as_deref(), Some(digest.value.as_str()));
-            let after = persistence_source::fjall::verify_source_generation_with_control(
+            let after = persistence_source::store::verify_source_generation_with_control(
                 &store,
                 &source_id.0,
                 &AtomicBool::new(false),

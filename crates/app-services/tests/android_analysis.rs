@@ -4,7 +4,7 @@ use analysis_core::analysis_service::{
     get_source_android_device_info, get_source_android_package_summary, AnalysisSourceReadRuntime,
 };
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::fjall::ScanDirection;
+use persistence_source::store::ScanDirection;
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -162,8 +162,10 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
         .join("sources")
         .join(&source.id.0)
         .join("source.fjall");
-    fs::remove_file(generation.join(persistence_source::fjall::SOURCE_GENERATION_MANIFEST_FILE))
-        .unwrap();
+    fs::remove_file(
+        generation.join(persistence_source::store::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE),
+    )
+    .unwrap();
     let error = evidence_access::source_runtime::content::acquire_catalog_scope(
         &connection,
         case_root.path(),
@@ -179,7 +181,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
     )
     .unwrap();
     let store = persistence_source::runtime::require_source_store(&source_connection).unwrap();
-    let records = persistence_source::fjall::ParserRecordStore::from_source_store((*store).clone());
+    let records = persistence_source::store::ParserRecordStore::from_source_store((*store).clone());
     assert!(records
         .list_by_family(
             &records.read_snapshot(),
@@ -230,7 +232,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
 fn source_manifest(
     root: &std::path::Path,
     source_id: &DataSourceId,
-) -> persistence_source::fjall::SourceGenerationManifest {
+) -> persistence_source::store::SourceGenerationManifest {
     persistence_source::runtime::open_source_read_only(root, &source_id.0)
         .expect("open published Android source")
         .verify_source_generation_with_control(

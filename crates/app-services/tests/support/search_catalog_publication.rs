@@ -1,12 +1,13 @@
 use domain::FileEntry;
 use persistence_source::{
     control::generation::{bind_generation_if_current, generation_name},
-    fjall::{
-        clone_catalog_generation_with_control, seal_source_generation_with_control,
-        CatalogRecordStore, PersistMode, SOURCE_GENERATION_MANIFEST_FILE,
-    },
     repositories::file_repo::file_record,
     runtime::open_store_for_write,
+    store::{
+        seal_source_generation_with_control,
+        test_fixtures::{clone_catalog_generation_with_control, SOURCE_GENERATION_MANIFEST_FILE},
+        CatalogRecordStore, PersistMode,
+    },
 };
 use rusqlite::Connection;
 use std::sync::atomic::AtomicBool;

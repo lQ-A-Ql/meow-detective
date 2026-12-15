@@ -3,7 +3,9 @@ use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::DataSourcePlatform;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::control as source_db;
-use persistence_source::fjall::{clone_verified_generation_with_control, DatabaseConfig};
+use persistence_source::store::test_fixtures::{
+    clone_verified_generation_with_control, DatabaseConfig,
+};
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::{
     path::Path,

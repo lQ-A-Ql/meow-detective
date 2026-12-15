@@ -163,16 +163,18 @@ pub fn entry(conn: &rusqlite::Connection, source: &str, id: &str, path: &str, si
 
 pub fn publish(conn: &rusqlite::Connection, source: &str) {
     let store = persistence_source::runtime::require_source_store(conn).unwrap();
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(source.into())],
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
+            source.into(),
+        )],
     )
     .unwrap();
     let receipt = store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
-            &persistence_source::fjall::VersionedEnvelope::new(
+            &persistence_source::store::test_fixtures::VersionedEnvelope::new(
                 "source_projection_complete",
                 1,
                 format!("projection:{source}"),
@@ -180,10 +182,10 @@ pub fn publish(conn: &rusqlite::Connection, source: &str) {
                 1,
                 source.as_bytes().to_vec(),
             ),
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         source,
         "registry-browser-fixture",

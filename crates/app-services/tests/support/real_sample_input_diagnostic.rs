@@ -1,6 +1,6 @@
 use artifacts_windows::registry::RegistrySnapshot;
 use evidence_access::file_service::SourceReadContext;
-use persistence_source::fjall::{CatalogRecordStore, FileEntryRecord, ScanDirection};
+use persistence_source::store::{CatalogRecordStore, FileEntryRecord, ScanDirection};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;

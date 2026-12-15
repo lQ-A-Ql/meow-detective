@@ -3,8 +3,11 @@ use persistence_source::control::connections::try_begin_generation_gc;
 use persistence_source::control::generation::bind_generation;
 use persistence_source::control::opening::open_source_database_read_only;
 use persistence_source::control::{bound_source_generation_root, open_source_db, source_db_path};
-use persistence_source::fjall::{KeyspaceName, PersistMode, VersionedEnvelope};
 use persistence_source::runtime::{open_source_read_only, ReadWriteStorageRuntime};
+use persistence_source::store::{
+    test_fixtures::{KeyspaceName, VersionedEnvelope},
+    PersistMode,
+};
 use std::path::Path;
 
 fn seal(path: &Path, id: &DataSourceId) {
@@ -29,7 +32,7 @@ fn seal(path: &Path, id: &DataSourceId) {
             PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         source.source_store(),
         &id.0,
         "connection-test",

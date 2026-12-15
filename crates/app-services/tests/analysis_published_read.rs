@@ -4,12 +4,11 @@ mod baseline_case;
 mod confirmed_analysis;
 use analysis_core::analysis_service;
 use persistence_source::{
-    control,
-    fjall::{
-        clone_verified_generation_with_control, ArtifactRecordStore, DatabaseConfig, PersistMode,
-        ScanDirection,
+    control, runtime,
+    store::{
+        test_fixtures::{clone_verified_generation_with_control, DatabaseConfig},
+        ArtifactRecordStore, PersistMode, ScanDirection,
     },
-    runtime,
 };
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -222,17 +221,18 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
         control::open_registered_source_db(&case.connection, &case.root, &case.source_id).unwrap();
     let original = runtime::require_source_store(&source).unwrap();
     let name = format!("source.fjall.build.catalog-{}", uuid::Uuid::new_v4());
-    let successor = persistence_source::fjall::clone_catalog_generation_with_control(
-        &original,
-        &case.source_id.0,
-        original.database().path().with_file_name(&name),
-        DatabaseConfig::default(),
-        &cancel,
-        |_| {},
-    )
-    .unwrap();
+    let successor =
+        persistence_source::store::test_fixtures::clone_catalog_generation_with_control(
+            &original,
+            &case.source_id.0,
+            original.database().path().with_file_name(&name),
+            DatabaseConfig::default(),
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
     let catalog =
-        persistence_source::fjall::CatalogRecordStore::from_source_store(successor.clone());
+        persistence_source::store::CatalogRecordStore::from_source_store(successor.clone());
     let snapshot = catalog.read_snapshot();
     let mut record = catalog
         .list_all(
@@ -252,16 +252,16 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
     record.path = "new-input.txt".into();
     record.name = "new-input.txt".into();
     record.size = Some(file.metadata().unwrap().len());
-    record.entry_type = persistence_source::fjall::CatalogEntryType::File;
+    record.entry_type = persistence_source::store::CatalogEntryType::File;
     catalog.upsert(&record, PersistMode::SyncAll).unwrap();
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
             case.source_id.0.clone(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", case.source_id.0),
@@ -271,13 +271,13 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
     );
     let write = successor
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &successor,
         &case.source_id.0,
         &name,
@@ -286,7 +286,7 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
         |_, _| {},
     )
     .unwrap();
-    persistence_source::fjall::pin_verified_immutable_catalog(
+    persistence_source::store::pin_verified_immutable_catalog(
         &successor,
         &case.source_id.0,
         &cancel,

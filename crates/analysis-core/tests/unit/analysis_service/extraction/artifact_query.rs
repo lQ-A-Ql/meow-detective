@@ -171,12 +171,12 @@ fn linux_system_config_page_preserves_host_filtering() {
     ArtifactRepo::new(&conn)
         .insert_batch(&records, "case", "source")
         .unwrap();
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     let (total, rows) =
         query_linux_system_config_by_kind_paged(&conn, "passwdAccount", 1, 1).unwrap();
     assert_eq!(
-        persistence_source::fjall::instrumentation::snapshot().scan_entries,
+        persistence_source::store::instrumentation::snapshot().scan_entries,
         7
     );
     assert_eq!(total, 2);
@@ -185,8 +185,10 @@ fn linux_system_config_page_preserves_host_filtering() {
 
 #[test]
 fn unconditional_counts_read_only_persisted_counts() {
-    use persistence_source::fjall::{
-        encode_key, instrumentation, KeyPart, KeyspaceName, PersistMode,
+    use persistence_source::store::{
+        instrumentation,
+        test_fixtures::{encode_key, KeyPart, KeyspaceName},
+        PersistMode,
     };
     let root = tempfile::tempdir().unwrap();
     let conn = source(root.path());

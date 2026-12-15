@@ -2,7 +2,7 @@ use app_services::timeline_service::get_timeline_facets_for_case;
 use chrono::{DateTime, TimeZone, Utc};
 use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::fjall::{
+use persistence_source::store::{
     instrumentation, PersistMode, TimelineRecord, TimelineRecordStore,
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
@@ -86,14 +86,14 @@ fn mark_source_projection_complete(
 ) -> persistence_sqlite::DbResult<()> {
     let source = persistence_source::runtime::open_store_for_write(source_conn)?
         .expect("source fixture must have a builder");
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
             source_id.to_string(),
         )],
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{source_id}"),
@@ -103,14 +103,14 @@ fn mark_source_projection_complete(
     );
     let receipt = source
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,
         )
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     timeline_projection::mark_complete(&source, source_id, 0);
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &source,
         source_id,
         "timeline-facets",
@@ -633,7 +633,7 @@ fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
             &result,
             Err(
                 app_services::timeline_service::TimelineServiceError::Storage(
-                    persistence_source::fjall::FjallStorageError::TimelineIndexCorrupt
+                    persistence_source::store::StorageError::TimelineIndexCorrupt
                 )
             )
         ),
@@ -874,14 +874,14 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
     let keys = records
         .iter()
         .map(|record| {
-            persistence_source::fjall::encode_key(
+            persistence_source::store::test_fixtures::encode_key(
                 "timeline.time",
                 &[
-                    persistence_source::fjall::KeyPart::Text(SOURCE.into()),
-                    persistence_source::fjall::KeyPart::InverseU64(
+                    persistence_source::store::test_fixtures::KeyPart::Text(SOURCE.into()),
+                    persistence_source::store::test_fixtures::KeyPart::InverseU64(
                         (record.timestamp.timestamp_micros() as u64) ^ (1 << 63),
                     ),
-                    persistence_source::fjall::KeyPart::Text(record.id.clone()),
+                    persistence_source::store::test_fixtures::KeyPart::Text(record.id.clone()),
                 ],
             )
             .unwrap()
@@ -892,7 +892,7 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
         .map(|key| {
             snapshot
                 .get(
-                    persistence_source::fjall::KeyspaceName::TimelineIndexes,
+                    persistence_source::store::test_fixtures::KeyspaceName::TimelineIndexes,
                     key,
                 )
                 .unwrap()
@@ -904,13 +904,15 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
         .database()
         .write_batch(
             &[
-                persistence_source::fjall::WriteAction::Put {
-                    keyspace: persistence_source::fjall::KeyspaceName::TimelineIndexes,
+                persistence_source::store::test_fixtures::WriteAction::Put {
+                    keyspace:
+                        persistence_source::store::test_fixtures::KeyspaceName::TimelineIndexes,
                     key: keys[0].clone(),
                     value: values[1].clone(),
                 },
-                persistence_source::fjall::WriteAction::Put {
-                    keyspace: persistence_source::fjall::KeyspaceName::TimelineIndexes,
+                persistence_source::store::test_fixtures::WriteAction::Put {
+                    keyspace:
+                        persistence_source::store::test_fixtures::KeyspaceName::TimelineIndexes,
                     key: keys[1].clone(),
                     value: values[0].clone(),
                 },
@@ -936,7 +938,7 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
         result,
         Err(
             app_services::timeline_service::TimelineServiceError::Storage(
-                persistence_source::fjall::FjallStorageError::TimelineIndexCorrupt
+                persistence_source::store::StorageError::TimelineIndexCorrupt
             )
         )
     ));

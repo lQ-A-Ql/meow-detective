@@ -14,9 +14,9 @@ use app_services::{
 };
 use chrono::{TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::fjall::{
-    timeline_projection_marker_envelope, KeyspaceName, PersistMode, TimelineProjectionState,
-    TimelineRecord,
+use persistence_source::store::{
+    test_fixtures::{timeline_projection_marker_envelope, KeyspaceName},
+    PersistMode, TimelineProjectionState, TimelineRecord,
 };
 use persistence_source::{control::open_source_db, runtime::open_source_for_build};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
@@ -95,7 +95,7 @@ fn publish_source(
         fjall.timeline_upsert(record, PersistMode::Buffer).unwrap();
     }
     if let Some((state, reason)) = marker {
-        let payload = persistence_source::fjall::TimelineProjectionStatePayload::new(
+        let payload = persistence_source::store::TimelineProjectionStatePayload::new(
             state,
             format!("identity-{source_id}"),
             records.len() as u64,
@@ -110,7 +110,7 @@ fn publish_source(
     }
     fjall.persist(PersistMode::SyncAll).unwrap();
     let receipt = projection_support::mark_source_projection_complete(&fjall, source_id);
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         fjall.source_store(),
         source_id,
         "fixture",

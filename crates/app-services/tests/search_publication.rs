@@ -6,8 +6,11 @@ mod fjall_projection;
 use app_services::search_service::publication;
 use domain::{evidence_lineage::GenerationRef, DataSourceId};
 use persistence_source::{
-    fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope},
     runtime::search_marker::{SearchProjectionMarker, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION},
+    store::{
+        test_fixtures::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope},
+        PersistMode,
+    },
 };
 
 fn setup() -> file_search_case::SearchCase {

@@ -8,7 +8,7 @@ use domain::{
     structure::{AcquisitionId, SourceRevisionContent, SourceRevisionRef},
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_source::fjall;
+use persistence_source::store::{self, test_fixtures};
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -128,16 +128,18 @@ fn seal(control: &rusqlite::Connection, source: &str, digest: &str) {
         persistence_source::runtime::open_source_for_build(control, &DataSourceId(source.into()))
             .unwrap();
     runtime
-        .partition_replace_by_source(source, &[], fjall::PersistMode::SyncAll)
+        .partition_replace_by_source(source, &[], store::PersistMode::SyncAll)
         .unwrap();
     runtime.partition_projection_publish(source).unwrap();
-    fjall::replace_source_generation(&store, source, "mount-fixture", digest).unwrap();
-    let key = fjall::encode_key("projection", &[fjall::KeyPart::Text(source.into())]).unwrap();
+    store::replace_source_generation(&store, source, "mount-fixture", digest).unwrap();
+    let key =
+        test_fixtures::encode_key("projection", &[test_fixtures::KeyPart::Text(source.into())])
+            .unwrap();
     store
         .write_envelope(
-            fjall::KeyspaceName::Meta,
+            test_fixtures::KeyspaceName::Meta,
             key,
-            &fjall::VersionedEnvelope::new(
+            &test_fixtures::VersionedEnvelope::new(
                 "source_projection_complete",
                 1,
                 format!("projection:{source}"),
@@ -145,7 +147,7 @@ fn seal(control: &rusqlite::Connection, source: &str, digest: &str) {
                 1,
                 source.as_bytes().to_vec(),
             ),
-            fjall::PersistMode::SyncAll,
+            store::PersistMode::SyncAll,
         )
         .unwrap();
 }

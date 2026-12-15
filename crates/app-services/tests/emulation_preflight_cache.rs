@@ -2,7 +2,7 @@ use app_services::case_service;
 use domain::DataSourcePlatform;
 use emulation_services::emulation_plan as mount_service;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::fjall::instrumentation::ProcessMeasurement;
+use persistence_source::store::instrumentation::ProcessMeasurement;
 use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
 use std::sync::{atomic::AtomicBool, Arc};
 

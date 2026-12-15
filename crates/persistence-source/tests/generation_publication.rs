@@ -4,15 +4,15 @@ use std::{
 };
 
 use persistence_source::{
-    fjall::{
-        encode_key, DatabaseConfig, KeyPart, KeyspaceName, PersistMode, SourceBuildLayout,
-        SourceStore, VersionedEnvelope,
-    },
     publication::generation::{
         active_generation_root, publish_generation, GenerationProgress, GenerationPublication,
         GenerationPublicationError,
     },
     runtime::ReadWriteStorageRuntime,
+    store::{
+        test_fixtures::{encode_key, DatabaseConfig, KeyPart, KeyspaceName, VersionedEnvelope},
+        PersistMode, SourceBuildLayout, SourceStore,
+    },
 };
 
 fn workspace() -> tempfile::TempDir {
@@ -90,7 +90,7 @@ fn publication_owns_seal_durability_and_directory_handoff() {
         (true, layout.published_path())
     );
     let source = SourceStore::open(layout.published_path(), DatabaseConfig::default()).unwrap();
-    let manifest = persistence_source::fjall::verify_source_generation_with_control(
+    let manifest = persistence_source::store::verify_source_generation_with_control(
         &source,
         "source",
         &AtomicBool::new(false),
@@ -124,7 +124,7 @@ fn initial_in_place_seal_keeps_physical_metadata_readable() {
     })
     .unwrap();
     assert!(verified);
-    let manifest = persistence_source::fjall::verify_source_generation_with_control(
+    let manifest = persistence_source::store::verify_source_generation_with_control(
         &reader,
         "source",
         &cancel,

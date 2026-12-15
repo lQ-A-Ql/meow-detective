@@ -95,7 +95,7 @@ fn insert_native_preview_file(
         .unwrap()
         .unwrap();
     let repository =
-        persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
+        persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
     let mut record = repository
         .get(&repository.read_snapshot(), &fixture.source_id, id)
         .unwrap()
@@ -103,7 +103,7 @@ fn insert_native_preview_file(
     record.encrypted = encrypted;
     record.partition_index = partition_index;
     repository
-        .upsert(&record, persistence_source::fjall::PersistMode::SyncAll)
+        .upsert(&record, persistence_source::store::PersistMode::SyncAll)
         .unwrap();
 }
 
@@ -112,15 +112,15 @@ fn set_native_encryption(fixture: &NativeSourceFixture, id: &str, encrypted: Opt
         .unwrap()
         .unwrap();
     let repository =
-        persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
+        persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
     let mut record = repository
         .get(&repository.read_snapshot(), &fixture.source_id, id)
         .unwrap()
         .unwrap();
     record.encrypted = encrypted;
     successor::publish(&fixture.connection, |target| {
-        persistence_source::fjall::CatalogRecordStore::from_source_store(target.clone())
-            .upsert(&record, persistence_source::fjall::PersistMode::SyncAll)
+        persistence_source::store::CatalogRecordStore::from_source_store(target.clone())
+            .upsert(&record, persistence_source::store::PersistMode::SyncAll)
             .unwrap();
     });
 }
@@ -140,10 +140,10 @@ fn insert_native_partition(fixture: &NativeSourceFixture, index: u32, filesystem
     let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::PartitionRecordStore::from_source_store((*store).clone())
+    persistence_source::store::PartitionRecordStore::from_source_store((*store).clone())
         .replace_by_source(
             &fixture.source_id,
-            &[persistence_source::fjall::PartitionRecord {
+            &[persistence_source::store::PartitionRecord {
                 id: format!("partition-{index}"),
                 data_source_id: fixture.source_id.clone(),
                 partition_index: index,
@@ -165,7 +165,7 @@ fn insert_native_partition(fixture: &NativeSourceFixture, index: u32, filesystem
                 gpt_partition_uuid: None,
                 filesystem_uuid: None,
             }],
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
     drop(store);
@@ -1261,7 +1261,7 @@ fn setup_e01_preview_routing_case(
     );
     let partitions =
         [2u32, 4u32].map(
-            |partition_index| persistence_source::fjall::PartitionRecord {
+            |partition_index| persistence_source::store::PartitionRecord {
                 id: format!("routing-partition-{partition_index}"),
                 data_source_id: data_source_id.0.clone(),
                 partition_index,
@@ -1291,7 +1291,7 @@ fn setup_e01_preview_routing_case(
         .partition_replace_by_source(
             &data_source_id.0,
             &partitions,
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .unwrap();
     storage
@@ -1323,15 +1323,15 @@ fn preview_descriptor_uses_persisted_partition_index() {
         .unwrap()
         .unwrap();
     let catalog =
-        persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
+        persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
     let mut record = catalog
         .get(&catalog.read_snapshot(), &fixture.source_id, &file_id.0)
         .unwrap()
         .unwrap();
     record.partition_index = Some(2);
     successor::publish(&fixture.connection, |target| {
-        persistence_source::fjall::CatalogRecordStore::from_source_store(target.clone())
-            .upsert(&record, persistence_source::fjall::PersistMode::SyncAll)
+        persistence_source::store::CatalogRecordStore::from_source_store(target.clone())
+            .upsert(&record, persistence_source::store::PersistMode::SyncAll)
             .unwrap();
     });
     assert!(!descriptor_is_fresh(
@@ -2194,7 +2194,7 @@ fn e01_ntfs_lvm_record_uses_logical_volume_reader() {
     storage
         .partition_replace_by_source(
             &entry.data_source_id.0,
-            &[persistence_source::fjall::PartitionRecord {
+            &[persistence_source::store::PartitionRecord {
                 id: "partition-lvm-ntfs".to_string(),
                 data_source_id: entry.data_source_id.0.clone(),
                 partition_index: 4,
@@ -2216,7 +2216,7 @@ fn e01_ntfs_lvm_record_uses_logical_volume_reader() {
                 gpt_partition_uuid: None,
                 filesystem_uuid: None,
             }],
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .unwrap();
     storage

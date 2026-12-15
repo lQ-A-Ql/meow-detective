@@ -1,12 +1,13 @@
 use domain::DataSourceId;
 use persistence_source::{
     control,
-    fjall::{
-        clone_verified_generation_with_control, seal_source_generation_with_control,
-        DatabaseConfig, SourceStore,
-    },
     publication::{
         drain_analysis_generation_gc, reclaim_analysis_generations, request_analysis_generation_gc,
+    },
+    store::{
+        seal_source_generation_with_control,
+        test_fixtures::{clone_verified_generation_with_control, DatabaseConfig},
+        SourceStore,
     },
 };
 use std::{
@@ -28,10 +29,10 @@ fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
         .unwrap();
     let receipt = source
         .write_raw(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             b"fixture".to_vec(),
             b"gc".to_vec(),
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
     seal_source_generation_with_control(
@@ -266,7 +267,7 @@ fn reclamation_keeps_the_catalog_generation_referenced_by_the_current_results() 
     let reopened = persistence_source::runtime::ReadOnlyStorageRuntime::open(current)
         .unwrap()
         .source();
-    persistence_source::fjall::verify_source_generation_with_control(
+    persistence_source::store::verify_source_generation_with_control(
         reopened.source_store(),
         "source",
         &AtomicBool::new(false),

@@ -5,7 +5,7 @@ use app_services::case_service;
 use chrono::{Duration, TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::control as source_db;
-use persistence_source::fjall::{PersistMode, TimelineRecord};
+use persistence_source::store::{PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::{
     datasource_repo::{DataSourceRepo, DataSourceStorage},
     linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
@@ -76,7 +76,7 @@ fn publish_source(
         .unwrap();
     timeline_projection::mark_complete(native.source_store(), &source_id, records.len() as u64);
     let receipt = projection_support::mark_source_projection_complete(&native, &source_id);
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         native.source_store(),
         &source_id,
         "events-fixture",

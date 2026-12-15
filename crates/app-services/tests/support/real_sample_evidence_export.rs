@@ -1,7 +1,7 @@
 use app_services::evidence::EvidenceService;
 use domain::{evidence_io::FileRangeRequest, DataSourceId, FileEntryId};
 use evidence_access::file_service::{CaseFileExtractionRequest, FileExtractionDestinationScope};
-use persistence_source::fjall::{CatalogEntryType, ScanDirection};
+use persistence_source::store::{CatalogEntryType, ScanDirection};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use source_kernel::active_case::ActiveCase;
@@ -92,7 +92,7 @@ pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {
         "destination":destination,"auditPersisted":true,"overwriteRejected":true})
 }
 
-fn select_file(root: &Path, source: &DataSourceId) -> persistence_source::fjall::FileEntryRecord {
+fn select_file(root: &Path, source: &DataSourceId) -> persistence_source::store::FileEntryRecord {
     let handle = persistence_source::runtime::open_source_read_only(root, &source.0).unwrap();
     let snapshot = handle.snapshot();
     let mut cursor = None;

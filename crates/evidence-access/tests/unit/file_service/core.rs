@@ -687,12 +687,12 @@ fn seed_ds_with_partition_name(conn: &Connection, ds_id: &str, index: u32, name:
             &snapshot,
             ds_id,
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             256,
         )
         .unwrap()
         .records;
-    records.push(persistence_source::fjall::PartitionRecord {
+    records.push(persistence_source::store::PartitionRecord {
         id: format!("p-{index}"),
         data_source_id: ds_id.to_owned(),
         partition_index: index,
@@ -718,7 +718,7 @@ fn seed_ds_with_partition_name(conn: &Connection, ds_id: &str, index: u32, name:
         .partition_replace_by_source(
             ds_id,
             &records,
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .unwrap();
     storage.partition_projection_publish(ds_id).unwrap();

@@ -2,7 +2,10 @@ pub(crate) fn seal_source(
     connection: &rusqlite::Connection,
     source_id: &domain::DataSourceId,
 ) -> persistence_sqlite::DbResult<()> {
-    use persistence_source::fjall::{KeyPart, KeyspaceName, PersistMode, VersionedEnvelope};
+    use persistence_source::store::{
+        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
+        PersistMode,
+    };
     let root = persistence_sqlite::connection::case_root_from_connection(connection)?
         .expect("fixture source belongs to a case workspace");
     let case = persistence_sqlite::open_existing(&root.join("app.db"))?;
@@ -55,9 +58,11 @@ pub(crate) fn seal_source(
     }
     let source = persistence_source::runtime::open_source_for_build(connection, source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let key =
-        persistence_source::fjall::encode_key("projection", &[KeyPart::Text(source_id.0.clone())])
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+    let key = persistence_source::store::test_fixtures::encode_key(
+        "projection",
+        &[KeyPart::Text(source_id.0.clone())],
+    )
+    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let marker = VersionedEnvelope::new(
         "source_projection_complete",
         1,
@@ -69,7 +74,7 @@ pub(crate) fn seal_source(
     let receipt = source
         .write_envelope(KeyspaceName::Meta, key, &marker, PersistMode::SyncAll)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         source.source_store(),
         &source_id.0,
         "desktop-fixture",

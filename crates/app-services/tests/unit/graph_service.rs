@@ -246,13 +246,13 @@ fn provenance_without_parser_does_not_scan_source_artifacts() {
     edge.provenance = Some("timeline:FILE_MODIFIED".into());
     repo.insert_edges_batch(&[edge]).unwrap();
 
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     let chain = get_provenance_chain(&conn, "e1").unwrap();
     assert_eq!(chain.len(), 1);
     assert!(chain[0].source_parser.is_none());
     assert_eq!(
-        persistence_source::fjall::instrumentation::snapshot().scan_calls,
+        persistence_source::store::instrumentation::snapshot().scan_calls,
         0
     );
 }

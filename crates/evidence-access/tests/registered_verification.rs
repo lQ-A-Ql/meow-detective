@@ -435,9 +435,9 @@ fn changed_catalog_generation_rejects_old_readers_without_affecting_other_source
     successor::publish(&control, |store| {
         store
             .write_envelope(
-                persistence_source::fjall::KeyspaceName::CatalogRecords,
+                persistence_source::store::test_fixtures::KeyspaceName::CatalogRecords,
                 b"changed-catalog".to_vec(),
-                &persistence_source::fjall::VersionedEnvelope::new(
+                &persistence_source::store::test_fixtures::VersionedEnvelope::new(
                     "catalog_record",
                     1,
                     "changed",
@@ -445,7 +445,7 @@ fn changed_catalog_generation_rejects_old_readers_without_affecting_other_source
                     1,
                     b"actual changed directory content".to_vec(),
                 ),
-                persistence_source::fjall::PersistMode::SyncAll,
+                persistence_source::store::PersistMode::SyncAll,
             )
             .unwrap();
     });
@@ -469,9 +469,9 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
         successor::publish(&control, |store| {
             store
                 .write_envelope(
-                    persistence_source::fjall::KeyspaceName::CatalogRecords,
+                    persistence_source::store::test_fixtures::KeyspaceName::CatalogRecords,
                     b"changed-catalog".to_vec(),
-                    &persistence_source::fjall::VersionedEnvelope::new(
+                    &persistence_source::store::test_fixtures::VersionedEnvelope::new(
                         "catalog_record",
                         1,
                         "changed",
@@ -479,7 +479,7 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
                         1,
                         b"new catalog entry".to_vec(),
                     ),
-                    persistence_source::fjall::PersistMode::SyncAll,
+                    persistence_source::store::PersistMode::SyncAll,
                 )
                 .unwrap();
         });

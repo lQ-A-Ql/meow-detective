@@ -332,7 +332,7 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     assert_eq!(timeline_before.count, timeline_events_before);
     assert_eq!(
         timeline_before.marker.as_ref().unwrap().status,
-        persistence_source::fjall::TimelineProjectionState::Complete,
+        persistence_source::store::TimelineProjectionState::Complete,
     );
     let mut timeline_run = None;
     let mut completed_task_count = 0;
@@ -508,7 +508,7 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     let marker = timeline_after.marker.as_ref().unwrap();
     assert_eq!(
         marker.status,
-        persistence_source::fjall::TimelineProjectionState::Complete
+        persistence_source::store::TimelineProjectionState::Complete
     );
     assert_eq!(
         marker.identity,
@@ -1281,17 +1281,20 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
                     .source_store()
                     .database()
                     .write_batch(
-                        &[persistence_source::fjall::WriteAction::Delete {
-                            keyspace: persistence_source::fjall::KeyspaceName::Meta,
-                            key: persistence_source::fjall::encode_key(
-                                "search",
-                                &[persistence_source::fjall::KeyPart::Text(
-                                    fixture.source.0.clone(),
-                                )],
-                            )
-                            .unwrap(),
-                        }],
-                        persistence_source::fjall::PersistMode::SyncAll,
+                        &[
+                            persistence_source::store::test_fixtures::WriteAction::Delete {
+                                keyspace:
+                                    persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                                key: persistence_source::store::test_fixtures::encode_key(
+                                    "search",
+                                    &[persistence_source::store::test_fixtures::KeyPart::Text(
+                                        fixture.source.0.clone(),
+                                    )],
+                                )
+                                .unwrap(),
+                            },
+                        ],
+                        persistence_source::store::PersistMode::SyncAll,
                     )
                     .unwrap();
             }

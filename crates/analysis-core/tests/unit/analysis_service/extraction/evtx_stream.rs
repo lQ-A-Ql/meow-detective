@@ -19,21 +19,21 @@ fn source() -> Source {
     let store = persistence_source::runtime::open_store_for_write(&connection)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &store,
         "evtx-source",
         "fixture",
         &"a".repeat(64),
     )
     .unwrap();
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
             "evtx-source".into(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         "projection:evtx-source",
@@ -43,10 +43,10 @@ fn source() -> Source {
     );
     store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
     drop(store);

@@ -1,5 +1,5 @@
 use crate::staging::{PartitionEntry, PartitionStatus, StagingManifest};
-use persistence_source::fjall::{FileEntryRecord, ScanDirection};
+use persistence_source::store::{FileEntryRecord, ScanDirection};
 use rusqlite::{params, Connection};
 
 pub struct NativeSourceFixture {
@@ -91,7 +91,7 @@ pub fn catalog_records(conn: &Connection) -> Vec<FileEntryRecord> {
         .unwrap()
         .expect("source store");
     let catalog =
-        persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
+        persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
     let mut cursor = None;
     let mut records = Vec::new();

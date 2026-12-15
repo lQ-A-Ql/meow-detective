@@ -133,23 +133,25 @@ impl Fixture {
             )
             .unwrap();
         let store = persistence_source::runtime::require_source_store(&control).unwrap();
-        persistence_source::fjall::replace_source_generation(
+        persistence_source::store::replace_source_generation(
             &store,
             &source.0,
             "import",
             &"a".repeat(64),
         )
         .unwrap();
-        let key = persistence_source::fjall::encode_key(
+        let key = persistence_source::store::test_fixtures::encode_key(
             "projection",
-            &[persistence_source::fjall::KeyPart::Text(source.0.clone())],
+            &[persistence_source::store::test_fixtures::KeyPart::Text(
+                source.0.clone(),
+            )],
         )
         .unwrap();
         store
             .write_envelope(
-                persistence_source::fjall::KeyspaceName::Meta,
+                persistence_source::store::test_fixtures::KeyspaceName::Meta,
                 key,
-                &persistence_source::fjall::VersionedEnvelope::new(
+                &persistence_source::store::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{}", source.0),
@@ -157,7 +159,7 @@ impl Fixture {
                     1,
                     source.0.as_bytes().to_vec(),
                 ),
-                persistence_source::fjall::PersistMode::SyncAll,
+                persistence_source::store::PersistMode::SyncAll,
             )
             .unwrap();
         Self {
@@ -377,12 +379,12 @@ fn sequential_candidates_reuse_connections_and_bound_descriptor_metadata_session
         );
     };
     read(&fixture.candidates[0]);
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     for candidate in &fixture.candidates {
         read(candidate);
     }
-    let counters = persistence_source::fjall::instrumentation::snapshot();
+    let counters = persistence_source::store::instrumentation::snapshot();
     assert_eq!(
         reads.metrics.opens.load(Ordering::Relaxed),
         fixture.candidates.len() as u64 + 1

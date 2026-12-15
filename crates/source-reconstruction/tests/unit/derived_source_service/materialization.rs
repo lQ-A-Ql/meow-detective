@@ -278,7 +278,7 @@ fn setup_recoverable_catalog(
     fjall_source
         .partition_replace_by_source(
             &source.id.0,
-            &[persistence_source::fjall::PartitionRecord {
+            &[persistence_source::store::PartitionRecord {
                 id: "partition-0".to_owned(),
                 data_source_id: source.id.0.clone(),
                 partition_index: 0,
@@ -300,7 +300,7 @@ fn setup_recoverable_catalog(
                 gpt_partition_uuid: None,
                 filesystem_uuid: None,
             }],
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .expect("persist Fjall partition");
     fjall_source
@@ -663,7 +663,7 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
     connection
         .execute_batch("DROP TRIGGER reject_first_ready")
         .unwrap();
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         workspace.path(),
         &source.id.0,
         attempt.attempt_id(),
@@ -981,11 +981,11 @@ fn catalog_recovery_rejects_file_tree_drift_without_deleting_source() {
     let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
         .expect("open source database");
     successor::publish(&source_connection, |store| {
-        persistence_source::fjall::CatalogRecordStore::from_source_store(store.clone())
+        persistence_source::store::CatalogRecordStore::from_source_store(store.clone())
             .delete(
                 &source.id.0,
                 "file",
-                persistence_source::fjall::PersistMode::SyncAll,
+                persistence_source::store::PersistMode::SyncAll,
             )
             .unwrap();
     });
@@ -1067,11 +1067,11 @@ fn catalog_recovery_rejects_partition_drift_without_deleting_source() {
     let source_connection = persistence_source::control::open_source_db(temp.path(), &source.id)
         .expect("open source database");
     successor::publish(&source_connection, |store| {
-        persistence_source::fjall::PartitionRecordStore::from_source_store(store.clone())
+        persistence_source::store::PartitionRecordStore::from_source_store(store.clone())
             .replace_by_source(
                 &source.id.0,
                 &[],
-                persistence_source::fjall::PersistMode::Buffer,
+                persistence_source::store::PersistMode::Buffer,
             )
             .expect("delete partition inventory");
     });
@@ -1275,18 +1275,18 @@ fn catalog_recovery_rejects_changed_partition_uuid_metadata() {
             &snapshot,
             &source.id.0,
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             256,
         )
         .unwrap();
     let mut record = records.records.pop().expect("partition record");
     record.gpt_partition_uuid = Some("00112233-4455-6677-8899-aabbccddeeff".into());
     successor::publish(&source_connection, |store| {
-        persistence_source::fjall::PartitionRecordStore::from_source_store(store.clone())
+        persistence_source::store::PartitionRecordStore::from_source_store(store.clone())
             .replace_by_source(
                 &source.id.0,
                 &[record],
-                persistence_source::fjall::PersistMode::Buffer,
+                persistence_source::store::PersistMode::Buffer,
             )
             .unwrap();
     });

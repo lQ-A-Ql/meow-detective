@@ -119,19 +119,21 @@ fn seal_source(connection: &rusqlite::Connection) {
     let source_id = persistence_source::control::identity::source_id(connection)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &store,
         &source_id,
         "artifact-fixture",
         &"a".repeat(64),
     )
     .unwrap();
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(source_id.clone())],
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
+            source_id.clone(),
+        )],
     )
     .unwrap();
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{source_id}"),
@@ -141,10 +143,10 @@ fn seal_source(connection: &rusqlite::Connection) {
     );
     store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
 }
@@ -156,11 +158,11 @@ fn delete_native_artifact(connection: &rusqlite::Connection, artifact_id: &str) 
     let source_id = persistence_source::control::identity::source_id(connection)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::ArtifactRecordStore::from_source_store((*store).clone())
+    persistence_source::store::ArtifactRecordStore::from_source_store((*store).clone())
         .delete(
             &source_id,
             artifact_id,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
 }

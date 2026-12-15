@@ -192,8 +192,9 @@ fn search(
 }
 
 fn replace_catalog(case: &fixture::EvidenceCase) {
-    use persistence_source::fjall::{
-        CatalogRecordStore, KeyPart, KeyspaceName, PersistMode, SourceStore, VersionedEnvelope,
+    use persistence_source::store::{
+        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
+        CatalogRecordStore, PersistMode, SourceStore,
     };
     let source = domain::DataSourceId("source".into());
     let control =
@@ -218,8 +219,11 @@ fn replace_catalog(case: &fixture::EvidenceCase) {
     let receipt = store
         .write_envelope(
             KeyspaceName::Meta,
-            persistence_source::fjall::encode_key("projection", &[KeyPart::Text("source".into())])
-                .unwrap(),
+            persistence_source::store::test_fixtures::encode_key(
+                "projection",
+                &[KeyPart::Text("source".into())],
+            )
+            .unwrap(),
             &VersionedEnvelope::new(
                 "source_projection_complete",
                 1,
@@ -231,7 +235,7 @@ fn replace_catalog(case: &fixture::EvidenceCase) {
             PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         "source",
         "catalog-replacement",

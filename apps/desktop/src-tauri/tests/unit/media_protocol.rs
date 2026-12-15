@@ -101,7 +101,7 @@ fn publish_exfat_partition_metadata(
 ) {
     let storage = persistence_source::runtime::open_source_for_build(connection, data_source_id)
         .expect("open Fjall source builder");
-    let record = persistence_source::fjall::PartitionRecord {
+    let record = persistence_source::store::PartitionRecord {
         id: "partition:0".to_string(),
         data_source_id: data_source_id.0.clone(),
         partition_index: 0,
@@ -127,7 +127,7 @@ fn publish_exfat_partition_metadata(
         .partition_replace_by_source(
             &data_source_id.0,
             &[record],
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .expect("write Fjall partition records");
     storage

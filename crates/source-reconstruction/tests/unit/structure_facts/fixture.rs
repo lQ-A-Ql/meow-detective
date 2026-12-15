@@ -119,7 +119,7 @@ impl CaseFixture {
         let store = persistence_source::runtime::open_store_for_write(&conn)
             .unwrap()
             .unwrap();
-        persistence_source::fjall::replace_source_generation(
+        persistence_source::store::replace_source_generation(
             &store,
             source_id,
             "source-facts",

@@ -163,18 +163,18 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                 true,
             )?;
             let store = persistence_source::runtime::require_source_store(&source_connection)?;
-            let key = persistence_source::fjall::encode_key(
+            let key = persistence_source::store::test_fixtures::encode_key(
                 "projection",
-                &[persistence_source::fjall::KeyPart::Text(
+                &[persistence_source::store::test_fixtures::KeyPart::Text(
                     data_source_id.0.clone(),
                 )],
             )
             .unwrap();
             store
                 .write_envelope(
-                    persistence_source::fjall::KeyspaceName::Meta,
+                    persistence_source::store::test_fixtures::KeyspaceName::Meta,
                     key,
-                    &persistence_source::fjall::VersionedEnvelope::new(
+                    &persistence_source::store::test_fixtures::VersionedEnvelope::new(
                         "source_projection_complete",
                         1,
                         format!("projection:{}", data_source_id.0),
@@ -182,10 +182,10 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                         1,
                         data_source_id.0.as_bytes().to_vec(),
                     ),
-                    persistence_source::fjall::PersistMode::SyncAll,
+                    persistence_source::store::PersistMode::SyncAll,
                 )
                 .unwrap();
-            persistence_source::fjall::replace_source_generation(
+            persistence_source::store::replace_source_generation(
                 &store,
                 &data_source_id.0,
                 "extraction-fixture",

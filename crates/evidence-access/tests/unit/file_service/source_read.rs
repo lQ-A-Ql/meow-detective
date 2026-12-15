@@ -131,7 +131,7 @@ fn catalog_scope(
 fn write_partition_records(
     case_root: &std::path::Path,
     source_id: &str,
-    records: &[persistence_source::fjall::PartitionRecord],
+    records: &[persistence_source::store::PartitionRecord],
 ) {
     let id = DataSourceId(source_id.to_owned());
     let connection = persistence_source::control::open_source_db(case_root, &id).unwrap();
@@ -141,7 +141,7 @@ fn write_partition_records(
         .partition_replace_by_source(
             source_id,
             records,
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .expect("write Fjall partition records");
     storage
@@ -169,7 +169,7 @@ fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_
     write_partition_records(
         case_root.path(),
         "derived-linux",
-        &[persistence_source::fjall::PartitionRecord {
+        &[persistence_source::store::PartitionRecord {
             id: "partition-2".to_owned(),
             data_source_id: "derived-linux".to_owned(),
             partition_index: 2,
@@ -257,7 +257,7 @@ fn native_metadata_hint_keeps_mft_identity_without_catalog_lookup() {
     write_partition_records(
         case_root.path(),
         "windows-e01",
-        &[persistence_source::fjall::PartitionRecord {
+        &[persistence_source::store::PartitionRecord {
             id: "partition-1".to_owned(),
             data_source_id: "windows-e01".to_owned(),
             partition_index: 1,
@@ -522,7 +522,7 @@ fn bitlocker_candidate_detection_is_scoped_to_the_bound_source() {
     write_partition_records(
         case_root.path(),
         "source-a",
-        &[persistence_source::fjall::PartitionRecord {
+        &[persistence_source::store::PartitionRecord {
             id: "locked".to_owned(),
             data_source_id: "source-a".to_owned(),
             partition_index: 2,
@@ -554,7 +554,7 @@ fn bitlocker_candidate_detection_is_scoped_to_the_bound_source() {
     write_partition_records(
         case_root.path(),
         "source-b",
-        &[persistence_source::fjall::PartitionRecord {
+        &[persistence_source::store::PartitionRecord {
             id: "plain".to_owned(),
             data_source_id: "source-b".to_owned(),
             partition_index: 2,
@@ -623,7 +623,7 @@ fn locked_bitlocker_candidate_fails_before_plaintext_filesystem_open() {
     write_partition_records(
         case_root.path(),
         "source-a",
-        &[persistence_source::fjall::PartitionRecord {
+        &[persistence_source::store::PartitionRecord {
             id: "locked".to_owned(),
             data_source_id: "source-a".to_owned(),
             partition_index: 0,

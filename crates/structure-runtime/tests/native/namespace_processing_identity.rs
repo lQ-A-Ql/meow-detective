@@ -20,12 +20,12 @@ fn repeated_namespace_processing_reuses_verified_immutable_catalog_without_pagin
         persistence_source::runtime::open_source_read_only(fixture.root.path(), "namespace")
             .unwrap();
     let _held = store.read_handle();
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     let second =
         validate_namespace_for_processing(fixture.root.path(), &source.source, &cancel).unwrap();
-    let counters = persistence_source::fjall::instrumentation::snapshot();
-    persistence_source::fjall::instrumentation::disable();
+    let counters = persistence_source::store::instrumentation::snapshot();
+    persistence_source::store::instrumentation::disable();
     assert_eq!(counters.scan_entries, 0);
     assert_eq!(first.receipt().target_id, second.receipt().target_id);
     assert_ne!(
@@ -96,22 +96,23 @@ fn publishing_results_preserves_the_namespace_target_and_previous_scope() {
     let original = persistence_source::runtime::require_source_store(&control).unwrap();
     let name = format!("source.fjall.build.analysis-{}", uuid::Uuid::new_v4());
     let path = original.database().path().parent().unwrap().join(&name);
-    let (results, seal) = persistence_source::fjall::clone_verified_generation_with_control(
-        &original,
-        &original.database().read_snapshot(),
-        "namespace",
-        path,
-        persistence_source::fjall::DatabaseConfig::default(),
-        &cancel,
-        |_| {},
-    )
-    .unwrap();
+    let (results, seal) =
+        persistence_source::store::test_fixtures::clone_verified_generation_with_control(
+            &original,
+            &original.database().read_snapshot(),
+            "namespace",
+            path,
+            persistence_source::store::test_fixtures::DatabaseConfig::default(),
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
     results
         .write_raw(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             b"analysis".to_vec(),
             b"new result".to_vec(),
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
     seal.seal(&results, &name, &cancel).unwrap();

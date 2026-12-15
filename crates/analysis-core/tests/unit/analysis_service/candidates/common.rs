@@ -88,8 +88,8 @@ fn image_fixture(records: &[FileEntryRecord]) -> test_support::NativeSourceFixtu
     let store = persistence_source::runtime::open_store_for_write(&fixture)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone())
-        .upsert_batch(records, persistence_source::fjall::PersistMode::SyncAll)
+    persistence_source::store::CatalogRecordStore::from_source_store((*store).clone())
+        .upsert_batch(records, persistence_source::store::PersistMode::SyncAll)
         .unwrap();
     fixture
 }

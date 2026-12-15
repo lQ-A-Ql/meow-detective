@@ -96,7 +96,7 @@ fn file_backed_plain_and_gzip_logs_publish_every_line_after_ten_thousand() {
         );
         let store = persistence_source::runtime::require_source_store(&source.connection).unwrap();
         let records =
-            persistence_source::fjall::ArtifactRecordStore::from_source_store((*store).clone());
+            persistence_source::store::ArtifactRecordStore::from_source_store((*store).clone());
         let snapshot = records.read_snapshot();
         let mut cursor = None;
         let mut tail = false;
@@ -108,7 +108,7 @@ fn file_backed_plain_and_gzip_logs_publish_every_line_after_ten_thousand() {
                     "linux-stream",
                     "syslog",
                     cursor.as_deref(),
-                    persistence_source::fjall::ScanDirection::Forward,
+                    persistence_source::store::ScanDirection::Forward,
                     512,
                 )
                 .unwrap();

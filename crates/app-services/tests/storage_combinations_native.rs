@@ -129,7 +129,7 @@ fn exercise(name: &str, filesystem: &str) {
             &native.snapshot(),
             &source.id.0,
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             16,
         )
         .unwrap();

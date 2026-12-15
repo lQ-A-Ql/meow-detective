@@ -218,14 +218,14 @@ fn android_uses_its_native_device_package_records_without_host_artifact_dispatch
     );
     let source = fixture.source_connection();
     let store = persistence_source::runtime::require_source_store(&source).unwrap();
-    let records = persistence_source::fjall::ParserRecordStore::from_source_store((*store).clone());
+    let records = persistence_source::store::ParserRecordStore::from_source_store((*store).clone());
     let page = records
         .list_by_family(
             &records.read_snapshot(),
             &fixture.source().id.0,
             "android",
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             32,
         )
         .unwrap();

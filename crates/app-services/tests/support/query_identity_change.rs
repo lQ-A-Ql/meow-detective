@@ -24,16 +24,17 @@ pub fn clone_generation(
         persistence_sqlite::DbError::System("source generation has no parent".into())
     })?;
     let cancel = std::sync::atomic::AtomicBool::new(false);
-    let (generation, verified) = persistence_source::fjall::clone_verified_generation_with_control(
-        &store,
-        &store.database().read_snapshot(),
-        &source.0,
-        parent.join(name),
-        Default::default(),
-        &cancel,
-        |_| {},
-    )
-    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+    let (generation, verified) =
+        persistence_source::store::test_fixtures::clone_verified_generation_with_control(
+            &store,
+            &store.database().read_snapshot(),
+            &source.0,
+            parent.join(name),
+            Default::default(),
+            &cancel,
+            |_| {},
+        )
+        .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     verified
         .seal(&generation, "query-generation-replacement", &cancel)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;

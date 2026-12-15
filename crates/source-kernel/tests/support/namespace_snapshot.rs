@@ -14,7 +14,10 @@ use domain::{
 use kernel::source_runtime::namespace_snapshot::{
     FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
 };
-use persistence_source::{fjall, repositories::file_repo::FileRepo};
+use persistence_source::{
+    repositories::file_repo::FileRepo,
+    store::{self, test_fixtures},
+};
 use persistence_sqlite::repositories::{
     case_repo::CaseRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -138,7 +141,7 @@ pub fn seal(control: &rusqlite::Connection, source: &str, attempt: &str) -> Stri
     let store = persistence_source::runtime::open_store_for_write(control)
         .unwrap()
         .unwrap();
-    let catalog = fjall::CatalogRecordStore::from_source_store((*store).clone());
+    let catalog = store::CatalogRecordStore::from_source_store((*store).clone());
     let snapshot = catalog.read_snapshot();
     let mut hash = Sha256::new();
     let mut cursor = None;
@@ -148,7 +151,7 @@ pub fn seal(control: &rusqlite::Connection, source: &str, attempt: &str) -> Stri
                 &snapshot,
                 source,
                 cursor.as_deref(),
-                fjall::ScanDirection::Forward,
+                store::ScanDirection::Forward,
                 512,
             )
             .unwrap();
@@ -161,13 +164,15 @@ pub fn seal(control: &rusqlite::Connection, source: &str, attempt: &str) -> Stri
         }
     }
     let digest = hex::encode(hash.finalize());
-    fjall::replace_source_generation(&store, source, attempt, &digest).unwrap();
-    let key = fjall::encode_key("projection", &[fjall::KeyPart::Text(source.into())]).unwrap();
+    store::replace_source_generation(&store, source, attempt, &digest).unwrap();
+    let key =
+        test_fixtures::encode_key("projection", &[test_fixtures::KeyPart::Text(source.into())])
+            .unwrap();
     store
         .write_envelope(
-            fjall::KeyspaceName::Meta,
+            test_fixtures::KeyspaceName::Meta,
             key,
-            &fjall::VersionedEnvelope::new(
+            &test_fixtures::VersionedEnvelope::new(
                 "source_projection_complete",
                 1,
                 format!("projection:{source}"),
@@ -175,7 +180,7 @@ pub fn seal(control: &rusqlite::Connection, source: &str, attempt: &str) -> Stri
                 1,
                 digest.as_bytes().to_vec(),
             ),
-            fjall::PersistMode::SyncAll,
+            store::PersistMode::SyncAll,
         )
         .unwrap();
     digest

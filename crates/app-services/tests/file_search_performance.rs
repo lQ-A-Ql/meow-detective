@@ -12,7 +12,7 @@ use domain::{
     file_search::{SearchEntryType, SearchFileResultPage, SearchFilesRequest, SearchSortKey},
 };
 use fixture::{document, SearchCase};
-use persistence_source::fjall::instrumentation::{ProcessMeasurement, StorageCounters};
+use persistence_source::store::instrumentation::{ProcessMeasurement, StorageCounters};
 
 fn request(limit: u32) -> SearchFilesRequest {
     SearchFilesRequest {

@@ -20,7 +20,7 @@ use evidence_access::file_service::{
     get_file_metadata_for_case, get_file_rows_for_case as file_rows,
     get_file_tree_for_case as file_roots,
 };
-use persistence_source::fjall::{
+use persistence_source::store::{
     instrumentation::ProcessMeasurement, CatalogEntryType, ScanDirection,
 };
 use persistence_sqlite::repositories::job_repo::JobRepo;

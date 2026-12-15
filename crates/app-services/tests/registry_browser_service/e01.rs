@@ -47,7 +47,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
         storage
             .partition_replace_by_source(
                 "sample-source",
-                &[persistence_source::fjall::PartitionRecord {
+                &[persistence_source::store::PartitionRecord {
                     id: "sample-partition".into(),
                     data_source_id: "sample-source".into(),
                     partition_index: 0,
@@ -69,7 +69,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
                     gpt_partition_uuid: None,
                     filesystem_uuid: None,
                 }],
-                persistence_source::fjall::PersistMode::SyncAll,
+                persistence_source::store::PersistMode::SyncAll,
             )
             .unwrap();
         let mut paths=vec!["Windows/System32/config/SYSTEM".to_string(),"Windows/System32/config/SOFTWARE".to_string(),"Windows/System32/config/SAM".to_string(),"Windows/System32/config/SECURITY".to_string(),"Windows/System32/config/DEFAULT".to_string(),"Windows/appcompat/Programs/Amcache.hve".to_string()];
@@ -96,10 +96,10 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
                 keyspace,
                 key,
                 &marker,
-                persistence_source::fjall::PersistMode::SyncAll,
+                persistence_source::store::PersistMode::SyncAll,
             )
             .unwrap();
-        persistence_source::fjall::seal_source_generation_with_control(
+        persistence_source::store::seal_source_generation_with_control(
             storage.source_store(),
             "sample-source",
             "registry-browser-fixture",

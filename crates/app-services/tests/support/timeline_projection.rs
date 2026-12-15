@@ -1,6 +1,6 @@
-use persistence_source::fjall::{
-    timeline_projection_marker_envelope, KeyspaceName, PersistMode, SourceStore,
-    TimelineProjectionState, TimelineProjectionStatePayload,
+use persistence_source::store::{
+    test_fixtures::{timeline_projection_marker_envelope, KeyspaceName},
+    PersistMode, SourceStore, TimelineProjectionState, TimelineProjectionStatePayload,
 };
 
 pub fn mark_complete(store: &SourceStore, source_id: &str, event_count: u64) {

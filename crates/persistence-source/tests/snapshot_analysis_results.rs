@@ -17,11 +17,15 @@ use persistence_source::{
         read_analysis_result, write_analysis_result, AnalysisResultError, AnalysisResultRef,
     },
     control::{open_source_db, source_db_path},
-    fjall::{
-        clone_verified_generation_with_control, encode_key, read_source_generation_manifest,
-        seal_source_generation_with_control, source_generation_manifest_digest, DatabaseConfig,
-        KeyPart, KeyspaceName, PersistMode, SourceStore, VersionedEnvelope,
-        SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
+    store::{
+        read_source_generation_manifest, seal_source_generation_with_control,
+        source_generation_manifest_digest,
+        test_fixtures::{
+            clone_verified_generation_with_control, encode_key, DatabaseConfig, KeyPart,
+            KeyspaceName, VersionedEnvelope, SOURCE_GENERATION_MANIFEST_FILE,
+            SOURCE_GENERATION_SEAL_FILE,
+        },
+        PersistMode, SourceStore,
     },
 };
 use persistence_sqlite::repositories::{
@@ -550,14 +554,14 @@ fn owned_result_pages_reuse_the_database_and_reject_revoked_source_access() {
     )
     .unwrap();
     let path = pages.store().unwrap().source_root().to_owned();
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     let reference = pages.write_result(&receipt, &output).unwrap();
     let saved = pages.read_result(&receipt.id).unwrap();
     let reader = pages.into_read_only().unwrap();
     let reopened = reader.read_result(&receipt.id).unwrap();
-    let counters = persistence_source::fjall::instrumentation::snapshot();
-    persistence_source::fjall::instrumentation::disable();
+    let counters = persistence_source::store::instrumentation::snapshot();
+    persistence_source::store::instrumentation::disable();
     assert_eq!(counters.database_opens, 0);
     assert_eq!(saved, reopened);
     assert_eq!(saved.reference, reference);
@@ -672,10 +676,12 @@ fn missing_result_manifest_is_rejected_and_reads_preserve_the_store() {
     store
         .database()
         .write_batch(
-            &[persistence_source::fjall::WriteAction::Delete {
-                keyspace: KeyspaceName::Meta,
-                key: manifest_key(&receipt),
-            }],
+            &[
+                persistence_source::store::test_fixtures::WriteAction::Delete {
+                    keyspace: KeyspaceName::Meta,
+                    key: manifest_key(&receipt),
+                },
+            ],
             PersistMode::SyncAll,
         )
         .unwrap();

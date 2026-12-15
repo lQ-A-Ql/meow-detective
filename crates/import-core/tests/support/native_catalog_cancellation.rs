@@ -1,8 +1,9 @@
 use std::sync::atomic::AtomicU64;
 
 use import_core::native_catalog_service::ImportEventSink;
-use persistence_source::fjall::{
-    SourceBuildLayout, SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
+use persistence_source::store::{
+    test_fixtures::{SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE},
+    SourceBuildLayout,
 };
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationState,
@@ -237,7 +238,7 @@ fn published_catalog_rebuild_is_rejected_without_mutating_generation() {
         std::fs::read(published.join(SOURCE_GENERATION_SEAL_FILE)).unwrap(),
         seal
     );
-    let previous: persistence_source::fjall::SourceGenerationManifest =
+    let previous: persistence_source::store::SourceGenerationManifest =
         serde_json::from_slice(&manifest).unwrap();
     assert_eq!(previous, first.publication.manifest);
     assert_eq!(catalog_rows(&fixture), 4_101);

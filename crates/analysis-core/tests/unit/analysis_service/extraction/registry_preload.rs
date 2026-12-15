@@ -76,7 +76,7 @@ impl Fixture {
                 .unwrap();
             let store = persistence_source::runtime::require_source_store(&connection).unwrap();
             let catalog =
-                persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
+                persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
             let mut log = catalog
                 .get(&catalog.read_snapshot(), &source.id.0, &entry.id.0)
                 .unwrap()
@@ -84,7 +84,7 @@ impl Fixture {
             let partition = log.partition_index;
             log.size = None;
             catalog
-                .upsert(&log, persistence_source::fjall::PersistMode::SyncAll)
+                .upsert(&log, persistence_source::store::PersistMode::SyncAll)
                 .unwrap();
             let stored = catalog
                 .get(&catalog.read_snapshot(), &source.id.0, &entry.id.0)
@@ -135,13 +135,18 @@ impl Fixture {
 }
 
 fn seal(connection: &rusqlite::Connection, source_id: &str) {
-    use persistence_source::fjall::{KeyPart, KeyspaceName, PersistMode, VersionedEnvelope};
+    use persistence_source::store::{
+        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
+        PersistMode,
+    };
     let store = persistence_source::runtime::open_store_for_write(connection)
         .unwrap()
         .unwrap();
-    let key =
-        persistence_source::fjall::encode_key("projection", &[KeyPart::Text(source_id.into())])
-            .unwrap();
+    let key = persistence_source::store::test_fixtures::encode_key(
+        "projection",
+        &[KeyPart::Text(source_id.into())],
+    )
+    .unwrap();
     let marker = VersionedEnvelope::new(
         "source_projection_complete",
         1,
@@ -153,7 +158,7 @@ fn seal(connection: &rusqlite::Connection, source_id: &str) {
     let receipt = store
         .write_envelope(KeyspaceName::Meta, key, &marker, PersistMode::SyncAll)
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         source_id,
         "fixture",

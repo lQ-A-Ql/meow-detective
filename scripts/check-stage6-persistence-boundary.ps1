@@ -198,29 +198,34 @@ Assert-SharedSourceStoreOpeners
 
 Assert-NoRustReference 'crates/persistence-sqlite/src' '\bpersistence_fjall\b' 'persistence-sqlite owns source detail storage'
 Assert-NoRustReference 'crates/persistence-sqlite/tests' '\bpersistence_fjall\b' 'persistence-sqlite tests own source detail storage'
-Assert-NoRustReference 'crates/app-services/src' '\bpersistence_fjall\b' 'app-services must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/app-services/tests' '\bpersistence_fjall\b' 'app-services tests must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/analysis-core/src' '\bpersistence_fjall\b' 'analysis-core must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/analysis-core/tests' '\bpersistence_fjall\b' 'analysis-core tests must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/emulation-services/src' '\bpersistence_fjall\b' 'emulation-services must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/emulation-services/tests' '\bpersistence_fjall\b' 'emulation-services tests must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/import-core/src' '\bpersistence_fjall\b' 'import-core must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/import-core/tests' '\bpersistence_fjall\b' 'import-core tests must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/source-reconstruction/src' '\bpersistence_fjall\b' 'source-reconstruction must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/source-reconstruction/tests' '\bpersistence_fjall\b' 'source-reconstruction tests must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/structure-runtime/src' '\bpersistence_fjall\b' 'structure-runtime must consume the persistence-source fjall facade'
-Assert-NoRustReference 'crates/structure-runtime/tests' '\bpersistence_fjall\b' 'structure-runtime tests must consume the persistence-source fjall facade'
+Assert-NoRustReference 'crates/app-services/src' '\bpersistence_fjall\b' 'app-services must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/app-services/tests' '\bpersistence_fjall\b' 'app-services tests must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/analysis-core/src' '\bpersistence_fjall\b' 'analysis-core must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/analysis-core/tests' '\bpersistence_fjall\b' 'analysis-core tests must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/emulation-services/src' '\bpersistence_fjall\b' 'emulation-services must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/emulation-services/tests' '\bpersistence_fjall\b' 'emulation-services tests must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/import-core/src' '\bpersistence_fjall\b' 'import-core must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/import-core/tests' '\bpersistence_fjall\b' 'import-core tests must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/source-reconstruction/src' '\bpersistence_fjall\b' 'source-reconstruction must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/source-reconstruction/tests' '\bpersistence_fjall\b' 'source-reconstruction tests must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/structure-runtime/src' '\bpersistence_fjall\b' 'structure-runtime must consume the persistence-source::store facade'
+Assert-NoRustReference 'crates/structure-runtime/tests' '\bpersistence_fjall\b' 'structure-runtime tests must consume the persistence-source::store facade'
 Assert-NoRustReference 'crates/persistence-sqlite/src' '\btransport\s*::' 'persistence-sqlite depends on the transport contract'
 Assert-NoRustReference 'crates/persistence-sqlite/tests' '\btransport\s*::' 'persistence-sqlite tests depend on the transport contract'
-foreach ($dir in @('crates/app-services/src', 'crates/analysis-core/src', 'crates/ceph-reconstruction/src', 'crates/evidence-access/src', 'crates/import-core/src', 'crates/source-kernel/src', 'crates/source-reconstruction/src', 'crates/structure-runtime/src', 'apps/desktop/src-tauri/src')) {
+Assert-NoRustReference 'crates' '\bpersistence_source\s*::\s*fjall\b' 'persistence_source::fjall facade has been removed; use persistence_source::store'
+Assert-NoRustReference 'apps' '\bpersistence_source\s*::\s*fjall\b' 'persistence_source::fjall facade has been removed; use persistence_source::store'
+foreach ($dir in @('crates/app-services/src', 'crates/analysis-core/src', 'crates/ceph-reconstruction/src', 'crates/emulation-services/src', 'crates/evidence-access/src', 'crates/import-core/src', 'crates/mcp-adapter/src', 'crates/source-kernel/src', 'crates/source-reconstruction/src', 'crates/structure-runtime/src', 'apps/desktop/src-tauri/src')) {
   Assert-NoRustReference $dir '\blatest_source_version\b' 'source schema version checks must go through persistence-source::control::latest_source_schema_version'
+  Assert-NoRustReference $dir '\bFjallStorageError\b' 'production crates must use persistence_source::store::StorageError instead of FjallStorageError'
+  Assert-NoRustReference $dir '\btest_fixtures\b' 'persistence_source::store::test_fixtures is reserved for integration tests and forbidden in production src'
   Assert-NoRustReference $dir '\b(?:KeyspaceName|KeyPart|encode_key|decode_key|VersionedEnvelope|WriteAction|DatabaseConfig|WriteSessionConfig|SegmentLimits|SOURCE_GENERATION_MANIFEST_FILE|SOURCE_GENERATION_SEAL_FILE|timeline_projection_state_key|decode_timeline_projection_state)\b' 'raw Fjall KV primitives must stay encapsulated inside persistence-source::store'
 }
 
 foreach ($relativePath in @(
   'crates/persistence-source/src/detail/mod.rs',
   'crates/persistence-source/src/publication/mod.rs',
-  'crates/persistence-source/src/control/mod.rs'
+  'crates/persistence-source/src/control/mod.rs',
+  'crates/persistence-source/src/store/mod.rs'
 )) {
   if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $relativePath) -PathType Leaf)) {
     $errors.Add("persistence-source is missing owned source storage: $relativePath")
@@ -237,12 +242,15 @@ if ((Read-StrictUtf8 $sourceManifestPath) -notmatch '(?m)^\s*persistence-fjall(\
 }
 
 $sourceLib = Read-StrictUtf8 (Join-Path $repoRoot 'crates/persistence-source/src/lib.rs')
-if (-not $sourceLib.Contains('pub mod fjall')) {
-  $errors.Add('persistence-source must expose the persistence_fjall facade as `fjall`')
+if ($sourceLib -match '\bpub\s+mod\s+fjall\b') {
+  $errors.Add('persistence-source must not expose a raw `pub mod fjall` facade; expose semantic APIs under `pub mod store`')
+}
+if ($sourceLib -notmatch '\bpub\s+mod\s+store\b') {
+  $errors.Add('persistence-source must expose the semantic source storage facade as `pub mod store`')
 }
 
 if ($errors.Count -gt 0) {
   throw ("Stage 6 persistence boundary guard failed:`n- " + ($errors -join "`n- "))
 }
 
-Write-Host 'Stage 6 persistence boundary guard passed: persistence-source owns Fjall and tracked source SQL connections; persistence-sqlite remains the case-store boundary'
+Write-Host 'Stage 6 persistence boundary guard passed: persistence-source encapsulates Fjall behind persistence_source::store and tracked source SQL connections; persistence-sqlite remains the case-store boundary'

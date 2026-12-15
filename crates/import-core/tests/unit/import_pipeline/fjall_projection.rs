@@ -6,7 +6,10 @@ use crate::{
     timeline_projection::{FILE_PROJECTION_KEY, GRAPH_PROJECTION_KEY},
 };
 use domain::DataSourcePlatform;
-use persistence_source::fjall::{BatchReceiptState, KeyspaceName, PersistMode, WriteAction};
+use persistence_source::store::{
+    test_fixtures::{KeyspaceName, WriteAction},
+    BatchReceiptState, PersistMode,
+};
 use persistence_sqlite::repositories::{
     source_revision_repo::SourceRevisionRepo,
     timeline_projection_repo::{TimelineProjectionMetaState, TimelineProjectionRepo},
@@ -26,7 +29,7 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
         .join("sources")
         .join(&fixture.source.id.0)
         .join(&published.publication.generation)
-        .join(persistence_source::fjall::SOURCE_GENERATION_MANIFEST_FILE);
+        .join(persistence_source::store::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE);
     let manifest_bytes = std::fs::read(&manifest_path).unwrap();
     let control = persistence_source::control::open_registered_source_db(
         &fixture.connection,

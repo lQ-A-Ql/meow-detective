@@ -238,7 +238,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
                 streaming::fingerprint_rows(after_rows, &normalizer)
             });
             let fjall = persistence_source::runtime::open_source_read_write(root, source).unwrap();
-            let invalidation_event = persistence_source::fjall::TimelineRecord {
+            let invalidation_event = persistence_source::store::TimelineRecord {
                 id: "__cursor-invalidation__".into(),
                 data_source_id: source.into(),
                 source_object_id: "__probe__".into(),
@@ -255,14 +255,14 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
             fjall
                 .timeline_upsert(
                     &invalidation_event,
-                    persistence_source::fjall::PersistMode::SyncAll,
+                    persistence_source::store::PersistMode::SyncAll,
                 )
                 .unwrap();
             fjall
                 .timeline_delete(
                     source,
                     &invalidation_event.id,
-                    persistence_source::fjall::PersistMode::SyncAll,
+                    persistence_source::store::PersistMode::SyncAll,
                 )
                 .unwrap();
             drop(fjall);

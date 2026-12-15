@@ -376,7 +376,7 @@ fn native_event_exists(connection: &Connection, id: &str) -> bool {
         .expect("read source identity")
         .expect("source identity");
     let repository =
-        persistence_source::fjall::TimelineRecordStore::from_source_store((*store).clone());
+        persistence_source::store::TimelineRecordStore::from_source_store((*store).clone());
     repository
         .get(&repository.read_snapshot(), &source_id, id)
         .expect("read native timeline event")
@@ -391,7 +391,7 @@ fn native_artifact_exists(connection: &Connection, id: &str) -> bool {
         .expect("read source identity")
         .expect("source identity");
     let repository =
-        persistence_source::fjall::ArtifactRecordStore::from_source_store((*store).clone());
+        persistence_source::store::ArtifactRecordStore::from_source_store((*store).clone());
     repository
         .get(&repository.read_snapshot(), &source_id, id)
         .expect("read native artifact")
@@ -421,20 +421,20 @@ fn inject_corrupt_timeline(connection: &Connection) {
     let store = persistence_source::runtime::open_store_for_write(connection)
         .expect("open source store")
         .expect("configured source store");
-    let record_key = persistence_source::fjall::encode_key(
+    let record_key = persistence_source::store::test_fixtures::encode_key(
         "timeline.record",
         &[
-            persistence_source::fjall::KeyPart::Text("source-linux".to_string()),
-            persistence_source::fjall::KeyPart::Text("corrupt-event".to_string()),
+            persistence_source::store::test_fixtures::KeyPart::Text("source-linux".to_string()),
+            persistence_source::store::test_fixtures::KeyPart::Text("corrupt-event".to_string()),
         ],
     )
     .expect("encode corrupt event key");
     store
         .write_raw(
-            persistence_source::fjall::KeyspaceName::TimelineRecords,
+            persistence_source::store::test_fixtures::KeyspaceName::TimelineRecords,
             record_key,
             b"corrupt".to_vec(),
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .expect("inject corrupt timeline record");
 }
@@ -446,9 +446,9 @@ fn insert_file(connection: &Connection, file: FileEntry) {
 }
 
 fn publish_catalog_change(connection: &Connection, file: FileEntry) {
-    use persistence_source::fjall::{
-        ArtifactRecordStore, CatalogRecordStore, DatabaseConfig, PersistMode, ScanDirection,
-        SourceStore, TimelineRecordStore,
+    use persistence_source::store::{
+        test_fixtures::DatabaseConfig, ArtifactRecordStore, CatalogRecordStore, PersistMode,
+        ScanDirection, SourceStore, TimelineRecordStore,
     };
     let current = persistence_source::runtime::require_source_store(connection).unwrap();
     let catalog = CatalogRecordStore::from_source_store((*current).clone());
@@ -496,7 +496,7 @@ fn publish_catalog_change(connection: &Connection, file: FileEntry) {
         .upsert_batch(&events, PersistMode::Buffer)
         .unwrap();
     next.database().persist(PersistMode::SyncAll).unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &next,
         "source-linux",
         &name,
@@ -1605,7 +1605,7 @@ fn empty_candidate_run_skips_streamed_output_generation() {
     let source_dir = fixture._root.path().join("case/sources/source-linux");
     let build_prefix = format!(
         "{}analysis-",
-        persistence_source::fjall::SOURCE_BUILD_DIRECTORY_PREFIX
+        persistence_source::store::test_fixtures::SOURCE_BUILD_DIRECTORY_PREFIX
     );
     let build_dirs = std::fs::read_dir(&source_dir)
         .expect("list the source directory")
@@ -1794,13 +1794,13 @@ fn plugin_reextraction_replaces_outputs_by_exact_extractor_id() {
 
 #[test]
 fn magic_probe_reads_only_the_header_budget_and_maps_image_types() {
-    let entry = persistence_source::fjall::FileEntryRecord {
+    let entry = persistence_source::store::FileEntryRecord {
         id: "probe-image".to_string(),
         parent_id: None,
         data_source_id: "source".to_string(),
         path: "[P0]/evidence/photo".to_string(),
         name: "photo".to_string(),
-        entry_type: persistence_source::fjall::CatalogEntryType::File,
+        entry_type: persistence_source::store::CatalogEntryType::File,
         size: Some(4096),
         ext: None,
         deleted: false,
@@ -1838,13 +1838,13 @@ fn magic_probe_reads_only_the_header_budget_and_maps_image_types() {
 
 #[test]
 fn magic_probe_ignores_non_image_headers_and_streaming_sources() {
-    let entry = persistence_source::fjall::FileEntryRecord {
+    let entry = persistence_source::store::FileEntryRecord {
         id: "probe-text".to_string(),
         parent_id: None,
         data_source_id: "source".to_string(),
         path: "[P0]/evidence/notes".to_string(),
         name: "notes".to_string(),
-        entry_type: persistence_source::fjall::CatalogEntryType::File,
+        entry_type: persistence_source::store::CatalogEntryType::File,
         size: Some(16),
         ext: None,
         deleted: false,

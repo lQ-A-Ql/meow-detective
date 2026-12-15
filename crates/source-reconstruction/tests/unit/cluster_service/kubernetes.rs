@@ -51,7 +51,7 @@ fn member_inventory_reads_source_catalog_without_writing_it() {
     FileRepo::new(&connection).insert_batch(&entries).unwrap();
 
     let measurement =
-        persistence_source::fjall::instrumentation::ProcessMeasurement::start().unwrap();
+        persistence_source::store::instrumentation::ProcessMeasurement::start().unwrap();
     let inventory = discover_kubernetes_member_artifacts(&connection, &source_id).unwrap();
     let counters = measurement.snapshot();
     assert!(counters.point_reads < 10, "{counters:?}");

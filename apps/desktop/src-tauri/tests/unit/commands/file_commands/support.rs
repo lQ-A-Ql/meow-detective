@@ -197,7 +197,7 @@ fn publish_exfat_partition_metadata(
 ) -> Result<(), persistence_sqlite::DbError> {
     let storage = persistence_source::runtime::open_source_for_build(connection, data_source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let record = persistence_source::fjall::PartitionRecord {
+    let record = persistence_source::store::PartitionRecord {
         id: "partition:0".to_string(),
         data_source_id: data_source_id.0.clone(),
         partition_index: 0,
@@ -223,7 +223,7 @@ fn publish_exfat_partition_metadata(
         .partition_replace_by_source(
             &data_source_id.0,
             &[record],
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     storage

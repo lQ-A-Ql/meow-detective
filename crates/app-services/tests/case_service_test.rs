@@ -150,21 +150,21 @@ fn publish_source_projection(
     let store = persistence_source::runtime::open_store_for_write(conn)?.ok_or_else(|| {
         persistence_sqlite::DbError::System("source store is missing".to_string())
     })?;
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &store,
         &source_id.0,
         "fixture",
         &"a".repeat(64),
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source_id.0),
@@ -174,10 +174,10 @@ fn publish_source_projection(
     );
     store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     Ok(())

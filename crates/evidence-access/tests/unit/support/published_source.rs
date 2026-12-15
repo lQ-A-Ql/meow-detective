@@ -45,7 +45,7 @@ pub(crate) fn publish_source(
         .unwrap();
     let store = persistence_source::runtime::require_source_store(source_connection).unwrap();
     let manifest =
-        persistence_source::fjall::read_source_generation_manifest(&store, &source_id.0).unwrap();
+        persistence_source::store::read_source_generation_manifest(&store, &source_id.0).unwrap();
     let content = matches!(
         source.kind,
         domain::DataSourceKind::Raw | domain::DataSourceKind::E01

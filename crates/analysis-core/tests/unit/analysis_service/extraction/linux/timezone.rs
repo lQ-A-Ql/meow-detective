@@ -216,7 +216,7 @@ fn dst_zone_applies_historical_offsets() {
 
 #[test]
 fn timezone_files_are_resolved_for_each_partition() {
-    use persistence_source::fjall::{CatalogEntryType, FileEntryRecord};
+    use persistence_source::store::{CatalogEntryType, FileEntryRecord};
     let workspace =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/timezone-tests");
     std::fs::create_dir_all(&workspace).unwrap();

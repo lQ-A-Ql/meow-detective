@@ -4,7 +4,7 @@ use app_services::{
 };
 use chrono::{TimeZone, Utc};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::fjall::{PersistMode, TimelineRecord};
+use persistence_source::store::{PersistMode, TimelineRecord};
 use persistence_source::{
     control::open_source_db,
     runtime::{open_source_for_build, open_source_read_write},
@@ -74,7 +74,7 @@ fn publish_source(
     fjall.persist(PersistMode::SyncAll).unwrap();
     timeline_projection::mark_complete(fjall.source_store(), source_id, records.len() as u64);
     let receipt = projection_support::mark_source_projection_complete(&fjall, source_id);
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         fjall.source_store(),
         source_id,
         "fixture",
@@ -225,7 +225,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
     let receipt = fjall
         .write_envelope(keyspace, key, &marker, PersistMode::SyncAll)
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         fjall.source_store(),
         &source.id.0,
         "fixture",

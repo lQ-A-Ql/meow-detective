@@ -1,6 +1,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use evidence_access::file_service::SourceReadContext;
-use persistence_source::fjall::{
+use persistence_source::store::{
     CatalogEntryType, CatalogRecordStore, FileEntryRecord, ScanDirection,
 };
 use serde_json::{json, Value};

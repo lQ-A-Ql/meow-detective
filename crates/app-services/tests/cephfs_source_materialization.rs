@@ -148,7 +148,7 @@ fn fixture() -> Fixture {
         )
         .unwrap();
         let store = persistence_source::runtime::require_source_store(&control).unwrap();
-        persistence_source::fjall::replace_source_generation(
+        persistence_source::store::replace_source_generation(
             &store,
             source_id,
             "physical-parent",
@@ -156,16 +156,18 @@ fn fixture() -> Fixture {
                 .unwrap(),
         )
         .unwrap();
-        let key = persistence_source::fjall::encode_key(
+        let key = persistence_source::store::test_fixtures::encode_key(
             "projection",
-            &[persistence_source::fjall::KeyPart::Text(source_id.into())],
+            &[persistence_source::store::test_fixtures::KeyPart::Text(
+                source_id.into(),
+            )],
         )
         .unwrap();
         store
             .write_envelope(
-                persistence_source::fjall::KeyspaceName::Meta,
+                persistence_source::store::test_fixtures::KeyspaceName::Meta,
                 key,
-                &persistence_source::fjall::VersionedEnvelope::new(
+                &persistence_source::store::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{source_id}"),
@@ -173,7 +175,7 @@ fn fixture() -> Fixture {
                     reference.revision,
                     source_id.as_bytes().to_vec(),
                 ),
-                persistence_source::fjall::PersistMode::SyncAll,
+                persistence_source::store::PersistMode::SyncAll,
             )
             .unwrap();
     }
@@ -1077,7 +1079,7 @@ fn cephfs_prepared_build_recovers_before_source_database_rename() {
         .find(&fixture.case_id.0, &source_id.0)
         .unwrap()
         .unwrap();
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         fixture.root.path(),
         &source_id.0,
         &publication.attempt_id,
@@ -1194,7 +1196,7 @@ fn cephfs_cancelled_publication_cleans_only_the_unpublished_attempt_and_retries(
         phase.state,
         persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Deferred
     );
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         fixture.root.path(),
         &source_id.0,
         phase.attempt_id.as_deref().unwrap(),

@@ -1,6 +1,6 @@
 use super::*;
 use domain::{DataSourceId, EntryType, FileEntryId};
-use persistence_source::fjall::instrumentation;
+use persistence_source::store::instrumentation;
 
 #[test]
 fn package_paths_and_restrictions_share_one_native_catalog_read() {

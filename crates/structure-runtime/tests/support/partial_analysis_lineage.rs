@@ -24,7 +24,7 @@ pub fn assert_failed_file_preserves_namespace(
             &catalog.snapshot(),
             &capture.source.source_id,
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             32,
         )
         .unwrap();

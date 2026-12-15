@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use persistence_source::fjall::{encode_key, KeyPart, KeyspaceName, PersistMode};
+use persistence_source::store::{
+    test_fixtures::{encode_key, KeyPart, KeyspaceName},
+    PersistMode,
+};
 
 use super::*;
 

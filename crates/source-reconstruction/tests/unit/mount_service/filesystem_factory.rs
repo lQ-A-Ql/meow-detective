@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use evidence_mount::MountFileHandle;
-use persistence_source::fjall::{instrumentation::ProcessMeasurement, PartitionRecord};
+use persistence_source::store::{instrumentation::ProcessMeasurement, PartitionRecord};
 
 use crate::mount_service::handle::FilesystemRangeHandle;
 use crate::tests::mount_service::registered_case::RegisteredCase;

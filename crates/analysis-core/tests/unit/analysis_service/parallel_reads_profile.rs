@@ -86,8 +86,8 @@ fn measure(
             .map(|worker| {
                 let barrier = &barrier;
                 scope.spawn(move || {
-                    persistence_source::fjall::instrumentation::enable();
-                    persistence_source::fjall::instrumentation::reset();
+                    persistence_source::store::instrumentation::enable();
+                    persistence_source::store::instrumentation::reset();
                     barrier.wait();
                     for _ in 0..3 {
                         for index in (worker..candidates.len()).step_by(workers) {
@@ -100,7 +100,7 @@ fn measure(
                             assert_eq!(bytes, expected[index], "{}", file.path);
                         }
                     }
-                    let counters = persistence_source::fjall::instrumentation::snapshot();
+                    let counters = persistence_source::store::instrumentation::snapshot();
                     assert_eq!(counters.written_actions, 0);
                     counters
                 })

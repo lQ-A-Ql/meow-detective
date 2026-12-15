@@ -99,17 +99,19 @@ pub fn logical_source_with_platform(
     let store = persistence_source::runtime::open_store_for_write(&control)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::replace_source_generation(&store, id, "import", &digest).unwrap();
-    let key = persistence_source::fjall::encode_key(
+    persistence_source::store::replace_source_generation(&store, id, "import", &digest).unwrap();
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(id.into())],
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
+            id.into(),
+        )],
     )
     .unwrap();
     store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
-            &persistence_source::fjall::VersionedEnvelope::new(
+            &persistence_source::store::test_fixtures::VersionedEnvelope::new(
                 "source_projection_complete",
                 1,
                 format!("projection:{id}"),
@@ -117,7 +119,7 @@ pub fn logical_source_with_platform(
                 1,
                 id.as_bytes().to_vec(),
             ),
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
     SourceCaptureRef::new(reference, acquisition).unwrap()

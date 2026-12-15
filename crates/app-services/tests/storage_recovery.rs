@@ -127,30 +127,30 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     .unwrap();
     drop(source_control);
 
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         &case.case_root,
         &source_id.0,
         "attempt-1",
     )
     .unwrap();
     std::fs::create_dir_all(layout.build_path()).unwrap();
-    let build = persistence_source::fjall::SourceStore::open(
+    let build = persistence_source::store::SourceStore::open(
         layout.build_path(),
-        persistence_source::fjall::DatabaseConfig::default(),
+        persistence_source::store::test_fixtures::DatabaseConfig::default(),
     )
     .unwrap();
     let projection_receipt = build
         .database()
         .write_batch(
-            &[persistence_source::fjall::WriteAction::Put {
-                keyspace: persistence_source::fjall::KeyspaceName::Meta,
+            &[persistence_source::store::test_fixtures::WriteAction::Put {
+                keyspace: persistence_source::store::test_fixtures::KeyspaceName::Meta,
                 key: b"projection-complete".to_vec(),
                 value: b"source-import".to_vec(),
             }],
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &build,
         &source_id.0,
         "attempt-1",
@@ -175,7 +175,7 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
                 &domain::JobId("attempt-1".into()),
             )
             && item.disposition == RecoveryDisposition::Ready
-            && item.state == Some(persistence_source::fjall::RecoveryState::Published)
+            && item.state == Some(persistence_source::store::RecoveryState::Published)
     }));
     assert!(!layout.build_path().exists());
     assert!(layout.published_path().is_dir());
@@ -242,30 +242,30 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
     })
     .unwrap();
 
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         &case.case_root,
         &source_id.0,
         "missing-seal-attempt",
     )
     .unwrap();
     std::fs::create_dir_all(layout.build_path()).unwrap();
-    let build = persistence_source::fjall::SourceStore::open(
+    let build = persistence_source::store::SourceStore::open(
         layout.build_path(),
-        persistence_source::fjall::DatabaseConfig::default(),
+        persistence_source::store::test_fixtures::DatabaseConfig::default(),
     )
     .unwrap();
     let receipt = build
         .database()
         .write_batch(
-            &[persistence_source::fjall::WriteAction::Put {
-                keyspace: persistence_source::fjall::KeyspaceName::Meta,
+            &[persistence_source::store::test_fixtures::WriteAction::Put {
+                keyspace: persistence_source::store::test_fixtures::KeyspaceName::Meta,
                 key: b"projection-complete".to_vec(),
                 value: b"source-import".to_vec(),
             }],
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &build,
         &source_id.0,
         "missing-seal-attempt",
@@ -278,7 +278,7 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
     std::fs::remove_file(
         layout
             .build_path()
-            .join(persistence_source::fjall::SOURCE_GENERATION_SEAL_FILE),
+            .join(persistence_source::store::test_fixtures::SOURCE_GENERATION_SEAL_FILE),
     )
     .unwrap();
 
@@ -296,6 +296,6 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
                 &domain::JobId("missing-seal-attempt".into()),
             )
             && item.disposition == RecoveryDisposition::RecoveryRequired
-            && item.state == Some(persistence_source::fjall::RecoveryState::MissingSeal)
+            && item.state == Some(persistence_source::store::RecoveryState::MissingSeal)
     }));
 }

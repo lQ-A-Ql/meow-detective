@@ -9,7 +9,7 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use evidence_access::mdraid::{self, MdRaidArrayPlan, MdRaidDiscoveryMember};
-use persistence_source::{fjall, runtime::partition_marker::partition_projection_marker};
+use persistence_source::{runtime::partition_marker::partition_projection_marker, store};
 use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo,
     datasource_repo::{DataSourceRepo, DataSourceStorage},
@@ -267,13 +267,13 @@ pub(super) fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerpri
         .unwrap();
     let (keyspace, key, marker) = partition_projection_marker(&source.id.0).unwrap();
     store
-        .write_envelope(keyspace, key, &marker, fjall::PersistMode::SyncAll)
+        .write_envelope(keyspace, key, &marker, store::PersistMode::SyncAll)
         .unwrap();
     drop(store);
     super::support::registered_source::seal(&control, &source.id.0, attempt, fingerprint);
     let store = persistence_source::runtime::require_source_store(&control).unwrap();
     let generation = persistence_source::control::generation::generation_name(&control).unwrap();
-    let digest = fjall::read_source_generation_manifest(&store, &source.id.0)
+    let digest = store::read_source_generation_manifest(&store, &source.id.0)
         .unwrap()
         .immutable_data_digest;
     StructureViewAttemptRepo::new(&fixture.conn)

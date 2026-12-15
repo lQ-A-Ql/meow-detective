@@ -362,7 +362,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
             &native.snapshot(),
             &source.id.0,
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             10,
         )
         .unwrap();

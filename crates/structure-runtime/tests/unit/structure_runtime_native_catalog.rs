@@ -1183,7 +1183,7 @@ fn published_derived_namespaces_automatically_retain_all_original_members_and_re
 fn actual_linux_artifact_runtime_records_retain_automatic_file_and_receipt_lineage() {
     use domain::evidence_lineage::{EvidenceRef, ReceiptRef};
     use import_core::import_analysis::ImportAnalysisMode;
-    use persistence_source::{fjall::ScanDirection, runtime::open_source_read_only};
+    use persistence_source::{runtime::open_source_read_only, store::ScanDirection};
     use structure_runtime::structure_runtime::{
         native_catalog::{published_source_seed, register_published_catalog},
         native_processing::{register_selected_native_processing, NativeProcessingSelection},

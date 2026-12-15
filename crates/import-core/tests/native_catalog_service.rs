@@ -359,9 +359,9 @@ fn assert_catalog_only(fixture: &Fixture, result: &CatalogBuildResult) {
     )
     .unwrap();
     for family in ["analysis_projection", "analysis_projection_state"] {
-        let key = persistence_source::fjall::encode_key(
+        let key = persistence_source::store::test_fixtures::encode_key(
             family,
-            &[persistence_source::fjall::KeyPart::Text(
+            &[persistence_source::store::test_fixtures::KeyPart::Text(
                 fixture.source.id.0.clone(),
             )],
         )
@@ -369,7 +369,7 @@ fn assert_catalog_only(fixture: &Fixture, result: &CatalogBuildResult) {
         assert!(native
             .read_envelope(
                 &native.snapshot(),
-                persistence_source::fjall::KeyspaceName::Meta,
+                persistence_source::store::test_fixtures::KeyspaceName::Meta,
                 &key
             )
             .unwrap()

@@ -4,7 +4,7 @@ use domain::error::ErrorCategory;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use infrastructure::paging::MAX_PAGE_OFFSET;
 use persistence_source::control as source_db;
-use persistence_source::fjall::{ArtifactRecord, PersistMode, TimelineRecord};
+use persistence_source::store::{ArtifactRecord, PersistMode, TimelineRecord};
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use rusqlite::Connection;
 use std::{collections::BTreeMap, path::Path};
@@ -87,7 +87,7 @@ fn register_source(case: &source_kernel::active_case::ActiveCase) {
     handle.persist(PersistMode::SyncAll).unwrap();
     timeline_projection::mark_complete(handle.source_store(), SOURCE, RECORDS);
     let receipt = projection_support::mark_source_projection_complete(&handle, SOURCE);
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         handle.source_store(),
         SOURCE,
         "offset-fixture",

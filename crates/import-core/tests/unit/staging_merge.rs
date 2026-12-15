@@ -94,7 +94,7 @@ fn staging_merge_combines_two_partitions_and_reports_progress() {
         .filter(|record| {
             matches!(
                 record.entry_type,
-                persistence_source::fjall::CatalogEntryType::File
+                persistence_source::store::CatalogEntryType::File
             ) && record.encrypted.is_none()
         })
         .count();

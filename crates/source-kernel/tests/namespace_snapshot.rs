@@ -8,7 +8,7 @@ mod analysis_generation;
 use std::{collections::BTreeSet, time::Duration};
 
 use domain::structure::{NamespaceFilter, NamespaceOrdering};
-use persistence_source::fjall;
+use persistence_source::store;
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use source_kernel::source_runtime::namespace_snapshot::{
     FileNamespaceSnapshot, NamespaceSnapshotError, UnsupportedNamespaceFeature,
@@ -41,10 +41,10 @@ fn catalogs_of_1_512_4096_and_4097_nonempty_entries_have_complete_keyset_pages()
         let mut ordinal = 0;
         let mut pages = 0;
         loop {
-            fjall::instrumentation::enable();
-            fjall::instrumentation::reset();
+            store::instrumentation::enable();
+            store::instrumentation::reset();
             let page = namespace.page(cursor.as_deref()).unwrap();
-            assert!(fjall::instrumentation::snapshot().scan_calls <= 8);
+            assert!(store::instrumentation::snapshot().scan_calls <= 8);
             assert_eq!(page.first_ordinal, ordinal);
             assert_eq!(page.snapshot_id, namespace.snapshot_id());
             assert_eq!(page.query_sha256, namespace.query_sha256());
@@ -106,10 +106,10 @@ fn single_file_selection_uses_point_indexes_and_report_outlives_storage_ownershi
         PAGE_BYTES,
     )
     .unwrap();
-    fjall::instrumentation::enable();
-    fjall::instrumentation::reset();
+    store::instrumentation::enable();
+    store::instrumentation::reset();
     let page = namespace.page(None).unwrap();
-    assert_eq!(fjall::instrumentation::snapshot().scan_entries, 0);
+    assert_eq!(store::instrumentation::snapshot().scan_entries, 0);
     assert_eq!(page.entries.len(), 1);
     assert_eq!(page.entries[0].id.0, "entry-004096");
     assert!(page.next_cursor.is_none());
@@ -170,8 +170,8 @@ fn file_kind_and_path_prefix_seek_the_native_index_without_scanning_unrelated_en
         PAGE_BYTES,
     )
     .unwrap();
-    fjall::instrumentation::enable();
-    fjall::instrumentation::reset();
+    store::instrumentation::enable();
+    store::instrumentation::reset();
     let page = namespace.page(None).unwrap();
     assert_eq!(
         page.entries
@@ -182,7 +182,7 @@ fn file_kind_and_path_prefix_seek_the_native_index_without_scanning_unrelated_en
     );
     assert!(page.next_cursor.is_none());
     assert!(page.eof_witness.is_some());
-    assert!(fjall::instrumentation::snapshot().scan_entries <= 6);
+    assert!(store::instrumentation::snapshot().scan_entries <= 6);
 }
 
 #[test]

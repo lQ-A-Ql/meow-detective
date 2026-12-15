@@ -108,7 +108,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
                 &native.snapshot(),
                 &source.id.0,
                 None,
-                persistence_source::fjall::ScanDirection::Forward,
+                persistence_source::store::ScanDirection::Forward,
                 16,
             )
             .unwrap();
@@ -295,7 +295,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             &native.snapshot(),
             &logical.id.0,
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             16,
         )
         .unwrap();
@@ -741,7 +741,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             &replacement_native.snapshot(),
             &replacement.id.0,
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             16,
         )
         .unwrap();

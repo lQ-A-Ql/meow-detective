@@ -8,10 +8,10 @@ pub fn seal(connection: &rusqlite::Connection, source_id: &domain::DataSourceId)
             keyspace,
             key,
             &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         handle.source_store(),
         &source_id.0,
         "test-source",

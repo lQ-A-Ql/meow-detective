@@ -2,9 +2,13 @@ use super::{
     config::RunConfig,
     metrics::{measure, ScenarioCounters},
 };
-use persistence_source::fjall::{
-    clone_verified_generation_with_control, seal_source_generation_with_control, DatabaseConfig,
-    KeyspaceName, PersistMode, ScanBounds, SourceStore, WriteAction,
+use persistence_source::store::{
+    seal_source_generation_with_control,
+    test_fixtures::{
+        clone_verified_generation_with_control, DatabaseConfig, KeyspaceName, ScanBounds,
+        WriteAction,
+    },
+    PersistMode, SourceStore,
 };
 
 pub(super) fn run(config: &RunConfig) -> serde_json::Value {

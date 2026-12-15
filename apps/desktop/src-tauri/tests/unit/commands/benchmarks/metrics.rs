@@ -1,4 +1,4 @@
-use persistence_source::fjall::instrumentation::{ProcessMeasurement, StorageCounters};
+use persistence_source::store::instrumentation::{ProcessMeasurement, StorageCounters};
 use std::time::Instant;
 
 use super::{config::RunConfig, memory::MemorySampler};

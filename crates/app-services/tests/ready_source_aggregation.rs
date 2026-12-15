@@ -7,11 +7,12 @@ use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     EntryType, FileEntry, FileEntryId, TimelineEvent, TimelineEventId,
 };
-use persistence_source::fjall::{
-    CatalogEntryType, FileEntryRecord, PersistMode, TimelineRecord, VersionedEnvelope,
-};
 use persistence_source::repositories::{
     artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
+};
+use persistence_source::store::{
+    test_fixtures::VersionedEnvelope, CatalogEntryType, FileEntryRecord, PersistMode,
+    TimelineRecord,
 };
 use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
 use source_kernel::source_db;
@@ -482,7 +483,7 @@ fn case_metrics_and_search_coverage_use_published_fjall_counts() {
             )?;
 
             successor::publish(&source_conn, |target| {
-                persistence_source::fjall::CatalogRecordStore::from_source_store(target.clone())
+                persistence_source::store::CatalogRecordStore::from_source_store(target.clone())
                     .upsert_batch(
                         &[
                             catalog_record("fjall-file-1"),
@@ -655,16 +656,16 @@ fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
         &source_id.0,
         TimelineRepo::new(conn).count().unwrap(),
     );
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &store,
         &source_id.0,
         "fixture",
         &"a".repeat(64),
     )
     .expect("publish source generation");
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
@@ -679,7 +680,7 @@ fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
     );
     store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,

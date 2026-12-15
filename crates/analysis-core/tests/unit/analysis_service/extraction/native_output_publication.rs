@@ -1,6 +1,6 @@
 use std::{sync::Arc, thread};
 
-use persistence_source::fjall::{encode_key, KeyPart, KeyspaceName, WriteAction};
+use persistence_source::store::test_fixtures::{encode_key, KeyPart, KeyspaceName, WriteAction};
 
 use super::*;
 use crate::analysis_service::extraction::{
@@ -183,8 +183,8 @@ fn sealed_generation_reuses_the_live_database_through_publication_and_counting()
     let staged = generation.seal(&cancel, |_, _| {}).unwrap();
     let path = staged.source_store().database().path().to_owned();
     let mut state = ExtractionState::new(&[]);
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     let published = commit_analysis_control(&connection, &mut state, staged).unwrap();
     let count = crate::analysis_service::extraction::output_persistence::output_artifact_count(
         &connection,
@@ -192,8 +192,8 @@ fn sealed_generation_reuses_the_live_database_through_publication_and_counting()
     )
     .unwrap();
     let current = persistence_source::runtime::require_source_store(&connection).unwrap();
-    let counters = persistence_source::fjall::instrumentation::snapshot();
-    persistence_source::fjall::instrumentation::disable();
+    let counters = persistence_source::store::instrumentation::snapshot();
+    persistence_source::store::instrumentation::disable();
     assert_eq!(counters.database_opens, 0);
     assert_eq!(count, 2);
     let records = ArtifactRecordStore::from_source_store((*current).clone());

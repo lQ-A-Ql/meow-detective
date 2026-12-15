@@ -3,7 +3,7 @@ use crate::analysis_service::extraction::state::{
 };
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId, TimelineEvent, TimelineEventId};
-use persistence_source::fjall::{
+use persistence_source::store::{
     ArtifactRecordStore, PersistMode, SourceStore, TimelineRecordStore,
 };
 use rusqlite::Connection;
@@ -59,7 +59,7 @@ fn setup() -> (tempfile::TempDir, Connection, SourceStore) {
             PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         "source-1",
         "attempt-1",
@@ -341,7 +341,7 @@ fn read_summary(store: &SourceStore) -> domain::report::ReportSourceSummary {
     store
         .read_envelope(
             &store.database().read_snapshot(),
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             &crate::analysis_service::report_summary::summary_key("source-1").unwrap(),
         )
         .unwrap()
@@ -496,10 +496,10 @@ fn replacement_reads_only_selected_source_objects_and_preserves_published_data()
     published
         .upsert_batch(&records, PersistMode::SyncAll)
         .unwrap();
-    persistence_source::fjall::instrumentation::enable();
+    persistence_source::store::instrumentation::enable();
     let generation =
         super::begin_streaming(&connection, "source-1", &AtomicBool::new(false), |_| {}).unwrap();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::reset();
     generation
         .complete_replacements(
             &[AnalysisOutputReplacement {
@@ -509,7 +509,7 @@ fn replacement_reads_only_selected_source_objects_and_preserves_published_data()
             &AtomicBool::new(false),
         )
         .unwrap();
-    let counters = persistence_source::fjall::instrumentation::snapshot();
+    let counters = persistence_source::store::instrumentation::snapshot();
     assert!(
         counters.scan_entries < 20,
         "replacement scanned unrelated objects: {counters:?}"
@@ -652,7 +652,7 @@ fn plugin_failure_preserves_only_its_own_previous_producer() {
             PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &source,
         "source-1",
         "plugins",

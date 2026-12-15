@@ -188,7 +188,7 @@ fn insert_source_correlation_fixture(case_root: &std::path::Path, source_id: &st
     let store = persistence_source::runtime::open_store_for_write(&source_conn)
         .unwrap()
         .unwrap();
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &store,
         source_id,
         "correlation-fixture",

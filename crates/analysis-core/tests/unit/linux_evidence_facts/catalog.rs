@@ -1,7 +1,9 @@
 use super::*;
-use persistence_source::fjall::ScanDirection;
-use persistence_source::fjall::{
-    encode_key, instrumentation, CatalogEntryType, KeyPart, PersistMode,
+use persistence_source::store::ScanDirection;
+use persistence_source::store::{
+    instrumentation,
+    test_fixtures::{encode_key, KeyPart},
+    CatalogEntryType, PersistMode,
 };
 
 fn record(id: usize, path: &str) -> FileEntryRecord {
@@ -187,7 +189,7 @@ fn corrupt_catalog_records_produce_visible_facts_diagnostics() {
         .database()
         .read_snapshot()
         .keyset(
-            persistence_source::fjall::KeyspaceName::CatalogRecords,
+            persistence_source::store::test_fixtures::KeyspaceName::CatalogRecords,
             &prefix,
             None,
             ScanDirection::Forward,
@@ -196,7 +198,7 @@ fn corrupt_catalog_records_produce_visible_facts_diagnostics() {
         .unwrap();
     store
         .write_raw(
-            persistence_source::fjall::KeyspaceName::CatalogRecords,
+            persistence_source::store::test_fixtures::KeyspaceName::CatalogRecords,
             entries[0].key.clone(),
             b"damaged catalog envelope".to_vec(),
             PersistMode::SyncAll,

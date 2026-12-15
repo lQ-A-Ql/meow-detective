@@ -1,9 +1,13 @@
-use persistence_source::{control::generation, fjall, runtime};
+use persistence_source::{
+    control::generation,
+    runtime,
+    store::{self, test_fixtures},
+};
 use std::sync::atomic::AtomicBool;
 
 pub fn publish(
     connection: &rusqlite::Connection,
-    edit: impl FnOnce(&fjall::SourceStore),
+    edit: impl FnOnce(&store::SourceStore),
 ) -> String {
     let source = persistence_source::control::identity::source_id(connection)
         .unwrap()
@@ -13,7 +17,7 @@ pub fn publish(
     let attempt = uuid::Uuid::new_v4().to_string();
     let name = format!("source.fjall.build.{attempt}");
     let cancel = AtomicBool::new(false);
-    let target = fjall::clone_catalog_generation_with_control(
+    let target = test_fixtures::clone_catalog_generation_with_control(
         &store,
         &source,
         store.database().path().parent().unwrap().join(&name),
@@ -25,9 +29,13 @@ pub fn publish(
     edit(&target);
     let receipt = target
         .write_envelope(
-            fjall::KeyspaceName::Meta,
-            fjall::encode_key("projection", &[fjall::KeyPart::Text(source.clone())]).unwrap(),
-            &fjall::VersionedEnvelope::new(
+            test_fixtures::KeyspaceName::Meta,
+            test_fixtures::encode_key(
+                "projection",
+                &[test_fixtures::KeyPart::Text(source.clone())],
+            )
+            .unwrap(),
+            &test_fixtures::VersionedEnvelope::new(
                 "source_projection_complete",
                 1,
                 format!("projection:{source}"),
@@ -35,11 +43,11 @@ pub fn publish(
                 1,
                 source.as_bytes().to_vec(),
             ),
-            fjall::PersistMode::SyncAll,
+            store::PersistMode::SyncAll,
         )
         .unwrap();
     let digest = hex::encode(receipt.batch_digest);
-    fjall::seal_source_generation_with_control(
+    store::seal_source_generation_with_control(
         &target,
         &source,
         &attempt,
@@ -56,10 +64,10 @@ pub fn publish(
 #[allow(dead_code)]
 pub fn replace_file(connection: &rusqlite::Connection, entry: &domain::FileEntry) -> String {
     publish(connection, |target| {
-        fjall::CatalogRecordStore::from_source_store(target.clone())
+        store::CatalogRecordStore::from_source_store(target.clone())
             .upsert(
                 &persistence_source::repositories::file_repo::file_record(entry),
-                fjall::PersistMode::SyncAll,
+                store::PersistMode::SyncAll,
             )
             .unwrap();
     })

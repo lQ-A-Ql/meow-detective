@@ -102,7 +102,7 @@ pub fn assert_sealed(
     let mut readers = std::collections::BTreeMap::new();
     let mut verified_plans = BTreeSet::new();
     let measurement =
-        persistence_source::fjall::instrumentation::ProcessMeasurement::start().unwrap();
+        persistence_source::store::instrumentation::ProcessMeasurement::start().unwrap();
     let started = std::time::Instant::now();
     let mut next_index = manifest.page_count;
     while let Some(page) = reader.next_page().unwrap() {

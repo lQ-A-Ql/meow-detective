@@ -32,13 +32,13 @@ fn timeline_counts_include_file_activity_and_analysis_events() {
         .insert_batch_with_case(&events, "case-1")
         .unwrap();
 
-    persistence_source::fjall::instrumentation::enable();
-    persistence_source::fjall::instrumentation::reset();
+    persistence_source::store::instrumentation::enable();
+    persistence_source::store::instrumentation::reset();
     assert_eq!(
         super::event_counts(&fixture.connection).expect("count timeline events"),
         (2, 2)
     );
-    let counters = persistence_source::fjall::instrumentation::snapshot();
+    let counters = persistence_source::store::instrumentation::snapshot();
     assert_eq!(counters.scan_entries, 0);
     assert_eq!(counters.scan_calls, 0);
     assert_eq!(counters.written_actions, 0);

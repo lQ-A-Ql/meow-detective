@@ -101,19 +101,19 @@ fn catalog(root: &Path, image_path: &Path, size: u64) -> rusqlite::Connection {
         .unwrap();
     let store = persistence_source::runtime::require_source_store(&connection).unwrap();
     let records =
-        persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
+        persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
     let mut file = records
         .get(&records.read_snapshot(), &source_id.0, &file_id.0)
         .unwrap()
         .unwrap();
     file.partition_index = Some(0);
     records
-        .upsert(&file, persistence_source::fjall::PersistMode::SyncAll)
+        .upsert(&file, persistence_source::store::PersistMode::SyncAll)
         .unwrap();
-    persistence_source::fjall::PartitionRecordStore::from_source_store((*store).clone())
+    persistence_source::store::PartitionRecordStore::from_source_store((*store).clone())
         .replace_by_source(
             &source_id.0,
-            &[persistence_source::fjall::PartitionRecord {
+            &[persistence_source::store::PartitionRecord {
                 id: "btrfs-partition-0".into(),
                 data_source_id: source_id.0.clone(),
                 partition_index: 0,
@@ -135,7 +135,7 @@ fn catalog(root: &Path, image_path: &Path, size: u64) -> rusqlite::Connection {
                 gpt_partition_uuid: None,
                 filesystem_uuid: None,
             }],
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
     let (keyspace, key, marker) =
@@ -146,7 +146,7 @@ fn catalog(root: &Path, image_path: &Path, size: u64) -> rusqlite::Connection {
             keyspace,
             key,
             &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
     drop(store);

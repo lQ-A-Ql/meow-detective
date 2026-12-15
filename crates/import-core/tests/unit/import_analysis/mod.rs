@@ -73,15 +73,20 @@ fn setup_source_db(root: &TempDir) -> (PathBuf, DataSourceId) {
 }
 
 fn seal_source_fixture(path: &std::path::Path, source: &DataSourceId) {
-    use persistence_source::fjall::{KeyPart, KeyspaceName, PersistMode, VersionedEnvelope};
+    use persistence_source::store::{
+        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
+        PersistMode,
+    };
     let control =
         persistence_source::control::opening::open_existing_source_database(path).unwrap();
     let store = persistence_source::runtime::open_store_for_write(&control)
         .unwrap()
         .unwrap();
-    let key =
-        persistence_source::fjall::encode_key("projection", &[KeyPart::Text(source.0.clone())])
-            .unwrap();
+    let key = persistence_source::store::test_fixtures::encode_key(
+        "projection",
+        &[KeyPart::Text(source.0.clone())],
+    )
+    .unwrap();
     let receipt = store
         .write_envelope(
             KeyspaceName::Meta,
@@ -97,7 +102,7 @@ fn seal_source_fixture(path: &std::path::Path, source: &DataSourceId) {
             PersistMode::SyncAll,
         )
         .unwrap();
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         &source.0,
         "fixture",
@@ -106,7 +111,7 @@ fn seal_source_fixture(path: &std::path::Path, source: &DataSourceId) {
         |_, _| {},
     )
     .unwrap();
-    persistence_source::fjall::pin_verified_immutable_catalog(
+    persistence_source::store::pin_verified_immutable_catalog(
         &store,
         &source.0,
         &AtomicBool::new(false),
@@ -653,7 +658,7 @@ fn typed_file_catalog_entries_reach_the_native_metadata_index() {
 
 #[test]
 fn native_catalog_file_feed_uses_a_strict_id_cursor_for_equal_paths() {
-    use persistence_source::fjall::ScanDirection;
+    use persistence_source::store::ScanDirection;
     let root = workspace();
     let (database, source) = setup_source_db(&root);
     let control = persistence_sqlite::open_existing_source(&database).unwrap();
@@ -1006,7 +1011,7 @@ fn native_startup_failure_preserves_the_source_registration_error() {
 
 #[test]
 fn native_metadata_pages_keep_the_page_bound_and_cover_all_published_records() {
-    use persistence_source::fjall::ScanDirection;
+    use persistence_source::store::ScanDirection;
     let root = workspace();
     let (database, source) = setup_source_db(&root);
     let control = persistence_sqlite::open_existing_source(&database).unwrap();

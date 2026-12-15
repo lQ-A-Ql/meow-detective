@@ -62,25 +62,25 @@ fn native_source() -> NativeSource {
             .expect("open source runtime");
     let handle = runtime.source();
     let store = handle.source_store().clone();
-    persistence_source::fjall::ArtifactRecordStore::from_source_store(store.clone())
+    persistence_source::store::ArtifactRecordStore::from_source_store(store.clone())
         .upsert(
             &persistence_source::repositories::artifact_repo::artifact_record(
                 &previous_artifact(),
                 DATA_SOURCE_ID,
             ),
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .expect("seed previous artifact");
-    persistence_source::fjall::TimelineRecordStore::from_source_store(store.clone())
+    persistence_source::store::TimelineRecordStore::from_source_store(store.clone())
         .upsert(
             &persistence_source::repositories::timeline_repo::timeline_record(
                 &previous_event(),
                 DATA_SOURCE_ID,
             ),
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .expect("seed previous timeline event");
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         DATA_SOURCE_ID,
         "fixture",

@@ -214,21 +214,21 @@ fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
     let store = persistence_source::runtime::open_store_for_write(conn)
         .expect("open source store")
         .expect("configured source store");
-    persistence_source::fjall::replace_source_generation(
+    persistence_source::store::replace_source_generation(
         &store,
         &source_id.0,
         "fixture",
         &"a".repeat(64),
     )
     .expect("publish source generation");
-    let key = persistence_source::fjall::encode_key(
+    let key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
     .expect("encode projection key");
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source_id.0),
@@ -238,10 +238,10 @@ fn publish_source(conn: &rusqlite::Connection, source_id: &DataSourceId) {
     );
     store
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
-            persistence_source::fjall::PersistMode::SyncAll,
+            persistence_source::store::PersistMode::SyncAll,
         )
         .expect("mark source projection complete");
 }

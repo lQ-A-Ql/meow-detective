@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use ceph_wire::RbdImageMetadata;
 use domain::DataSourceId;
-use persistence_source::fjall::{ParserRecord, PersistMode};
+use persistence_source::store::{ParserRecord, PersistMode};
 
 use super::*;
 use crate::ceph_reconstruction::ReplicaIdentity;
@@ -265,14 +265,14 @@ fn rbd_header_lookup_prefers_bounded_fjall_parser_projection() {
             PersistMode::SyncAll,
         )
         .expect("persist parser projection");
-    let marker_key = persistence_source::fjall::encode_key(
+    let marker_key = persistence_source::store::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::fjall::KeyPart::Text(
+        &[persistence_source::store::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
     .expect("encode projection marker key");
-    let marker = persistence_source::fjall::VersionedEnvelope::new(
+    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source_id.0),
@@ -282,13 +282,13 @@ fn rbd_header_lookup_prefers_bounded_fjall_parser_projection() {
     );
     source
         .write_envelope(
-            persistence_source::fjall::KeyspaceName::Meta,
+            persistence_source::store::test_fixtures::KeyspaceName::Meta,
             marker_key,
             &marker,
             PersistMode::SyncAll,
         )
         .expect("persist source projection marker");
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         source.source_store(),
         &source_id.0,
         "fixture",
