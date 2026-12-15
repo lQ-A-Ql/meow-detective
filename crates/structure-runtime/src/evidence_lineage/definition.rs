@@ -5,7 +5,10 @@ use domain::evidence_lineage::{
 use domain::structure::{canonical_identity, NativeVersion, TargetCoverage};
 use std::sync::Arc;
 
-use super::{pages::LineageBinding, preparation::LineagePreparation, LineagePublicationResult};
+use super::{
+    encoded_fact::EncodedLineageFact, pages::LineageBinding, preparation::LineagePreparation,
+    LineagePublicationResult,
+};
 
 pub(super) struct Fact {
     pub subject: EvidenceRef,
@@ -34,9 +37,9 @@ pub(super) fn append(
 pub(super) fn prepare(
     binding: &LineageBinding,
     fact: Fact,
-) -> LineagePublicationResult<super::pages::PreparedFact> {
+) -> LineagePublicationResult<EncodedLineageFact> {
     let version = semantic_version(binding, &fact)?;
-    Ok(super::pages::PreparedFact {
+    EncodedLineageFact::encode(super::pages::PreparedFact {
         version,
         relation: fact.relation,
         verification: fact.verification,

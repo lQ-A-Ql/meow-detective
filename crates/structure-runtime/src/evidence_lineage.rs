@@ -2,6 +2,7 @@
 
 mod analysis;
 mod definition;
+mod encoded_fact;
 mod error;
 mod investigation;
 mod manifest;

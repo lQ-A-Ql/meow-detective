@@ -77,7 +77,8 @@ pub(super) fn prepare(
         for fact in completed {
             evidence.begin_membership_page();
             evidence.timeline_record(
-                fact.record
+                fact.fact()
+                    .record
                     .as_ref()
                     .ok_or(LineagePublicationError::Binding)?,
             )?;

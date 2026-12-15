@@ -10,26 +10,52 @@ use persistence_source::{
     },
 };
 use persistence_sqlite::repositories::evidence_lineage_repo::VerifiedLineagePage;
+use serde::Serialize;
+use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
 use super::{
-    pages::{LineageBinding, LineageManifest, LineagePageCursor, StoredPage},
+    pages::{LineageBinding, LineageManifest, LineagePageCursor},
     LineagePublicationError, LineagePublicationResult,
 };
 
 const PAGE_KIND: &str = "native-lineage-page-v1";
 const MANIFEST_KIND: &str = "native-lineage-manifest-v1";
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EncodedStoredPage<'a> {
+    pub binding_sha256: &'a str,
+    pub index: u64,
+    pub previous: Option<&'a LineagePageCursor>,
+    pub facts: &'a [Box<RawValue>],
+}
+
+pub(super) fn header_byte_len(
+    binding_sha256: &str,
+    index: u64,
+    previous: Option<&LineagePageCursor>,
+) -> LineagePublicationResult<u64> {
+    Ok(serde_json::to_vec(&EncodedStoredPage {
+        binding_sha256,
+        index,
+        previous,
+        facts: &[],
+    })?
+    .len() as u64)
+}
+
 pub(super) fn write_page(
     native: &SourcePageStorage,
     binding: &LineageBinding,
-    page: &StoredPage,
+    page: &EncodedStoredPage<'_>,
 ) -> LineagePublicationResult<LineagePageCursor> {
     let bytes = serde_json::to_vec(page)?;
     let digest = hex::encode(Sha256::digest(&bytes));
-    write(
+    write_with_binding_key(
         native,
         binding,
+        page.binding_sha256,
         PAGE_KIND,
         page.index,
         &digest,
@@ -194,9 +220,32 @@ fn write(
     bytes: Vec<u8>,
     durability: WriteDurability,
 ) -> LineagePublicationResult<()> {
+    let binding_key = binding_digest(binding)?;
+    write_with_binding_key(
+        native,
+        binding,
+        &binding_key,
+        kind,
+        index,
+        digest,
+        bytes,
+        durability,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_with_binding_key(
+    native: &SourcePageStorage,
+    binding: &LineageBinding,
+    binding_key: &str,
+    kind: &str,
+    index: u64,
+    digest: &str,
+    bytes: Vec<u8>,
+    durability: WriteDurability,
+) -> LineagePublicationResult<()> {
     let native = native.store()?;
     let source = binding.receipt.generation().source_revision();
-    let binding_key = binding_digest(binding)?;
     let record = MetaRecord {
         record_kind: kind.to_owned(),
         schema_version: 1,
@@ -209,7 +258,7 @@ fn write(
         native,
         kind,
         &[
-            MetaKeySegment::Text(&binding_key),
+            MetaKeySegment::Text(binding_key),
             MetaKeySegment::U64(index),
         ],
         &record,

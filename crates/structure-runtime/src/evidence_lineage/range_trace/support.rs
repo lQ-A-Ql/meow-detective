@@ -72,17 +72,21 @@ pub(super) fn prepare(
             spool.require_content(*dependency)?;
         }
         if let Some(fact) = content.aggregate {
-            prepared.push_fact(super::super::pages::PreparedFact {
-                coverage: None,
-                ..fact
-            })?;
+            prepared.push_fact(super::super::encoded_fact::EncodedLineageFact::encode(
+                super::super::pages::PreparedFact {
+                    coverage: None,
+                    ..fact
+                },
+            )?)?;
         }
         if content.emit {
             let fact = content.fact;
-            prepared.push_fact(super::super::pages::PreparedFact {
-                coverage: None,
-                ..fact
-            })?;
+            prepared.push_fact(super::super::encoded_fact::EncodedLineageFact::encode(
+                super::super::pages::PreparedFact {
+                    coverage: None,
+                    ..fact
+                },
+            )?)?;
         }
     }
     spool.validate()?;

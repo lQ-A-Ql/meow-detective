@@ -102,40 +102,11 @@ fn parallel_timeline_facts_preserve_exact_serial_bytes_order_and_release_cpu_per
         let pool = pool(cpu);
         let _scope = pool.enter();
         let prepared = batch.prepare(records(&generation)).unwrap();
-        let bytes = prepared
-            .iter()
-            .map(|fact| serde_json::to_vec(fact).unwrap())
-            .collect::<Vec<_>>();
-        let mut previous = None;
-        let mut pages = Vec::new();
-        for (index, facts) in prepared.chunks(16).enumerate() {
-            let page = super::super::pages::StoredPage {
-                binding_sha256: super::super::page_storage::binding_digest(&binding).unwrap(),
-                index: index as u64,
-                previous,
-                facts: facts
-                    .iter()
-                    .map(|fact| {
-                        serde_json::from_value(serde_json::to_value(fact).unwrap()).unwrap()
-                    })
-                    .collect(),
-            };
-            let bytes = serde_json::to_vec(&page).unwrap();
-            previous = Some(
-                persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageCursor {
-                    index: index as u64,
-                    page_sha256: infrastructure::hashing::sha256_bytes(&bytes),
-                },
-            );
-            pages.push(bytes);
-        }
-        let bytes = (bytes, pages);
-        if let Some(expected) = &expected {
-            assert_eq!(&bytes, expected);
-        } else {
-            expected = Some(bytes);
-        }
-        for (index, fact) in prepared.iter().enumerate() {
+        let mut fact_bytes = Vec::with_capacity(prepared.len());
+        let mut decoded_facts = Vec::with_capacity(prepared.len());
+        let mut raw_facts = Vec::with_capacity(prepared.len());
+        for (index, encoded) in prepared.into_iter().enumerate() {
+            let fact = encoded.fact();
             assert_eq!(
                 fact.version.definition().subject.local_id(),
                 Some(format!("event-{index:03}").as_str())
@@ -146,10 +117,179 @@ fn parallel_timeline_facts_preserve_exact_serial_bytes_order_and_release_cpu_per
                 fact.version.definition().payload["recordSha256"],
                 infrastructure::hashing::sha256_bytes(&serde_json::to_vec(record).unwrap())
             );
+            let direct = serde_json::to_vec(fact).unwrap();
+            let raw = encoded.into_raw();
+            assert_eq!(raw.get().as_bytes(), direct.as_slice());
+            decoded_facts.push(
+                serde_json::from_slice::<super::super::pages::PreparedFact>(&direct).unwrap(),
+            );
+            fact_bytes.push(direct);
+            raw_facts.push(raw);
+        }
+        let binding_sha256 = super::super::page_storage::binding_digest(&binding).unwrap();
+        let mut previous = None;
+        let mut pages = Vec::new();
+        for (index, (raw_chunk, fact_chunk)) in raw_facts
+            .chunks(16)
+            .zip(decoded_facts.chunks(16))
+            .enumerate()
+        {
+            let encoded_page = super::super::page_storage::EncodedStoredPage {
+                binding_sha256: &binding_sha256,
+                index: index as u64,
+                previous: previous.as_ref(),
+                facts: raw_chunk,
+            };
+            let bytes = serde_json::to_vec(&encoded_page).unwrap();
+            let reference = super::super::pages::StoredPage {
+                binding_sha256: binding_sha256.clone(),
+                index: index as u64,
+                previous: previous.clone(),
+                facts: fact_chunk
+                    .iter()
+                    .map(|fact| {
+                        serde_json::from_value(serde_json::to_value(fact).unwrap()).unwrap()
+                    })
+                    .collect(),
+            };
+            assert_eq!(bytes, serde_json::to_vec(&reference).unwrap());
+            let cursor =
+                persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageCursor {
+                    index: index as u64,
+                    page_sha256: infrastructure::hashing::sha256_bytes(&bytes),
+                };
+            let verified =
+                persistence_sqlite::repositories::evidence_lineage_repo::VerifiedLineagePage::decode(
+                    &bytes,
+                    &cursor,
+                    &binding_sha256,
+                    8,
+                    16,
+                    bytes.len() as u64,
+                    std::num::NonZeroUsize::MIN,
+                )
+                .unwrap();
+            assert_eq!(verified.cursor(), &cursor);
+            previous = Some(cursor);
+            pages.push(bytes);
+        }
+        let bytes = (fact_bytes, pages);
+        if let Some(expected) = &expected {
+            assert_eq!(&bytes, expected);
+        } else {
+            expected = Some(bytes);
         }
         assert_eq!(pool.snapshot().0, Resources::default());
         assert_eq!(pool.snapshot().1.cpu, cpu);
         assert_eq!(pool.snapshot().1.workers, cpu - 1);
+    }
+}
+
+#[test]
+fn encoded_page_matches_serde_bytes_for_quotes_escapes_control_chars_and_non_ascii() {
+    let binding = binding();
+    let generation = binding.receipt.generation().clone();
+    let cancel = AtomicBool::new(false);
+    let batch = TimelineBatch {
+        binding: &binding,
+        generation: &generation,
+        processing_kind: &serde_json::json!("timeline"),
+        cancel: &cancel,
+        deadline_unix_ms: None,
+    };
+    let tricky_titles = [
+        "quote \"escaped\" and slash \\ path C:\\Windows\\System32\\cmd.exe",
+        "controls \u{0000}\u{0008}\u{000c}\n\r\t\u{001f} end",
+        "中文证据路径 /var/log/审计记录_🔍_e\u{0301}.log",
+        "json-like {\"nested\":[1,2,\"\\u003cscript\\u003e\"]}",
+    ];
+    let inputs = tricky_titles
+        .iter()
+        .enumerate()
+        .map(|(index, title)| {
+            let mut attrs = BTreeMap::new();
+            attrs.insert("raw".into(), serde_json::json!(title));
+            attrs.insert(
+                "escapedKey\"\\".into(),
+                serde_json::json!({"text": title, "ctrl": "\u{0001}\u{001b}"}),
+            );
+            let parent = format!("file-{index}");
+            (
+                TimelineRecord {
+                    id: format!("special-{index}"),
+                    data_source_id: "source".into(),
+                    source_object_id: parent.clone(),
+                    event_type: "activity".into(),
+                    timestamp: Utc.timestamp_opt(1_700_000_000 + index as i64, 0).unwrap(),
+                    title: (*title).to_owned(),
+                    description: format!("desc: {title}"),
+                    parser_id: Some("native-parser".into()),
+                    parser_version: Some("1".into()),
+                    confidence: None,
+                    source_attribution: None,
+                    attrs,
+                },
+                EvidenceRef::file(generation.clone(), domain::FileEntryId(parent)).unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let pool = pool(4);
+    let _scope = pool.enter();
+    let encoded_facts = batch.prepare(inputs).unwrap();
+    let binding_sha256 = super::super::page_storage::binding_digest(&binding).unwrap();
+    let mut previous = None;
+    let mut encoded_iter = encoded_facts.into_iter();
+    for page_index in 0..2 {
+        let mut reference_facts = Vec::new();
+        let mut raw_facts = Vec::new();
+        let mut fact_bytes_sum = 0u64;
+        for _ in 0..2 {
+            let item = encoded_iter.next().unwrap();
+            reference_facts
+                .push(serde_json::from_value(serde_json::to_value(item.fact()).unwrap()).unwrap());
+            fact_bytes_sum += item.byte_len();
+            raw_facts.push(item.into_raw());
+        }
+        let header_len = super::super::page_storage::header_byte_len(
+            &binding_sha256,
+            page_index as u64,
+            previous.as_ref(),
+        )
+        .unwrap();
+        let predicted_len = header_len + fact_bytes_sum + (raw_facts.len() - 1) as u64;
+        let encoded_bytes = serde_json::to_vec(&super::super::page_storage::EncodedStoredPage {
+            binding_sha256: &binding_sha256,
+            index: page_index as u64,
+            previous: previous.as_ref(),
+            facts: &raw_facts,
+        })
+        .unwrap();
+        let reference_bytes = serde_json::to_vec(&super::super::pages::StoredPage {
+            binding_sha256: binding_sha256.clone(),
+            index: page_index as u64,
+            previous: previous.clone(),
+            facts: reference_facts,
+        })
+        .unwrap();
+        assert_eq!(encoded_bytes, reference_bytes);
+        assert_eq!(predicted_len, encoded_bytes.len() as u64);
+        let cursor = persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageCursor {
+            index: page_index as u64,
+            page_sha256: infrastructure::hashing::sha256_bytes(&encoded_bytes),
+        };
+        let verified =
+            persistence_sqlite::repositories::evidence_lineage_repo::VerifiedLineagePage::decode(
+                &encoded_bytes,
+                &cursor,
+                &binding_sha256,
+                2,
+                2,
+                encoded_bytes.len() as u64,
+                std::num::NonZeroUsize::new(2).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(verified.page().facts.len(), 2);
+        previous = Some(cursor);
     }
 }
 

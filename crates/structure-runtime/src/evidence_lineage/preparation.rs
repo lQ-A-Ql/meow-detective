@@ -8,8 +8,9 @@ use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEv
 use crate::structure_runtime::{ActivityDefinition, ActivityOutput, ActivityProof};
 
 use super::{
+    encoded_fact::EncodedLineageFact,
     page_writer::{PageWriter, SealedPages},
-    pages::{LineageBinding, LineageManifest, PreparedFact},
+    pages::{LineageBinding, LineageManifest},
     LineagePublicationError, LineagePublicationResult,
 };
 
@@ -150,7 +151,7 @@ fn binding(
 }
 
 impl LineagePreparation<'_> {
-    pub(super) fn push_fact(&mut self, fact: PreparedFact) -> LineagePublicationResult<()> {
+    pub(super) fn push_fact(&mut self, fact: EncodedLineageFact) -> LineagePublicationResult<()> {
         self.writer.push(self.native, fact)
     }
 

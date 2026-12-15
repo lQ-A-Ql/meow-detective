@@ -2,20 +2,25 @@ use std::sync::atomic::AtomicBool;
 
 use domain::structure::{ResourceKind, StructureResourcePolicy};
 use persistence_source::analysis_results::{ReadOnlySourcePageStorage, SourcePageStorage};
+use serde_json::value::RawValue;
 use source_kernel::resource_budget::{current_pool, ResourceError, ResourcePermit, Resources};
 
 use super::{
-    page_storage,
+    encoded_fact::EncodedLineageFact,
+    page_storage::{self, EncodedStoredPage},
     pages::{
-        LineageBinding, LineageManifest, LineageOrigin, LineageVerification, PreparedFact,
-        StoredPage,
+        LineageBinding, LineageManifest, LineageOrigin, LineagePageCursor, LineageVerification,
     },
     LineagePublicationError, LineagePublicationResult,
 };
 
 pub(super) struct PageWriter {
     pub manifest: LineageManifest,
-    page: StoredPage,
+    binding_sha256: String,
+    index: u64,
+    previous: Option<LineagePageCursor>,
+    header_bytes: u64,
+    facts: Vec<Box<RawValue>>,
     fact_bytes: u64,
     permit: ResourcePermit,
 }
@@ -41,12 +46,8 @@ impl PageWriter {
             },
             Some(cancel),
         )?;
-        let page = StoredPage {
-            binding_sha256: page_storage::binding_digest(&binding)?,
-            index: 0,
-            previous: None,
-            facts: vec![],
-        };
+        let binding_sha256 = page_storage::binding_digest(&binding)?;
+        let header_bytes = page_storage::header_byte_len(&binding_sha256, 0, None)?;
         Ok(Self {
             manifest: LineageManifest {
                 binding,
@@ -58,7 +59,11 @@ impl PageWriter {
                 origin,
                 verification,
             },
-            page,
+            binding_sha256,
+            index: 0,
+            previous: None,
+            header_bytes,
+            facts: Vec::new(),
             fact_bytes: 0,
             permit,
         })
@@ -67,11 +72,11 @@ impl PageWriter {
     pub(super) fn push(
         &mut self,
         native: &SourcePageStorage,
-        fact: PreparedFact,
+        fact: EncodedLineageFact,
     ) -> LineagePublicationResult<()> {
-        let bytes = serde_json::to_vec(&fact)?.len() as u64;
-        if !self.page.facts.is_empty()
-            && (self.page.facts.len() >= self.manifest.page_rows as usize
+        let bytes = fact.byte_len();
+        if !self.facts.is_empty()
+            && (self.facts.len() >= self.manifest.page_rows as usize
                 || self.encoded_size(bytes)? > self.manifest.page_bytes)
         {
             self.flush(native)?;
@@ -89,16 +94,22 @@ impl PageWriter {
             .fact_bytes
             .checked_add(bytes)
             .ok_or(LineagePublicationError::Binding)?;
-        self.page.facts.push(fact);
+        self.facts.push(fact.into_raw());
         Ok(())
     }
 
     fn flush(&mut self, native: &SourcePageStorage) -> LineagePublicationResult<()> {
-        if self.page.facts.is_empty() {
+        if self.facts.is_empty() {
             return Ok(());
         }
-        let count = self.page.facts.len() as u64;
-        let cursor = page_storage::write_page(native, &self.manifest.binding, &self.page)?;
+        let count = self.facts.len() as u64;
+        let encoded = EncodedStoredPage {
+            binding_sha256: &self.binding_sha256,
+            index: self.index,
+            previous: self.previous.as_ref(),
+            facts: &self.facts,
+        };
+        let cursor = page_storage::write_page(native, &self.manifest.binding, &encoded)?;
         self.manifest.page_count = self
             .manifest
             .page_count
@@ -110,10 +121,15 @@ impl PageWriter {
             .checked_add(count)
             .ok_or(LineagePublicationError::Binding)?;
         self.manifest.last_page = Some(cursor.clone());
-        self.page.index = self.manifest.page_count;
-        self.page.previous = Some(cursor);
-        self.page.facts.clear();
+        self.index = self.manifest.page_count;
+        self.previous = Some(cursor);
+        self.facts.clear();
         self.fact_bytes = 0;
+        self.header_bytes = page_storage::header_byte_len(
+            &self.binding_sha256,
+            self.index,
+            self.previous.as_ref(),
+        )?;
         Ok(())
     }
 
@@ -136,16 +152,10 @@ impl PageWriter {
     }
 
     fn encoded_size(&self, additional: u64) -> LineagePublicationResult<u64> {
-        let header = StoredPage {
-            binding_sha256: self.page.binding_sha256.clone(),
-            index: self.page.index,
-            previous: self.page.previous.clone(),
-            facts: vec![],
-        };
-        (serde_json::to_vec(&header)?.len() as u64)
+        self.header_bytes
             .checked_add(self.fact_bytes)
             .and_then(|size| size.checked_add(additional))
-            .and_then(|size| size.checked_add(self.page.facts.len() as u64))
+            .and_then(|size| size.checked_add(self.facts.len() as u64))
             .ok_or(LineagePublicationError::Binding)
     }
 }

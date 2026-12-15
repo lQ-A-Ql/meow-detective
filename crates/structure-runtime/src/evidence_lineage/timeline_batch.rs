@@ -7,7 +7,8 @@ use persistence_source::store::TimelineRecord;
 
 use super::{
     definition::{self, Fact},
-    pages::{LineageBinding, PreparedFact},
+    encoded_fact::EncodedLineageFact,
+    pages::LineageBinding,
     LineagePublicationResult,
 };
 
@@ -23,7 +24,7 @@ impl TimelineBatch<'_> {
     pub fn prepare(
         &self,
         records: Vec<(TimelineRecord, EvidenceRef)>,
-    ) -> LineagePublicationResult<Vec<PreparedFact>> {
+    ) -> LineagePublicationResult<Vec<EncodedLineageFact>> {
         super::record_batch::prepare(
             records,
             self.cancel,
@@ -36,7 +37,7 @@ impl TimelineBatch<'_> {
         &self,
         record: TimelineRecord,
         parent: EvidenceRef,
-    ) -> LineagePublicationResult<PreparedFact> {
+    ) -> LineagePublicationResult<EncodedLineageFact> {
         let raw = serde_json::to_value(&record)?;
         let digest = infrastructure::hashing::sha256_bytes(&serde_json::to_vec(&raw)?);
         definition::prepare(
