@@ -5,15 +5,16 @@ use std::{
 
 use domain::structure::StructureResourcePolicy;
 use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, ProjectionClaim, ProjectionPageCommit, ProjectionProgress,
-    ProjectionSession, ProjectionState, SnapshotExecutionEvidence,
+    EvidenceLineageRepo, PreparedProjectionBatch, ProjectionClaim, ProjectionPageCommit,
+    ProjectionProgress, ProjectionSession, ProjectionState, SnapshotExecutionEvidence,
+    VerifiedLineagePage,
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::{
     manifest::{self, LineageCheckpoint},
     page_storage,
-    pages::{LineageManifest, StoredPage},
+    pages::LineageManifest,
     recovery::RecoveredLineage,
     LineagePublicationError, LineagePublicationResult, PreparedLineage,
 };
@@ -140,78 +141,114 @@ pub(crate) fn drain_in_session<'connection>(
         if page_budget.is_some_and(|limit| published >= limit) {
             break;
         }
-        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        let verified = match recovered.prefetch.take() {
-            Some(pending) => pending.finish(&cursor)?,
-            None => page_storage::read_page(
-                recovered.pages.native.store()?,
-                &recovered.pages.manifest,
-                &cursor,
-            )?,
-        };
-        let snapshot_page = recovered
-            .snapshot
-            .as_mut()
-            .map(|snapshot| snapshot.page(&verified))
-            .transpose()?;
-        let page = verified.page();
-        let evidence = snapshot_page.as_ref().map(|page| page.evidence());
-        let next = page.previous.clone();
-        let next_page = if let Some(next) = &next {
-            super::page_prefetch::PagePrefetch::start(
-                recovered.pages.native.store()?,
-                &recovered.pages.manifest,
-                next,
-            )?
-        } else {
-            None
-        };
-        let completed = recovered
-            .completed_pages
-            .checked_add(1)
-            .ok_or(LineagePublicationError::Binding)?;
-        let progress = ProjectionProgress {
-            completed_items: completed,
-            cursor: next.as_ref().map(serde_json::to_string).transpose()?,
-        };
-        let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
-            .map_err(persistence_sqlite::DbError::from)?;
-        recovered.pages.native.store()?;
-        let committed = publish_page(
-            connection,
-            &tx,
-            PageProjection {
-                manifest: &recovered.pages.manifest,
-                claim: recovered
-                    .claim
-                    .as_ref()
-                    .ok_or(LineagePublicationError::Binding)?,
-                investigation: recovered.investigation,
-            },
-            page,
-            evidence,
-            session,
-            &progress,
-        )?;
-        evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
-        recovered.pages.native.store()?;
-        session.commit(tx, committed).map_err(page_error)?;
-        if let Some(page) = snapshot_page {
-            page.committed();
-        }
-        recovered.prefetch = next_page;
-        recovered.next = next;
-        recovered.completed_pages = completed;
+        drain_page(connection, recovered, &cursor, policy, cancel, session)?;
         published += 1;
     }
     Ok(report(recovered, checkpoint))
 }
 
+fn drain_page<'connection>(
+    connection: &'connection Connection,
+    recovered: &mut RecoveredLineage,
+    cursor: &super::pages::LineagePageCursor,
+    policy: &StructureResourcePolicy,
+    cancel: &AtomicBool,
+    session: &mut ProjectionSession<'connection>,
+) -> LineagePublicationResult<()> {
+    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+    let verified = match recovered.prefetch.take() {
+        Some(pending) => pending.finish(cursor)?,
+        None => page_storage::read_page(
+            recovered.pages.native.store()?,
+            &recovered.pages.manifest,
+            cursor,
+        )?,
+    };
+    let snapshot_page = recovered
+        .snapshot
+        .as_mut()
+        .map(|snapshot| snapshot.page(&verified))
+        .transpose()?;
+    let evidence = snapshot_page.as_ref().map(|page| page.evidence());
+    let next = verified.page().previous.clone();
+    let next_page = next
+        .as_ref()
+        .map(|cursor| {
+            super::page_prefetch::PagePrefetch::start(
+                recovered.pages.native.store()?,
+                &recovered.pages.manifest,
+                cursor,
+            )
+        })
+        .transpose()?
+        .flatten();
+    let completed = recovered
+        .completed_pages
+        .checked_add(1)
+        .ok_or(LineagePublicationError::Binding)?;
+    let progress = ProjectionProgress {
+        completed_items: completed,
+        cursor: next.as_ref().map(serde_json::to_string).transpose()?,
+    };
+    let prepared = (!recovered.investigation)
+        .then(|| prepare_page_batch(&recovered.pages.manifest, &verified))
+        .transpose()?;
+    let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
+        .map_err(persistence_sqlite::DbError::from)?;
+    recovered.pages.native.store()?;
+    let committed = publish_page(
+        connection,
+        &tx,
+        PageProjection {
+            manifest: &recovered.pages.manifest,
+            claim: recovered
+                .claim
+                .as_ref()
+                .ok_or(LineagePublicationError::Binding)?,
+            investigation: recovered.investigation,
+        },
+        &verified,
+        prepared.as_ref(),
+        evidence,
+        session,
+        &progress,
+    )?;
+    evidence_core::reader::check_read_control(cancel, policy.deadline_unix_ms)?;
+    recovered.pages.native.store()?;
+    session.commit(tx, committed).map_err(page_error)?;
+    if let Some(page) = snapshot_page {
+        page.committed();
+    }
+    recovered.prefetch = next_page;
+    recovered.next = next;
+    recovered.completed_pages = completed;
+    Ok(())
+}
+
+fn prepare_page_batch(
+    manifest: &LineageManifest,
+    verified: &VerifiedLineagePage,
+) -> LineagePublicationResult<PreparedProjectionBatch> {
+    let binding = manifest.binding.execution_binding();
+    let max_bytes = usize::try_from(manifest.page_bytes)
+        .map_err(|_| LineagePublicationError::Binding)?
+        .saturating_mul(16)
+        .max(1024 * 1024);
+    Ok(PreparedProjectionBatch::prepare_serial(
+        verified,
+        &binding,
+        0..verified.page().facts.len(),
+        max_bytes,
+    )?)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn publish_page<'connection>(
     connection: &'connection Connection,
     tx: &Transaction<'connection>,
     projection: PageProjection<'_>,
-    page: &StoredPage,
+    verified: &VerifiedLineagePage,
+    prepared: Option<&PreparedProjectionBatch>,
     evidence: Option<&SnapshotExecutionEvidence>,
     session: &mut ProjectionSession<'connection>,
     progress: &ProjectionProgress,
@@ -219,7 +256,7 @@ fn publish_page<'connection>(
     let claim = projection.claim;
     if projection.investigation {
         let mut writer = session.begin_investigation(tx, claim, now_ms()?)?;
-        for fact in page.facts.iter().rev() {
+        for fact in verified.page().facts.iter().rev() {
             super::topology_projection::project(tx, fact)?;
             writer
                 .project_analysis(&fact.version.definition().subject)
@@ -233,10 +270,11 @@ fn publish_page<'connection>(
             LEASE_MS,
         )?);
     }
+    let batch = prepared.ok_or(LineagePublicationError::Binding)?;
     let mut authority = session.authority(tx, claim, now_ms()?)?;
-    EvidenceLineageRepo::new(tx).publish_projection_page_in_transaction(
+    EvidenceLineageRepo::new(tx).publish_prepared_projection_batch_in_transaction(
         tx,
-        &page.facts,
+        batch,
         "system",
         evidence,
         &mut authority,

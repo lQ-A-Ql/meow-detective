@@ -234,6 +234,7 @@ impl<'connection> ReportPublication<'connection> {
                     projections: &[],
                 },
                 PublicationValidation::Report(&proof),
+                None,
             )
         })?;
         if !result.created {

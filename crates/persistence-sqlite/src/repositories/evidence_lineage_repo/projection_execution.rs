@@ -34,13 +34,36 @@ pub struct ProjectionExecutionAuthority<'tx, 'connection> {
     pub(super) session: Option<super::projection_session::SessionPage>,
 }
 
-#[derive(Deserialize, PartialEq, Eq)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ExecutionBinding {
+pub struct ExecutionBinding {
     owner: RunOwner,
     work_key: String,
     definition_sha256: String,
     receipt: ReceiptRef,
+}
+
+impl ExecutionBinding {
+    pub fn new(
+        owner: RunOwner,
+        work_key: String,
+        definition_sha256: String,
+        receipt: ReceiptRef,
+    ) -> Self {
+        Self {
+            owner,
+            work_key,
+            definition_sha256,
+            receipt,
+        }
+    }
+
+    pub(super) fn execution_link(
+        &self,
+        fact: &SealedLineageFact,
+    ) -> LineageRepoResult<ExecutionEvidenceLink> {
+        fact.execution_link(&self.owner, &self.work_key, &self.receipt)
+    }
 }
 
 #[derive(Deserialize)]
@@ -189,15 +212,8 @@ impl EvidenceLineageRepo<'_> {
 }
 
 impl ProjectionExecutionAuthority<'_, '_> {
-    pub(super) fn execution_link(
-        &self,
-        fact: &SealedLineageFact,
-    ) -> LineageRepoResult<ExecutionEvidenceLink> {
-        fact.execution_link(
-            &self.binding.owner,
-            &self.binding.work_key,
-            &self.binding.receipt,
-        )
+    pub fn binding(&self) -> &ExecutionBinding {
+        &self.binding
     }
 
     pub(super) fn refresh_validation(

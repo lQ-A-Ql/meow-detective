@@ -2,7 +2,9 @@ use domain::evidence_lineage::EvidenceRef;
 use domain::structure::canonical_identity_digest;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
+use super::prepared_projection::PreparedProjectionItem;
 use super::projection_validation::PublicationValidation;
+use super::support::prepare_support_entries;
 use super::{
     audit, storage, AssertionPublication, AssertionPublicationResult, EvidenceLineageRepo,
     LineageRepoError, LineageRepoResult,
@@ -26,7 +28,7 @@ impl EvidenceLineageRepo<'_> {
     ) -> LineageRepoResult<AssertionPublicationResult> {
         self.require_transaction(tx)?;
         storage::atomic(tx, || {
-            self.publish_body(tx, publication, PublicationValidation::Ordinary)
+            self.publish_body(tx, publication, PublicationValidation::Ordinary, None)
         })
     }
 
@@ -35,6 +37,7 @@ impl EvidenceLineageRepo<'_> {
         tx: &Transaction<'_>,
         publication: &AssertionPublication<'_>,
         mut validation: PublicationValidation<'_>,
+        prepared: Option<&PreparedProjectionItem>,
     ) -> LineageRepoResult<AssertionPublicationResult> {
         let version = publication.version;
         let identity = version.identity();
@@ -49,8 +52,15 @@ impl EvidenceLineageRepo<'_> {
         } else {
             self.check_head(identity, publication.head)?
         };
-        let json = storage::encode(version)?;
-        let relation = storage::tag(&publication.relation)?;
+        let (owned_json, owned_relation);
+        let (json, relation) = match prepared {
+            Some(item) => (item.version_json.as_str(), item.relation_tag.as_str()),
+            None => {
+                owned_json = storage::encode(version)?;
+                owned_relation = storage::tag(&publication.relation)?;
+                (owned_json.as_str(), owned_relation.as_str())
+            }
+        };
         let prior: Option<(String, String, u64)> = self
             .conn
             .prepare_cached(
@@ -70,7 +80,7 @@ impl EvidenceLineageRepo<'_> {
             }
             sequence
         } else {
-            self.insert_version(tx, publication, &json, &mut validation)?
+            self.insert_version(tx, publication, json, relation, prepared, &mut validation)?
         };
         if !created && validated {
             self.store_publication_reference(&version.definition().subject, &mut validation)?;
@@ -112,7 +122,9 @@ impl EvidenceLineageRepo<'_> {
         &self,
         tx: &Transaction<'_>,
         publication: &AssertionPublication<'_>,
-        json: &str,
+        version_json: &str,
+        relation_tag: &str,
+        prepared: Option<&PreparedProjectionItem>,
         validation: &mut PublicationValidation<'_>,
     ) -> LineageRepoResult<u64> {
         let version = publication.version;
@@ -122,8 +134,19 @@ impl EvidenceLineageRepo<'_> {
         for input in &definition.fixed_inputs {
             self.store_publication_reference(input, validation)?;
         }
-        let links = self.prepare_support_links(version, publication.relation)?;
-        self.require_no_dependency_cycle(&links)?;
+        let owned_support;
+        let (support_groups, support_links) = match prepared {
+            Some(item) => (
+                item.support_groups.as_slice(),
+                item.support_links.as_slice(),
+            ),
+            None => {
+                owned_support = prepare_support_entries(version, publication.relation)?;
+                (owned_support.0.as_slice(), owned_support.1.as_slice())
+            }
+        };
+        self.store_support_groups(support_groups)?;
+        self.require_no_dependency_cycle(support_links)?;
         let sequence = audit::append(
             tx,
             identity.case_id(),
@@ -149,13 +172,13 @@ impl EvidenceLineageRepo<'_> {
                 identity.version_id(),
                 identity.logical_key(),
                 subject_id,
-                storage::tag(&publication.relation)?,
+                relation_tag,
                 version.content_sha256(),
-                json,
+                version_json,
                 sequence,
             ])?;
         self.store_reference_body(&EvidenceRef::assertion(identity.clone())?)?;
-        self.store_support_links(&links, sequence)?;
+        self.store_support_links(support_links, sequence)?;
         Ok(sequence)
     }
 }

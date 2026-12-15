@@ -141,17 +141,18 @@ fn parallel_timeline_facts_preserve_exact_serial_bytes_order_and_release_cpu_per
                 facts: raw_chunk,
             };
             let bytes = serde_json::to_vec(&encoded_page).unwrap();
-            let reference = super::super::pages::StoredPage {
-                binding_sha256: binding_sha256.clone(),
-                index: index as u64,
-                previous: previous.clone(),
-                facts: fact_chunk
-                    .iter()
-                    .map(|fact| {
-                        serde_json::from_value(serde_json::to_value(fact).unwrap()).unwrap()
-                    })
-                    .collect(),
-            };
+            let reference =
+                persistence_sqlite::repositories::evidence_lineage_repo::SealedLineagePage {
+                    binding_sha256: binding_sha256.clone(),
+                    index: index as u64,
+                    previous: previous.clone(),
+                    facts: fact_chunk
+                        .iter()
+                        .map(|fact| {
+                            serde_json::from_value(serde_json::to_value(fact).unwrap()).unwrap()
+                        })
+                        .collect(),
+                };
             assert_eq!(bytes, serde_json::to_vec(&reference).unwrap());
             let cursor =
                 persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageCursor {
@@ -264,12 +265,14 @@ fn encoded_page_matches_serde_bytes_for_quotes_escapes_control_chars_and_non_asc
             facts: &raw_facts,
         })
         .unwrap();
-        let reference_bytes = serde_json::to_vec(&super::super::pages::StoredPage {
-            binding_sha256: binding_sha256.clone(),
-            index: page_index as u64,
-            previous: previous.clone(),
-            facts: reference_facts,
-        })
+        let reference_bytes = serde_json::to_vec(
+            &persistence_sqlite::repositories::evidence_lineage_repo::SealedLineagePage {
+                binding_sha256: binding_sha256.clone(),
+                index: page_index as u64,
+                previous: previous.clone(),
+                facts: reference_facts,
+            },
+        )
         .unwrap();
         assert_eq!(encoded_bytes, reference_bytes);
         assert_eq!(predicted_len, encoded_bytes.len() as u64);

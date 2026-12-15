@@ -28,7 +28,7 @@ impl EvidenceLineageRepo<'_> {
         actor_id: &str,
     ) -> LineageRepoResult<bool> {
         storage::atomic(tx, || {
-            self.record_execution_body(tx, link, actor_id, None, None, None)
+            self.record_execution_body(tx, link, actor_id, None, None, None, None)
         })
     }
 
@@ -41,10 +41,11 @@ impl EvidenceLineageRepo<'_> {
     ) -> LineageRepoResult<bool> {
         evidence.require_complete()?;
         storage::atomic(tx, || {
-            self.record_execution_body(tx, link, actor_id, Some(evidence), None, None)
+            self.record_execution_body(tx, link, actor_id, Some(evidence), None, None, None)
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn record_execution_body(
         &self,
         tx: &Transaction<'_>,
@@ -53,10 +54,18 @@ impl EvidenceLineageRepo<'_> {
         evidence: Option<&SnapshotExecutionEvidence>,
         mut projection: Option<&mut ProjectionExecutionAuthority<'_, '_>>,
         published: Option<&AssertionSemanticVersion>,
+        prepared_link: Option<(&str, &str)>,
     ) -> LineageRepoResult<bool> {
         self.require_transaction(tx)?;
         storage::text(actor_id)?;
-        let json = storage::encode(link)?;
+        let owned_json;
+        let json = match prepared_link {
+            Some((json, _)) => json,
+            None => {
+                owned_json = storage::encode(link)?;
+                owned_json.as_str()
+            }
+        };
         if let Some(prior) = self.execution_link(link.subject().case_id(), link.id())? {
             if prior != *link {
                 return Err(LineageRepoError::Conflict("execution evidence link"));
@@ -65,10 +74,11 @@ impl EvidenceLineageRepo<'_> {
         }
         self.require_execution(link, evidence, projection.as_deref_mut(), published)?;
         let (subject_id, receipt_key) = if let Some(authority) = projection {
-            (
-                link.subject().canonical_id()?,
-                authority.receipt_key.clone(),
-            )
+            let subject_id = match prepared_link {
+                Some((_, subject_id)) => subject_id.to_owned(),
+                None => link.subject().canonical_id()?,
+            };
+            (subject_id, authority.receipt_key.clone())
         } else {
             (
                 self.store_reference_body(link.subject())?,

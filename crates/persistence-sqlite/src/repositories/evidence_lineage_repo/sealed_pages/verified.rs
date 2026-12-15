@@ -16,6 +16,7 @@ struct EncodedPage<'a> {
 pub struct VerifiedLineagePage {
     page: SealedLineagePage,
     cursor: SealedLineageCursor,
+    fact_bytes: Vec<u32>,
 }
 
 impl VerifiedLineagePage {
@@ -47,6 +48,14 @@ impl VerifiedLineagePage {
         {
             return Err(LineageRepoError::Binding("sealed lineage page identity"));
         }
+        let fact_bytes = encoded
+            .facts
+            .iter()
+            .map(|fact| {
+                u32::try_from(fact.get().len())
+                    .map_err(|_| LineageRepoError::Limit("sealed lineage fact bytes"))
+            })
+            .collect::<LineageRepoResult<Vec<_>>>()?;
         let chunk_size = encoded.facts.len().div_ceil(workers.get());
         let batches = encoded
             .facts
@@ -74,6 +83,7 @@ impl VerifiedLineagePage {
         Ok(Self {
             page,
             cursor: expected.clone(),
+            fact_bytes,
         })
     }
 
@@ -83,5 +93,9 @@ impl VerifiedLineagePage {
 
     pub fn cursor(&self) -> &SealedLineageCursor {
         &self.cursor
+    }
+
+    pub fn fact_byte_len(&self, index: usize) -> Option<usize> {
+        self.fact_bytes.get(index).map(|&bytes| bytes as usize)
     }
 }

@@ -1,11 +1,12 @@
 use domain::evidence_lineage::{EvidenceKind, ExecutionEvidenceLink};
 use rusqlite::Transaction;
 
+use super::prepared_projection::{PreparedProjectionBatch, PreparedProjectionItem};
 use super::projection_validation::PublicationValidation;
 use super::{
     storage, AssertionHeadChange, AssertionPublication, AssertionPublicationResult,
     EvidenceLineageRepo, HeadExpectation, LineageRepoError, LineageRepoResult,
-    ProjectionExecutionAuthority, SealedLineageFact, SnapshotExecutionEvidence,
+    ProjectionExecutionAuthority, SnapshotExecutionEvidence,
 };
 
 impl EvidenceLineageRepo<'_> {
@@ -32,6 +33,7 @@ impl EvidenceLineageRepo<'_> {
                 link,
                 evidence,
                 authority,
+                None,
             )
         });
         authority
@@ -40,27 +42,29 @@ impl EvidenceLineageRepo<'_> {
         result
     }
 
-    pub fn publish_projection_page_in_transaction(
+    pub fn publish_prepared_projection_batch_in_transaction(
         &self,
         transaction: &Transaction<'_>,
-        facts: &[SealedLineageFact],
+        batch: &PreparedProjectionBatch,
         actor_id: &str,
         evidence: Option<&SnapshotExecutionEvidence>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
     ) -> LineageRepoResult<()> {
         self.require_transaction(transaction)?;
+        if batch.binding() != authority.binding() {
+            return Err(LineageRepoError::Binding("projection execution authority"));
+        }
         authority.refresh_validation(self)?;
         let result = storage::atomic(transaction, || {
-            for fact in facts.iter().rev() {
-                let identity = fact.version.identity();
+            for item in batch.items() {
+                let identity = item.version.identity();
                 let head = self.head(identity.case_id(), identity.logical_key())?;
-                let link = authority.execution_link(fact)?;
                 self.publish_projection_execution_body(
                     transaction,
                     (
                         &AssertionPublication {
-                            version: &fact.version,
-                            relation: fact.relation,
+                            version: &item.version,
+                            relation: item.relation,
                             head: head.as_ref().map_or(HeadExpectation::Absent, |head| {
                                 HeadExpectation::Version(&head.identity)
                             }),
@@ -69,9 +73,10 @@ impl EvidenceLineageRepo<'_> {
                         },
                         head.clone(),
                     ),
-                    &link,
+                    &item.link,
                     evidence,
                     authority,
+                    Some(item),
                 )?;
             }
             Ok(())
@@ -89,6 +94,7 @@ impl EvidenceLineageRepo<'_> {
         link: &ExecutionEvidenceLink,
         evidence: Option<&SnapshotExecutionEvidence>,
         authority: &mut ProjectionExecutionAuthority<'_, '_>,
+        prepared: Option<&PreparedProjectionItem>,
     ) -> LineageRepoResult<AssertionPublicationResult> {
         let (publication, head) = selected;
         authority.require_link(transaction, link)?;
@@ -104,6 +110,7 @@ impl EvidenceLineageRepo<'_> {
             transaction,
             publication,
             PublicationValidation::Projection(&mut authority.validation, head),
+            prepared,
         )?;
         if published.created
             && publication.relation.requires_input()
@@ -134,6 +141,7 @@ impl EvidenceLineageRepo<'_> {
             evidence,
             Some(&mut *authority),
             Some(publication.version),
+            prepared.map(|item| (item.link_json.as_str(), item.assertion_ref_id.as_str())),
         )?;
         Ok(published)
     }

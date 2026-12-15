@@ -11,6 +11,7 @@ mod execution_validation;
 mod heads;
 mod investigation_links;
 mod pages;
+mod prepared_projection;
 mod projection_cache;
 mod projection_claims;
 mod projection_execution;
@@ -36,8 +37,11 @@ mod support;
 mod versions;
 
 pub use pages::{LineagePage, LineagePageCursor, LineagePageRequest};
+pub use prepared_projection::{PreparedProjectionBatch, PreparedProjectionItem};
 pub use projection_cache::ProjectionExecutionCache;
-pub use projection_execution::{ProjectionExecutionAuthority, NATIVE_EXECUTION_PROJECTION};
+pub use projection_execution::{
+    ExecutionBinding, ProjectionExecutionAuthority, NATIVE_EXECUTION_PROJECTION,
+};
 pub use projection_records::{
     ProjectionClaim, ProjectionIntent, ProjectionProgress, ProjectionRequest, ProjectionState,
 };

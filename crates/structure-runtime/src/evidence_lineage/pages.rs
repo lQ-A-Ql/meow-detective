@@ -7,7 +7,7 @@ use super::{LineagePublicationError, LineagePublicationResult};
 
 pub use persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageCursor as LineagePageCursor;
 pub(super) use persistence_sqlite::repositories::evidence_lineage_repo::{
-    SealedLineageFact as PreparedFact, SealedLineagePage as StoredPage,
+    ExecutionBinding, SealedLineageFact as PreparedFact,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +20,17 @@ pub struct LineageBinding {
     pub parser_id: String,
     pub parser_version: String,
     pub policy_version: String,
+}
+
+impl LineageBinding {
+    pub(super) fn execution_binding(&self) -> ExecutionBinding {
+        ExecutionBinding::new(
+            self.owner.clone(),
+            self.work_key.clone(),
+            self.definition_sha256.clone(),
+            self.receipt.clone(),
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
