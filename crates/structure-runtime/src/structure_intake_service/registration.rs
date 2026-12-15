@@ -115,7 +115,7 @@ pub(super) fn validate_source(
         || storage.source_db_rel_path.as_deref()
             != Some(persistence_source::control::canonical_source_db_rel_path(&id).as_str())
         || storage.schema_version.as_deref()
-            != Some(persistence_sqlite::runner::latest_source_version())
+            != Some(persistence_source::control::latest_source_schema_version())
         || if locator.definition.source_kind.requires_observation() {
             !matches!(
                 storage.import_state.as_str(),

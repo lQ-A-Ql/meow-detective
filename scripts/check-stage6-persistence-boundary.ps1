@@ -212,6 +212,9 @@ Assert-NoRustReference 'crates/structure-runtime/src' '\bpersistence_fjall\b' 's
 Assert-NoRustReference 'crates/structure-runtime/tests' '\bpersistence_fjall\b' 'structure-runtime tests must consume the persistence-source fjall facade'
 Assert-NoRustReference 'crates/persistence-sqlite/src' '\btransport\s*::' 'persistence-sqlite depends on the transport contract'
 Assert-NoRustReference 'crates/persistence-sqlite/tests' '\btransport\s*::' 'persistence-sqlite tests depend on the transport contract'
+foreach ($dir in @('crates/app-services/src', 'crates/analysis-core/src', 'crates/ceph-reconstruction/src', 'crates/evidence-access/src', 'crates/import-core/src', 'crates/source-kernel/src', 'crates/source-reconstruction/src', 'crates/structure-runtime/src', 'apps/desktop/src-tauri/src')) {
+  Assert-NoRustReference $dir '\blatest_source_version\b' 'source schema version checks must go through persistence-source::control::latest_source_schema_version'
+}
 
 foreach ($relativePath in @(
   'crates/persistence-source/src/detail/mod.rs',

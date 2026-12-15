@@ -12,8 +12,9 @@ pub mod paths;
 pub use generation::{bound_source_generation_root, current_source_generation_root};
 pub use identity::{encode_source_scoped_id, parse_source_scoped_id, GlobalFileId};
 pub use opening::{
-    checkpoint_source_db, open_registered_source_db, open_registered_source_db_read_only,
-    open_source_db, registered_source_db_path, registered_source_index_dir,
+    checkpoint_source_db, latest_source_schema_version, open_registered_source_db,
+    open_registered_source_db_read_only, open_source_db, registered_source_db_path,
+    registered_source_index_dir, verify_registered_source_schema_current,
     verify_source_db_integrity,
 };
 pub use path_safety::{

@@ -21,6 +21,7 @@ pub mod file_classification;
 pub mod file_entry;
 pub mod file_search;
 pub mod fingerprint;
+pub mod global_file_id;
 pub mod graph;
 pub mod graph_query;
 pub mod hex_search;
@@ -58,6 +59,10 @@ pub use file_entry::{
 pub use fingerprint::{
     normalize_content_sha256, ForensicFingerprint, ForensicMetadata, ForensicObjectType,
     FMD_SCHEMA_VERSION,
+};
+pub use global_file_id::{
+    encode_source_scoped_id, is_safe_data_source_id, parse_source_scoped_id, GlobalFileId,
+    SourceScopedIdError,
 };
 pub use graph::{EdgeType, GraphEdge, GraphNode, NodeType};
 pub use job::JobId;

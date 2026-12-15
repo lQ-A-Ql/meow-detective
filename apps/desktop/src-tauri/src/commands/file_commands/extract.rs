@@ -49,7 +49,7 @@ fn run_extraction(
         .file_ref
         .local_id()
         .ok_or_else(|| CommandError::invalid_input("file entry is missing"))?;
-    let file_id = persistence_source::control::GlobalFileId::new(
+    let file_id = domain::GlobalFileId::new(
         domain::DataSourceId(source.source_id.clone()),
         domain::FileEntryId(local.to_owned()),
     )

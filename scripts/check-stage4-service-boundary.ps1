@@ -300,8 +300,8 @@ if ($sourceReconstructionPackage.Count -eq 1) {
 $desktopPackage = @($metadata.packages | Where-Object { $_.name -ceq 'forensics-desktop' })
 if ($desktopPackage.Count -eq 1) {
   foreach ($dependency in @($desktopPackage[0].dependencies)) {
-    if ($dependency.kind -cne 'dev' -and $dependency.name -in @('fs-ntfs', 'image-inspection')) {
-      $errors.Add("forensics-desktop production code must not depend on parser crate $($dependency.name)")
+    if ($dependency.kind -cne 'dev' -and $dependency.name -in @('fs-ntfs', 'image-inspection', 'persistence-source')) {
+      $errors.Add("forensics-desktop production code must not depend on restricted crate $($dependency.name)")
     }
   }
 }

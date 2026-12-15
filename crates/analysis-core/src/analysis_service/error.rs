@@ -36,6 +36,12 @@ impl From<rusqlite::Error> for AnalysisServiceError {
     }
 }
 
+impl From<domain::SourceScopedIdError> for AnalysisServiceError {
+    fn from(error: domain::SourceScopedIdError) -> Self {
+        Self::InvalidInput(error.to_string())
+    }
+}
+
 impl From<artifacts_browser::BrowserError> for AnalysisServiceError {
     fn from(error: artifacts_browser::BrowserError) -> Self {
         match error {

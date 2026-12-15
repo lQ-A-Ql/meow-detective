@@ -13,6 +13,37 @@ use persistence_sqlite::{
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
+/// Current `source.db` migration schema version owned by `persistence-source`.
+pub fn latest_source_schema_version() -> &'static str {
+    persistence_sqlite::migrations::runner::latest_source_version()
+}
+
+/// Verify that a ready source's registered and physical `source.db` schema versions match current.
+pub fn verify_registered_source_schema_current(
+    case_conn: &Connection,
+    case_root: &Path,
+    data_source_id: &DataSourceId,
+    storage: &DataSourceStorage,
+) -> DbResult<()> {
+    let expected = latest_source_schema_version();
+    if storage.schema_version.as_deref() != Some(expected) {
+        return Err(DbError::System(format!(
+            "data source '{}' source DB schema is obsolete; re-import is required",
+            data_source_id.0
+        )));
+    }
+    let source_path = registered_source_db_path(case_conn, case_root, data_source_id)?;
+    let source_conn = open_source_database_read_only(&source_path)?;
+    let actual = persistence_sqlite::migrations::runner::current_version(&source_conn)?;
+    if actual.as_deref() != Some(expected) {
+        return Err(DbError::System(format!(
+            "data source '{}' physical source DB schema is obsolete; re-import is required",
+            data_source_id.0
+        )));
+    }
+    Ok(())
+}
+
 /// Open (or create) a source database at an explicit path and bind its source
 /// identity plus Fjall detail-root metadata.
 ///

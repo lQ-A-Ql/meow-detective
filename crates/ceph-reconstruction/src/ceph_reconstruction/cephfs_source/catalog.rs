@@ -25,7 +25,7 @@ pub(super) fn catalog_input_fingerprint(lineage_fingerprint: &str) -> String {
     for value in [
         b"meow-detective-cephfs-catalog-v1".as_slice(),
         lineage_fingerprint.as_bytes(),
-        persistence_sqlite::migrations::runner::latest_source_version().as_bytes(),
+        persistence_source::control::latest_source_schema_version().as_bytes(),
     ] {
         hasher.update((value.len() as u64).to_le_bytes());
         hasher.update(value);

@@ -29,6 +29,12 @@ pub enum DbError {
     System(String),
 }
 
+impl From<domain::SourceScopedIdError> for DbError {
+    fn from(error: domain::SourceScopedIdError) -> Self {
+        Self::System(error.to_string())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DbErrorCategory {
     Io,

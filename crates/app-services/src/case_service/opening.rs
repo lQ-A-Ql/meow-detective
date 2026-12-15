@@ -157,7 +157,6 @@ fn ensure_global_detail_boundary(conn: &Connection) -> Result<()> {
 
 fn ensure_current_source_schemas(conn: &Connection, root: &Path, case_id: &CaseId) -> Result<()> {
     let repo = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn);
-    let expected = persistence_sqlite::migrations::runner::latest_source_version();
     for source in repo.find_by_case(case_id)? {
         let Some(storage) = repo.find_storage(&source.id)? else {
             return Err(CaseServiceError::InvalidCaseDir(format!(
@@ -171,24 +170,10 @@ fn ensure_current_source_schemas(conn: &Connection, root: &Path, case_id: &CaseI
         ) {
             continue;
         }
-        if storage.schema_version.as_deref() != Some(expected) {
-            return Err(CaseServiceError::InvalidCaseDir(format!(
-                "data source '{}' source DB schema is obsolete; re-import is required",
-                source.id.0
-            )));
-        }
-        let source_path =
-            persistence_source::control::registered_source_db_path(conn, root, &source.id)?;
-        let source_conn =
-            persistence_source::control::opening::open_source_database_read_only(&source_path)?;
-        if persistence_sqlite::migrations::runner::current_version(&source_conn)?.as_deref()
-            != Some(expected)
-        {
-            return Err(CaseServiceError::InvalidCaseDir(format!(
-                "data source '{}' physical source DB schema is obsolete; re-import is required",
-                source.id.0
-            )));
-        }
+        persistence_source::control::verify_registered_source_schema_current(
+            conn, root, &source.id, &storage,
+        )
+        .map_err(|error| CaseServiceError::InvalidCaseDir(error.to_string()))?;
     }
     Ok(())
 }

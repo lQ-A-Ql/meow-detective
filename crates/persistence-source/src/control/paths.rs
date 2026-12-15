@@ -1,6 +1,6 @@
 //! Source path layout inside a case directory.
 
-use super::identity::is_safe_data_source_id;
+use domain::is_safe_data_source_id;
 use domain::DataSourceId;
 use persistence_sqlite::{DbError, DbResult};
 use sha2::{Digest, Sha256};

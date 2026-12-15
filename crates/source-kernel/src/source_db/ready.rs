@@ -30,6 +30,12 @@ pub enum ReadySourceError {
     },
 }
 
+impl From<domain::SourceScopedIdError> for ReadySourceError {
+    fn from(error: domain::SourceScopedIdError) -> Self {
+        Self::Db(error.into())
+    }
+}
+
 impl ReadySourceError {
     pub fn into_db_error(self) -> DbError {
         match self {

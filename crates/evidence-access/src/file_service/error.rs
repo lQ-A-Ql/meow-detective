@@ -60,6 +60,12 @@ pub enum FileServiceError {
     Cancelled,
 }
 
+impl From<domain::SourceScopedIdError> for FileServiceError {
+    fn from(error: domain::SourceScopedIdError) -> Self {
+        Self::Db(DbError::from(error))
+    }
+}
+
 impl FileServiceError {
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::NotFound(message.into())

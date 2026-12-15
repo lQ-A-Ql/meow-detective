@@ -97,3 +97,9 @@ impl From<rusqlite::Error> for CarvingError {
         Self::Database(error.into())
     }
 }
+
+impl From<domain::SourceScopedIdError> for CarvingError {
+    fn from(error: domain::SourceScopedIdError) -> Self {
+        Self::Database(error.into())
+    }
+}

@@ -179,7 +179,7 @@ fn hex_file_id(reference: &domain::evidence_lineage::EvidenceRef) -> Result<Stri
     let local = reference
         .local_id()
         .ok_or_else(|| CommandError::invalid_input("fileRef must identify a file"))?;
-    Ok(persistence_source::control::GlobalFileId::new(
+    Ok(domain::GlobalFileId::new(
         domain::DataSourceId(source.source_id.clone()),
         domain::FileEntryId(local.into()),
     )
