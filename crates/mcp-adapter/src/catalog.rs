@@ -13,9 +13,10 @@ use schema::{
 };
 use serde_json::{json, Value};
 use transport::mcp_files::{
-    close_request_schema, close_response_schema, extraction_request_schema,
-    extraction_response_schema, list_response_schema, metadata_request_schema,
-    metadata_response_schema, read_request_schema, read_response_schema,
+    analyze_image_steg_request_schema, analyze_image_steg_response_schema, close_request_schema,
+    close_response_schema, extraction_request_schema, extraction_response_schema,
+    list_response_schema, metadata_request_schema, metadata_response_schema, read_request_schema,
+    read_response_schema,
 };
 
 static TOOLS: LazyLock<Vec<HostTool>> = LazyLock::new(|| {
@@ -56,15 +57,15 @@ fn file_tools() -> Vec<HostTool> {
         ),
         (
             "forensics.analyze_image_steg",
-            "对当前案件中的 PNG/BMP 文件执行只读统计隐写分诊，返回三法融合评分、平面统计与局部热点；不写入证据。",
-            json!({"fileId":identifier()}),
-            vec!["fileId"],
+            "对当前案件中的 PNG/BMP 文件执行只读统计隐写分诊，返回三法融合评分、平面统计、局部热点及证据绑定；fileRef 使用 list_files 或索引搜索返回的 evidenceRef，不写入证据。",
+            json!({}),
+            vec![],
         ),
         (
             "forensics.open_registry_hive",
             "打开 source-scoped Registry hive 只读会话。",
-            json!({"fileId":identifier(), "view":{"type":"string","enum":["base","recovered"],"default":"base"}}),
-            vec!["fileId", "view"],
+            json!({}),
+            vec![],
         ),
         (
             "forensics.resolve_registry_key",
@@ -111,8 +112,8 @@ fn file_tools() -> Vec<HostTool> {
         (
             "forensics.extract_file",
             "将当前案件中的普通文件提取到数据源对应的受控 exports 目录；未指定 relativePath 时使用原文件名。桌面调试可使用已验证的绝对路径。默认拒绝覆盖。",
-            json!({"fileId":identifier(), "destinationPath":{"type":"string","minLength":1,"maxLength":32767}, "relativePath":{"type":"string","minLength":1,"maxLength":32767}, "overwrite":{"type":"boolean","default":false}}),
-            vec!["fileId"],
+            json!({}),
+            vec![],
         ),
     ]
     .into_iter()
@@ -340,6 +341,7 @@ fn tool_with_access(
             | "forensics.list_files" => transport::mcp_management::request_schema(name)
                 .expect("MCP operation Schema is registered"),
             "forensics.get_file_metadata" => metadata_request_schema(),
+            "forensics.analyze_image_steg" => analyze_image_steg_request_schema(),
             "forensics.read_file" => read_request_schema(),
             "forensics.close_file" => close_request_schema(),
             "forensics.extract_file" => extraction_request_schema(),
@@ -370,6 +372,7 @@ fn tool_with_access(
             "forensics.close_file" => close_response_schema(),
             "forensics.list_files" => list_response_schema(),
             "forensics.get_file_metadata" => metadata_response_schema(),
+            "forensics.analyze_image_steg" => analyze_image_steg_response_schema(),
             "forensics.extract_file" => extraction_response_schema(),
             "forensics.get_analysis_report" => transport::report::document_schema(),
             "forensics.get_timeline_events" => transport::timeline::page_schema(),

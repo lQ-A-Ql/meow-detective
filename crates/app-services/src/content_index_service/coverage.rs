@@ -8,6 +8,19 @@ use domain::{CaseId, DataSourceId};
 use persistence_source::repositories::{content_index_repo::ContentIndexRepo, file_repo::FileRepo};
 use std::path::Path;
 
+pub fn get_current(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    case: &CaseId,
+    data_source_id: &str,
+) -> Result<ContentIndexCoverage, ContentIndexError> {
+    let revision =
+        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+            .current(&case.0, data_source_id)?
+            .0;
+    get(connection, root, case, &revision)
+}
+
 pub fn get(
     connection: &rusqlite::Connection,
     root: &Path,

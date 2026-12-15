@@ -20,6 +20,7 @@ pub use file_page::list_file_entries_page_for_case;
 pub use ntfs_inspector::inspect_ntfs_file_for_case;
 pub use ntfs_inspector::inspect_ntfs_for_context;
 pub use preview::{read_preview_bytes_for_source_case, text_preview_for_source_case};
+pub(in crate::file_service::metadata) use shared::open_source_for_data_source;
 pub(crate) use shared::{bind_catalog_file_scope, catalog_scope};
 pub use shared::{open_source_for_file_id, resolve_catalog_file_reference};
 

@@ -62,3 +62,7 @@ message BrowseRegistryKeyRequest {
   meow.evidence.v1.EvidenceRef file_ref = 1;
   string key_path = 2;
 }
+
+message AnalyzeImageStegRequest {
+  meow.evidence.v1.EvidenceRef file_ref = 1;
+}

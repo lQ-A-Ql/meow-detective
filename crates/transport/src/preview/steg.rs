@@ -9,22 +9,22 @@ use domain::image_inspection::{
 };
 use prost::Message;
 
+pub fn bound_report(value: BoundFilePreview<StegReport>) -> Result<wire::ImageSteg, CommandError> {
+    let mut response = report(value.value);
+    response.binding = Some(
+        crate::binding::to_proto(&value.binding)
+            .map_err(|_| CommandError::internal("Invalid image inspection binding"))?,
+    );
+    Ok(response)
+}
+
 pub fn response(result: Result<BoundFilePreview<StegReport>, CommandError>) -> Vec<u8> {
     use wire::image_steg_response::Result;
     wire::ImageStegResponse {
-        result: Some(
-            match result.and_then(|value| {
-                let mut response = report(value.value);
-                response.binding = Some(
-                    crate::binding::to_proto(&value.binding)
-                        .map_err(|_| CommandError::internal("Invalid image inspection binding"))?,
-                );
-                Ok(response)
-            }) {
-                Ok(value) => Result::Value(Box::new(value)),
-                Err(error) => Result::Error(crate::rpc::error(error)),
-            },
-        ),
+        result: Some(match result.and_then(bound_report) {
+            Ok(value) => Result::Value(Box::new(value)),
+            Err(error) => Result::Error(crate::rpc::error(error)),
+        }),
     }
     .encode_to_vec()
 }

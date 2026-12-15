@@ -65,9 +65,8 @@ pub use metadata::preview_sessions::{
     preview_session_metadata, read_bound_preview_session_range_for_case,
     read_preview_session_bytes_for_case,
 };
-pub use metadata::source_bitlocker::{
-    image_steg_for_source_case_with_bitlocker, read_file_range_for_source_case_with_bitlocker,
-};
+pub use metadata::resolve_managed_export_destination;
+pub use metadata::source_bitlocker::read_file_range_for_source_case_with_bitlocker;
 pub use metadata::source_routing::open_source_for_file_id;
 pub use metadata::source_routing::resolve_catalog_file_reference;
 pub use metadata::source_routing::{

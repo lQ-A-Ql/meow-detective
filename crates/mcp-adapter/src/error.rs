@@ -10,12 +10,6 @@ pub enum McpHostServiceError {
     NotFoundDetail(String),
     #[error("读取文件失败")]
     File(#[source] evidence_access::file_service::FileServiceError),
-    #[error("读取文件 {file_id} 失败：{source}")]
-    FileRead {
-        file_id: String,
-        #[source]
-        source: evidence_access::file_service::FileServiceError,
-    },
     #[error("文件读取不完整，请检查数据源状态")]
     IncompleteRead,
     #[error("该文件的存储格式暂不支持读取")]
@@ -77,7 +71,6 @@ impl domain::error::ServiceErrorCategory for McpHostServiceError {
             | Self::ResultTooLarge => domain::error::ErrorCategory::Validation,
             Self::Extraction(_) => domain::error::ErrorCategory::Io,
             Self::File(error) => error.category(),
-            Self::FileRead { source, .. } => source.category(),
             Self::Analysis(error) => error.category(),
             Self::Report(error) => error.category(),
             Self::Registry(error) => error.category(),
@@ -97,7 +90,6 @@ impl domain::error::ServiceErrorCategory for McpHostServiceError {
     fn code(&self) -> Option<&'static str> {
         match self {
             Self::File(error) | Self::DataSource(error) => error.code(),
-            Self::FileRead { source, .. } => source.code(),
             Self::SourceRead { source, .. } => source.code(),
             Self::Registry(error) => error.code(),
             Self::ContentIndex(error) => error.code(),
@@ -116,7 +108,6 @@ impl domain::error::ServiceErrorCategory for McpHostServiceError {
     fn recoverable(&self) -> Option<bool> {
         match self {
             Self::File(error) | Self::DataSource(error) => error.recoverable(),
-            Self::FileRead { source, .. } => source.recoverable(),
             Self::SourceRead { source, .. } => source.recoverable(),
             Self::Registry(error) => error.recoverable(),
             _ => None,

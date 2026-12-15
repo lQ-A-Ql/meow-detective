@@ -1,5 +1,4 @@
 use crate::state::{case_access::ActiveCaseSnapshot, AppState};
-use persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo;
 use transport::CommandError;
 
 pub(crate) fn recover_pending(
@@ -8,8 +7,7 @@ pub(crate) fn recover_pending(
 ) -> Result<(), CommandError> {
     let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
-    let pending = McpTaskBindingRepo::new(&connection)
-        .pending_dispatches(&active.case_id)
+    let pending = app_services::mcp_task_service::pending_dispatches(&connection, &active.case_id)
         .map_err(CommandError::from_typed_service_error)?;
     for (id, kind, payload) in pending {
         if state.task_manager().is_running(&id) {

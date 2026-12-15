@@ -1,0 +1,529 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg",
+  "$defs": {
+    ".meow.common.v1.SourceCaptureRef": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/.meow.common.v1.SourceCaptureRef.source"
+        },
+        "acquisitionId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceCaptureRef.acquisition_id"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Acquisition identity bound to a source revision."
+    },
+    ".meow.common.v1.SourceCaptureRef.acquisition_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceCaptureRef.source": {
+      "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef"
+    },
+    ".meow.common.v1.SourceRevisionRef": {
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.case_id"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.source_id"
+        },
+        "revision": {
+          "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef.revision"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Case-scoped source revision. This is the wire form of domain SourceRevisionRef."
+    },
+    ".meow.common.v1.SourceRevisionRef.case_id": {
+      "type": "string"
+    },
+    ".meow.common.v1.SourceRevisionRef.revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.common.v1.SourceRevisionRef.source_id": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.EvidenceBinding": {
+      "properties": {
+        "capture": {
+          "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding.capture"
+        },
+        "scopeFingerprint": {
+          "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding.scope_fingerprint"
+        },
+        "generationIdentity": {
+          "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding.generation_identity"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding.dependencies"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object",
+      "description": "Immutable snapshot of the server-side read scope a client is reading from.\n Clients may echo this value as an expectation; they may never construct an\n authoritative binding of their own."
+    },
+    ".meow.evidence.v1.EvidenceBinding.capture": {
+      "$ref": "#/$defs/.meow.common.v1.SourceCaptureRef"
+    },
+    ".meow.evidence.v1.EvidenceBinding.dependencies": {
+      "items": {
+        "$ref": "#/$defs/.meow.common.v1.SourceRevisionRef",
+        "description": "Server-sorted, de-duplicated revision set; always contains capture.source."
+      },
+      "type": "array",
+      "description": "Server-sorted, de-duplicated revision set; always contains capture.source."
+    },
+    ".meow.evidence.v1.EvidenceBinding.generation_identity": {
+      "type": "string"
+    },
+    ".meow.evidence.v1.EvidenceBinding.scope_fingerprint": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+      "description": "Raw SHA-256 of the scope fingerprint, not its 64-character hex text."
+    },
+    ".meow.preview.image.v1.IssueSeverity": {
+      "type": "string",
+      "enum": [
+        "ISSUE_SEVERITY_UNSPECIFIED",
+        "ISSUE_SEVERITY_INFO",
+        "ISSUE_SEVERITY_WARNING",
+        "ISSUE_SEVERITY_ERROR"
+      ]
+    },
+    ".meow.preview.steg.v1.Assessment": {
+      "properties": {
+        "score": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.Assessment.score"
+            }
+          ]
+        },
+        "band": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Assessment.band"
+        },
+        "methodsUsed": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Assessment.methods_used"
+        },
+        "methods": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Assessment.methods"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.preview.steg.v1.Assessment.band": {
+      "$ref": "#/$defs/.meow.preview.steg.v1.Band"
+    },
+    ".meow.preview.steg.v1.Assessment.methods": {
+      "items": {
+        "$ref": "#/$defs/.meow.preview.steg.v1.Method"
+      },
+      "type": "array"
+    },
+    ".meow.preview.steg.v1.Assessment.methods_used": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.Assessment.score": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    ".meow.preview.steg.v1.Band": {
+      "type": "string",
+      "enum": [
+        "BAND_UNSPECIFIED",
+        "BAND_LOW",
+        "BAND_MEDIUM",
+        "BAND_HIGH",
+        "BAND_INCONCLUSIVE"
+      ]
+    },
+    ".meow.preview.steg.v1.Block": {
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Block.x"
+        },
+        "y": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Block.y"
+        },
+        "width": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Block.width"
+        },
+        "height": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Block.height"
+        },
+        "plane": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Block.plane"
+        },
+        "score": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Block.score"
+        },
+        "band": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Block.band"
+        },
+        "methodsUsed": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Block.methods_used"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.preview.steg.v1.Block.band": {
+      "$ref": "#/$defs/.meow.preview.steg.v1.Band"
+    },
+    ".meow.preview.steg.v1.Block.height": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.Block.methods_used": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.Block.plane": {
+      "type": "string"
+    },
+    ".meow.preview.steg.v1.Block.score": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    ".meow.preview.steg.v1.Block.width": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.Block.x": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.Block.y": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.ImageSteg": {
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.status"
+        },
+        "format": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.format"
+            }
+          ]
+        },
+        "width": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.width"
+            }
+          ]
+        },
+        "height": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.height"
+            }
+          ]
+        },
+        "reason": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.reason"
+            }
+          ]
+        },
+        "global": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.global"
+            }
+          ]
+        },
+        "dominantPlane": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.dominant_plane"
+            }
+          ]
+        },
+        "planes": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.planes"
+        },
+        "blocks": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.blocks"
+        },
+        "blocksScored": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.blocks_scored"
+        },
+        "blocksTotal": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.blocks_total"
+        },
+        "warnings": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.warnings"
+        },
+        "binding": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.ImageSteg.binding"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.preview.steg.v1.ImageSteg.binding": {
+      "$ref": "#/$defs/.meow.evidence.v1.EvidenceBinding"
+    },
+    ".meow.preview.steg.v1.ImageSteg.blocks": {
+      "items": {
+        "$ref": "#/$defs/.meow.preview.steg.v1.Block"
+      },
+      "type": "array"
+    },
+    ".meow.preview.steg.v1.ImageSteg.blocks_scored": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.ImageSteg.blocks_total": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.ImageSteg.dominant_plane": {
+      "type": "string"
+    },
+    ".meow.preview.steg.v1.ImageSteg.format": {
+      "type": "string"
+    },
+    ".meow.preview.steg.v1.ImageSteg.global": {
+      "$ref": "#/$defs/.meow.preview.steg.v1.Assessment"
+    },
+    ".meow.preview.steg.v1.ImageSteg.height": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.ImageSteg.planes": {
+      "items": {
+        "$ref": "#/$defs/.meow.preview.steg.v1.Plane"
+      },
+      "type": "array"
+    },
+    ".meow.preview.steg.v1.ImageSteg.reason": {
+      "type": "string"
+    },
+    ".meow.preview.steg.v1.ImageSteg.status": {
+      "$ref": "#/$defs/.meow.preview.steg.v1.Status"
+    },
+    ".meow.preview.steg.v1.ImageSteg.warnings": {
+      "items": {
+        "$ref": "#/$defs/.meow.preview.steg.v1.Warning"
+      },
+      "type": "array"
+    },
+    ".meow.preview.steg.v1.ImageSteg.width": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.Method": {
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Method.method"
+        },
+        "estimate": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.Method.estimate"
+            }
+          ]
+        },
+        "score": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.Method.score"
+            }
+          ]
+        },
+        "samples": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Method.samples"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.preview.steg.v1.Method.estimate": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    ".meow.preview.steg.v1.Method.method": {
+      "$ref": "#/$defs/.meow.preview.steg.v1.MethodKind"
+    },
+    ".meow.preview.steg.v1.Method.samples": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.preview.steg.v1.Method.score": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    ".meow.preview.steg.v1.MethodKind": {
+      "type": "string",
+      "enum": [
+        "METHOD_KIND_UNSPECIFIED",
+        "METHOD_KIND_CHI_SQUARE",
+        "METHOD_KIND_RS",
+        "METHOD_KIND_SPA"
+      ]
+    },
+    ".meow.preview.steg.v1.Plane": {
+      "properties": {
+        "plane": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Plane.plane"
+        },
+        "samples": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Plane.samples"
+        },
+        "uniqueValues": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Plane.unique_values"
+        },
+        "assessment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/.meow.preview.steg.v1.Plane.assessment"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.preview.steg.v1.Plane.assessment": {
+      "$ref": "#/$defs/.meow.preview.steg.v1.Assessment"
+    },
+    ".meow.preview.steg.v1.Plane.plane": {
+      "type": "string"
+    },
+    ".meow.preview.steg.v1.Plane.samples": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    ".meow.preview.steg.v1.Plane.unique_values": {
+      "type": "integer"
+    },
+    ".meow.preview.steg.v1.Status": {
+      "type": "string",
+      "enum": [
+        "STATUS_UNSPECIFIED",
+        "STATUS_COMPLETED",
+        "STATUS_UNSUPPORTED",
+        "STATUS_OVERSIZED",
+        "STATUS_CORRUPT"
+      ]
+    },
+    ".meow.preview.steg.v1.Warning": {
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Warning.code"
+        },
+        "severity": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Warning.severity"
+        },
+        "message": {
+          "$ref": "#/$defs/.meow.preview.steg.v1.Warning.message"
+        }
+      },
+      "additionalProperties": {
+        "not": {}
+      },
+      "type": "object"
+    },
+    ".meow.preview.steg.v1.Warning.code": {
+      "type": "string"
+    },
+    ".meow.preview.steg.v1.Warning.message": {
+      "type": "string"
+    },
+    ".meow.preview.steg.v1.Warning.severity": {
+      "$ref": "#/$defs/.meow.preview.image.v1.IssueSeverity"
+    }
+  }
+}

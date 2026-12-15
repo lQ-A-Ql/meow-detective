@@ -47,6 +47,16 @@ static EXTRACT_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
         "../schema/meow/evidence/v1/catalog.FileExtractionResult.schema.json"
     ))
 });
+static ANALYZE_IMAGE_STEG_REQUEST: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/mcp/v1/files.AnalyzeImageStegRequest.schema.json"
+    ))
+});
+static ANALYZE_IMAGE_STEG_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/preview/steg/v1/steg.ImageSteg.schema.json"
+    ))
+});
 
 pub(crate) fn schema(json: &str) -> Value {
     let document: Value = serde_json::from_str(json).expect("generated MCP Schema is valid JSON");
@@ -105,4 +115,12 @@ pub fn extraction_request_schema() -> Value {
 
 pub fn extraction_response_schema() -> Value {
     EXTRACT_RESPONSE.clone()
+}
+
+pub fn analyze_image_steg_request_schema() -> Value {
+    ANALYZE_IMAGE_STEG_REQUEST.clone()
+}
+
+pub fn analyze_image_steg_response_schema() -> Value {
+    ANALYZE_IMAGE_STEG_RESPONSE.clone()
 }

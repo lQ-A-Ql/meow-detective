@@ -17,10 +17,20 @@ pub(super) fn execute(
 ) -> Result<Value, McpHostServiceError> {
     match name {
         "forensics.analyze_image_steg" => {
-            let report = mcp_adapter::analyze_image_steg(&context, arguments)?;
+            let request: wire::AnalyzeImageStegRequest = transport::proto_json::from_value(
+                "meow.mcp.v1.AnalyzeImageStegRequest",
+                arguments.clone(),
+            )
+            .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
+            let file_ref = request.file_ref.ok_or(McpHostServiceError::InvalidInput)?;
+            let file_ref = transport::evidence_reference::file_from_proto(&file_ref)
+                .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
+            let report = mcp_adapter::analyze_image_steg(&context, &file_ref)?;
+            let wire_report = transport::preview::steg::bound_report(report)
+                .map_err(|error| McpHostServiceError::Invalid(error.message))?;
             Ok(transport::proto_json::to_value(
                 "meow.preview.steg.v1.ImageSteg",
-                &transport::preview::steg::report(report),
+                &wire_report,
             )?)
         }
         "forensics.read_file" => read_file(context, arguments, invocation),

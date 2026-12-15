@@ -87,6 +87,11 @@ pub struct BrowseRegistryKeyRequest {
     #[prost(string, tag = "2")]
     pub key_path: ::prost::alloc::string::String,
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AnalyzeImageStegRequest {
+    #[prost(message, optional, tag = "1")]
+    pub file_ref: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum FileEncoding {

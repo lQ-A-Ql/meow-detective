@@ -14,7 +14,7 @@ pub(super) fn source_manager(case_root: &Path) -> SourceConnectionManager {
     SourceConnectionManager::new(case_root.to_path_buf())
 }
 
-pub(super) fn open_source_for_data_source(
+pub(in crate::file_service::metadata) fn open_source_for_data_source(
     case_conn: &Connection,
     case_root: &Path,
     case_id: &CaseId,

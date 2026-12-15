@@ -1,5 +1,8 @@
+use domain::evidence_lineage::EvidenceRef;
 use domain::file_catalog::FileExtractionResult;
+use domain::CaseId;
 use evidence_access::file_service;
+use std::path::{Path, PathBuf};
 
 use super::EvidenceService;
 
@@ -20,4 +23,22 @@ impl EvidenceService {
     ) -> Result<(), file_service::FileServiceError> {
         file_service::record_file_extraction_audit(connection, case_id, file_id, details)
     }
+}
+
+pub fn resolve_managed_export_destination(
+    case_conn: &rusqlite::Connection,
+    case_root: &Path,
+    case_id: &CaseId,
+    file_ref: &EvidenceRef,
+    export_namespace: &str,
+    relative_path: Option<&str>,
+) -> Result<PathBuf, file_service::FileServiceError> {
+    file_service::resolve_managed_export_destination(
+        case_conn,
+        case_root,
+        case_id,
+        file_ref,
+        export_namespace,
+        relative_path,
+    )
 }

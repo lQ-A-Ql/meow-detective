@@ -1,8 +1,10 @@
 use domain::evidence_io::{BoundFilePreview, DocumentPreview, TextPreview};
+use domain::evidence_lineage::EvidenceRef;
 use domain::image_inspection::{ImageAnalysisReport, StegReport};
 use domain::ntfs_preview::NtfsTechnicalFile;
 use domain::CaseId;
 use evidence_access::file_service;
+use std::path::Path;
 
 use super::EvidenceService;
 
@@ -81,7 +83,7 @@ impl EvidenceService {
     pub fn image_steg_preview(
         &self,
         connection: &rusqlite::Connection,
-        case_root: &std::path::Path,
+        case_root: &Path,
         case_id: &CaseId,
         handle_id: &str,
     ) -> Result<BoundFilePreview<StegReport>, file_service::FileServiceError> {
@@ -93,6 +95,20 @@ impl EvidenceService {
             case_id,
             handle_id,
         )
+    }
+
+    pub fn image_steg_for_ref(
+        &self,
+        connection: &rusqlite::Connection,
+        case_root: &Path,
+        case_id: &CaseId,
+        file_ref: &EvidenceRef,
+    ) -> Result<BoundFilePreview<StegReport>, file_service::FileServiceError> {
+        let opened = self.open(connection, case_root, case_id, file_ref, None)?;
+        let result =
+            self.image_steg_preview(connection, case_root, case_id, &opened.info.handle_id);
+        let _ = self.close(case_id, &opened.info.handle_id);
+        result
     }
 
     pub fn ntfs_preview(

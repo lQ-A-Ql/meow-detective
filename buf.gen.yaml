@@ -275,6 +275,24 @@ plugins:
     out: schema
     strategy: all
     opt:
+      - entrypoint_message=AnalyzeImageStegRequest
+      - output_file_suffix=.AnalyzeImageStegRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
+      - entrypoint_message=ImageSteg
+      - output_file_suffix=.ImageSteg.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
       - entrypoint_message=FileRowsPage
       - output_file_suffix=.FileRowsPage.schema.json
       - protojson_mode=Canonical

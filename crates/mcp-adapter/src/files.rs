@@ -6,10 +6,7 @@ use std::{
 use serde_json::Value;
 use transport::{proto::meow::registry::browser::v1 as registry_wire, registry_browser as codec};
 
-use super::{
-    arguments::validate_arguments, McpFileExtractionRequest, McpHostQueryContext,
-    McpHostServiceError,
-};
+use super::{McpFileExtractionRequest, McpHostQueryContext, McpHostServiceError};
 use analysis_core::registry_browser_service::{RegistryBrowserContext, RegistryBrowserRegistry};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{self, PreviewRuntimeRegistry};
@@ -24,21 +21,22 @@ pub struct McpHostFileQueryContext<'a> {
 
 pub fn analyze_image_steg(
     context: &McpHostFileQueryContext<'_>,
-    arguments: &Value,
-) -> Result<domain::image_inspection::StegReport, McpHostServiceError> {
-    validate_arguments("forensics.analyze_image_steg", arguments)?;
-    let file_id = super::arguments::required_string(arguments, "fileId")?;
-    file_service::image_steg_for_source_case_with_bitlocker(
-        context.bitlocker_runtime,
+    file_ref: &domain::evidence_lineage::EvidenceRef,
+) -> Result<
+    domain::evidence_io::BoundFilePreview<domain::image_inspection::StegReport>,
+    McpHostServiceError,
+> {
+    app_services::evidence::EvidenceService::new(
+        context.preview_runtime.clone(),
+        context.bitlocker_runtime.clone(),
+    )
+    .image_steg_for_ref(
         context.query.connection,
         context.query.case_root,
         &context.query.case_meta.id,
-        file_id,
+        file_ref,
     )
-    .map_err(|source| McpHostServiceError::FileRead {
-        file_id: file_id.to_owned(),
-        source,
-    })
+    .map_err(McpHostServiceError::File)
 }
 
 pub fn execute_file_tool(
