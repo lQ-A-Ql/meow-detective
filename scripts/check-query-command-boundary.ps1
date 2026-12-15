@@ -11,18 +11,16 @@ $policies = [ordered]@{
   "digest_commands.rs" = @("list_evidence_digests")
   "carving_commands.rs" = @("read_carved_artifact_range", "search_carved_artifacts")
   "evidence_task_commands.rs" = @("get_content_index_coverage", "get_evidence_task")
-  "case_commands/metrics.rs" = @(
+  "case_commands/metrics.rs" = @("get_nested_evidence_lineage")
+  "case_commands/metrics/sources.rs" = @(
     "get_case_metrics",
     "get_recent_objects",
-    "get_data_sources",
-    "get_nested_evidence_lineage"
+    "get_data_sources"
   )
-  "file_commands/browse.rs" = @(
-    "get_file_children_request",
-    "get_file_tree_request",
-    "get_file_rows_request",
-    "get_file_jump_context"
-  )
+  "file_commands/browse/children.rs" = @("get_file_children_request")
+  "file_commands/browse/tree.rs" = @("get_file_tree_request")
+  "file_commands/browse/rows.rs" = @("get_file_rows_request")
+  "file_commands/browse/jump.rs" = @("get_file_jump_context")
   "deleted_recovery_commands.rs" = @(
     "list_deleted_recoveries",
     "search_deleted_recoveries_by_hash",
@@ -34,12 +32,10 @@ $policies = [ordered]@{
     "read_file_range"
   )
   "bitlocker_commands.rs" = @("inspect_bitlocker_volume")
-  "file_commands/preview.rs" = @(
-    "get_text_preview",
-    "get_image_preview",
-    "get_image_metadata",
-    "get_document_preview"
-  )
+  "file_commands/preview/text.rs" = @("get_text_preview")
+  "file_commands/preview/image.rs" = @("get_image_preview")
+  "file_commands/preview/metadata.rs" = @("get_image_metadata")
+  "file_commands/preview/document.rs" = @("get_document_preview")
   "file_commands/ntfs.rs" = @("inspect_ntfs_file")
   "file_commands/media.rs" = @("get_media_url")
   "registry_browser_commands/discovery.rs" = @("list_registry_hives")
@@ -104,18 +100,17 @@ $policies = [ordered]@{
     "get_node_neighborhood",
     "get_provenance_chain"
   )
-  "ledger_commands.rs" = @("get_ledger_snapshot", "get_ledger_proof")
-  "notebook_commands.rs" = @(
+  "ledger_commands/snapshot.rs" = @("get_ledger_snapshot")
+  "ledger_commands/proof.rs" = @("get_ledger_proof")
+  "notebook_commands/list.rs" = @(
     "list_notebook_entries",
-    "get_notebook_thread",
-    "list_investigation_steps"
+    "get_notebook_thread"
   )
+  "notebook_commands/steps.rs" = @("list_investigation_steps")
   "plugin_action_commands.rs" = @("list_plugin_actions")
   "emulation_commands/preflight.rs" = @("get_emulation_preflight")
-  "emulation_commands/bypass.rs" = @(
-    "get_emulation_bypass_accounts"
-  )
-  "emulation_commands/linux_bypass.rs" = @(
+  "emulation_commands/accounts.rs" = @(
+    "get_emulation_bypass_accounts",
     "get_emulation_linux_accounts"
   )
 }
@@ -137,7 +132,7 @@ foreach ($relativePath in $policies.Keys) {
   }
 
   $content = (Get-Content -LiteralPath $path -Encoding UTF8) -join "`n"
-  $blocks = [regex]::Split($content, '(?m)^\s*#\[tauri::command\]\s*')
+  $blocks = [regex]::Split($content, '(?m)^\s*#\[tauri::command(?:\([^\)]*\))?\]\s*')
   $seen = @{}
   foreach ($block in $blocks) {
     $nameMatch = [regex]::Match($block, '\bpub\s+(?:async\s+)?fn\s+([A-Za-z0-9_]+)')
@@ -152,6 +147,32 @@ foreach ($relativePath in $policies.Keys) {
     foreach ($pattern in $forbiddenPatterns) {
       if ($block -match $pattern) {
         $violations += "${relativePath}:${name}: query command acquires a mutable case connection"
+      }
+    }
+  }
+
+  # Also recognize commands generated via local macro_rules! (e.g. paged_summary!(cmd, ...))
+  # and audit the macro definition body against $forbiddenPatterns.
+  $macroDefs = @{}
+  foreach ($macroMatch in [regex]::Matches($content, '(?ms)macro_rules!\s+([A-Za-z0-9_]+)\s*\{(.*?)^\}')) {
+    $macroDefs[$macroMatch.Groups[1].Value] = $macroMatch.Groups[2].Value
+  }
+  foreach ($macroName in $macroDefs.Keys) {
+    $macroBody = $macroDefs[$macroName]
+    if ($macroBody -notmatch '#\[tauri::command(?:\([^\)]*\))?\]') {
+      continue
+    }
+    $invokePattern = '\b' + [regex]::Escape($macroName) + '!\s*\(\s*([A-Za-z0-9_]+)\b'
+    foreach ($inv in [regex]::Matches($content, $invokePattern)) {
+      $cmdName = $inv.Groups[1].Value
+      if ($policies[$relativePath] -notcontains $cmdName) {
+        continue
+      }
+      $seen[$cmdName] = $true
+      foreach ($pattern in $forbiddenPatterns) {
+        if ($macroBody -match $pattern) {
+          $violations += "${relativePath}:${cmdName}: macro-generated query command acquires a mutable case connection"
+        }
       }
     }
   }

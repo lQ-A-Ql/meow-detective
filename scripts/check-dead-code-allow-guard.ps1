@@ -18,6 +18,7 @@ $excludePatterns = @(
     '*/benches/*'
     '*/examples/*'
     '*/evtx-patched/*'
+    '*/vendor/*'
     '*/target/*'
     '*/.claude/*'
     '*/.git/*'

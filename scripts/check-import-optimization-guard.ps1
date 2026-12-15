@@ -13,6 +13,7 @@ $e01PipelineTestPath = Join-Path $repoRoot "crates/app-services/tests/unit/impor
 # engineering refactor (commit c24a989 + 1b1a7e3), then to
 # persistence-source/src/repositories/staging_repo.rs in S4b.
 $stagingPath = Join-Path $repoRoot "crates/persistence-source/src/repositories/staging_repo.rs"
+$stagingMergePath = Join-Path $repoRoot "crates/import-core/src/staging/merge.rs"
 $catalogMergePath = Join-Path $repoRoot "crates/persistence-source/src/staging/catalog.rs"
 $catalogSqlPath = Join-Path $repoRoot "crates/persistence-source/src/staging/catalog_staging.sql"
 $timelineProjectionPath = Join-Path $repoRoot "crates/import-core/src/timeline_projection/fjall.rs"
@@ -30,6 +31,7 @@ $performanceGatePath = Join-Path $repoRoot "scripts/check-e01-import-performance
 foreach ($path in @(
     $e01PipelineTestPath,
     $stagingPath,
+    $stagingMergePath,
     $catalogMergePath,
     $catalogSqlPath,
     $timelineProjectionPath,
@@ -47,6 +49,7 @@ foreach ($path in @(
 
 $e01PipelineTest = Get-Content -LiteralPath $e01PipelineTestPath -Raw -Encoding UTF8
 $staging = Get-Content -LiteralPath $stagingPath -Raw -Encoding UTF8
+$stagingMerge = Get-Content -LiteralPath $stagingMergePath -Raw -Encoding UTF8
 $catalogMerge = Get-Content -LiteralPath $catalogMergePath -Raw -Encoding UTF8
 $catalogSql = Get-Content -LiteralPath $catalogSqlPath -Raw -Encoding UTF8
 $timelineProjection = Get-Content -LiteralPath $timelineProjectionPath -Raw -Encoding UTF8
@@ -95,10 +98,12 @@ foreach ($pattern in @(
     throw "staging DB aggressive temp pragma is missing or weakened: $pattern"
   }
 }
-if ($staging -notmatch 'crate::staging::merge_staging_catalog\(' -or
-    $catalogMerge -notmatch 'repository\.upsert_parallel\(' -or
+if ($stagingMerge -notmatch 'persistence_source::staging::CatalogMerge::new\(' -or
+    $catalogMerge -notmatch 'self\.catalog\.begin_write\(' -or
+    $catalogMerge -notmatch 'session\.append\(' -or
+    $catalogMerge -notmatch 'session\.finish\(' -or
     $catalogSql -notmatch 'FROM\s+file_entries') {
-  throw "enumeration staging must publish records through the native Catalog repository"
+  throw "enumeration staging must publish records through the streamed native CatalogWriteSession"
 }
 if ($staging -match 'ATTACH DATABASE|INSERT INTO main\.file_entries|staging_enum_merge|merge_completed_numeric|ALTER TABLE') {
   throw "enumeration staging contains a retired SQLite detail merge or schema upgrade"

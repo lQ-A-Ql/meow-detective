@@ -174,9 +174,11 @@ foreach ($required in @('is_read_only', 'SenseData::write_protected()', '0x80'))
   }
 }
 
-$request = Read-RepoFile 'crates/transport/src/dto/mount.rs'
-if ($request -match '(?i)password|recovery.?key|vmk|fvek|source_path|source_db') {
-  $errors.Add('mount DTO exposes evidence paths or decryption material')
+foreach ($contractPath in @('proto/meow/mount/v1/mount.proto', 'crates/transport/src/mount.rs')) {
+  $contract = Read-RepoFile $contractPath
+  if ($contract -match '(?i)password|recovery.?key|vmk|fvek|source_path|source_db') {
+    $errors.Add("mount transport contract ($contractPath) exposes evidence paths or decryption material")
+  }
 }
 
 if ($SelfTest) {
