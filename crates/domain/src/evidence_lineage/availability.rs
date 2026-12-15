@@ -11,7 +11,7 @@ pub enum UnavailableReason {
     ReceiptMissing,
     ReceiptMismatch,
     VersionConflict,
-    LegacyUnlinked,
+    Unlinked,
     RequiredInputUnavailable,
     NotCaptured,
     ParserChanged,

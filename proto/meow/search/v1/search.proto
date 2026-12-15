@@ -35,7 +35,8 @@ message SearchFilesRequest {
 }
 
 message SearchFileHit {
-  string file_id = 1;
+  reserved 1;
+  reserved "file_id";
   string data_source_id = 2;
   string data_source_name = 3;
   string name = 4;

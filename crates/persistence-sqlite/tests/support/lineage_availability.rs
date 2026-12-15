@@ -236,7 +236,7 @@ fn unlinked_legacy_outputs_remain_unlinked_without_creating_history() {
         assert!(availability
             .gaps()
             .iter()
-            .any(|gap| gap.reason() == UnavailableReason::LegacyUnlinked));
+            .any(|gap| gap.reason() == UnavailableReason::Unlinked));
         assert!(fixture
             .repo()
             .reference("case-a", &subject.canonical_id().unwrap())

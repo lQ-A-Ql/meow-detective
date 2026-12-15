@@ -51,24 +51,12 @@ pub fn get_file_classification_board(
         SourceReadContext::new_bound(&source.connection, case_conn, case_root, scope.clone())
             .map_err(|error| AnalysisServiceError::Read(error.to_string()))?,
     );
-    let mut board = build_file_classification_board(
+    let board = build_file_classification_board(
         &source.connection,
         magic_read_limit,
         &generation,
         |file_id| source_reader.read_file_header_by_id(file_id, MAGIC_HEADER_BYTES),
     )?;
-    for group in &mut board.groups {
-        for subcategory in &mut group.subcategories {
-            for file in &mut subcategory.files {
-                file.file_id = persistence_source::control::GlobalFileId::new(
-                    data_source_id.clone(),
-                    domain::FileEntryId(file.file_id.clone()),
-                )
-                .encode()
-                .0;
-            }
-        }
-    }
     scope.validate_cached()?;
     Ok(board)
 }

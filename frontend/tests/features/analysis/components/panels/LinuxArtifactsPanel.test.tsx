@@ -234,7 +234,6 @@ describe('LinuxArtifactsPanel', () => {
       systemConfigs: [
         {
           artifactId: 'config-1',
-          fileId: 'file-1',
           evidenceRef: fileReferenceMessage('file-1'),
           sourcePath: '/etc/passwd',
           configKind: 'passwdAccount',

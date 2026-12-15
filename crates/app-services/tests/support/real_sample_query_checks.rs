@@ -357,7 +357,15 @@ fn search(
     let first_ids = first
         .items
         .iter()
-        .map(|row| row.file_id.clone())
+        .map(|row| {
+            (
+                row.data_source_id.clone(),
+                row.evidence_ref
+                    .local_id()
+                    .expect("search hit local_id")
+                    .to_owned(),
+            )
+        })
         .collect::<BTreeSet<_>>();
     assert_eq!(first_ids.len(), first.items.len());
     let mut checked = first_ids.len();
@@ -367,10 +375,15 @@ fn search(
             search_service::search_files_for_case_cursor(connection, root, case, &request).unwrap()
         });
         assert_eq!(first.total, second.total);
-        assert!(second
-            .items
-            .iter()
-            .all(|row| !first_ids.contains(&row.file_id)));
+        assert!(second.items.iter().all(|row| {
+            !first_ids.contains(&(
+                row.data_source_id.clone(),
+                row.evidence_ref
+                    .local_id()
+                    .expect("search hit local_id")
+                    .to_owned(),
+            ))
+        }));
         checked += second.items.len();
         if states.len() <= 64 {
             let counters = measurements.last().unwrap();

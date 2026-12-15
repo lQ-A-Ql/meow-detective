@@ -3,11 +3,12 @@ import type { PreviewViewerTab } from '@/components/preview/FilePreviewTabs';
 import { useFilePreview } from '@/features/files';
 import { getDefaultFilePreviewTab } from '@/features/files';
 import type { FileEntryRow, SearchFileHit } from '@/types/models';
-import { requireFileReference } from '@/lib/evidence-reference';
+import { evidenceRecordId, requireFileReference } from '@/lib/evidence-reference';
 
 function toFileEntryRow(hit: SearchFileHit): FileEntryRow {
+  const evidenceRef = requireFileReference(hit.evidenceRef);
   return {
-    id: hit.fileId,
+    id: evidenceRecordId(evidenceRef),
     path: hit.path,
     name: hit.name,
     entryType: hit.entryType === 'directory' ? 'directory' : 'file',
@@ -21,7 +22,7 @@ function toFileEntryRow(hit: SearchFileHit): FileEntryRow {
     readOnly: false,
     archive: false,
     encrypted: hit.encrypted,
-    evidenceRef: requireFileReference(hit.evidenceRef),
+    evidenceRef,
   };
 }
 

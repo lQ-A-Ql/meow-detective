@@ -7,6 +7,7 @@ import {
 } from '@/gen/proto/meow/carving/actions/v1/actions_pb';
 import { DigestAlgorithm, DigestScope, DigestStatus } from '@/gen/proto/meow/digest/v1/digest_pb';
 import { DigestResultSchema, ListDigestResultsRequestSchema } from '@/gen/proto/meow/digest/v1/list_pb';
+import { fileReferenceMessage } from '../../support/file-reference-message';
 
 describe('carving and digest protobuf messages', () => {
   it('keeps arbitrary carved bytes and a full width address through binary encoding', () => {
@@ -73,17 +74,18 @@ describe('carving and digest protobuf messages', () => {
 
   it('preserves optional history filters and exact range request addresses', () => {
     const omitted = create(ListDigestResultsRequestSchema, { caseId: 'case', dataSourceId: 'source' });
+    const fileRef = fileReferenceMessage('file-42', 'case', 'source', 1n, 'catalog-1');
     const present = create(ListDigestResultsRequestSchema, {
       caseId: 'case',
       dataSourceId: 'source',
-      fileId: '',
+      fileRef,
       partitionIndex: 0,
     });
     expect(
-      fromBinary(ListDigestResultsRequestSchema, toBinary(ListDigestResultsRequestSchema, omitted)).fileId,
+      fromBinary(ListDigestResultsRequestSchema, toBinary(ListDigestResultsRequestSchema, omitted)).fileRef,
     ).toBeUndefined();
     const decoded = fromBinary(ListDigestResultsRequestSchema, toBinary(ListDigestResultsRequestSchema, present));
-    expect(decoded.fileId).toBe('');
+    expect(decoded.fileRef).toEqual(fileRef);
     expect(decoded.partitionIndex).toBe(0);
     const request = create(ReadCarvedArtifactRangeRequestSchema, {
       caseId: 'case',

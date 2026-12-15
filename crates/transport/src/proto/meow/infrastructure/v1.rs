@@ -57,8 +57,6 @@ pub struct InfrastructureNetworkFact {
     pub data_source_id: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub environment_object_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub file_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "5")]
     pub evidence_ref: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(string, tag = "6")]

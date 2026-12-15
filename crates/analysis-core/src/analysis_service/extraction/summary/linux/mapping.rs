@@ -16,8 +16,7 @@ use domain::analysis_query::{
     LinuxSudoEventDto, LinuxSystemConfigDto, LinuxWebAccessLogDto, LinuxWebErrorLogDto,
     LinuxWebFindingDto, LinuxWebSiteDto,
 };
-use domain::{Artifact, DataSourceId};
-use persistence_source::control::encode_source_scoped_id;
+use domain::Artifact;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -169,18 +168,7 @@ fn map_logins(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxLoginRecordDto> {
 }
 
 fn login_record_kind(attrs: &BTreeMap<String, Value>) -> Option<String> {
-    if let Some(kind) = optional_string_attr(attrs, "recordKind") {
-        return Some(kind);
-    }
-    let path = optional_string_attr(attrs, "sourcePath")?;
-    let normalized = path.trim_start_matches('/');
-    if normalized.ends_with("var/log/lastlog") {
-        Some("lastlog".to_string())
-    } else if normalized.ends_with("var/log/faillog") {
-        Some("faillog".to_string())
-    } else {
-        None
-    }
+    optional_string_attr(attrs, "recordKind")
 }
 
 fn map_bash_commands(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxBashCommandDto> {
@@ -248,12 +236,10 @@ fn map_sudo_events(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxSudoEventDto> {
 pub(super) fn map_system_configs(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxSystemConfigDto> {
     rows.into_iter()
         .map(|row| {
-            let file_id = source_scoped_file_id(&row);
             let evidence_ref = reference(&row);
             LinuxSystemConfigDto {
                 identity: row.identity,
                 artifact_id: row.id,
-                file_id,
                 evidence_ref,
                 source_path: string_attr(&row.attrs, "sourcePath"),
                 config_kind: string_attr(&row.attrs, "configKind"),
@@ -291,18 +277,6 @@ fn reference(row: &AnalysisArtifactRow) -> Option<domain::evidence_lineage::Evid
     row.attrs
         .get("evidenceRef")
         .map(|value| serde_json::from_value(value.clone()).expect("verified file reference"))
-}
-
-fn source_scoped_file_id(row: &AnalysisArtifactRow) -> String {
-    let file_id = row.source_object_id.clone().unwrap_or_default();
-    if file_id.starts_with("ds:") {
-        return file_id;
-    }
-    let data_source_id = string_attr(&row.attrs, "dataSourceId");
-    if data_source_id.is_empty() || file_id.is_empty() {
-        return file_id;
-    }
-    encode_source_scoped_id(&DataSourceId(data_source_id), &file_id)
 }
 
 fn map_web_sites(rows: Vec<AnalysisArtifactRow>) -> Vec<LinuxWebSiteDto> {

@@ -136,7 +136,6 @@ pub(super) fn hive(
             crate::evidence_reference::to_proto(&value.file_ref)
                 .map_err(CommandError::from_typed_service_error)?,
         ),
-        file_id: value.file_id,
         data_source_id: value.data_source_id,
         name: value.name,
         evidence_path: value.evidence_path,

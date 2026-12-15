@@ -40,4 +40,6 @@ export type FileJumpContext = Omit<
   rowOffset: number;
 };
 
-export type FileExtractionResult = Omit<ExtractionResult, '$typeName'>;
+export type FileExtractionResult = Omit<ExtractionResult, '$typeName' | 'fileRef'> & {
+  fileRef: EvidenceRef;
+};

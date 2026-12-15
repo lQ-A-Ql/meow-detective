@@ -175,7 +175,6 @@ pub struct LinuxLoginRecordDto {
     pub pid: i32,
     pub record_type: i32,
     /// Source discriminator: `wtmp`, `btmp`, `lastlog`, or `faillog`.
-    /// Missing on legacy rows created before the discriminator was persisted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record_kind: Option<String>,
     /// UID is authoritative for lastlog/faillog records; wtmp rows may omit it.
@@ -266,7 +265,6 @@ pub struct LinuxSystemConfigDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<super::AnalysisRecordIdentityDto>,
     pub artifact_id: String,
-    pub file_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub evidence_ref: Option<crate::evidence_lineage::EvidenceRef>,
     pub source_path: String,

@@ -33,8 +33,9 @@ message SearchFileRequest {
 }
 
 message SearchStatus {
+  reserved 2;
+  reserved "file_id";
   string task_id = 1;
-  string file_id = 2;
   SearchPhase phase = 3;
   uint64 scanned_bytes = 4;
   uint64 total_bytes = 5;

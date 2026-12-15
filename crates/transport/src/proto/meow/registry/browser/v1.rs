@@ -37,8 +37,6 @@ pub struct Diagnostic {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HiveDescriptor {
-    #[prost(string, tag = "1")]
-    pub file_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub data_source_id: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]

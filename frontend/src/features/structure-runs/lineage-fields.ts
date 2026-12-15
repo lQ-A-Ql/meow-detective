@@ -56,7 +56,7 @@ const vocabulary = {
     'native_version_changed',
     'parser_changed',
     'policy_changed',
-    'legacy_unlinked',
+    'unlinked',
     'required_input_unavailable',
     'not_captured',
   ],

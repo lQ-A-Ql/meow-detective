@@ -284,6 +284,15 @@ plugins:
     out: schema
     strategy: all
     opt:
+      - entrypoint_message=GetFileMetadataRequest
+      - output_file_suffix=.GetFileMetadataRequest.schema.json
+      - protojson_mode=Canonical
+      - additional_properties=DefaultFalse
+
+  - local: protoc-gen-jsonschema
+    out: schema
+    strategy: all
+    opt:
       - entrypoint_message=FileEntryRow
       - output_file_suffix=.FileEntryRow.schema.json
       - protojson_mode=Canonical

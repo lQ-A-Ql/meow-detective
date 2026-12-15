@@ -4,6 +4,7 @@ import { Tree, TreeRow } from '@/app/components/ui/tree';
 import { Button } from '@/app/components/ui/button';
 import { ActionIcon } from '@/components/controls/ActionIcon';
 import { REGISTRY_BROWSER_LAYOUT } from '@/design/registry-browser';
+import { sameFileReference } from '@/lib/evidence-reference';
 import type { RegistryBrowserModel } from '../use-registry-browser-model';
 import type { RegistryTreeNode } from '../types';
 
@@ -75,7 +76,10 @@ export function RegistryKeyTree({ model }: { model: RegistryBrowserModel }) {
 
 function RegistryTreeNodeView({ node, model }: { node: RegistryTreeNode; model: RegistryBrowserModel }) {
   const { t } = model;
-  const selected = node.key?.keyId === model.selectedKey?.keyId && node.hive.fileId === model.session?.hive.fileId;
+  const activeSession = model.session;
+  const selected =
+    node.key?.keyId === model.selectedKey?.keyId &&
+    (activeSession ? sameFileReference(node.hive.fileRef, activeSession.hive.fileRef) : false);
   return (
     <div>
       <TreeRow

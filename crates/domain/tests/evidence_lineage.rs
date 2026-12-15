@@ -574,7 +574,7 @@ fn confidence_coverage_and_current_availability_are_independent_values() {
     for reason in [
         UnavailableReason::ReceiptMissing,
         UnavailableReason::VersionConflict,
-        UnavailableReason::LegacyUnlinked,
+        UnavailableReason::Unlinked,
     ] {
         round_trip(&AvailabilityGap::new(source("source-a", 1), reason).unwrap());
     }

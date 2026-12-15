@@ -71,8 +71,10 @@ message LinuxSudoEvent {
   optional string terminal = 8; bool success = 9; EvidenceTime timestamp = 10;
 }
 message LinuxSystemConfig {
+  reserved 2;
+  reserved "file_id";
   AnalysisRecordIdentity identity = 100;
-  string artifact_id = 1; string file_id = 2; meow.evidence.v1.EvidenceRef evidence_ref = 3;
+  string artifact_id = 1; meow.evidence.v1.EvidenceRef evidence_ref = 3;
   string source_path = 4; string config_kind = 5; string line = 6; uint64 line_number = 7;
   optional string key = 8; optional string value = 9; optional string username = 10;
   optional uint32 uid = 11; optional uint32 gid = 12; optional string home = 13; optional string shell = 14;

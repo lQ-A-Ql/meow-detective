@@ -596,9 +596,6 @@
     },
     ".meow.search.v1.SearchFileHit": {
       "properties": {
-        "fileId": {
-          "$ref": "#/$defs/.meow.search.v1.SearchFileHit.file_id"
-        },
         "dataSourceId": {
           "$ref": "#/$defs/.meow.search.v1.SearchFileHit.data_source_id"
         },
@@ -700,9 +697,6 @@
       "$ref": "#/$defs/.meow.evidence.v1.EvidenceRef"
     },
     ".meow.search.v1.SearchFileHit.extension": {
-      "type": "string"
-    },
-    ".meow.search.v1.SearchFileHit.file_id": {
       "type": "string"
     },
     ".meow.search.v1.SearchFileHit.hidden": {

@@ -52,8 +52,7 @@ impl DiscoverySnapshot {
             + hives
                 .iter()
                 .map(|hive| {
-                    hive.file_id.capacity()
-                        + hive.data_source_id.capacity()
+                    hive.data_source_id.capacity()
                         + hive.name.capacity()
                         + hive.evidence_path.capacity()
                         + hive.profile_label.as_ref().map_or(0, String::capacity)

@@ -214,7 +214,6 @@ fn hex_status_keeps_the_catalog_revision_and_full_offset_range() {
     .unwrap();
     let bytes = transport::hex_search::start_response(Ok(domain::hex_search::HexSearchStatus {
         task_id: "task".into(),
-        file_id: "ds:source:42".into(),
         phase: domain::hex_search::HexSearchPhase::Running,
         scanned_bytes: u64::MAX - 1,
         total_bytes: u64::MAX,

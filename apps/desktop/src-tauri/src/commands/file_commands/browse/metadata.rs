@@ -14,16 +14,16 @@ pub fn get_file_metadata(
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded = protobuf::decode::<wire::GetFileMetadataRequest>(&request).and_then(|request| {
-        if request.file_id.is_empty() {
-            Err(CommandError::invalid_input("fileId is required"))
-        } else {
-            Ok(request.file_id)
-        }
+        let file_ref = request
+            .file_ref
+            .ok_or_else(|| CommandError::invalid_input("fileRef is required"))?;
+        transport::evidence_reference::file_from_proto(&file_ref)
+            .map_err(|error| CommandError::invalid_input(error.to_string()))
     });
     let app_state = state.inner().clone();
     async move {
         let result = match decoded {
-            Ok(file_id) => {
+            Ok(file_ref) => {
                 run_read_case_command(app_state, move |connection, active| {
                     metadata(
                         &EvidenceContext {
@@ -31,7 +31,7 @@ pub fn get_file_metadata(
                             case_root: &active.case_root,
                             case_id: &active.meta.id,
                         },
-                        &file_id,
+                        &file_ref,
                     )
                     .map_err(CommandError::from_typed_service_error)
                 })

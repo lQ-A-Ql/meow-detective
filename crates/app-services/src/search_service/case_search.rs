@@ -11,7 +11,6 @@ use domain::{
     },
     DataSourceId, FileEntryId,
 };
-use persistence_source::control::encode_source_scoped_id;
 use rusqlite::Connection;
 use search::{
     FileEntryTypeFilter, FileSearchHit, FileSearchOptions, FileSearchSortDirection,
@@ -109,7 +108,6 @@ pub(super) fn file_hit(
     )
     .map_err(|error| SearchError::InvalidInput(error.to_string()))?;
     Ok(SearchFileHit {
-        file_id: encode_source_scoped_id(&source.data_source_id, &hit.file_id),
         data_source_id: source.data_source_id.0.clone(),
         data_source_name: source.data_source_name.clone(),
         name: hit.name,

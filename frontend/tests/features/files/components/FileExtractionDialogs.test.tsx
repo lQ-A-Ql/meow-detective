@@ -65,7 +65,7 @@ describe('FileExtractionDialogs', () => {
     const model = createModel({
       resultOpen: true,
       result: {
-        fileId: 'file-1',
+        fileRef: fileReferenceMessage('file-1'),
         bytesWritten: 4096n,
         sourceSize: 4096n,
         sha256: 'b'.repeat(64),
@@ -102,7 +102,7 @@ describe('FileExtractionDialogs', () => {
     const warningModel = createModel({
       resultOpen: true,
       result: {
-        fileId: 'file-1',
+        fileRef: fileReferenceMessage('file-1'),
         bytesWritten: 4096n,
         sourceSize: 4096n,
         sha256: 'd'.repeat(64),

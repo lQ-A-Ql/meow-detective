@@ -20,8 +20,6 @@ pub struct SearchFileRequest {
 pub struct SearchStatus {
     #[prost(string, tag = "1")]
     pub task_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub file_id: ::prost::alloc::string::String,
     #[prost(enumeration = "SearchPhase", tag = "3")]
     pub phase: i32,
     #[prost(uint64, tag = "4")]

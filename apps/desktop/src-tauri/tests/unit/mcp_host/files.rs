@@ -98,9 +98,10 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     let metadata = call(
         &endpoint,
         "forensics.get_file_metadata",
-        json!({"fileId":file_id}),
+        json!({"fileRef":file_ref_json}),
     )
     .await;
+    assert_eq!(metadata["isError"], false, "{metadata}");
     assert_eq!(metadata["structuredContent"]["size"], "14");
     let metadata: evidence_wire::FileEntryRow = transport::proto_json::from_value(
         "meow.evidence.v1.FileEntryRow",
@@ -109,6 +110,38 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     .unwrap();
     assert_eq!(metadata.size, Some(14));
     assert_eq!(metadata.evidence_ref.as_ref(), Some(&file_ref));
+    let mut stale_gen = file_ref.clone();
+    if let Some(evidence_wire::evidence_ref::Target::File(ref mut file)) = stale_gen.target {
+        if let Some(ref mut generation) = file.generation {
+            generation.generation = "stale-generation".into();
+        }
+    }
+    let stale_meta = call(
+        &endpoint,
+        "forensics.get_file_metadata",
+        json!({
+            "fileRef": transport::proto_json::to_value("meow.evidence.v1.EvidenceRef", &stale_gen).unwrap()
+        }),
+    )
+    .await;
+    assert_eq!(stale_meta["isError"], true);
+    let mut wrong_rev = file_ref.clone();
+    if let Some(evidence_wire::evidence_ref::Target::File(ref mut file)) = wrong_rev.target {
+        if let Some(ref mut generation) = file.generation {
+            if let Some(ref mut source) = generation.source_revision {
+                source.revision += 1;
+            }
+        }
+    }
+    let wrong_meta = call(
+        &endpoint,
+        "forensics.get_file_metadata",
+        json!({
+            "fileRef": transport::proto_json::to_value("meow.evidence.v1.EvidenceRef", &wrong_rev).unwrap()
+        }),
+    )
+    .await;
+    assert_eq!(wrong_meta["isError"], true);
     let read_request = wire::ReadFileRequest {
         target: Some(wire::read_file_request::Target::FileRef(file_ref.clone())),
         length: Some(4),
@@ -245,6 +278,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     let desktop_result: evidence_wire::FileExtractionResult =
         transport::proto_json::from_value("meow.evidence.v1.FileExtractionResult", desktop)
             .unwrap();
+    assert_eq!(desktop_result.file_ref.as_ref(), Some(&file_ref));
     assert_eq!(desktop_result.bytes_written, 14);
     assert_eq!(std::fs::read(&extracted_path).unwrap(), b"MCP byte proof");
     let bad = call(
@@ -280,7 +314,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
     let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(&connection)
         .query(None, Some("mcp.tool.call"), 20, 0)
         .unwrap();
-    assert_eq!(events.len(), 15);
+    assert_eq!(events.len(), 17);
     assert!(events.iter().any(|event| event.user_id == "http"));
     assert!(events.iter().any(|event| event.user_id == "desktop"));
     assert!(events
@@ -488,6 +522,7 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
         extraction["structuredContent"].clone(),
     )
     .unwrap();
+    assert_eq!(result.file_ref.as_ref(), Some(&file_ref));
     assert_eq!(result.bytes_written, 14);
     let case_root = crate::state::case_access::require_active_case(&state)
         .unwrap()

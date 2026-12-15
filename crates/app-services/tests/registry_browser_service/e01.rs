@@ -116,7 +116,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
         let mut report=Vec::new();
         for (id,path,bytes) in present {
             let started=Instant::now();
-            let file_ref=all.iter().find(|hive|hive.file_id==format!("ds:sample-source:{id}")).unwrap().file_ref.clone();
+            let file_ref=all.iter().find(|hive|hive.file_ref.local_id()==Some(id.as_str())).unwrap().file_ref.clone();
             let session=open_hive(&registry,&ctx,RegistryHiveOpenRequest {file_ref,view:RegistryHiveView::Base}).unwrap_or_else(|error|panic!("open {path}: {error:?}"));
             let cold_ms=started.elapsed().as_millis();
             let baseline=HiveSnapshot::open(Arc::new(bytes.clone())).unwrap();

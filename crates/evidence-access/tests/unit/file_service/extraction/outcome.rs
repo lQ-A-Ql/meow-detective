@@ -9,8 +9,21 @@ use persistence_sqlite::repositories::{
 use tempfile::TempDir;
 
 fn extraction() -> FileExtractionResult {
+    let generation = domain::evidence_lineage::GenerationRef::new(
+        domain::structure::SourceRevisionRef {
+            case_id: "case-extract".to_string(),
+            source_id: "source".to_string(),
+            revision: 1,
+        },
+        "catalog",
+    )
+    .unwrap();
     FileExtractionResult {
-        file_id: "ds:source:file".to_string(),
+        file_ref: domain::evidence_lineage::EvidenceRef::file(
+            generation,
+            domain::FileEntryId("file".to_string()),
+        )
+        .unwrap(),
         bytes_written: 10,
         source_size: Some(10),
         sha256: "a".repeat(64),

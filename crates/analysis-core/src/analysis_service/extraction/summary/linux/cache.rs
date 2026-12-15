@@ -6,7 +6,7 @@ use persistence_sqlite::repositories::analysis_scan_repo::AnalysisScanRepo;
 use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Serialize};
 
-const CACHE_SCHEMA_VERSION: u32 = 2;
+const CACHE_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LinuxSummaryRevisions {

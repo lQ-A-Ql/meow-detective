@@ -39,10 +39,12 @@ fn parser_extracts_host_dns_and_interface_facts_without_treating_them_as_observe
     let facts = extract_network_facts("case", "source", "host", &rows);
     assert_eq!(facts.len(), 3);
     assert!(facts.iter().all(|fact| fact.assertion_kind == "configured"));
-    assert!(facts
-        .iter()
-        .all(|fact| fact.evidence_ref.local_id() == Some(fact.file_id.as_str())));
-    assert!(facts
-        .iter()
-        .any(|fact| fact.fact_kind == "dns_server" && fact.value == "192.0.2.53"));
+    assert!(facts.iter().any(|fact| {
+        fact.fact_kind == "hostname_mapping" && fact.evidence_ref.local_id() == Some("file-hosts")
+    }));
+    assert!(facts.iter().any(|fact| {
+        fact.fact_kind == "dns_server"
+            && fact.value == "192.0.2.53"
+            && fact.evidence_ref.local_id() == Some("file-resolv")
+    }));
 }

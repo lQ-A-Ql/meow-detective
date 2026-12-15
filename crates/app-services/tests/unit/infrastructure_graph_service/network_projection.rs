@@ -14,7 +14,6 @@ fn fact(source: &str, kind: &str, subject: &str, value: &str) -> Fact {
         id: format!("{source}:{kind}:{subject}:{value}"),
         data_source_id: source.into(),
         environment_object_id: format!("os:{source}"),
-        file_id: "network".into(),
         evidence_ref: domain::evidence_lineage::EvidenceRef::file(
             domain::evidence_lineage::GenerationRef::new(
                 domain::structure::SourceRevisionRef {
@@ -160,7 +159,19 @@ fn cni_networks_keep_config_file_identity_and_attach_configured_subnets() {
         fact("a", "cni_network", "subnet", "10.42.0.0/16"),
         fact("a", "cni_network", "name", "management"),
     ];
-    facts[3].file_id = "management-network".into();
+    facts[3].evidence_ref = domain::evidence_lineage::EvidenceRef::file(
+        domain::evidence_lineage::GenerationRef::new(
+            domain::structure::SourceRevisionRef {
+                case_id: "case".into(),
+                source_id: "a".into(),
+                revision: 1,
+            },
+            "catalog",
+        )
+        .unwrap(),
+        domain::FileEntryId("management-network".into()),
+    )
+    .unwrap();
     for fact in &facts {
         graph.project_fact(fact);
     }

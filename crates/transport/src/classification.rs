@@ -54,7 +54,6 @@ fn subcategory(
 
 fn file(value: model::ClassifiedFile) -> Result<wire::ClassifiedFile, CommandError> {
     Ok(wire::ClassifiedFile {
-        file_id: value.file_id,
         evidence_ref: Some(
             crate::evidence_reference::to_proto(&value.evidence_ref)
                 .map_err(|error| CommandError::internal(error.to_string()))?,

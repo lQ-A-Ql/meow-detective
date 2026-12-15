@@ -135,7 +135,6 @@ pub struct RegistryBrowserDiagnostic {
 #[serde(rename_all = "camelCase")]
 pub struct RegistryHiveDescriptor {
     pub file_ref: EvidenceRef,
-    pub file_id: String,
     pub data_source_id: String,
     pub name: String,
     pub evidence_path: String,

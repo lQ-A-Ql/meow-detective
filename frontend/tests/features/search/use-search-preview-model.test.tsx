@@ -27,7 +27,6 @@ import { useSearchPreviewModel } from '@/features/search/use-search-preview-mode
 import { fileReference } from '../../support/evidence-reference';
 
 const textHit = {
-  fileId: 'file-1',
   dataSourceId: 'source-1',
   dataSourceName: '检材2.E01',
   name: 'report.txt',
@@ -59,7 +58,7 @@ describe('useSearchPreviewModel', () => {
     expect(result.current.viewerTab).toBe('text');
     expect(mocks.useFilePreview).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        selectedFile: expect.objectContaining({ id: 'file-1', entryType: 'file' }),
+        selectedFile: expect.objectContaining({ id: 'ds:source-1:file-1', entryType: 'file' }),
       }),
     );
 
@@ -71,7 +70,9 @@ describe('useSearchPreviewModel', () => {
   it('opens directory hits as index-backed metadata without enabling file content', () => {
     const { result } = renderHook(() => useSearchPreviewModel());
 
-    act(() => result.current.openHit({ ...textHit, fileId: 'dir-1', entryType: 'directory' }));
+    act(() =>
+      result.current.openHit({ ...textHit, evidenceRef: fileReference('source-1', 'dir-1'), entryType: 'directory' }),
+    );
 
     expect(result.current.viewerTab).toBe('metadata');
     expect(result.current.selectedFile?.entryType).toBe('directory');

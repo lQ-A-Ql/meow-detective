@@ -563,7 +563,6 @@ describe('DataAnalysis page', () => {
                   truncated: false,
                   files: [
                     {
-                      fileId: 'file-1',
                       evidenceRef: fileReferenceMessage('file-1'),
                       name: 'doc.pdf',
                       path: '[P3]/Users/test/doc.pdf',

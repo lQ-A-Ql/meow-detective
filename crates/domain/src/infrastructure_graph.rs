@@ -47,7 +47,6 @@ pub struct InfrastructureNetworkFact {
     pub id: String,
     pub data_source_id: String,
     pub environment_object_id: String,
-    pub file_id: String,
     pub evidence_ref: EvidenceRef,
     pub source_path: String,
     pub line_number: u64,

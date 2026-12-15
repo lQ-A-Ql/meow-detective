@@ -96,7 +96,7 @@ impl EvidenceLineageRepo<'_> {
                         pending.push_back(input);
                     }
                 } else {
-                    gap = Some(UnavailableReason::LegacyUnlinked);
+                    gap = Some(UnavailableReason::Unlinked);
                 }
             } else if matches!(
                 reference.kind(),
@@ -287,7 +287,7 @@ impl EvidenceLineageRepo<'_> {
                 }
             }
             if self.reference(reference.case_id(), &id)?.is_none() {
-                return Ok(Some(UnavailableReason::LegacyUnlinked));
+                return Ok(Some(UnavailableReason::Unlinked));
             }
         }
         Ok(None)

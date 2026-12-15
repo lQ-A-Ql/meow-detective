@@ -167,7 +167,7 @@ describe('useFileExtractionModel', () => {
 
     await act(async () => {
       extraction.resolve({
-        fileId: FILE.id,
+        fileRef: FILE.evidenceRef,
         bytesWritten: 4096n,
         sourceSize: 4096n,
         sha256: 'a'.repeat(64),
@@ -203,7 +203,7 @@ describe('useFileExtractionModel', () => {
 
     await act(async () => {
       extraction.resolve({
-        fileId: FILE.id,
+        fileRef: FILE.evidenceRef,
         bytesWritten: 4096n,
         sourceSize: 4096n,
         sha256: 'c'.repeat(64),

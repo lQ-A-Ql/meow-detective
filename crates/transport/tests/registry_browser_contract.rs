@@ -74,7 +74,6 @@ fn session_round_trip_keeps_revision_fingerprint_and_both_file_references() {
         },
         hive: model::RegistryHiveDescriptor {
             file_ref: expected.clone(),
-            file_id: "ds:source:42".into(),
             data_source_id: "source".into(),
             name: "SOFTWARE".into(),
             evidence_path: "Windows/System32/config/SOFTWARE".into(),
@@ -280,7 +279,6 @@ fn page_sizing_matches_encoded_responses_with_unicode_diagnostics_and_cursors() 
         input_fingerprint: "fingerprint".repeat(64),
         hives: vec![model::RegistryHiveDescriptor {
             file_ref: reference("source", u64::MAX, "generation"),
-            file_id: "ds:source:42".into(),
             data_source_id: "source".into(),
             name: "SOFTWARE".into(),
             evidence_path: "目录".repeat(4096),

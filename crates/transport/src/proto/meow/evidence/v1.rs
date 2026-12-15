@@ -301,8 +301,8 @@ pub struct GetFileTreeRequest {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetFileMetadataRequest {
-    #[prost(string, tag = "1")]
-    pub file_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "1")]
+    pub file_ref: ::core::option::Option<EvidenceRef>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetFileMetadataResponse {
@@ -431,8 +431,8 @@ pub struct ExtractFileRequest {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FileExtractionResult {
-    #[prost(string, tag = "1")]
-    pub file_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "1")]
+    pub file_ref: ::core::option::Option<EvidenceRef>,
     #[prost(uint64, tag = "2")]
     pub bytes_written: u64,
     #[prost(uint64, optional, tag = "3")]

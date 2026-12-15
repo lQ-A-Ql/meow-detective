@@ -28,7 +28,6 @@ fn binary_search_results_preserve_u64_optional_zero_and_the_full_file_reference(
         truncated: false,
         took_ms: 1,
         items: vec![SearchFileHit {
-            file_id: "ds:source:42".into(),
             data_source_id: "source".into(),
             data_source_name: "Source".into(),
             name: "file".into(),

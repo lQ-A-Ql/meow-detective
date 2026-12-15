@@ -8,6 +8,8 @@ import type { RpcError } from '../../common/v1/error_pb';
 import { file_meow_common_v1_error } from '../../common/v1/error_pb';
 import type { EvidenceDigest } from './digest_pb';
 import { file_meow_digest_v1_digest } from './digest_pb';
+import type { EvidenceRef } from '../../evidence/v1/reference_pb';
+import { file_meow_evidence_v1_reference } from '../../evidence/v1/reference_pb';
 import type { Message } from '@bufbuild/protobuf';
 
 /**
@@ -16,8 +18,8 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_meow_digest_v1_list: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'ChltZW93L2RpZ2VzdC92MS9saXN0LnByb3RvEg5tZW93LmRpZ2VzdC52MSJoCgxEaWdlc3RSZXN1bHQSLgoGZGlnZXN0GAEgASgLMh4ubWVvdy5kaWdlc3QudjEuRXZpZGVuY2VEaWdlc3QSGQoRaW5wdXRfZmluZ2VycHJpbnQYAiABKAkSDQoFc3RhbGUYAyABKAgiPgoNRGlnZXN0UmVzdWx0cxItCgdyZXN1bHRzGAEgAygLMhwubWVvdy5kaWdlc3QudjEuRGlnZXN0UmVzdWx0IpcBChhMaXN0RGlnZXN0UmVzdWx0c1JlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCRIUCgdmaWxlX2lkGAMgASgJSACIAQESHAoPcGFydGl0aW9uX2luZGV4GAQgASgNSAGIAQFCCgoIX2ZpbGVfaWRCEgoQX3BhcnRpdGlvbl9pbmRleCKAAQoZTGlzdERpZ2VzdFJlc3VsdHNSZXNwb25zZRIuCgV2YWx1ZRgBIAEoCzIdLm1lb3cuZGlnZXN0LnYxLkRpZ2VzdFJlc3VsdHNIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0YgZwcm90bzM',
-    [file_meow_common_v1_error, file_meow_digest_v1_digest],
+    'ChltZW93L2RpZ2VzdC92MS9saXN0LnByb3RvEg5tZW93LmRpZ2VzdC52MSJoCgxEaWdlc3RSZXN1bHQSLgoGZGlnZXN0GAEgASgLMh4ubWVvdy5kaWdlc3QudjEuRXZpZGVuY2VEaWdlc3QSGQoRaW5wdXRfZmluZ2VycHJpbnQYAiABKAkSDQoFc3RhbGUYAyABKAgiPgoNRGlnZXN0UmVzdWx0cxItCgdyZXN1bHRzGAEgAygLMhwubWVvdy5kaWdlc3QudjEuRGlnZXN0UmVzdWx0IrgBChhMaXN0RGlnZXN0UmVzdWx0c1JlcXVlc3QSDwoHY2FzZV9pZBgBIAEoCRIWCg5kYXRhX3NvdXJjZV9pZBgCIAEoCRI0CghmaWxlX3JlZhgDIAEoCzIdLm1lb3cuZXZpZGVuY2UudjEuRXZpZGVuY2VSZWZIAIgBARIcCg9wYXJ0aXRpb25faW5kZXgYBCABKA1IAYgBAUILCglfZmlsZV9yZWZCEgoQX3BhcnRpdGlvbl9pbmRleCKAAQoZTGlzdERpZ2VzdFJlc3VsdHNSZXNwb25zZRIuCgV2YWx1ZRgBIAEoCzIdLm1lb3cuZGlnZXN0LnYxLkRpZ2VzdFJlc3VsdHNIABIpCgVlcnJvchgCIAEoCzIYLm1lb3cuY29tbW9uLnYxLlJwY0Vycm9ySABCCAoGcmVzdWx0YgZwcm90bzM',
+    [file_meow_common_v1_error, file_meow_digest_v1_digest, file_meow_evidence_v1_reference],
   );
 
 /**
@@ -77,9 +79,9 @@ export type ListDigestResultsRequest = Message<'meow.digest.v1.ListDigestResults
   dataSourceId: string;
 
   /**
-   * @generated from field: optional string file_id = 3;
+   * @generated from field: optional meow.evidence.v1.EvidenceRef file_ref = 3;
    */
-  fileId?: string | undefined;
+  fileRef?: EvidenceRef | undefined;
 
   /**
    * @generated from field: optional uint32 partition_index = 4;

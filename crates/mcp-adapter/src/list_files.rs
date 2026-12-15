@@ -26,13 +26,15 @@ pub fn list_files(
 
 pub fn file_metadata(
     context: &McpHostQueryContext<'_>,
-    file_id: &str,
+    file_ref: &domain::evidence_lineage::EvidenceRef,
 ) -> Result<FileEntryRow, McpHostServiceError> {
-    evidence_access::file_service::get_file_metadata_for_case(
-        context.connection,
-        context.case_root,
-        &context.case_meta.id,
-        file_id,
+    app_services::evidence::metadata(
+        &app_services::evidence::EvidenceContext {
+            connection: context.connection,
+            case_root: context.case_root,
+            case_id: &context.case_meta.id,
+        },
+        file_ref,
     )
     .map_err(McpHostServiceError::File)
 }

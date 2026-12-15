@@ -2083,8 +2083,6 @@ pub struct LinuxSystemConfig {
     pub identity: ::core::option::Option<AnalysisRecordIdentity>,
     #[prost(string, tag = "1")]
     pub artifact_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub file_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "3")]
     pub evidence_ref: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(string, tag = "4")]

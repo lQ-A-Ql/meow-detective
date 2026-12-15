@@ -107,7 +107,6 @@ fn normalize_hex_pattern(pattern: &str) -> Result<Vec<u8>, HexSearchError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HexSearchStatus {
     pub task_id: String,
-    pub file_id: String,
     pub phase: HexSearchPhase,
     pub scanned_bytes: u64,
     pub total_bytes: u64,

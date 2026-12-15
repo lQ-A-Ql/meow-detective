@@ -2,8 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import type { RegistryBrowserClient } from '@/lib/api/registry-browser';
 import type { RegistryHiveDescriptor, RegistryKeyMetadata, RegistryHiveView } from '@/types/registryBrowser';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
 import { REGISTRY_BROWSER_LAYOUT } from '@/design/registry-browser';
-import { sameFileReference } from '@/lib/evidence-reference';
+import { evidenceRecordId, sameFileReference } from '@/lib/evidence-reference';
 import { useRegistryHives } from './hooks/use-registry-hives';
 import { useRegistrySession } from './hooks/use-registry-session';
 import { useRegistryTree } from './hooks/use-registry-tree';
@@ -29,7 +30,7 @@ export function useRegistryBrowserModel(
   const instanceId = useId();
   const hives = useRegistryHives(client, context);
   const [view, setView] = useState<RegistryHiveView>('base');
-  const pendingViewPath = useRef<{ view: RegistryHiveView; fileId: string; path: string }>();
+  const pendingViewPath = useRef<{ view: RegistryHiveView; fileRef: EvidenceRef; path: string }>();
   const hive = useRegistrySession(client, context);
   const session = hive.session;
   const openHiveSession = hive.openHive;
@@ -108,7 +109,8 @@ export function useRegistryBrowserModel(
     async (selectedHive: RegistryHiveDescriptor, requestedView = view) => {
       if (
         pendingViewPath.current &&
-        (pendingViewPath.current.fileId !== selectedHive.fileId || pendingViewPath.current.view !== requestedView)
+        (!sameFileReference(pendingViewPath.current.fileRef, selectedHive.fileRef) ||
+          pendingViewPath.current.view !== requestedView)
       )
         pendingViewPath.current = undefined;
       navigationEpoch.current += 1;
@@ -208,7 +210,7 @@ export function useRegistryBrowserModel(
   const initialPathDone = useRef(false);
   useEffect(() => {
     const pending = pendingViewPath.current;
-    if (session && pending?.view === session.source.view && pending.fileId === session.hive.fileId) {
+    if (session && pending?.view === session.source.view && sameFileReference(pending.fileRef, session.hive.fileRef)) {
       pendingViewPath.current = undefined;
       if (pending.path) void locate(pending.path);
     }
@@ -330,18 +332,19 @@ export function useRegistryBrowserModel(
       setCopyStatus(undefined);
     },
     opening: hive.opening,
-    requestedFileId: hive.requestedHive?.fileId,
+    requestedFileId: hive.requestedHive ? evidenceRecordId(hive.requestedHive.fileRef) : undefined,
     hiveError: errorText(hive.error),
     hivesError: errorText(hives.error),
     pathError: errorText(pathError),
     valuesError: errorText(values.error),
     rangeError: errorText(range.error),
     retryHive: async () => {
-      if (!hive.requestedHive) return;
+      const requestedHive = hive.requestedHive;
+      if (!requestedHive) return;
       const current = await hives.refetch();
       const selectedHive = current.data?.pages
         .flatMap((page) => page.hives)
-        .find((item) => item.fileId === hive.requestedHive?.fileId);
+        .find((item) => sameFileReference(item.fileRef, requestedHive.fileRef));
       if (selectedHive) await openHive(selectedHive);
     },
     loadChildren: (node: RegistryTreeNode) => {
@@ -357,7 +360,7 @@ export function useRegistryBrowserModel(
       if (next === view) return;
       const selectedHive = session?.hive ?? hive.requestedHive;
       pendingViewPath.current = selectedHive
-        ? { view: next, fileId: selectedHive.fileId, path: selectedKey?.path ?? '' }
+        ? { view: next, fileRef: selectedHive.fileRef, path: selectedKey?.path ?? '' }
         : undefined;
       setView(next);
       if (selectedHive) void openHive(selectedHive, next);

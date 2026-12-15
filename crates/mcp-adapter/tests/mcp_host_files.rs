@@ -27,7 +27,10 @@ fn file_listing_pages_roots_and_children_and_preserves_scoped_metadata() {
         let row = &page["rows"][0];
         assert_eq!(row["parentId"], fixture.id("evidence"));
         let metadata = fixture
-            .call("forensics.get_file_metadata", json!({"fileId":row["id"]}))
+            .call(
+                "forensics.get_file_metadata",
+                json!({"fileRef":row["evidenceRef"]}),
+            )
             .unwrap();
         assert_eq!(metadata, *row);
         assert!(!metadata
@@ -324,15 +327,18 @@ fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
             .unwrap(),
     );
     for id in ["text.txt", "C:\\private.txt", "ds:outside-case:missing"] {
-        assert!(fixture
-            .call("forensics.get_file_metadata", json!({"fileId":id}))
-            .is_err());
         let current = fixture.file_reference("text.txt");
         let reference = domain::evidence_lineage::EvidenceRef::file(
             current.generation().unwrap().clone(),
             domain::FileEntryId(id.to_owned()),
         )
         .unwrap();
+        let proto_ref = transport::evidence_reference::to_proto(&reference).unwrap();
+        let ref_json =
+            transport::proto_json::to_value("meow.evidence.v1.EvidenceRef", &proto_ref).unwrap();
+        assert!(fixture
+            .call("forensics.get_file_metadata", json!({"fileRef":ref_json}))
+            .is_err());
         assert!(fixture
             .read_file(
                 McpFileReadTarget::FileRef(reference),
@@ -342,6 +348,41 @@ fn input_limits_host_paths_and_case_source_ownership_are_enforced() {
             )
             .is_err());
     }
+    let current = fixture.file_reference("text.txt");
+    let stale_generation = domain::evidence_lineage::EvidenceRef::file(
+        domain::evidence_lineage::GenerationRef::new(
+            current.source().unwrap().clone(),
+            "stale-generation",
+        )
+        .unwrap(),
+        domain::FileEntryId(current.local_id().unwrap().to_owned()),
+    )
+    .unwrap();
+    let stale_proto = transport::evidence_reference::to_proto(&stale_generation).unwrap();
+    let stale_json =
+        transport::proto_json::to_value("meow.evidence.v1.EvidenceRef", &stale_proto).unwrap();
+    assert!(fixture
+        .call("forensics.get_file_metadata", json!({"fileRef":stale_json}))
+        .is_err());
+    let wrong_revision = domain::evidence_lineage::EvidenceRef::file(
+        domain::evidence_lineage::GenerationRef::new(
+            domain::structure::SourceRevisionRef {
+                case_id: current.case_id().to_owned(),
+                source_id: current.source().unwrap().source_id.clone(),
+                revision: current.source().unwrap().revision + 1,
+            },
+            current.generation().unwrap().generation(),
+        )
+        .unwrap(),
+        domain::FileEntryId(current.local_id().unwrap().to_owned()),
+    )
+    .unwrap();
+    let wrong_proto = transport::evidence_reference::to_proto(&wrong_revision).unwrap();
+    let wrong_json =
+        transport::proto_json::to_value("meow.evidence.v1.EvidenceRef", &wrong_proto).unwrap();
+    assert!(fixture
+        .call("forensics.get_file_metadata", json!({"fileRef":wrong_json}))
+        .is_err());
     assert!(fixture
         .call(
             "forensics.list_files",

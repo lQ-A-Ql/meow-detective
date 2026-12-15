@@ -1,6 +1,6 @@
 import type { RegistryHiveDescriptor, RegistryHiveSession, RegistryKeyMetadata } from '@/types/registryBrowser';
 import type { RegistryTreeNode, RegistryTreePage } from './types';
-import { sameFileReference } from '@/lib/evidence-reference';
+import { evidenceRecordId, fileReferenceKey, sameFileReference } from '@/lib/evidence-reference';
 
 export function registryTreeNodes(
   hives: RegistryHiveDescriptor[],
@@ -44,8 +44,8 @@ export function registryTreeNodes(
     const node = root ? keyNode(root, hive, 0, index + 1, hives.length) : undefined;
     return {
       ...node,
-      id: hive.fileId,
-      domId: `${instanceId}-${hive.fileId}`,
+      id: fileReferenceKey(hive.fileRef),
+      domId: `${instanceId}-${evidenceRecordId(hive.fileRef)}`,
       label: hive.profileLabel ? `${hive.name} · ${hive.profileLabel}` : hive.name,
       hive,
       key: root,

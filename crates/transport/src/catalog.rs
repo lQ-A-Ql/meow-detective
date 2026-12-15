@@ -262,9 +262,14 @@ pub fn jump(value: model::FileJumpContext) -> Result<wire::FileJumpContext, Comm
     })
 }
 
-pub fn extraction(value: model::FileExtractionResult) -> wire::FileExtractionResult {
-    wire::FileExtractionResult {
-        file_id: value.file_id,
+pub fn extraction(
+    value: model::FileExtractionResult,
+) -> Result<wire::FileExtractionResult, CommandError> {
+    Ok(wire::FileExtractionResult {
+        file_ref: Some(
+            crate::evidence_reference::to_proto(&value.file_ref)
+                .map_err(|error| CommandError::internal(error.to_string()))?,
+        ),
         bytes_written: value.bytes_written,
         source_size: value.source_size,
         sha256: value.sha256,
@@ -272,14 +277,14 @@ pub fn extraction(value: model::FileExtractionResult) -> wire::FileExtractionRes
         size_verified: value.size_verified,
         audit_persisted: value.audit_persisted,
         warning: value.warning,
-    }
+    })
 }
 
 pub fn extraction_response(result: Result<model::FileExtractionResult, CommandError>) -> Vec<u8> {
     use wire::extract_file_response::Result;
     wire::ExtractFileResponse {
-        result: Some(match result {
-            Ok(value) => Result::Value(extraction(value)),
+        result: Some(match result.and_then(extraction) {
+            Ok(value) => Result::Value(value),
             Err(error) => Result::Error(crate::rpc::error(error)),
         }),
     }

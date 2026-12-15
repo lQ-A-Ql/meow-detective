@@ -39,10 +39,11 @@ message InfrastructureGraphEdge {
 }
 
 message InfrastructureNetworkFact {
+  reserved 4;
+  reserved "file_id";
   string id = 1;
   string data_source_id = 2;
   string environment_object_id = 3;
-  string file_id = 4;
   meow.evidence.v1.EvidenceRef evidence_ref = 5;
   string source_path = 6;
   uint64 line_number = 7;

@@ -113,7 +113,6 @@ pub fn request(value: wire::SearchFilesRequest) -> Result<model::SearchFilesRequ
 
 fn hit(value: model::SearchFileHit) -> Result<wire::SearchFileHit, CommandError> {
     Ok(wire::SearchFileHit {
-        file_id: value.file_id,
         data_source_id: value.data_source_id,
         data_source_name: value.data_source_name,
         name: value.name,

@@ -80,7 +80,7 @@ export function useSearchWorkspaceModel() {
   const { selectedSearchHitId, setSelectedSearchHitId } = useSearchSelection();
   const preview = useSearchPreviewModel(caseId);
   const { openHit: openHitPreview } = preview;
-  const selectedHit = searchHits.find((hit) => hit.fileId === selectedSearchHitId);
+  const selectedHit = searchHits.find((hit) => fileReferenceKey(hit.evidenceRef) === selectedSearchHitId);
   const pages = searchQuery.data?.pages;
   const localLimitReached =
     searchHits.length >= MAX_LOADED_SEARCH_RESULTS && Boolean(pages?.[pages.length - 1]?.nextCursor);
@@ -128,7 +128,7 @@ export function useSearchWorkspaceModel() {
   useEffect(() => cancelPendingPreview, [cancelPendingPreview]);
   const onHitRowClick = useCallback(
     (hit: SearchFileHit) => {
-      setSelectedSearchHitId(hit.fileId);
+      setSelectedSearchHitId(fileReferenceKey(hit.evidenceRef));
       cancelPendingPreview();
       pendingPreviewTimer.current = window.setTimeout(() => {
         pendingPreviewTimer.current = undefined;
@@ -144,7 +144,7 @@ export function useSearchWorkspaceModel() {
   const jumpToFile = useCallback(
     (hit: SearchFileHit) => {
       cancelPendingPreview();
-      setSelectedSearchHitId(hit.fileId);
+      setSelectedSearchHitId(fileReferenceKey(hit.evidenceRef));
       preview.onOpenChange(false);
       fileNavigation.jump(requireFileReference(hit.evidenceRef));
     },

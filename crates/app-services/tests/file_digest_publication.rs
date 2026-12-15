@@ -177,19 +177,70 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 1
             );
             std::fs::write(&path, b"changed evidence with a different size").unwrap();
+            let row = file_service::get_file_metadata_for_case(
+                connection,
+                &active.case_root,
+                &active.meta.id,
+                &global,
+            )
+            .unwrap();
             let results = digest_service::results::list(
                 connection,
                 &active.case_root,
                 &active.meta.id,
                 DigestResultsRequest {
                     data_source_id: source_id.0.clone(),
-                    file_id: Some(global.clone()),
+                    file_ref: Some(row.evidence_ref.clone()),
                     partition_index: None,
                 },
             )
             .unwrap();
             assert_eq!(results.len(), 1);
             assert!(results[0].stale);
+            let stale_gen = domain::evidence_lineage::EvidenceRef::file(
+                domain::evidence_lineage::GenerationRef::new(
+                    row.evidence_ref.source().unwrap().clone(),
+                    "stale-generation",
+                )
+                .unwrap(),
+                file.id.clone(),
+            )
+            .unwrap();
+            assert!(digest_service::results::list(
+                connection,
+                &active.case_root,
+                &active.meta.id,
+                DigestResultsRequest {
+                    data_source_id: source_id.0.clone(),
+                    file_ref: Some(stale_gen),
+                    partition_index: None,
+                },
+            )
+            .is_err());
+            let wrong_source = domain::evidence_lineage::EvidenceRef::file(
+                domain::evidence_lineage::GenerationRef::new(
+                    domain::structure::SourceRevisionRef {
+                        case_id: active.meta.id.0.clone(),
+                        source_id: "other-source".into(),
+                        revision: 1,
+                    },
+                    "catalog",
+                )
+                .unwrap(),
+                file.id.clone(),
+            )
+            .unwrap();
+            assert!(digest_service::results::list(
+                connection,
+                &active.case_root,
+                &active.meta.id,
+                DigestResultsRequest {
+                    data_source_id: source_id.0.clone(),
+                    file_ref: Some(wrong_source),
+                    partition_index: None,
+                },
+            )
+            .is_err());
             assert!(file_service::get_file_metadata_for_case(
                 connection,
                 &active.case_root,

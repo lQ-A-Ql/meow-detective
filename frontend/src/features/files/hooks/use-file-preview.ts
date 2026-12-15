@@ -113,7 +113,7 @@ export function useFilePreview({ selectedFile: inputFile, viewerTab, caseId }: U
           if (!selectedFile) return;
           if (viewerTab === 'hex') viewerQuery.clearRanges();
           setRefreshError(undefined);
-          void getFileMetadata(selectedFile.id)
+          void getFileMetadata(selectedFile.evidenceRef)
             .then((file) => {
               if (activeOwner.current !== owner) return;
               setRefreshed({ owner, file });

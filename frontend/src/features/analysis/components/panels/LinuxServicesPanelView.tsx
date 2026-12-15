@@ -48,7 +48,7 @@ export function LinuxServicesPanelView({ model }: { model: LinuxServicesPanelMod
             variant="forensicsGhost"
             size="xs"
             aria-label={t('linuxArtifacts.services.open')}
-            disabled={!row.fileId}
+            disabled={!row.evidenceRef}
             onClick={() => model.selectService(row)}
           >
             <FileText />

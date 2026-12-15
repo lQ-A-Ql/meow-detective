@@ -74,8 +74,7 @@ impl HexSearchJobRegistry {
                     return HexSearchAdmission::Reuse(entry.status.clone());
                 }
                 let cancelled_task_id = entry.status.task_id.clone();
-                let Some(status) =
-                    insert_entry(state, key, mode, pattern, file_id, file_ref, max_matches)
+                let Some(status) = insert_entry(state, key, mode, pattern, file_ref, max_matches)
                 else {
                     return HexSearchAdmission::Busy;
                 };
@@ -93,8 +92,7 @@ impl HexSearchJobRegistry {
         if active >= MAX_ACTIVE_HEX_SEARCHES {
             return HexSearchAdmission::Busy;
         }
-        let Some(status) = insert_entry(state, key, mode, pattern, file_id, file_ref, max_matches)
-        else {
+        let Some(status) = insert_entry(state, key, mode, pattern, file_ref, max_matches) else {
             return HexSearchAdmission::Busy;
         };
         HexSearchAdmission::Start(status)
@@ -129,8 +127,17 @@ impl HexSearchJobRegistry {
         reference: &domain::evidence_lineage::EvidenceRef,
         is_running: impl Fn(&str) -> bool,
     ) -> Option<HexSearchStatus> {
-        let file_id = self.get_reference(case_id, reference)?.file_id;
-        self.reconcile(case_id, &file_id, is_running)
+        let key = {
+            let guard = self.lock();
+            guard
+                .entries
+                .iter()
+                .find(|((entry_case, _), entry)| {
+                    entry_case == case_id && &entry.status.file_ref == reference
+                })
+                .map(|((_, file_id), _)| file_id.clone())?
+        };
+        self.reconcile(case_id, &key, is_running)
             .filter(|status| &status.file_ref == reference)
     }
 
@@ -217,7 +224,6 @@ fn insert_entry(
     key: (String, String),
     mode: HexSearchMode,
     pattern: &[u8],
-    file_id: &str,
     file_ref: domain::evidence_lineage::EvidenceRef,
     max_matches: usize,
 ) -> Option<HexSearchStatus> {
@@ -235,7 +241,6 @@ fn insert_entry(
     state.clock += 1;
     let status = HexSearchStatus {
         task_id: format!("hex-search:{}:{}:{}", key.0, key.1, seq),
-        file_id: file_id.to_string(),
         phase: HexSearchPhase::Queued,
         scanned_bytes: 0,
         total_bytes: 0,

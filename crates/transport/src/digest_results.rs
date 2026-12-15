@@ -62,9 +62,25 @@ pub fn request(
             "digest results request is invalid",
         ));
     }
+    let file_ref = value
+        .file_ref
+        .as_ref()
+        .map(crate::evidence_reference::file_from_proto)
+        .transpose()
+        .map_err(|error| CommandError::invalid_input(error.to_string()))?;
+    if let Some(reference) = &file_ref {
+        if reference.case_id() != active_case
+            || reference.source().map(|source| source.source_id.as_str())
+                != Some(value.data_source_id.as_str())
+        {
+            return Err(CommandError::invalid_input(
+                "digest file reference does not match request scope",
+            ));
+        }
+    }
     Ok(DigestResultsRequest {
         data_source_id: value.data_source_id,
-        file_id: value.file_id,
+        file_ref,
         partition_index: value.partition_index,
     })
 }

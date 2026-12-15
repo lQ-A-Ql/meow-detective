@@ -79,11 +79,11 @@ export async function getFileTree(showHidden = false) {
   return protobufValue(response.result).nodes.map(catalogNode);
 }
 
-export async function getFileMetadata(fileId: string): Promise<FileEntryRow> {
+export async function getFileMetadata(fileRef: EvidenceRef): Promise<FileEntryRow> {
   const response = await apiClient.requestProto(
     COMMANDS.files.GET_FILE_METADATA,
     GetFileMetadataRequestSchema,
-    { fileId },
+    { fileRef: requireFileReference(fileRef) },
     GetFileMetadataResponseSchema,
   );
   return catalogRow(protobufValue(response.result));
@@ -279,5 +279,6 @@ export async function extractFileToPath(request: ExtractFileRequest): Promise<Fi
     },
     ExtractFileResponseSchema,
   );
-  return protobufValue(response.result);
+  const value = protobufValue(response.result);
+  return { ...value, fileRef: requireFileReference(value.fileRef) };
 }

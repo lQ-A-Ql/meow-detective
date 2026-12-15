@@ -16,7 +16,6 @@ describe('hex search Protobuf status', () => {
         value: {
           status: create(SearchStatusSchema, {
             taskId: 'task',
-            fileId: 'file',
             phase: SearchPhase.RUNNING,
             scannedBytes: maximum - 1n,
             totalBytes: maximum,

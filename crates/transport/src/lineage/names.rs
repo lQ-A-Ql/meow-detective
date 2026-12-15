@@ -72,7 +72,7 @@ pub(super) fn unavailable(value: UnavailableReason) -> &'static str {
         UnavailableReason::ReceiptMissing => "receipt_missing",
         UnavailableReason::ReceiptMismatch => "receipt_mismatch",
         UnavailableReason::VersionConflict => "version_conflict",
-        UnavailableReason::LegacyUnlinked => "legacy_unlinked",
+        UnavailableReason::Unlinked => "unlinked",
         UnavailableReason::RequiredInputUnavailable => "required_input_unavailable",
         UnavailableReason::NotCaptured => "not_captured",
         UnavailableReason::ParserChanged => "parser_changed",

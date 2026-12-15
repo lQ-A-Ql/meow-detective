@@ -149,7 +149,7 @@ fn extract_routed_file(
     crate::file_service::extraction::extract_source_file(
         &mut context,
         crate::file_service::extraction::SourceExtractionRequest {
-            global_file_id: &global_file_id,
+            file_ref: request.file_ref,
             local_file_id: &global_id.local_id,
             destination_path: request.destination_path,
             overwrite: request.overwrite,

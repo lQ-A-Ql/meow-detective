@@ -69,11 +69,14 @@ fn real_source_indexes_reuse_sessions_merge_pages_and_expire_generations() {
     assert!(cold.merge_comparisons > 0 && cold.merge_comparisons < 2_000);
     assert!(first.coverage.complete);
     let original_cursor = first.next_cursor.clone().unwrap();
-    let mut actual = first
-        .items
-        .into_iter()
-        .map(|item| item.file_id)
-        .collect::<Vec<_>>();
+    let scoped = |item: &domain::file_search::SearchFileHit| {
+        format!(
+            "ds:{}:{}",
+            item.data_source_id,
+            item.evidence_ref.local_id().unwrap()
+        )
+    };
+    let mut actual = first.items.iter().map(scoped).collect::<Vec<_>>();
     current.cursor = Some(original_cursor.clone());
     let (second, hot) = measured_page(&case, &current);
     assert_eq!(hot.search_index_opens, 0);
@@ -81,11 +84,11 @@ fn real_source_indexes_reuse_sessions_merge_pages_and_expire_generations() {
     assert_eq!(hot.search_input_resolutions, 64);
     assert_eq!(hot.search_input_validations, 128);
     assert!(hot.ranked_hits <= 64 * 50);
-    actual.extend(second.items.into_iter().map(|item| item.file_id));
+    actual.extend(second.items.iter().map(scoped));
     current.cursor = second.next_cursor;
     while current.cursor.is_some() {
         let result = page(&case, &current).unwrap();
-        actual.extend(result.items.into_iter().map(|item| item.file_id));
+        actual.extend(result.items.iter().map(scoped));
         current.cursor = result.next_cursor;
     }
     let expected = (0..5)
@@ -104,11 +107,7 @@ fn real_source_indexes_reuse_sessions_merge_pages_and_expire_generations() {
     .unwrap();
     drop(connection);
     assert_eq!(
-        result
-            .items
-            .iter()
-            .map(|item| item.file_id.clone())
-            .collect::<Vec<_>>(),
+        result.items.iter().map(scoped).collect::<Vec<_>>(),
         expected[137..168]
     );
 

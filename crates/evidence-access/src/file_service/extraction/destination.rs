@@ -2,42 +2,16 @@
 
 use std::path::Path;
 
+use domain::evidence_lineage::EvidenceRef;
 use domain::file_catalog::FileExtractionResult;
 use domain::FileEntryId;
-use persistence_source::repositories::file_repo::FileRepo;
-use rusqlite::Connection;
 
 use crate::file_service::{source_read::SourceExtractionMode, FileServiceError, SourceReadContext};
 
 use super::{copy, policy};
 
-pub fn extract_file_to_destination(
-    conn: &Connection,
-    file_id: &str,
-    destination_path: &Path,
-    overwrite: bool,
-) -> Result<FileExtractionResult, FileServiceError> {
-    let entry = FileRepo::new(conn)
-        .find_by_id(&FileEntryId(file_id.to_string()))?
-        .ok_or_else(|| FileServiceError::not_found("File not found"))?;
-    let mut reader = crate::file_service::open_file_content_by_id(conn, &entry.id)?;
-    let destination = policy::prepare_destination(
-        destination_path,
-        overwrite,
-        policy::DestinationScope::Unscoped,
-    )?;
-    let copied = copy::copy_reader_to_destination(
-        reader.as_mut(),
-        entry.size,
-        &destination,
-        overwrite,
-        None,
-    )?;
-    Ok(extraction_result(file_id, entry.size, &destination, copied))
-}
-
 pub(crate) struct SourceExtractionRequest<'a, 'progress> {
-    pub(crate) global_file_id: &'a str,
+    pub(crate) file_ref: &'a EvidenceRef,
     pub(crate) local_file_id: &'a FileEntryId,
     pub(crate) destination_path: &'a Path,
     pub(crate) overwrite: bool,
@@ -92,7 +66,7 @@ pub(crate) fn extract_source_file(
         )?,
     };
     Ok(extraction_result(
-        request.global_file_id,
+        request.file_ref,
         source_size,
         &destination,
         copied,
@@ -100,7 +74,7 @@ pub(crate) fn extract_source_file(
 }
 
 fn extraction_result(
-    file_id: &str,
+    file_ref: &EvidenceRef,
     source_size: Option<u64>,
     destination: &Path,
     copied: copy::StreamCopyResult,
@@ -110,7 +84,7 @@ fn extraction_result(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "extracted-file".to_string());
     FileExtractionResult {
-        file_id: file_id.to_string(),
+        file_ref: file_ref.clone(),
         bytes_written: copied.bytes_written,
         source_size,
         sha256: copied.sha256,

@@ -176,7 +176,7 @@ fn digest_history_keeps_the_exact_input_fingerprint_for_each_algorithm() {
         &fixture.case,
         DigestResultsRequest {
             data_source_id: "source-1".into(),
-            file_id: None,
+            file_ref: None,
             partition_index: None,
         },
     )
@@ -221,7 +221,7 @@ fn a_new_capture_makes_current_results_stale_without_replacing_the_prior_asserti
         &fixture.case,
         DigestResultsRequest {
             data_source_id: "source-1".into(),
-            file_id: None,
+            file_ref: None,
             partition_index: None,
         },
     )
@@ -290,7 +290,7 @@ fn changed_metadata_is_listed_as_stale_and_cannot_be_recomputed_against_the_old_
         &fixture.case,
         DigestResultsRequest {
             data_source_id: "source-1".into(),
-            file_id: None,
+            file_ref: None,
             partition_index: None,
         },
     )

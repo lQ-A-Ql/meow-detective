@@ -35,7 +35,6 @@ pub fn file_request(
 pub fn status(value: HexSearchStatus) -> Result<wire::SearchStatus, CommandError> {
     Ok(wire::SearchStatus {
         task_id: value.task_id,
-        file_id: value.file_id,
         phase: match value.phase {
             HexSearchPhase::Queued => wire::SearchPhase::Queued,
             HexSearchPhase::Running => wire::SearchPhase::Running,

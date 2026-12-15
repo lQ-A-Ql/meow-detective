@@ -55,7 +55,10 @@ pub(super) fn execute(
                     arguments.clone(),
                 )
                 .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
-            let row = mcp_adapter::file_metadata(&context.query, &request.file_id)?;
+            let file_ref = request.file_ref.ok_or(McpHostServiceError::InvalidInput)?;
+            let file_ref = transport::evidence_reference::file_from_proto(&file_ref)
+                .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
+            let row = mcp_adapter::file_metadata(&context.query, &file_ref)?;
             let response = transport::catalog::row(row)
                 .map_err(|error| McpHostServiceError::Invalid(error.message))?;
             Ok(transport::proto_json::to_value(
@@ -90,9 +93,11 @@ pub(super) fn extract_file(
     request: &mcp_adapter::McpFileExtractionRequest,
 ) -> Result<Value, McpHostServiceError> {
     let result = mcp_adapter::extract_file(&context, request)?;
+    let extraction = transport::catalog::extraction(result)
+        .map_err(|error| McpHostServiceError::Invalid(error.message))?;
     Ok(transport::proto_json::to_value(
         "meow.evidence.v1.FileExtractionResult",
-        &transport::catalog::extraction(result),
+        &extraction,
     )?)
 }
 

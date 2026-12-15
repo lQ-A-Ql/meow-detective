@@ -110,7 +110,7 @@ fn carving_and_digest_requests_reject_another_case() {
         digest::ListDigestResultsRequest {
             case_id: "other".into(),
             data_source_id: "source".into(),
-            file_id: None,
+            file_ref: None,
             partition_index: None,
         },
         "case",

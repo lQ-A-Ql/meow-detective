@@ -7,7 +7,6 @@ use rusqlite::Connection;
 use crate::file_service::FileServiceError;
 
 pub(crate) enum DestinationScope<'a> {
-    Unscoped,
     ExternalCase {
         case_conn: &'a Connection,
         case_root: &'a Path,
@@ -98,7 +97,6 @@ fn reject_existing_target(path: &Path, overwrite: bool) -> Result<(), FileServic
 
 fn validate_scope(path: &Path, scope: &DestinationScope<'_>) -> Result<(), FileServiceError> {
     let (case_conn, case_root, case_id, require_inside_case) = match scope {
-        DestinationScope::Unscoped => return Ok(()),
         DestinationScope::ExternalCase {
             case_conn,
             case_root,

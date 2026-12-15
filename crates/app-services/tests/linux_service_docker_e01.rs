@@ -329,13 +329,14 @@ fn verify_views(
         .iter()
         .find(|unit| !unit.exec_start.is_empty() && unit.unit_file.is_some())
         .expect("service with parsed ExecStart");
-    assert!(unit.file_id.starts_with(&format!("ds:{}:", source_id.0)));
+    let unit_ref = unit.evidence_ref.as_ref().expect("service evidenceRef");
+    let unit_file_id = format!("ds:{}:{}", source_id.0, unit_ref.local_id().unwrap());
     let preview_started = Instant::now();
     let preview = file_service::text_preview_for_source_case(
         case,
         root,
         case_id,
-        &unit.file_id,
+        &unit_file_id,
         Some(1024 * 1024),
     )
     .unwrap();
@@ -397,7 +398,7 @@ fn verify_views(
     }
     json!({"services":services.len(),"enabledServices":enabled,"hostEnablementLinks":enablement_links,
         "containers":containers.len(),"images":images.len(),"containerMetadataFiles":raw_containers,"imageRepositoryFiles":raw_images,"containerdStores":containerd_stores,
-        "servicePreview":{"fileId":unit.file_id,"path":unit.source_path,"elapsedMs":preview_ms,
+        "servicePreview":{"fileId":unit_file_id,"path":unit.source_path,"elapsedMs":preview_ms,
         "bytes":preview.content.len(),"sha256":hex::encode(Sha256::digest(preview.content.as_bytes()))},
         "containerRows":containers,"imageRows":images})
 }

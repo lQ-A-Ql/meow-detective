@@ -144,7 +144,7 @@ pub struct FileExtractionRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileExtractionResult {
-    pub file_id: String,
+    pub file_ref: crate::evidence_lineage::EvidenceRef,
     pub bytes_written: u64,
     pub source_size: Option<u64>,
     pub sha256: String,

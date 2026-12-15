@@ -37,7 +37,6 @@ export function registryWireSession() {
     },
     hive: {
       fileRef,
-      fileId: 'ds:source:42',
       dataSourceId: 'source',
       name: 'SOFTWARE',
       evidencePath: 'Windows/System32/config/SOFTWARE',

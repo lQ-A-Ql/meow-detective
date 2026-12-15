@@ -64,7 +64,6 @@ fn fact(
         id: value.id,
         data_source_id: value.data_source_id,
         environment_object_id: value.environment_object_id,
-        file_id: value.file_id,
         evidence_ref: Some(
             crate::evidence_reference::to_proto(&value.evidence_ref)
                 .map_err(|error| CommandError::internal(error.to_string()))?,

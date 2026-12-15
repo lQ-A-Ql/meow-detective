@@ -14,8 +14,8 @@ use schema::{
 use serde_json::{json, Value};
 use transport::mcp_files::{
     close_request_schema, close_response_schema, extraction_request_schema,
-    extraction_response_schema, list_response_schema, metadata_response_schema,
-    read_request_schema, read_response_schema,
+    extraction_response_schema, list_response_schema, metadata_request_schema,
+    metadata_response_schema, read_request_schema, read_response_schema,
 };
 
 static TOOLS: LazyLock<Vec<HostTool>> = LazyLock::new(|| {
@@ -50,9 +50,9 @@ fn file_tools() -> Vec<HostTool> {
         ),
         (
             "forensics.get_file_metadata",
-            "读取文件或目录的元数据、时间戳和已记录哈希。fileId 使用 list_files 或索引搜索返回的 id。",
-            json!({"fileId":identifier()}),
-            vec!["fileId"],
+            "读取文件或目录的元数据、时间戳和已记录哈希。fileRef 使用 list_files 或索引搜索返回的 evidenceRef。",
+            json!({}),
+            vec![],
         ),
         (
             "forensics.analyze_image_steg",
@@ -339,6 +339,7 @@ fn tool_with_access(
             | "forensics.start_report_export"
             | "forensics.list_files" => transport::mcp_management::request_schema(name)
                 .expect("MCP operation Schema is registered"),
+            "forensics.get_file_metadata" => metadata_request_schema(),
             "forensics.read_file" => read_request_schema(),
             "forensics.close_file" => close_request_schema(),
             "forensics.extract_file" => extraction_request_schema(),

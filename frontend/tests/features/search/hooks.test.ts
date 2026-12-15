@@ -12,6 +12,8 @@ vi.mock('@/lib/api/search', () => ({
 }));
 
 import { useInfiniteSearchResults, useSearchResults } from '@/features/search/hooks';
+import { evidenceRecordId } from '@/lib/evidence-reference';
+import { fileReference } from '../../support/evidence-reference';
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -220,16 +222,28 @@ describe('search hooks', () => {
   });
 
   it('keeps identical text in different cases in separate caches', async () => {
-    mocks.searchFiles.mockResolvedValueOnce({ total: 1, items: [{ fileId: 'case-a-file' }], tookMs: 0 });
+    mocks.searchFiles.mockResolvedValueOnce({
+      total: 1,
+      items: [{ evidenceRef: fileReference('source', 'case-a-file') }],
+      tookMs: 0,
+    });
     const { result, rerender } = renderHook(({ caseId }) => useInfiniteSearchResults(caseId, 'same'), {
       initialProps: { caseId: 'case-a' },
       wrapper: createWrapper(),
     });
-    await waitFor(() => expect(result.current.data?.pages[0]?.items[0].fileId).toBe('case-a-file'));
-    mocks.searchFiles.mockResolvedValueOnce({ total: 1, items: [{ fileId: 'case-b-file' }], tookMs: 0 });
+    await waitFor(() =>
+      expect(evidenceRecordId(result.current.data!.pages[0].items[0].evidenceRef)).toBe('ds:source:case-a-file'),
+    );
+    mocks.searchFiles.mockResolvedValueOnce({
+      total: 1,
+      items: [{ evidenceRef: fileReference('source', 'case-b-file') }],
+      tookMs: 0,
+    });
     rerender({ caseId: 'case-b' });
     expect(result.current.data).toBeUndefined();
-    await waitFor(() => expect(result.current.data?.pages[0]?.items[0].fileId).toBe('case-b-file'));
+    await waitFor(() =>
+      expect(evidenceRecordId(result.current.data!.pages[0].items[0].evidenceRef)).toBe('ds:source:case-b-file'),
+    );
     expect(mocks.searchFiles).toHaveBeenCalledTimes(2);
   });
 
@@ -239,7 +253,9 @@ describe('search hooks', () => {
       return {
         total: 8_000,
         tookMs: 0,
-        items: Array.from({ length: limit }, (_, index) => ({ fileId: `file-${start + index}` })),
+        items: Array.from({ length: limit }, (_, index) => ({
+          evidenceRef: fileReference('source', `file-${start + index}`),
+        })),
         nextCursor: String(start + limit),
       };
     });

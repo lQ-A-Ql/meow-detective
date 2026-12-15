@@ -12,6 +12,7 @@ import { SearchFilePreviewDialog } from '@/features/search/components/SearchFile
 import type { SearchWorkspaceModel } from '@/features/search/use-search-workspace-model';
 import { formatBytes } from '@/lib/format-bytes';
 import type { SearchFileHit } from '@/types/search';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
 import { WorkspaceCard } from '@/components/layout/WorkspaceCard';
 import { BrandWatermark } from '@/components/brand';
@@ -273,8 +274,8 @@ export function SearchWorkspace({ model }: SearchWorkspaceProps) {
             <DenseDataTable<SearchFileHit>
               rows={model.searchHits}
               columns={searchColumns}
-              getRowKey={(row) => row.fileId}
-              selectedRowKey={model.selectedHit?.fileId}
+              getRowKey={(row) => fileReferenceKey(row.evidenceRef)}
+              selectedRowKey={model.selectedHit ? fileReferenceKey(model.selectedHit.evidenceRef) : undefined}
               onRowClick={model.onHitRowClick}
               onRowDoubleClick={model.jumpToFile}
               emptyTitle={

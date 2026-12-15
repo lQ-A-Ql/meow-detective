@@ -10,7 +10,6 @@ vi.mock('@/features/search/components/SearchFilePreviewDialog', () => ({
 }));
 
 const hit: SearchFileHit = {
-  fileId: 'file-1',
   dataSourceId: 'source-1',
   dataSourceName: '检材2.E01',
   name: 'report.7z',

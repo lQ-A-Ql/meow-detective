@@ -54,7 +54,6 @@ pub struct SearchFilesRequest {
 
 #[derive(Debug, Clone)]
 pub struct SearchFileHit {
-    pub file_id: String,
     pub data_source_id: String,
     pub data_source_name: String,
     pub name: String,

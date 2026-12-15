@@ -48,7 +48,7 @@ export function useEvidenceDigestModel(
       listEvidenceDigests({
         caseId: caseId!,
         dataSourceId: sourceId!,
-        fileId: file?.id,
+        fileRef: file?.evidenceRef,
         partitionIndex,
       }),
   });

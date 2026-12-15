@@ -188,7 +188,6 @@ describe('AnalysisPanels sub-components', () => {
                     truncated: false,
                     files: [
                       {
-                        fileId: 'f1',
                         name: 'doc.pdf',
                         path: '[P3]/x/doc.pdf',
                         size: 4n,
@@ -230,7 +229,6 @@ describe('AnalysisPanels sub-components', () => {
                 truncated: true,
                 files: [
                   {
-                    fileId: 'text-1',
                     evidenceRef: fileReferenceMessage('text-1'),
                     name: 'a.txt',
                     path: '[P1]/a.txt',

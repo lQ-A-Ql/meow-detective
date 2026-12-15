@@ -42,7 +42,6 @@ describe('search binary messages', () => {
           value: {
             items: [
               {
-                fileId: 'ds:source:42',
                 evidenceRef: {
                   target: {
                     case: 'file',

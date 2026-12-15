@@ -106,6 +106,8 @@ jobs:
           ./scripts/check-stage5-parser-boundary.ps1
           ./scripts/check-parser-ownership.ps1
           ./scripts/check-stage6-test-separation.ps1
+          ./scripts/check-proto-evidence-ref-guard.ps1 -SelfTest
+          ./scripts/check-proto-evidence-ref-guard.ps1
       - name: CI native command runner self-test
         shell: pwsh
         run: ./scripts/test-ci-native.ps1

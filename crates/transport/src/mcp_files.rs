@@ -27,6 +27,11 @@ static LIST_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
         "../schema/meow/evidence/v1/catalog.FileRowsPage.schema.json"
     ))
 });
+static METADATA_REQUEST: LazyLock<Value> = LazyLock::new(|| {
+    schema(include_str!(
+        "../schema/meow/evidence/v1/catalog.GetFileMetadataRequest.schema.json"
+    ))
+});
 static METADATA_RESPONSE: LazyLock<Value> = LazyLock::new(|| {
     schema(include_str!(
         "../schema/meow/evidence/v1/catalog.FileEntryRow.schema.json"
@@ -84,6 +89,10 @@ pub fn close_response_schema() -> Value {
 
 pub fn list_response_schema() -> Value {
     LIST_RESPONSE.clone()
+}
+
+pub fn metadata_request_schema() -> Value {
+    METADATA_REQUEST.clone()
 }
 
 pub fn metadata_response_schema() -> Value {

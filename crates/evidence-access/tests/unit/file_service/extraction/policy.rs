@@ -3,29 +3,48 @@ use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSour
 
 #[test]
 fn metadata_errors_are_preserved_before_destination_creation() {
-    let root = tempfile::tempdir().unwrap();
-    let parent_file = root.path().join("ordinary-file");
-    std::fs::write(&parent_file, b"evidence").unwrap();
-    let invalid = root.path().join("invalid\0path");
-    for error in [
-        reject_existing_target(&invalid, false).unwrap_err(),
-        resolve_with_missing_tail(&invalid).unwrap_err(),
-        prepare_destination(&invalid, false, DestinationScope::Unscoped).unwrap_err(),
-    ] {
-        assert!(
-            matches!(error, FileServiceError::Io(ref error)
-            if error.kind() != std::io::ErrorKind::NotFound),
-            "{error:?}"
-        );
-    }
-    assert!(prepare_destination(
-        &parent_file.join("child").join("export.bin"),
-        false,
-        DestinationScope::Unscoped,
-    )
-    .is_err());
-    assert_eq!(std::fs::read(&parent_file).unwrap(), b"evidence");
-    assert!(reject_existing_target(&root.path().join("missing"), false).is_ok());
+    let (_temporary, active, _evidence) = case_with_evidence();
+    active
+        .with_conn(|conn| {
+            let root = tempfile::tempdir().unwrap();
+            let parent_file = root.path().join("ordinary-file");
+            std::fs::write(&parent_file, b"evidence").unwrap();
+            let invalid = root.path().join("invalid\0path");
+            for error in [
+                reject_existing_target(&invalid, false).unwrap_err(),
+                resolve_with_missing_tail(&invalid).unwrap_err(),
+                prepare_destination(
+                    &invalid,
+                    false,
+                    DestinationScope::ExternalCase {
+                        case_conn: conn,
+                        case_root: &active.case_root,
+                        case_id: &active.meta.id,
+                    },
+                )
+                .unwrap_err(),
+            ] {
+                assert!(
+                    matches!(error, FileServiceError::Io(ref error)
+                    if error.kind() != std::io::ErrorKind::NotFound),
+                    "{error:?}"
+                );
+            }
+            assert!(prepare_destination(
+                &parent_file.join("child").join("export.bin"),
+                false,
+                DestinationScope::ExternalCase {
+                    case_conn: conn,
+                    case_root: &active.case_root,
+                    case_id: &active.meta.id,
+                },
+            )
+            .is_err());
+            assert_eq!(std::fs::read(&parent_file).unwrap(), b"evidence");
+            assert!(reject_existing_target(&root.path().join("missing"), false).is_ok());
+            Ok(())
+        })
+        .unwrap();
 }
 
 #[test]
@@ -140,35 +159,64 @@ fn managed_export_stays_inside_case_and_external_export_stays_outside() {
 
 #[test]
 fn relative_and_symlink_destinations_are_rejected() {
-    let relative = prepare_destination(
-        std::path::Path::new("relative.bin"),
-        false,
-        DestinationScope::Unscoped,
-    )
-    .unwrap_err();
-    assert!(matches!(relative, FileServiceError::InvalidInput(_)));
+    let (_temporary, active, _evidence) = case_with_evidence();
+    active
+        .with_conn(|conn| {
+            let relative = prepare_destination(
+                std::path::Path::new("relative.bin"),
+                false,
+                DestinationScope::ExternalCase {
+                    case_conn: conn,
+                    case_root: &active.case_root,
+                    case_id: &active.meta.id,
+                },
+            )
+            .unwrap_err();
+            assert!(matches!(relative, FileServiceError::InvalidInput(_)));
 
-    #[cfg(unix)]
-    {
-        let temporary = tempfile::TempDir::new().unwrap();
-        let real = temporary.path().join("real.bin");
-        let link = temporary.path().join("link.bin");
-        std::fs::write(&real, b"data").unwrap();
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let error = prepare_destination(&link, true, DestinationScope::Unscoped).unwrap_err();
-        assert!(matches!(error, FileServiceError::Security(_)));
-    }
+            #[cfg(unix)]
+            {
+                let temporary = tempfile::TempDir::new().unwrap();
+                let real = temporary.path().join("real.bin");
+                let link = temporary.path().join("link.bin");
+                std::fs::write(&real, b"data").unwrap();
+                std::os::unix::fs::symlink(&real, &link).unwrap();
+                let error = prepare_destination(
+                    &link,
+                    true,
+                    DestinationScope::ExternalCase {
+                        case_conn: conn,
+                        case_root: &active.case_root,
+                        case_id: &active.meta.id,
+                    },
+                )
+                .unwrap_err();
+                assert!(matches!(error, FileServiceError::Security(_)));
+            }
+            Ok(())
+        })
+        .unwrap();
 }
 
 #[cfg(windows)]
 #[test]
 fn windows_alternate_data_stream_destination_is_rejected() {
-    let error = prepare_destination(
-        std::path::Path::new(r"C:\evidence.E01:export"),
-        true,
-        DestinationScope::Unscoped,
-    )
-    .unwrap_err();
+    let (_temporary, active, _evidence) = case_with_evidence();
+    active
+        .with_conn(|conn| {
+            let error = prepare_destination(
+                std::path::Path::new(r"C:\evidence.E01:export"),
+                true,
+                DestinationScope::ExternalCase {
+                    case_conn: conn,
+                    case_root: &active.case_root,
+                    case_id: &active.meta.id,
+                },
+            )
+            .unwrap_err();
 
-    assert!(matches!(error, FileServiceError::Security(_)));
+            assert!(matches!(error, FileServiceError::Security(_)));
+            Ok(())
+        })
+        .unwrap();
 }

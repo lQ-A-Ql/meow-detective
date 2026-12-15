@@ -43,7 +43,7 @@ pub(super) fn run(config: &RunConfig, scenario: &str, offset: bool) -> serde_jso
                         connection, &fixture.active.case_root, &fixture.active.meta.id, &continued,
                     ).unwrap();
                     assert_eq!(next.items.len(), 50);
-                    assert!(page.items.iter().all(|first| next.items.iter().all(|second| first.file_id != second.file_id)));
+                    assert!(page.items.iter().all(|first| next.items.iter().all(|second| first.evidence_ref != second.evidence_ref)));
                     returned += next.items.len() as u64;
                 }
                 ScenarioCounters { returned_rows: Some(returned), ..Default::default() }

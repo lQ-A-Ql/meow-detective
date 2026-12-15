@@ -153,11 +153,11 @@ pub fn cancel_hex_search(
         else {
             return Ok(false);
         };
-        let requested = app_state.hex_search_jobs().request_cancel(
-            &active.case_id,
-            &current.file_id,
-            &current.task_id,
-        );
+        let file_id = hex_file_id(&request)?;
+        let requested =
+            app_state
+                .hex_search_jobs()
+                .request_cancel(&active.case_id, &file_id, &current.task_id);
         if requested {
             app_state.task_manager().cancel(&current.task_id);
         }

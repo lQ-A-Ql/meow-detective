@@ -196,7 +196,11 @@ impl NetworkProjection {
                 }
             }
             "cni_network" => {
-                let id = key(&fact.environment_object_id, "cni_network", &fact.file_id);
+                let id = key(
+                    &fact.environment_object_id,
+                    "cni_network",
+                    fact.evidence_ref.local_id().unwrap_or(""),
+                );
                 self.node(
                     &id,
                     "network",

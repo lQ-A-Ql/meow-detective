@@ -16,7 +16,7 @@ use crate::analysis_service::extraction::{get_plugin_family_entries, list_plugin
 use crate::analysis_service::{
     get_browser_history_summary, get_email_extraction_summary, get_evtx_event_summary,
     get_linux_artifact_summary, get_linux_system_config_page, get_registry_extraction_summary,
-    get_registry_structured_summary, AnalysisServiceError,
+    get_registry_structured_summary, AnalysisQuerySource, AnalysisServiceError,
 };
 use analysis_plugins::plugin_loader::PluginModuleMeta;
 use domain::evidence_lineage::ReceiptRef;
@@ -154,10 +154,21 @@ pub fn get_source_linux_summary(
     let catalog_scope = source.catalog_scope(case_conn, case_root)?;
     let generation = source.generation()?;
     let mut summary = get_linux_artifact_summary(&source, offset, limit)?;
+    let artifacts = source.artifacts();
     for record in &mut summary.system_configs {
-        let global = persistence_source::control::GlobalFileId::parse(&domain::FileEntryId(
-            record.file_id.clone(),
-        ))?;
+        let artifact = artifacts.find_by_id(&record.artifact_id)?.ok_or_else(|| {
+            AnalysisServiceError::InvalidInput(format!(
+                "system config artifact {} is missing from source snapshot",
+                record.artifact_id
+            ))
+        })?;
+        let source_object_id = artifact.source_object_id.ok_or_else(|| {
+            AnalysisServiceError::InvalidInput(format!(
+                "system config artifact {} is missing source object id",
+                record.artifact_id
+            ))
+        })?;
+        let global = persistence_source::control::GlobalFileId::parse(&source_object_id)?;
         record.evidence_ref = Some(
             domain::evidence_lineage::EvidenceRef::file(generation.clone(), global.local_id)
                 .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?,

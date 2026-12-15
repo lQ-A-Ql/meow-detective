@@ -12,6 +12,7 @@ on:
       - 'buf.gen.yaml'
       - 'scripts/generate-proto.ps1'
       - 'scripts/check-proto-generated.ps1'
+      - 'scripts/check-proto-evidence-ref-guard.ps1'
       - 'crates/transport/src/proto/**'
       - 'crates/transport/schema/**'
       - 'crates/transport/Cargo.toml'
@@ -79,3 +80,8 @@ jobs:
       - name: Check generated sources
         shell: pwsh
         run: ./scripts/check-proto-generated.ps1
+      - name: Check single-authority EvidenceRef contract
+        shell: powershell
+        run: |
+          ./scripts/check-proto-evidence-ref-guard.ps1 -SelfTest
+          ./scripts/check-proto-evidence-ref-guard.ps1

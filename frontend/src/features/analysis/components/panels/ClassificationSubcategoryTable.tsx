@@ -4,6 +4,7 @@ import type { DenseColumn } from '@/components/tables/DenseDataTable';
 import { DenseDataTable } from '@/components/tables/DenseDataTable';
 import { DenseDataTableFrame } from '@/components/tables/DenseDataTableFrame';
 import type { ClassifiedFileRow, ClassificationSubcategory } from '@/types/models';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 import { formatSize } from './helpers';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -79,7 +80,7 @@ export function ClassificationSubcategoryTable({
         <DenseDataTable
           rows={subcategory.files}
           columns={columns}
-          getRowKey={(row) => row.fileId}
+          getRowKey={(row) => fileReferenceKey(row.evidenceRef)}
           selectedRowKey={selectedFileId}
           onRowClick={onSelect}
           emptyTitle={t('analysisPanels.subcategory.emptyTitle')}

@@ -80,7 +80,6 @@ fn network_facts_keep_full_references_when_two_real_sources_share_a_local_file_i
                     })
                     .unwrap();
                 assert_eq!(fact.value, source_id);
-                assert_eq!(fact.file_id, "42");
                 assert_eq!(fact.evidence_ref.local_id(), Some("42"));
                 assert_eq!(fact.evidence_ref.case_id(), case.active.meta.id.0);
                 assert_eq!(fact.evidence_ref.source().unwrap().source_id, source_id);

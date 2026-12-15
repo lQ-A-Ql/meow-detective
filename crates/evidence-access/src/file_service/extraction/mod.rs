@@ -12,7 +12,6 @@ pub use crate::file_service::metadata::source_extraction::extract_file_to_destin
 pub use crate::file_service::metadata::source_extraction::CaseFileExtractionRequest;
 pub use crate::file_service::metadata::source_extraction::FileExtractionDestinationScope;
 pub use audit::record_file_extraction_audit;
-pub use destination::extract_file_to_destination;
 pub fn prepare_case_managed_export_destination(
     connection: &rusqlite::Connection,
     case_root: &std::path::Path,

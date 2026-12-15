@@ -217,7 +217,6 @@ impl Bucket {
         self.size += entry.size.unwrap_or(0);
         if self.samples.len() < MAX_FILES_PER_SUBCATEGORY {
             self.samples.push(ClassifiedFile {
-                file_id: entry.id.0.clone(),
                 name: entry.name.clone(),
                 path: entry.path.clone(),
                 size: entry.size.unwrap_or(0),

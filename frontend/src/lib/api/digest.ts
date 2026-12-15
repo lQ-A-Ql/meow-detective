@@ -11,6 +11,8 @@ import {
 } from '@/gen/proto/meow/digest/v1/digest_pb';
 import { ListDigestResultsRequestSchema, ListDigestResultsResponseSchema } from '@/gen/proto/meow/digest/v1/list_pb';
 import type { DigestAlgorithm, DigestResult, DigestScope } from '@/types/digest';
+import type { EvidenceRef } from '@/gen/proto/meow/evidence/v1/reference_pb';
+import { requireFileReference } from '@/lib/evidence-reference';
 import { protobufValue } from './protobuf';
 
 export async function calculateEvidenceDigest(caseId: string, request: DigestRequest) {
@@ -35,14 +37,19 @@ export async function calculateEvidenceDigest(caseId: string, request: DigestReq
 export function listEvidenceDigests(request: {
   caseId: string;
   dataSourceId: string;
-  fileId?: string;
+  fileRef?: EvidenceRef;
   partitionIndex?: number;
 }): Promise<DigestResult[]> {
   return apiClient
     .requestProto(
       COMMANDS.files.LIST_EVIDENCE_DIGESTS,
       ListDigestResultsRequestSchema,
-      request,
+      {
+        caseId: request.caseId,
+        dataSourceId: request.dataSourceId,
+        fileRef: request.fileRef ? requireFileReference(request.fileRef) : undefined,
+        partitionIndex: request.partitionIndex,
+      },
       ListDigestResultsResponseSchema,
     )
     .then((response) =>

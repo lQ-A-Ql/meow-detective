@@ -107,7 +107,8 @@ message Diagnostic {
 }
 
 message HiveDescriptor {
-  string file_id = 1;
+  reserved 1;
+  reserved "file_id";
   string data_source_id = 2;
   string name = 3;
   string evidence_path = 4;

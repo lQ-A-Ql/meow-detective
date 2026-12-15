@@ -2,7 +2,6 @@ use crate::evidence_lineage::EvidenceRef;
 
 #[derive(Debug, Clone)]
 pub struct ClassifiedFile {
-    pub file_id: String,
     pub evidence_ref: EvidenceRef,
     pub name: String,
     pub path: String,

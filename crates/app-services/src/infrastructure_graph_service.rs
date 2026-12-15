@@ -94,7 +94,6 @@ pub fn get_infrastructure_graph(
             id: fact.id,
             data_source_id: fact.data_source_id,
             environment_object_id: fact.environment_object_id,
-            file_id: fact.file_id,
             evidence_ref: fact.evidence_ref,
             source_path: fact.source_path,
             line_number: fact.line_number,

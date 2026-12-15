@@ -178,8 +178,8 @@ pub struct ListDigestResultsRequest {
     pub case_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub data_source_id: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "3")]
-    pub file_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "3")]
+    pub file_ref: ::core::option::Option<super::super::evidence::v1::EvidenceRef>,
     #[prost(uint32, optional, tag = "4")]
     pub partition_index: ::core::option::Option<u32>,
 }

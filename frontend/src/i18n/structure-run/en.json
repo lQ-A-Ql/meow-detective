@@ -144,7 +144,7 @@
       "native_version_changed": "Native object version changed",
       "parser_changed": "Parser version changed",
       "policy_changed": "Processing policy version changed",
-      "legacy_unlinked": "Historical result has no version link",
+      "unlinked": "Historical result has no version link",
       "required_input_unavailable": "Required input unavailable",
       "not_captured": "Not captured"
     },

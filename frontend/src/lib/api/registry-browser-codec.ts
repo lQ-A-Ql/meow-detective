@@ -216,7 +216,6 @@ function coverage(value: WireCoverage): RegistryBrowserCoverage {
 export function hive(value: WireHive): RegistryHiveDescriptor {
   return {
     fileRef: requireFileReference(value.fileRef),
-    fileId: value.fileId,
     dataSourceId: value.dataSourceId,
     name: value.name,
     evidencePath: value.evidencePath,

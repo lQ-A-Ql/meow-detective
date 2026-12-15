@@ -6,7 +6,8 @@ import "meow/common/v1/error.proto";
 import "meow/evidence/v1/reference.proto";
 
 message ClassifiedFile {
-  string file_id = 1;
+  reserved 1;
+  reserved "file_id";
   meow.evidence.v1.EvidenceRef evidence_ref = 2;
   string name = 3;
   string path = 4;

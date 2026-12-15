@@ -40,13 +40,13 @@ pub fn tree(
 
 pub fn metadata(
     context: &EvidenceContext<'_>,
-    file_id: &str,
+    file_ref: &domain::evidence_lineage::EvidenceRef,
 ) -> Result<domain::file_catalog::FileEntryRow, file_service::FileServiceError> {
-    file_service::get_file_metadata_for_case(
+    file_service::get_file_metadata_for_ref(
         context.connection,
         context.case_root,
         context.case_id,
-        file_id,
+        file_ref,
     )
 }
 

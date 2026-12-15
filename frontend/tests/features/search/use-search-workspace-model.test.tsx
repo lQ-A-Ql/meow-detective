@@ -54,6 +54,7 @@ vi.mock('@/features/files/hooks/use-file-navigation', () => ({
 }));
 
 import { useSearchWorkspaceModel } from '@/features/search/use-search-workspace-model';
+import { fileReferenceKey } from '@/lib/evidence-reference';
 import { fileReference } from '../../support/evidence-reference';
 
 function wrapper(initialEntry = '/search') {
@@ -145,7 +146,6 @@ describe('useSearchWorkspaceModel', () => {
       wrapper: wrapper('/search?q=evidence'),
     });
     const hit = {
-      fileId: 'file-1',
       evidenceRef: fileReference('source-1', 'file-1'),
       matchSource: 'filename',
       matchedSources: ['filename'],
@@ -163,7 +163,7 @@ describe('useSearchWorkspaceModel', () => {
 
     expect(mocks.openPreview).not.toHaveBeenCalled();
     act(() => result.current.onHitRowClick(hit));
-    expect(mocks.setSelected).toHaveBeenCalledWith('file-1');
+    expect(mocks.setSelected).toHaveBeenCalledWith(fileReferenceKey(hit.evidenceRef));
     // The dialog waits out the double-click window so a locate is still possible.
     expect(mocks.openPreview).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(219));
@@ -177,7 +177,6 @@ describe('useSearchWorkspaceModel', () => {
       wrapper: wrapper('/search?q=evidence'),
     });
     const hit = {
-      fileId: 'file-2',
       evidenceRef: fileReference('source-1', 'file-2'),
       matchSource: 'filename',
       matchedSources: ['filename'],

@@ -16,13 +16,17 @@ pub fn list(
 ) -> Result<Vec<DigestResult>, DigestServiceError> {
     load_source(conn, case, Some(&request.data_source_id))?;
     let file_id = request
-        .file_id
-        .as_deref()
-        .map(|id| {
-            let (global, _) = crate::file_service::open_source_for_file_id(conn, root, case, id)?;
+        .file_ref
+        .as_ref()
+        .map(|file_ref| {
+            let (global, scope) =
+                crate::file_service::resolve_catalog_file_reference(conn, root, case, file_ref)?;
             if global.data_source_id.0 != request.data_source_id {
                 return Err(DigestServiceError::InvalidInput);
             }
+            scope
+                .validate_cached()
+                .map_err(crate::file_service::FileServiceError::from)?;
             Ok(global.encode().0)
         })
         .transpose()?;
