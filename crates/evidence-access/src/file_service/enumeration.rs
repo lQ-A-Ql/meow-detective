@@ -91,7 +91,7 @@ fn enumerate(
     source: &DataSourceId,
     fs: &dyn FileSystemReader,
     options: EnumerationOptions<'_>,
-    store: persistence_source::fjall::SourceStore,
+    store: persistence_source::store::SourceStore,
 ) -> DbResult<EnumerationStats> {
     if persistence_source::control::identity::source_id(conn)?.as_deref() != Some(&source.0) {
         return Err(DbError::System(
@@ -122,7 +122,7 @@ fn enumerate(
             progress(catalog_walk::progress_percent(entries))
         }
     };
-    let repository = persistence_source::fjall::CatalogRecordStore::from_source_store(store);
+    let repository = persistence_source::store::CatalogRecordStore::from_source_store(store);
     let (_, stats) = catalog_walk::with_catalog_walk(
         WalkSettings {
             source,
@@ -140,7 +140,7 @@ fn enumerate(
                     &source.0,
                     &persistence_source::repositories::file_repo::file_record(&root),
                     0,
-                    persistence_source::fjall::PersistMode::SyncAll,
+                    persistence_source::store::PersistMode::SyncAll,
                     || {
                         walker.next_batch().map(|batch| {
                             batch.map(|rows| {
@@ -152,10 +152,10 @@ fn enumerate(
                     },
                 )
                 .map_err(|error| match error {
-                    persistence_source::fjall::CatalogStreamError::Storage(error) => {
+                    persistence_source::store::CatalogStreamError::Storage(error) => {
                         DbError::System(error.to_string())
                     }
-                    persistence_source::fjall::CatalogStreamError::Producer(error) => error,
+                    persistence_source::store::CatalogStreamError::Producer(error) => error,
                 })
         },
     )?;

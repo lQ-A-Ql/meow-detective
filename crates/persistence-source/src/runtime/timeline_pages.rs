@@ -1,6 +1,7 @@
 use super::{ReadOnlySourceStorageHandle, StorageRuntimeError};
-use crate::fjall::{
-    SegmentLimits, SourceReadSnapshot, TimelinePage, TimelineParentMembership, TimelineRecordStore,
+use persistence_fjall::{
+    FjallStorageError, SegmentLimits, SourceReadSnapshot, TimelinePage, TimelineParentMembership,
+    TimelineRecordStore,
 };
 
 impl ReadOnlySourceStorageHandle {
@@ -47,7 +48,7 @@ impl ReadOnlySourceStorageHandle {
                 cursor,
                 rows,
                 usize::try_from(bytes).map_err(|_| {
-                    StorageRuntimeError::Source(crate::fjall::FjallStorageError::InvalidEnvelope(
+                    StorageRuntimeError::Source(FjallStorageError::InvalidEnvelope(
                         "page bytes exceed platform range".into(),
                     ))
                 })?,

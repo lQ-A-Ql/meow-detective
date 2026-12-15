@@ -1,6 +1,6 @@
 use artifact_storage::ObjectAddress;
 use domain::structure::SourceRevisionRef;
-use persistence_source::fjall::SourceGenerationManifest;
+use persistence_source::store::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
 
 use super::{

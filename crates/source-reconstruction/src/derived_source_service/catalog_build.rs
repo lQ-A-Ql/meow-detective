@@ -109,7 +109,7 @@ fn finalize_source_generation(
     summary: &MaterializedRbdSource,
 ) -> DerivedSourceResult<String> {
     fjall_source
-        .persist(persistence_source::fjall::PersistMode::SyncAll)
+        .persist(persistence_source::store::PersistMode::SyncAll)
         .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
     persist_current_source_manifest(
         &source_conn,
@@ -135,7 +135,7 @@ fn prepare_fjall_source(
     request: &CatalogBuildRequest<'_>,
     conn: &rusqlite::Connection,
 ) -> DerivedSourceResult<persistence_source::runtime::ReadWriteSourceStorageHandle> {
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         request.case_root,
         &request.data_source.id.0,
         request.catalog_attempt.attempt_id(),

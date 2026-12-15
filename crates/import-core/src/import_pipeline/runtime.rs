@@ -173,7 +173,7 @@ pub(super) fn finish_indexes(ctx: &ImportJobContext<'_>) -> Result<(), CatalogBu
                 .ok_or(CatalogBuildError::GenerationMissing)?;
             source
                 .database()
-                .persist(persistence_source::fjall::PersistMode::SyncAll)
+                .persist(persistence_source::store::PersistMode::SyncAll)
                 .map_err(CatalogBuildError::from)
         },
     )?;

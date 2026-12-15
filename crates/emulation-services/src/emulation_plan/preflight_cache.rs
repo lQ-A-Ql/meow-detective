@@ -59,7 +59,7 @@ fn identity(
         }
     }
     let generation = persistence_source::control::current_source_generation_root(root, source)?;
-    let manifest = persistence_source::fjall::source_generation_manifest_digest(&generation)
+    let manifest = persistence_source::store::source_generation_manifest_digest(&generation)
         .map_err(|error| EmulationPlanError::Catalog(error.to_string()))?;
     Ok(Identity {
         case: case.0.clone(),

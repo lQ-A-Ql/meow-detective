@@ -1,6 +1,6 @@
 use persistence_source::{
-    fjall::{ScanDirection, SourceReadSnapshot},
     runtime::ReadOnlySourceStorageHandle,
+    store::{ScanDirection, SourceReadSnapshot},
 };
 use sha2::{Digest, Sha256};
 

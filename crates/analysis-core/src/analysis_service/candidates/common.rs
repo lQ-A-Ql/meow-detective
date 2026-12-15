@@ -3,7 +3,7 @@ use super::{evidence_category_defs, UNSUPPORTED_MACOS_CATEGORY};
 use crate::analysis_service::cancellation::ensure_not_cancelled;
 use crate::analysis_service::error::AnalysisServiceError;
 use domain::{FileEncryptionStatus, FileEntry, FileEntryId};
-use persistence_source::fjall::{CatalogEntryType, FileEntryRecord};
+use persistence_source::store::{CatalogEntryType, FileEntryRecord};
 use rusqlite::Connection;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;

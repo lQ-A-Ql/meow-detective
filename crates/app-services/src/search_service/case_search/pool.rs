@@ -5,7 +5,7 @@ mod entry;
 use cache::{lock_error, SearchCache};
 pub(super) use entry::CachedSession;
 use entry::{CachedIndex, IndexKey, QueryKey};
-use persistence_source::fjall::instrumentation;
+use persistence_source::store::instrumentation;
 use search::{FileSearchOptions, SearchIndex};
 use std::{
     collections::HashSet,

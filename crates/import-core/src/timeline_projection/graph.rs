@@ -3,7 +3,7 @@ use super::{
 };
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
-use persistence_source::fjall::{TimelineRecord, TimelineRecordStore};
+use persistence_source::store::{TimelineRecord, TimelineRecordStore};
 use persistence_sqlite::repositories::graph_repo::GraphRepo;
 use rusqlite::Connection;
 use std::sync::atomic::{AtomicBool, Ordering};

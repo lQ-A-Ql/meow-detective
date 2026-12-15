@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use domain::{TimelineEvent, TimelineEventId};
-use persistence_source::fjall::TimelineRecord;
+use persistence_source::store::TimelineRecord;
 
 use super::{FjallContext, TimelineQuery, TimelineServiceError};
 

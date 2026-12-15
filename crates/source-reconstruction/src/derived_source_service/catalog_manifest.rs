@@ -328,7 +328,7 @@ fn source_partition_records(
                 &snapshot,
                 source_id,
                 cursor.as_deref(),
-                persistence_source::fjall::ScanDirection::Forward,
+                persistence_source::store::ScanDirection::Forward,
                 256,
             )
             .map_err(|error| {

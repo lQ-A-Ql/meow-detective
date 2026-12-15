@@ -47,7 +47,7 @@ pub enum MdRaidPlanError {
     #[error("MD RAID catalog storage operation failed: {0}")]
     Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error("MD RAID catalog generation failed: {0}")]
-    Generation(#[from] persistence_source::fjall::FjallStorageError),
+    Generation(#[from] persistence_source::store::StorageError),
     #[error("MD RAID catalog build is already active")]
     Busy,
     #[error("MD RAID catalog publication is inconsistent")]

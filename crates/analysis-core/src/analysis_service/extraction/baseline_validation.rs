@@ -2,8 +2,8 @@ use std::sync::atomic::AtomicBool;
 
 use persistence_source::{
     analysis_results::AnalysisResult,
-    fjall::{SourceReadSnapshot, SourceStore},
     runtime::ReadOnlySourceStorageHandle,
+    store::{SourceReadSnapshot, SourceStore},
 };
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     LineageRepoError, SnapshotExecutionEvidence,

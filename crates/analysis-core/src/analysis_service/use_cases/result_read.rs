@@ -5,9 +5,9 @@ use domain::{
 };
 use persistence_source::{
     analysis_results::{read_analysis_result, AnalysisResultError},
-    fjall::SourceReadSnapshot,
     repositories::artifact_repo::ArtifactRepo,
     runtime::{ReadOnlySourceStorageHandle, StorageRuntimeError},
+    store::SourceReadSnapshot,
 };
 use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
 use persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo;

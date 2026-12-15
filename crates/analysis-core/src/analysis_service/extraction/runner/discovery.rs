@@ -6,7 +6,7 @@ use crate::analysis_service::candidates::{
 use crate::analysis_service::capability::PLUGIN_CAPABILITY_KEY;
 use infrastructure::constants::IMAGE_MAGIC_HEADER_BYTES;
 use infrastructure::file_magic;
-use persistence_source::fjall::FileEntryRecord;
+use persistence_source::store::FileEntryRecord;
 use persistence_sqlite::repositories::analysis_scan_repo::CompleteAnalysisCandidateScan;
 use std::collections::HashMap;
 
@@ -167,7 +167,7 @@ pub(super) fn begin_streamed_output(
 ) -> Result<native_output::StreamingGeneration, AnalysisServiceError> {
     let output_source_id = resolve_output_data_source_id(conn)?;
     let started = Instant::now();
-    let report = |copy: persistence_source::fjall::SourceCloneProgress| {
+    let report = |copy: persistence_source::store::SourceCloneProgress| {
         progress.report_work(
             AnalysisWorkStageDto::GenerationClone,
             started,

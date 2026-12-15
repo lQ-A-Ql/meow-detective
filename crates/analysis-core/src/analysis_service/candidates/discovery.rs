@@ -1,7 +1,7 @@
 //! Magic-based candidate discovery: definition matching and bounded probe state.
 
 use domain::FileEntryId;
-use persistence_source::fjall::FileEntryRecord;
+use persistence_source::store::FileEntryRecord;
 
 use super::common::{
     evidence_path_matches, EvidenceCandidate, EvidenceCategoryDef, EvidenceDiscovery,

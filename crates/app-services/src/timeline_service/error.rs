@@ -5,7 +5,7 @@ pub enum TimelineServiceError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
     #[error("source storage error: {0}")]
-    Storage(#[from] persistence_source::fjall::FjallStorageError),
+    Storage(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
     Resources(#[from] source_kernel::resource_budget::ResourceError),
     #[error("not found: {0}")]

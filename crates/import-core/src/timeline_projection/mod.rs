@@ -47,7 +47,7 @@ pub struct TimelineProjectionStats {
     pub workspace_engine_retained_bytes: u64,
     /// Number of completed native write batches.
     pub commit_count: u64,
-    pub native_writes: persistence_source::fjall::NativeWriteReport,
+    pub native_writes: persistence_source::store::NativeWriteReport,
 }
 
 pub fn materialize_file_activity(

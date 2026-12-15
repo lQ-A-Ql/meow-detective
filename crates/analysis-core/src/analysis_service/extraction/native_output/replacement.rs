@@ -5,14 +5,14 @@ use super::{
 use crate::analysis_service::cancellation::ensure_not_cancelled;
 use crate::analysis_service::extraction::replacement_index::ReplacementIndex;
 use crate::analysis_service::extraction::state::AnalysisOutputReplacement;
-use persistence_source::fjall::ScanDirection;
+use persistence_source::store::ScanDirection;
 use std::{collections::BTreeSet, sync::atomic::AtomicBool};
 
 pub(super) fn delete_replacements(
     store: &SourceStore,
     source: &str,
     replacements: &[AnalysisOutputReplacement],
-    generation: Option<&persistence_source::fjall::VerifiedGenerationClone>,
+    generation: Option<&persistence_source::store::VerifiedGenerationClone>,
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64),
 ) -> Result<(), AnalysisServiceError> {

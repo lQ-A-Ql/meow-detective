@@ -3,7 +3,7 @@ pub enum TimelineProjectionError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
     #[error("source storage error: {0}")]
-    Storage(#[from] persistence_source::fjall::FjallStorageError),
+    Storage(#[from] persistence_source::store::StorageError),
     #[error("source runtime storage error: {0}")]
     RuntimeStorage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error("invalid input: {0}")]

@@ -48,7 +48,7 @@ use self::discovery::{
 use self::finalization::load_run_plugins;
 use self::observations::{record_preload_warnings, register_candidates};
 pub struct AnalysisExtractionExecution {
-    pub(crate) output: persistence_source::fjall::SourceReadHandle,
+    pub(crate) output: persistence_source::store::SourceReadHandle,
     pub dto: AnalysisExtractionRunDto,
     pub retryable_failure_count: u64,
     pub discovery_elapsed_ms: u64,
@@ -68,7 +68,7 @@ pub struct AnalysisExtractionExecution {
 }
 
 impl AnalysisExtractionExecution {
-    pub fn output_read_handle(&self) -> persistence_source::fjall::SourceReadHandle {
+    pub fn output_read_handle(&self) -> persistence_source::store::SourceReadHandle {
         self.output.clone()
     }
 

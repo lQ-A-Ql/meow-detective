@@ -117,7 +117,7 @@ fn write_catalog_generation(
 fn remove_incomplete_source_build(
     request: &CephFsSourceBuildRequest<'_>,
 ) -> CephFsSourceResult<()> {
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         request.case_root,
         &request.source.id.0,
         request.attempt_id,

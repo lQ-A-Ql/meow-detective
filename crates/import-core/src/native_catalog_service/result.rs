@@ -43,7 +43,7 @@ pub struct CatalogPublication {
     pub operation_id: String,
     pub attempt_id: String,
     pub generation: String,
-    pub manifest: persistence_source::fjall::SourceGenerationManifest,
+    pub manifest: persistence_source::store::SourceGenerationManifest,
     pub batch_receipt: String,
 }
 

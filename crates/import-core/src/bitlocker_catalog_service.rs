@@ -62,7 +62,7 @@ pub enum BitLockerCatalogError {
     #[error(transparent)]
     Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error(transparent)]
-    Generation(#[from] persistence_source::fjall::FjallStorageError),
+    Generation(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
     Encoding(#[from] serde_json::Error),
     #[error(transparent)]

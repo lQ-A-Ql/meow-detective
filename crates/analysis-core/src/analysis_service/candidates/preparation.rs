@@ -1,7 +1,7 @@
 use super::common::{candidate_content_identity, normalize_evidence_path, EvidenceCandidate};
 use crate::analysis_service::AnalysisServiceError;
 use domain::{FileEncryptionStatus, FileEntryId};
-use persistence_source::fjall::{CatalogEntryType, FileEntryRecord};
+use persistence_source::store::{CatalogEntryType, FileEntryRecord};
 
 const MAX_PREPARATION_RECORDS: usize = 131_072;
 const MAX_PREPARATION_BYTES: usize = 64 * 1024 * 1024;

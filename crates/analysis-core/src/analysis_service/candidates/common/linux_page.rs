@@ -1,6 +1,6 @@
 use std::sync::atomic::AtomicBool;
 
-use persistence_source::fjall::{CatalogRecordStore, FileEntryRecord, ScanDirection};
+use persistence_source::store::{CatalogRecordStore, FileEntryRecord, ScanDirection};
 use rusqlite::Connection;
 
 use super::{AnalysisServiceError, CandidateDiscovery, EvidenceCandidate};
@@ -63,7 +63,7 @@ pub fn linux_evidence_candidate_page(
             byte_limit as usize,
         )
         .map_err(|error| match error {
-            persistence_source::fjall::FjallStorageError::ReadPageLimit { bytes, limit } => {
+            persistence_source::store::StorageError::ReadPageLimit { bytes, limit } => {
                 AnalysisServiceError::Io(
                     source_kernel::resource_budget::ResourceError::Limit {
                         resource: domain::structure::ResourceKind::Bytes,

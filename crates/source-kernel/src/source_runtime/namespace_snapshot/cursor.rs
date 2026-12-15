@@ -4,7 +4,7 @@ use std::{
 };
 
 use domain::structure::{canonical_identity, NamespaceOrdering, SourceRevisionRef};
-use persistence_source::fjall::SourceGenerationManifest;
+use persistence_source::store::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
 
 use super::NamespaceSnapshotError;

@@ -5,8 +5,8 @@ use domain::evidence_lineage::{
 };
 use domain::{ArtifactId, FileEntryId};
 use persistence_source::{
-    fjall::{ArtifactRecord, FjallStorageError},
     runtime::{open_source_read_only, StorageRuntimeError},
+    store::{ArtifactRecord, StorageError},
 };
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     EvidenceLineageRepo, SnapshotExecutionEvidence,
@@ -133,7 +133,7 @@ fn artifacts(
                 prepared.page_bytes(),
             )
             .map_err(|error| match error {
-                StorageRuntimeError::Source(FjallStorageError::ReadPageLimit { bytes, limit }) => {
+                StorageRuntimeError::Source(StorageError::ReadPageLimit { bytes, limit }) => {
                     LineagePublicationError::Resource(
                         source_kernel::resource_budget::ResourceError::Limit {
                             resource: domain::structure::ResourceKind::Bytes,

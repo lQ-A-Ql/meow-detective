@@ -1,10 +1,10 @@
 use super::{RecoveryDisposition, StorageRecoveryError, StorageRecoveryItem};
-use persistence_source::fjall::{
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use persistence_source::store::generation;
+use persistence_source::store::{
     scan_recovery_consistency, BatchReceiptState, RecoveryScan, RecoveryState, SourceBuildLayout,
     SourceStore,
 };
-use persistence_source::runtime::ReadOnlySourceStorageHandle;
-use persistence_source::store::generation;
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationRecord, StorageOperationState,
 };
@@ -185,8 +185,8 @@ fn operation_receipt(
 fn scan_consistency(
     storage: &OperationStorage,
 ) -> Result<
-    persistence_source::fjall::RecoveryConsistencyReport,
-    persistence_source::fjall::FjallStorageError,
+    persistence_source::store::RecoveryConsistencyReport,
+    persistence_source::store::StorageError,
 > {
     scan_recovery_consistency(RecoveryScan {
         build_path: &storage.layout.build_path(),
@@ -201,8 +201,8 @@ fn publish_sealed_generation(
     source_id: &str,
     storage: &mut OperationStorage,
     report: &mut Result<
-        persistence_source::fjall::RecoveryConsistencyReport,
-        persistence_source::fjall::FjallStorageError,
+        persistence_source::store::RecoveryConsistencyReport,
+        persistence_source::store::StorageError,
     >,
 ) -> Result<(), StorageRecoveryError> {
     let source_generation = generation::has_generation_manifest(storage.layout.build_path());
@@ -223,7 +223,7 @@ fn publish_sealed_generation(
             return Ok(());
         }
     };
-    let manifest = match persistence_source::fjall::verify_source_generation_with_control(
+    let manifest = match persistence_source::store::verify_source_generation_with_control(
         &build_store,
         source_id,
         &std::sync::atomic::AtomicBool::new(false),
@@ -241,15 +241,13 @@ fn publish_sealed_generation(
         .or(operation.expected_batch_digest.as_deref())
         .is_some_and(|digest| digest != manifest.projection_batch_digest)
     {
-        *report = Err(
-            persistence_source::fjall::FjallStorageError::InvalidEnvelope(
-                "SQLite operation digest differs from source generation receipt".to_owned(),
-            ),
-        );
+        *report = Err(persistence_source::store::StorageError::InvalidEnvelope(
+            "SQLite operation digest differs from source generation receipt".to_owned(),
+        ));
         return Ok(());
     }
     drop(build_store);
-    if let Err(error) = persistence_source::fjall::publish_source_generation(
+    if let Err(error) = persistence_source::store::publish_source_generation(
         storage.layout.build_path(),
         storage.layout.published_path(),
     ) {
@@ -258,11 +256,9 @@ fn publish_sealed_generation(
     }
     storage.handle = open_source(case_root, source_id);
     let Some(handle) = storage.handle.as_ref() else {
-        *report = Err(
-            persistence_source::fjall::FjallStorageError::InvalidBuildPath(
-                storage.layout.published_path().display().to_string(),
-            ),
-        );
+        *report = Err(persistence_source::store::StorageError::InvalidBuildPath(
+            storage.layout.published_path().display().to_string(),
+        ));
         return Ok(());
     };
     storage.receipt = receipt_state(
@@ -333,8 +329,8 @@ fn validate_published_generation_receipt(
 
 fn recovery_item(
     report: Result<
-        persistence_source::fjall::RecoveryConsistencyReport,
-        persistence_source::fjall::FjallStorageError,
+        persistence_source::store::RecoveryConsistencyReport,
+        persistence_source::store::StorageError,
     >,
     operation: &StorageOperationRecord,
     source_id: &str,
@@ -431,7 +427,7 @@ fn source_import_receipt_state_from_store(
     source_id: &str,
     expected_digest: Option<&str>,
 ) -> Result<(BatchReceiptState, Option<String>), StorageRecoveryError> {
-    let manifest = match persistence_source::fjall::verify_source_generation_with_control(
+    let manifest = match persistence_source::store::verify_source_generation_with_control(
         store,
         source_id,
         &std::sync::atomic::AtomicBool::new(false),
@@ -459,13 +455,11 @@ fn decode_batch_digest(value: &str) -> Result<[u8; 32], StorageRecoveryError> {
 }
 
 fn invalid_manifest_receipt_state(
-    error: &persistence_source::fjall::FjallStorageError,
+    error: &persistence_source::store::StorageError,
 ) -> BatchReceiptState {
     match error {
-        persistence_source::fjall::FjallStorageError::MissingManifest(_)
-        | persistence_source::fjall::FjallStorageError::MissingSeal(_) => {
-            BatchReceiptState::Missing
-        }
+        persistence_source::store::StorageError::MissingManifest(_)
+        | persistence_source::store::StorageError::MissingSeal(_) => BatchReceiptState::Missing,
         _ => BatchReceiptState::Corrupt,
     }
 }

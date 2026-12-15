@@ -25,7 +25,7 @@ pub(crate) fn open_source(
         &Utc::now().to_rfc3339(),
         None,
     )?;
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         ctx.case_root,
         &source.id.0,
         &ctx.job_id.0,

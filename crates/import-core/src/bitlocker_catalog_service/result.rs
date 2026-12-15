@@ -1,5 +1,5 @@
 use domain::structure::{canonical_identity, SourceCaptureRef};
-use persistence_source::fjall::SourceGenerationManifest;
+use persistence_source::store::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
 
 use crate::native_catalog_service::{CatalogCounts, CatalogNamespaceLocator};

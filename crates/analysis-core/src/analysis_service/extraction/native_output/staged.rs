@@ -1,6 +1,6 @@
 use std::{path::PathBuf, sync::RwLockWriteGuard};
 
-use persistence_source::fjall::{SourceBuildLayout, SourceStore};
+use persistence_source::store::{SourceBuildLayout, SourceStore};
 
 use super::{metadata::MetadataPublication, AnalysisServiceError};
 

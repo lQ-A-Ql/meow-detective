@@ -1,5 +1,5 @@
 use domain::DataSourceId;
-use persistence_source::fjall::{ParserRecordStore, PersistMode};
+use persistence_source::store::{ParserRecordStore, PersistMode};
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use super::{
@@ -38,9 +38,7 @@ pub(super) fn persist_android_analysis(
         )
         .map(|_| ())
         .map_err(|error| match error {
-            persistence_source::fjall::FjallStorageError::Cancelled => {
-                AnalysisServiceError::Cancelled
-            }
+            persistence_source::store::StorageError::Cancelled => AnalysisServiceError::Cancelled,
             error => AnalysisServiceError::Other(error.to_string()),
         })
 }

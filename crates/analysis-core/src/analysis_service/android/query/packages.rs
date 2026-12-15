@@ -1,8 +1,8 @@
 use crate::analysis_service::{android::records, AnalysisServiceError};
 use domain::analysis_query::{AnalysisParseStatusDto, AndroidPackageSummaryDto};
 use domain::DataSourceId;
-use persistence_source::fjall::SourceReadSnapshot;
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use persistence_source::store::SourceReadSnapshot;
 
 pub(crate) fn get_android_package_summary(
     source: &ReadOnlySourceStorageHandle,

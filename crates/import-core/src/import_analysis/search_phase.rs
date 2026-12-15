@@ -7,7 +7,7 @@ use std::{
 use crate::search_metadata_projection::{
     input_revision as search_input_revision, MetadataProjection,
 };
-use persistence_source::fjall::{CatalogEntryType, ScanDirection};
+use persistence_source::store::{CatalogEntryType, ScanDirection};
 use search::{SearchIndex, SearchMetadataWriter};
 
 use super::{

@@ -23,7 +23,7 @@ pub enum LineagePublicationError {
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
-    Fjall(#[from] persistence_source::fjall::FjallStorageError),
+    Fjall(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
     Resource(#[from] source_kernel::resource_budget::ResourceError),
     #[error(transparent)]

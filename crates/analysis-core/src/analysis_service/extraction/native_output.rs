@@ -2,9 +2,9 @@ use super::output_digest::OutputDigestAccumulator;
 use super::state::PersistedExtractionOutcome;
 use crate::analysis_service::error::AnalysisServiceError;
 use domain::{Artifact, TimelineEvent};
-use persistence_source::fjall::{
-    ArtifactRecordStore, FjallStorageError, PersistMode, SourceCloneProgress, SourceReadSnapshot,
-    SourceStore, TimelineRecordStore,
+use persistence_source::store::{
+    ArtifactRecordStore, PersistMode, SourceCloneProgress, SourceReadSnapshot, SourceStore,
+    StorageError, TimelineRecordStore,
 };
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ pub(super) struct StreamingGeneration {
     original: Option<OriginalRecords>,
     staged: PendingGeneration,
     source_id: String,
-    verified_clone: persistence_source::fjall::VerifiedGenerationClone,
+    verified_clone: persistence_source::store::VerifiedGenerationClone,
     wrote_artifacts: AtomicBool,
     wrote_events: AtomicBool,
     report_summary_changed: AtomicBool,
@@ -324,7 +324,7 @@ pub(super) fn stage(
         .ok_or_else(|| AnalysisServiceError::Other("source generation is missing".into()))?;
     let source = (*source).clone();
     let attempt = format!("analysis-{}", Uuid::new_v4());
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         case_root, source_id, &attempt,
     )
     .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
@@ -344,7 +344,7 @@ pub(super) fn stage(
     crate::analysis_service::report_summary::rebuild(&store, source_id, &AtomicBool::new(false))?;
     store
         .database()
-        .persist(persistence_source::fjall::PersistMode::SyncAll)
+        .persist(persistence_source::store::PersistMode::SyncAll)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     verified_clone
         .seal(&store, &attempt, &AtomicBool::new(false))
@@ -352,9 +352,9 @@ pub(super) fn stage(
     Ok(StagedGeneration::new(staged, store))
 }
 
-pub(super) fn clone_error(error: FjallStorageError) -> AnalysisServiceError {
+pub(super) fn clone_error(error: StorageError) -> AnalysisServiceError {
     match error {
-        FjallStorageError::Cancelled => AnalysisServiceError::Cancelled,
+        StorageError::Cancelled => AnalysisServiceError::Cancelled,
         other => AnalysisServiceError::Other(other.to_string()),
     }
 }
@@ -383,7 +383,7 @@ fn replace_records(
     ArtifactRecordStore::from_source_store(store.clone())
         .upsert_batch(
             &artifact_records,
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     let timeline_records = events
@@ -395,7 +395,7 @@ fn replace_records(
     TimelineRecordStore::from_source_store(store.clone())
         .upsert_batch(
             &timeline_records,
-            persistence_source::fjall::PersistMode::Buffer,
+            persistence_source::store::PersistMode::Buffer,
         )
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     Ok(())
@@ -408,7 +408,7 @@ impl SourceCaseLayout {
         source: &SourceStore,
         source_id: &str,
         attempt: &str,
-    ) -> Result<persistence_source::fjall::SourceBuildLayout, AnalysisServiceError> {
+    ) -> Result<persistence_source::store::SourceBuildLayout, AnalysisServiceError> {
         let source_dir = source.database().path().parent().ok_or_else(|| {
             AnalysisServiceError::Other("source generation has no source directory".into())
         })?;
@@ -416,7 +416,7 @@ impl SourceCaseLayout {
             .parent()
             .and_then(Path::parent)
             .ok_or_else(|| AnalysisServiceError::Other("source has no case root".into()))?;
-        persistence_source::fjall::SourceBuildLayout::for_case_source(case_root, source_id, attempt)
+        persistence_source::store::SourceBuildLayout::for_case_source(case_root, source_id, attempt)
             .map_err(|error| AnalysisServiceError::Other(error.to_string()))
     }
 }

@@ -1,4 +1,4 @@
-use crate::fjall::{ArtifactPage, ArtifactRecordStore, SourceReadSnapshot};
+use persistence_fjall::{ArtifactPage, ArtifactRecordStore, FjallStorageError, SourceReadSnapshot};
 
 use super::{ReadOnlySourceStorageHandle, StorageRuntimeError};
 
@@ -18,7 +18,7 @@ impl ReadOnlySourceStorageHandle {
                 cursor,
                 page_rows as usize,
                 usize::try_from(page_bytes).map_err(|_| {
-                    StorageRuntimeError::Source(crate::fjall::FjallStorageError::InvalidEnvelope(
+                    StorageRuntimeError::Source(FjallStorageError::InvalidEnvelope(
                         "page bytes exceed platform range".into(),
                     ))
                 })?,

@@ -29,11 +29,11 @@ impl ServiceErrorCategory for NativeCatalogError {
             Self::Access(error) => error.category(),
             Self::Profile(error) => error.category(),
             Self::Published(error) => error.category(),
-            Self::Fjall(persistence_source::fjall::FjallStorageError::Cancelled) => {
+            Self::Fjall(persistence_source::store::StorageError::Cancelled) => {
                 ErrorCategory::Cancelled
             }
             Self::Storage(persistence_source::runtime::StorageRuntimeError::Source(
-                persistence_source::fjall::FjallStorageError::Cancelled,
+                persistence_source::store::StorageError::Cancelled,
             )) => ErrorCategory::Cancelled,
             Self::Partition(crate::import_pipeline::partition::PartitionBuildError::Reader(
                 error,

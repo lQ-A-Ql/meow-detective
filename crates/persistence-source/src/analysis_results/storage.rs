@@ -2,8 +2,9 @@ use domain::structure::{SnapshotAnalysisReceipt, SourceRevisionRef};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::fjall::{
-    encode_key, KeyPart, KeyspaceName, PersistMode, SourceStore, VersionedEnvelope,
+use persistence_fjall::{
+    encode_key, FjallStorageError, KeyPart, KeyspaceName, PersistMode, SourceStore,
+    VersionedEnvelope,
 };
 
 use super::{
@@ -54,9 +55,7 @@ pub(super) fn write(
     store
         .write_immutable_envelopes(KeyspaceName::Meta, &entries, PersistMode::SyncAll)
         .map_err(|error| match error {
-            crate::fjall::FjallStorageError::ImmutableRecordConflict => {
-                AnalysisResultError::ContentConflict
-            }
+            FjallStorageError::ImmutableRecordConflict => AnalysisResultError::ContentConflict,
             error => AnalysisResultError::Storage(error),
         })?;
     Ok(reference(receipt, digest))

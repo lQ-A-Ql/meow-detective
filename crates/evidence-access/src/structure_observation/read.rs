@@ -24,7 +24,7 @@ pub fn read_source_observations(
     let store = persistence_source::runtime::open_store(&source_conn)?
         .ok_or(StructureObservationError::InvalidGeneration)?;
     let manifest =
-        persistence_source::fjall::read_source_generation_manifest(&store, &source.source_id)?;
+        persistence_source::store::read_source_generation_manifest(&store, &source.source_id)?;
     let generation = persistence_source::control::generation::generation_name(&source_conn)?;
     let mut observations = Vec::with_capacity(indexes.len());
     for index in indexes {

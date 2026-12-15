@@ -5,7 +5,7 @@ use super::{
 use crate::analysis_service::cancellation::ensure_not_cancelled;
 use crate::analysis_service::extraction::replacement_index::ReplacementIndex;
 use crate::analysis_service::extraction::state::AnalysisOutputReplacement;
-use persistence_source::fjall::ScanDirection;
+use persistence_source::store::ScanDirection;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 

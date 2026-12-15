@@ -63,15 +63,15 @@ pub(crate) fn read_source_status(
     })
 }
 
-fn map_state(state: persistence_source::fjall::TimelineProjectionState) -> TimelineProjectionState {
+fn map_state(state: persistence_source::store::TimelineProjectionState) -> TimelineProjectionState {
     match state {
-        persistence_source::fjall::TimelineProjectionState::Complete => {
+        persistence_source::store::TimelineProjectionState::Complete => {
             TimelineProjectionState::Complete
         }
-        persistence_source::fjall::TimelineProjectionState::Building => {
+        persistence_source::store::TimelineProjectionState::Building => {
             TimelineProjectionState::Building
         }
-        persistence_source::fjall::TimelineProjectionState::Deferred => {
+        persistence_source::store::TimelineProjectionState::Deferred => {
             TimelineProjectionState::Deferred
         }
     }

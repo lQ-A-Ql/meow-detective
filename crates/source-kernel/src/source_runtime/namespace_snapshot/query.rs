@@ -1,7 +1,7 @@
 use domain::structure::{NamespaceFilter, NamespaceOrdering, NamespaceQuery};
 use persistence_source::{
-    fjall::{CatalogEntryType, SourceReadSnapshot},
     runtime::ReadOnlySourceStorageHandle,
+    store::{CatalogEntryType, SourceReadSnapshot},
 };
 
 use super::{

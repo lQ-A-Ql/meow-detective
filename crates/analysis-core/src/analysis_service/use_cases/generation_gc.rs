@@ -3,7 +3,7 @@ use domain::DataSourceId;
 use std::path::Path;
 
 pub(super) fn request(case_root: &Path, source: &DataSourceId) -> Result<(), AnalysisServiceError> {
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         case_root,
         &source.0,
         "analysis-gc",

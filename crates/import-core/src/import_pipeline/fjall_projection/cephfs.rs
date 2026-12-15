@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use persistence_source::fjall::PersistMode;
+use persistence_source::store::PersistMode;
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
@@ -22,7 +22,7 @@ pub(super) fn mirror_namespace_locators(
     for (entry_id, payload) in payloads {
         super::generation::check_active(cancel, deadline_unix_ms)?;
         let payload = Value::Object(payload);
-        batch.push(persistence_source::fjall::ParserRecord {
+        batch.push(persistence_source::store::ParserRecord {
             id: format!("namespace-locator:{entry_id}"),
             data_source_id: source_id.to_owned(),
             family: "cephfs".to_owned(),

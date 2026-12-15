@@ -81,7 +81,7 @@ pub fn merge_all_staging_to_main_with_catalog(
         cancel,
         deadline_unix_ms,
     )?;
-    source.persist(persistence_source::fjall::PersistMode::SyncAll)?;
+    source.persist(persistence_source::store::PersistMode::SyncAll)?;
     crate::import_pipeline::mark_catalog_projection_seeded(source, data_source_id)?;
     check_active(cancel, deadline_unix_ms)?;
     transaction.commit()?;

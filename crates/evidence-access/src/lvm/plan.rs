@@ -185,7 +185,7 @@ pub enum LvmPlanError {
     #[error("LVM catalog storage operation failed: {0}")]
     Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error("LVM catalog generation failed: {0}")]
-    Generation(#[from] persistence_source::fjall::FjallStorageError),
+    Generation(#[from] persistence_source::store::StorageError),
     #[error("LVM catalog build is already active")]
     Busy,
     #[error("LVM catalog publication is inconsistent")]

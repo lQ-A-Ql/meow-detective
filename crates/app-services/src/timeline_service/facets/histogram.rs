@@ -40,7 +40,7 @@ impl Histogram {
 
     pub(super) fn add_counts(&mut self, counts: &[u64]) -> Result<(), TimelineServiceError> {
         if self.counts.len() != counts.len() {
-            return Err(persistence_source::fjall::FjallStorageError::TimelineIndexCorrupt.into());
+            return Err(persistence_source::store::StorageError::TimelineIndexCorrupt.into());
         }
         for (target, count) in self.counts.iter_mut().zip(counts) {
             *target = target.checked_add(*count).ok_or_else(|| {

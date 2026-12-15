@@ -1,7 +1,7 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::evidence_lineage::EvidenceRef;
-use persistence_source::{fjall::TimelineParentKind, runtime::open_source_read_only};
+use persistence_source::{runtime::open_source_read_only, store::TimelineParentKind};
 use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
 
 use super::{

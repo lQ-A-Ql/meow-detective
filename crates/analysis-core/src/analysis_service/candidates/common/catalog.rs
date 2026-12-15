@@ -1,5 +1,5 @@
 use super::{AnalysisServiceError, FileEntry};
-use persistence_source::fjall::{
+use persistence_source::store::{
     CatalogEntryType, CatalogRecordStore, FileEntryRecord, ScanDirection,
 };
 use rusqlite::Connection;

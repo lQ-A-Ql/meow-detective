@@ -1,6 +1,6 @@
 use domain::{DataSourceId, FileEntry};
-use persistence_source::fjall::{CatalogRecordStore, FileEntryRecord};
 use persistence_source::repositories::file_repo::MAX_FILE_QUERY_ROWS;
+use persistence_source::store::{CatalogRecordStore, FileEntryRecord};
 use persistence_sqlite::{DbError, DbResult};
 use rusqlite::Connection;
 

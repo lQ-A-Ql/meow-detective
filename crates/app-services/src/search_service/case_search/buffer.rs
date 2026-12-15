@@ -2,7 +2,7 @@ use super::{file_hit, index_error, SearchSource};
 use crate::search_service::SearchError;
 use domain::file_search::SearchFileHit;
 use persistence_source::control::encode_source_scoped_id;
-use persistence_source::fjall::instrumentation;
+use persistence_source::store::instrumentation;
 use search::{FileSearchAfterKey, FileSearchRankedHit};
 use std::collections::VecDeque;
 

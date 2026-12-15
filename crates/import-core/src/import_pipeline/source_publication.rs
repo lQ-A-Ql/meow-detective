@@ -193,7 +193,7 @@ fn prepare_catalog_content(
     let store = persistence_source::runtime::require_source_store(ctx.source_connection()?)
         .map_err(|error| database_error("read_catalog_store", error))?;
     let manifest =
-        persistence_source::fjall::read_source_generation_manifest(&store, &source.id.0)?;
+        persistence_source::store::read_source_generation_manifest(&store, &source.id.0)?;
     Ok(Some(SourceRevisionContent::observed(
         acquisition.clone(),
         logical_size,

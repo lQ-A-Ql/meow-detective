@@ -1,5 +1,5 @@
 use domain::DataSource;
-use persistence_source::fjall::{CatalogEntryType, CatalogRecordStore, FileEntryRecord};
+use persistence_source::store::{CatalogEntryType, CatalogRecordStore, FileEntryRecord};
 
 use super::{CatalogAccumulator, CatalogRow};
 use crate::derived_source_service::{
@@ -94,6 +94,6 @@ fn entry_kind(kind: CatalogEntryType) -> &'static str {
     }
 }
 
-fn storage_error(error: persistence_source::fjall::FjallStorageError) -> DerivedSourceError {
+fn storage_error(error: persistence_source::store::StorageError) -> DerivedSourceError {
     DerivedSourceError::Database(persistence_sqlite::DbError::System(error.to_string()))
 }

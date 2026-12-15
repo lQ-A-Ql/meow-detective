@@ -8,7 +8,7 @@ use domain::{
     DataSourceId, DataSourceKind, DataSourcePlatform,
 };
 use import_core::native_catalog_service::CatalogNamespaceLocator;
-use persistence_source::fjall::SourceGenerationManifest;
+use persistence_source::store::SourceGenerationManifest;
 use persistence_sqlite::repositories::{
     catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
     source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,

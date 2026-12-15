@@ -2,7 +2,7 @@ use super::model::{AndroidFact, AndroidPackage};
 use crate::analysis_service::AnalysisServiceError;
 use domain::analysis_query::{AndroidDeviceFactDto, AndroidPackageDto};
 use domain::DataSourceId;
-use persistence_source::fjall::ParserRecord;
+use persistence_source::store::ParserRecord;
 use serde::{Deserialize, Serialize};
 
 pub(super) const FAMILY: &str = "android";

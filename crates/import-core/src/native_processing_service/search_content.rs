@@ -1,7 +1,7 @@
 use evidence_access::file_service::SourceReadSession;
 use persistence_source::{
-    fjall::{ScanDirection, SourceReadSnapshot},
     runtime::ReadOnlySourceStorageHandle,
+    store::{ScanDirection, SourceReadSnapshot},
 };
 use search::{SearchIndex, SearchMetadataWriter};
 use sha2::Digest;

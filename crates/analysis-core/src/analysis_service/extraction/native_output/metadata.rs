@@ -1,8 +1,8 @@
 use std::sync::{atomic::AtomicBool, Arc, RwLockWriteGuard};
 
 use persistence_source::{
-    fjall::{SourceReadSnapshot, SourceStore},
     store::analysis_baseline::{self, AnalysisBaselineError},
+    store::{SourceReadSnapshot, SourceStore},
 };
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
@@ -44,7 +44,7 @@ impl MetadataPublication {
         self.source
             .catalog_update_fence(self.sequence)
             .map_err(|error| match error {
-                persistence_source::fjall::FjallStorageError::WriteConflict => {
+                persistence_source::store::StorageError::WriteConflict => {
                     AnalysisServiceError::InvalidInput(
                         "source metadata changed after the analysis snapshot".into(),
                     )
@@ -63,7 +63,7 @@ pub(super) fn capture_current(
     scope.validate_full()?;
     let source = &scope.source().source_id;
     let current = persistence_source::runtime::require_source_store(connection)?;
-    let manifest = persistence_source::fjall::read_source_generation_manifest(&current, source)
+    let manifest = persistence_source::store::read_source_generation_manifest(&current, source)
         .map_err(clone_error)?;
     let catalog_identity =
         serde_json::json!({"immutable":manifest.immutable_data_digest}).to_string();

@@ -10,8 +10,8 @@ use domain::{
     FileEntry,
 };
 use persistence_source::{
-    fjall::{SourceGenerationManifest, SourceReadSnapshot},
     runtime::ReadOnlySourceStorageHandle,
+    store::{SourceGenerationManifest, SourceReadSnapshot},
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -249,7 +249,7 @@ impl FileNamespaceSnapshot {
             &self.scope.source().source_id,
             path,
             None,
-            persistence_source::fjall::ScanDirection::Forward,
+            persistence_source::store::ScanDirection::Forward,
             2,
         )?;
         if page.records.len() > 1 || page.next_cursor.is_some() {

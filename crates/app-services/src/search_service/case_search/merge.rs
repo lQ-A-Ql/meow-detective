@@ -1,4 +1,4 @@
-use persistence_source::fjall::instrumentation;
+use persistence_source::store::instrumentation;
 use search::FileSearchSortDirection;
 use std::{cmp::Ordering, collections::BinaryHeap};
 

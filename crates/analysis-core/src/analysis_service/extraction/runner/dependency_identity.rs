@@ -6,7 +6,7 @@ use crate::analysis_service::{
     },
     AnalysisServiceError, MAX_REGISTRY_ANALYSIS_BYTES,
 };
-use persistence_source::fjall::CatalogEntryType;
+use persistence_source::store::CatalogEntryType;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Read, sync::atomic::AtomicBool};
 

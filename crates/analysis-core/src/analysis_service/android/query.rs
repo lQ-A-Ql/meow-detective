@@ -5,8 +5,8 @@ mod presentation_catalog;
 
 use crate::analysis_service::AnalysisServiceError;
 use domain::DataSourceId;
-use persistence_source::fjall::{ParserRecord, ScanDirection, SourceReadSnapshot};
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use persistence_source::store::{ParserRecord, ScanDirection, SourceReadSnapshot};
 
 fn visit_kind(
     source: &ReadOnlySourceStorageHandle,

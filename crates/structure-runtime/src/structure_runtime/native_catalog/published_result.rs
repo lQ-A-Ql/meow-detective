@@ -2,7 +2,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::{structure::SourceCaptureRef, DataSourceKind};
 use import_core::native_catalog_service::CatalogNamespaceLocator;
-use persistence_source::fjall::SourceGenerationManifest;
+use persistence_source::store::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
 

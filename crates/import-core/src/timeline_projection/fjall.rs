@@ -4,10 +4,10 @@ use super::{
     GRAPH_PROJECTION_KEY,
 };
 use domain::DataSourcePlatform;
-use persistence_source::fjall::{
+use persistence_source::store::{generation, meta, WriteDurability};
+use persistence_source::store::{
     CatalogRecordStore, ScanDirection, SegmentedReplaceOutcome, TimelineRecord, TimelineRecordStore,
 };
-use persistence_source::store::{generation, meta, WriteDurability};
 use persistence_sqlite::repositories::timeline_projection_repo::TimelineProjectionRepo;
 use rusqlite::Connection;
 use std::{
@@ -168,7 +168,7 @@ pub(super) fn materialize(
 }
 
 fn completed_input(
-    store: &persistence_source::fjall::SourceStore,
+    store: &persistence_source::store::SourceStore,
     source: &str,
     identity: &str,
 ) -> Result<bool, TimelineProjectionError> {
@@ -295,10 +295,10 @@ fn stream_file_events(
         next_batch,
     )
     .map_err(|error| match error {
-        persistence_source::fjall::TimelineStreamError::Storage(error) => {
+        persistence_source::store::TimelineStreamError::Storage(error) => {
             TimelineProjectionError::Storage(error)
         }
-        persistence_source::fjall::TimelineStreamError::Producer(error) => error,
+        persistence_source::store::TimelineStreamError::Producer(error) => error,
     })?;
     timings.event_commit += commit_started.elapsed();
     ensure_active(cancel)?;
@@ -306,7 +306,7 @@ fn stream_file_events(
 }
 
 pub(super) fn file_events_for_record(
-    record: persistence_source::fjall::FileEntryRecord,
+    record: persistence_source::store::FileEntryRecord,
     source: &str,
     platform: DataSourcePlatform,
 ) -> Vec<TimelineRecord> {
@@ -337,10 +337,10 @@ pub(super) fn file_events_for_record(
 }
 
 pub(super) fn eligible(
-    record: &persistence_source::fjall::FileEntryRecord,
+    record: &persistence_source::store::FileEntryRecord,
     platform: DataSourcePlatform,
 ) -> bool {
-    if record.entry_type != persistence_source::fjall::CatalogEntryType::File {
+    if record.entry_type != persistence_source::store::CatalogEntryType::File {
         return false;
     }
     if platform != DataSourcePlatform::Windows {

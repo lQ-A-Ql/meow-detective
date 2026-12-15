@@ -23,7 +23,7 @@ impl PublishedSearchInput {
     }
 
     pub fn validate(&self) -> Result<(), SearchError> {
-        persistence_source::fjall::instrumentation::record_search_input_validation();
+        persistence_source::store::instrumentation::record_search_input_validation();
         self.scope.validate_full()?;
         if import_core::search_metadata_projection::input_revision(&self.control)?
             != self.marker.input_revision
@@ -39,7 +39,7 @@ pub fn resolve(
     root: &Path,
     source_id: &DataSourceId,
 ) -> Result<Option<PublishedSearchInput>, SearchError> {
-    persistence_source::fjall::instrumentation::record_search_input_resolution();
+    persistence_source::store::instrumentation::record_search_input_resolution();
     let path =
         persistence_source::control::registered_source_index_dir(connection, root, source_id)?;
     if !path.try_exists()? {

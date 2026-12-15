@@ -57,7 +57,7 @@ fn finish_result(
     input: ProcessingInput,
     baseline: Option<analysis_core::analysis_service::AnalysisBaseline>,
     mut output: WorkOutput,
-    before: persistence_source::fjall::SourceGenerationManifest,
+    before: persistence_source::store::SourceGenerationManifest,
     plugin_policy: Option<String>,
 ) -> Result<NativeProcessingResult, NativeProcessingError> {
     let generation = persistence_source::control::generation::generation_name(&input.source)?;

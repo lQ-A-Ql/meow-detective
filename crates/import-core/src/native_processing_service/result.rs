@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::{structure::SourceRevisionRef, DataSourcePlatform};
-use persistence_source::fjall::SourceGenerationManifest;
+use persistence_source::store::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
 
 use super::NativeProcessingKind;
@@ -105,7 +105,7 @@ fn deserialize_platform<'de, D: serde::Deserializer<'de>>(
 }
 
 pub(crate) struct WorkOutput {
-    pub generation: Option<persistence_source::fjall::SourceReadHandle>,
+    pub generation: Option<persistence_source::store::SourceReadHandle>,
     pub counts: NativeProcessingCounts,
     pub diagnostics: Vec<String>,
     pub details: serde_json::Value,

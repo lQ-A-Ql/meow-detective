@@ -1,5 +1,5 @@
 use domain::DataSourceId;
-use persistence_source::fjall::{CatalogRecordStore, ScanDirection};
+use persistence_source::store::{CatalogRecordStore, ScanDirection};
 use persistence_sqlite::{
     repositories::graph_repo::{FileTreeProjectionPage, FileTreeProjectionRecord, GraphRepo},
     DbError,

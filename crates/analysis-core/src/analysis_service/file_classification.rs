@@ -141,7 +141,7 @@ fn classification_entries(
     let mut encrypted = 0;
     let mut unknown = 0;
     crate::analysis_service::candidates::visit_catalog_records_from_fjall(conn, |record| {
-        if record.entry_type == persistence_source::fjall::CatalogEntryType::File {
+        if record.entry_type == persistence_source::store::CatalogEntryType::File {
             match record.encrypted {
                 Some(true) => encrypted += 1,
                 None => unknown += 1,

@@ -1,8 +1,8 @@
 use std::sync::atomic::AtomicBool;
 
 use persistence_source::{
-    fjall::SourceStore,
     store::analysis_baseline::{clear_unconfirmed_analysis_outputs, AnalysisBaselineError},
+    store::SourceStore,
 };
 
 use crate::analysis_service::AnalysisServiceError;

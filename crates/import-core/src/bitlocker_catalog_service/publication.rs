@@ -1,8 +1,8 @@
 use domain::{structure::SourceCaptureRef, DataSourceId};
 use persistence_source::{
-    fjall::{PersistMode, SourceGenerationManifest},
     runtime::ReadOnlySourceStorageHandle,
     store::meta,
+    store::{PersistMode, SourceGenerationManifest},
 };
 use persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -41,7 +41,7 @@ pub(super) fn seal(
         record.identity.capture.source.revision,
         record,
     )?;
-    persistence_source::fjall::seal_source_generation_with_control(
+    persistence_source::store::seal_source_generation_with_control(
         &store,
         &record.identity.capture.source.source_id,
         &record.attempt_id,
@@ -50,7 +50,7 @@ pub(super) fn seal(
         |_, _| {},
     )?;
     store.database().persist(PersistMode::SyncAll)?;
-    persistence_source::fjall::pin_verified_immutable_catalog(
+    persistence_source::store::pin_verified_immutable_catalog(
         &store,
         &record.identity.capture.source.source_id,
         cancel,
@@ -65,7 +65,7 @@ pub(super) fn publish(
     build: &Connection,
     record: &CatalogRecord,
     digest: &str,
-    parent: &persistence_source::fjall::SourceStore,
+    parent: &persistence_source::store::SourceStore,
     parent_sequence: u64,
     lease: &SourcePublicationLease,
     cancel: &AtomicBool,
@@ -74,7 +74,7 @@ pub(super) fn publish(
     let id = DataSourceId(record.identity.capture.source.source_id.clone());
     let store = persistence_source::runtime::require_source_store(build)?;
     let manifest =
-        persistence_source::fjall::pin_verified_immutable_catalog(&store, &id.0, cancel)?;
+        persistence_source::store::pin_verified_immutable_catalog(&store, &id.0, cancel)?;
     let stored = StoredPublication {
         record: record.clone(),
         manifest,
@@ -104,8 +104,8 @@ pub(super) fn publish(
         parent
             .catalog_update_fence(parent_sequence)
             .map_err(|error| match error {
-                persistence_source::fjall::FjallStorageError::WriteConflict
-                | persistence_source::fjall::FjallStorageError::WriteSessionBusy => {
+                persistence_source::store::StorageError::WriteConflict
+                | persistence_source::store::StorageError::WriteSessionBusy => {
                     BitLockerCatalogError::GenerationChanged
                 }
                 error => BitLockerCatalogError::Generation(error),

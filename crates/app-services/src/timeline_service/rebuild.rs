@@ -115,8 +115,8 @@ pub fn rebuild_timeline_projection_with_progress(
             let handle =
                 persistence_source::runtime::open_source_read_write(case_root, &source.id.0)
                     .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
-            let payload = persistence_source::fjall::TimelineProjectionStatePayload::new(
-                persistence_source::fjall::TimelineProjectionState::Deferred,
+            let payload = persistence_source::store::TimelineProjectionStatePayload::new(
+                persistence_source::store::TimelineProjectionState::Deferred,
                 source.id.0.clone(),
                 0,
                 0,
@@ -127,7 +127,7 @@ pub fn rebuild_timeline_projection_with_progress(
                 .timeline_projection_mark_deferred(
                     &source.id.0,
                     &payload,
-                    persistence_source::fjall::PersistMode::SyncAll,
+                    persistence_source::store::PersistMode::SyncAll,
                 )
                 .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
             return Err(error.into());
@@ -153,7 +153,7 @@ fn needs_rebuild(case_root: &Path, source_id: &DataSourceId) -> Result<bool, Tim
     };
     Ok(matches!(
         payload.status,
-        persistence_source::fjall::TimelineProjectionState::Building
-            | persistence_source::fjall::TimelineProjectionState::Deferred
+        persistence_source::store::TimelineProjectionState::Building
+            | persistence_source::store::TimelineProjectionState::Deferred
     ))
 }

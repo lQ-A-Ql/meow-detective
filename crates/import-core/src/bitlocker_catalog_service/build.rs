@@ -1,8 +1,8 @@
 use domain::{CaseId, DataSourceId};
 use persistence_source::{
     control::opening::open_source_database,
-    fjall::{pin_verified_immutable_catalog, SourceGenerationManifest},
     store::generation::clone_catalog_generation_default,
+    store::{pin_verified_immutable_catalog, SourceGenerationManifest},
 };
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use std::{path::PathBuf, sync::Arc};
@@ -90,7 +90,7 @@ struct CatalogBuild {
     parent_manifest: SourceGenerationManifest,
     generation: String,
     attempt: String,
-    parent_store: Arc<persistence_source::fjall::SourceStore>,
+    parent_store: Arc<persistence_source::store::SourceStore>,
     parent_sequence: u64,
 }
 

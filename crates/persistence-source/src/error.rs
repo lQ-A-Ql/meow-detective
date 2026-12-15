@@ -31,7 +31,7 @@ pub enum SourceError {
     #[error(transparent)]
     Db(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Fjall(#[from] persistence_fjall::FjallStorageError),
+    Storage(#[from] persistence_fjall::FjallStorageError),
     #[error(transparent)]
     Artifacts(#[from] artifact_storage::ArtifactStorageError),
     #[error(transparent)]

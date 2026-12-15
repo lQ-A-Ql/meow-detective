@@ -146,7 +146,7 @@ pub enum NativeCatalogError {
     #[error(transparent)]
     PartitionStorage(#[from] evidence_access::partition_storage_service::PartitionStorageError),
     #[error(transparent)]
-    Fjall(#[from] persistence_source::fjall::FjallStorageError),
+    Fjall(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
     Access(#[from] evidence_access::structure_access::TargetAccessError),
     #[error(transparent)]

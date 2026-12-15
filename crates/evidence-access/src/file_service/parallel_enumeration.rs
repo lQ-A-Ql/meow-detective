@@ -65,7 +65,7 @@ pub(super) fn enumerate_partition(
     let store = persistence_source::runtime::open_store_for_write(conn)?
         .ok_or_else(|| DbError::System("Source detail storage is missing".into()))?;
     let repository =
-        persistence_source::fjall::CatalogRecordStore::from_source_store((*store).clone());
+        persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
     let root_record = persistence_source::repositories::file_repo::file_record(&root);
     let callback = |entries, _| {
         if let Some(progress) = progress {
@@ -90,7 +90,7 @@ pub(super) fn enumerate_partition(
                     &root_record,
                     u32::try_from(partition)
                         .map_err(|_| DbError::System("Partition identity exceeds range".into()))?,
-                    persistence_source::fjall::PersistMode::SyncAll,
+                    persistence_source::store::PersistMode::SyncAll,
                     || {
                         walker.next_batch().map(|batch| {
                             batch.map(|rows| {
@@ -102,10 +102,10 @@ pub(super) fn enumerate_partition(
                     },
                 )
                 .map_err(|error| match error {
-                    persistence_source::fjall::CatalogStreamError::Storage(error) => {
+                    persistence_source::store::CatalogStreamError::Storage(error) => {
                         DbError::System(error.to_string())
                     }
-                    persistence_source::fjall::CatalogStreamError::Producer(error) => error,
+                    persistence_source::store::CatalogStreamError::Producer(error) => error,
                 })
         },
     )?;

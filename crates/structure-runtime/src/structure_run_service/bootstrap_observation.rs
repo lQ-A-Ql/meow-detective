@@ -367,8 +367,8 @@ fn causes(mut error: &(dyn Error + 'static)) -> Option<TargetFailure> {
             error.downcast_ref::<source_kernel::resource_budget::ResourceError>(),
             Some(source_kernel::resource_budget::ResourceError::Cancelled)
         ) || matches!(
-            error.downcast_ref::<persistence_source::fjall::FjallStorageError>(),
-            Some(persistence_source::fjall::FjallStorageError::Cancelled)
+            error.downcast_ref::<persistence_source::store::StorageError>(),
+            Some(persistence_source::store::StorageError::Cancelled)
         ) {
             return Some(cancelled());
         }

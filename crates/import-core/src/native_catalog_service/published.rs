@@ -110,7 +110,7 @@ pub fn validate_published_catalog_result(
         .map_err(|_| NativeCatalogError::CatalogResultChanged)?;
     if !matches!(
         native.batch_receipt_state(&digest)?,
-        persistence_source::fjall::BatchReceiptState::Present { .. }
+        persistence_source::store::BatchReceiptState::Present { .. }
     ) {
         return Err(NativeCatalogError::CatalogResultChanged);
     }

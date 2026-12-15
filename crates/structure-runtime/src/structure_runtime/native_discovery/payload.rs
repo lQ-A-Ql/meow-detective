@@ -101,7 +101,7 @@ pub struct DerivedPublicationResult {
     pub parents: Vec<NativeInputBinding>,
     pub version: StorageObjectVersion,
     pub publication: NativeCatalogPublication,
-    pub manifest: persistence_source::fjall::SourceGenerationManifest,
+    pub manifest: persistence_source::store::SourceGenerationManifest,
     pub plan: NativePlanReference,
     pub namespace: Option<import_core::native_catalog_service::CatalogNamespaceLocator>,
 }

@@ -37,7 +37,7 @@ pub fn open_source_generation_read_only(
     )?;
     let expected = directory
         .canonicalize()
-        .map_err(crate::fjall::FjallStorageError::Io)?;
+        .map_err(persistence_fjall::FjallStorageError::Io)?;
     if path.parent() != Some(expected.as_path()) {
         return Err(StorageRuntimeError::InvalidRoot(path));
     }

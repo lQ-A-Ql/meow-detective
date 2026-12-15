@@ -7,8 +7,8 @@ use std::{
 use domain::structure::SourceBinding;
 use persistence_source::{
     analysis_results::{read_analysis_result, AnalysisResult, AnalysisResultRef},
-    fjall::{FjallStorageError, SourceGenerationManifest, SourceReadSnapshot, SourceStore},
     runtime::ReadOnlySourceStorageHandle,
+    store::{SourceGenerationManifest, SourceReadSnapshot, SourceStore, StorageError},
 };
 use persistence_sqlite::repositories::{
     source_capability_repo::SourceCapabilityRepo, source_revision_repo::SourceRevisionRepo,
@@ -179,7 +179,7 @@ impl AnalysisBaseline {
         self.store
             .analysis_update_fence(self.sequence)
             .map_err(|error| match error {
-                FjallStorageError::WriteConflict => AnalysisServiceError::InvalidInput(
+                StorageError::WriteConflict => AnalysisServiceError::InvalidInput(
                     "analysis baseline records changed after validation".into(),
                 ),
                 error => super::native_output::clone_error(error),

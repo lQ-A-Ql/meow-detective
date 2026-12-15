@@ -16,7 +16,7 @@ pub enum StructureObservationError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Storage(#[from] persistence_source::fjall::FjallStorageError),
+    Storage(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]

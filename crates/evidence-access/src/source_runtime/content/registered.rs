@@ -12,7 +12,7 @@ pub(crate) struct PreparedContent {
     pub content: SourceContent,
     pub binding: PhysicalContentBinding,
     pub permit: source_kernel::resource_budget::ResourcePermit,
-    pub _store: Arc<persistence_source::fjall::SourceStore>,
+    pub _store: Arc<persistence_source::store::SourceStore>,
 }
 
 impl Deref for PreparedContent {

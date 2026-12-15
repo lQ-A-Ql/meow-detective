@@ -8,7 +8,7 @@ use domain::{
     report::{lineage_logical_key, ReportArtifactWitness},
     structure::StorageObjectVersion,
 };
-use persistence_source::fjall::ArtifactRecord;
+use persistence_source::store::ArtifactRecord;
 use persistence_sqlite::repositories::evidence_lineage_repo::{
     EvidenceLineageRepo, ReportPublication, ReportSourceBinding,
 };

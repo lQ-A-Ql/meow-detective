@@ -71,7 +71,7 @@ impl domain::error::ServiceErrorCategory for StagingError {
                 }
                 match error {
                     persistence_source::runtime::StorageRuntimeError::Source(
-                        persistence_source::fjall::FjallStorageError::Cancelled,
+                        persistence_source::store::StorageError::Cancelled,
                     ) => domain::error::ErrorCategory::Cancelled,
                     _ => domain::error::ErrorCategory::Internal,
                 }

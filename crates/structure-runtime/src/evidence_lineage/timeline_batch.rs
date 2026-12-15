@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 use domain::evidence_lineage::{
     Confidence, EvidenceRef, EvidenceScope, GenerationRef, LineageRelationKind, VerificationKind,
 };
-use persistence_source::fjall::TimelineRecord;
+use persistence_source::store::TimelineRecord;
 
 use super::{
     definition::{self, Fact},

@@ -1,6 +1,6 @@
 use domain::structure::canonical_identity_digest as digest;
 use domain::FileEntry;
-use persistence_source::{fjall::ScanDirection, runtime::StorageRuntimeError};
+use persistence_source::{runtime::StorageRuntimeError, store::ScanDirection};
 
 use super::{
     cursor::{CursorState, Position, CURSOR_TOKEN_LENGTH},

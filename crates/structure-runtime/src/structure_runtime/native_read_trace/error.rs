@@ -15,7 +15,7 @@ pub enum NativeTraceError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Fjall(#[from] persistence_source::fjall::FjallStorageError),
+    Fjall(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
     Identity(#[from] domain::structure::CanonicalIdentityError),
     #[error(transparent)]

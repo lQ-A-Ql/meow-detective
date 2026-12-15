@@ -113,7 +113,7 @@ pub(super) fn prepare(
         let path = record.path.replace('\\', "/").to_ascii_lowercase();
         if !selected.contains(&record.data_source_id)
             || record.deleted
-            || record.entry_type != persistence_source::fjall::CatalogEntryType::File
+            || record.entry_type != persistence_source::store::CatalogEntryType::File
             || record
                 .unix_mode
                 .is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o100000 | 0o120000))

@@ -80,7 +80,7 @@ pub fn stage_source_generation_with_progress(
     conn: &rusqlite::Connection,
     source_id: &str,
     cancel: &std::sync::atomic::AtomicBool,
-    progress: impl FnMut(persistence_source::fjall::SourceCloneProgress),
+    progress: impl FnMut(persistence_source::store::SourceCloneProgress),
 ) -> Result<StagedSourceGeneration, AnalysisServiceError> {
     native_output::begin_streaming(conn, source_id, cancel, progress)?.seal(cancel, |_, _| {})
 }

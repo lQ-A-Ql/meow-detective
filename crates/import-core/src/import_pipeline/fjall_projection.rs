@@ -1,4 +1,4 @@
-use persistence_source::fjall::PersistMode;
+use persistence_source::store::PersistMode;
 use rusqlite::Connection;
 use std::time::Instant;
 
@@ -37,7 +37,7 @@ pub(crate) fn mirror_source_records(
     )?;
     ctx.report_job_progress(96, "Projecting queryable records...")?;
     ctx.check_active()?;
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         ctx.case_root,
         source_id,
         &ctx.job_id.0,
@@ -90,7 +90,7 @@ pub(crate) fn mirror_partition_data_for_import(
     partitions: &[evidence_access::datasource_service::PartitionRecord],
     gpt_disk_guid: Option<&str>,
 ) -> Result<(), CatalogBuildError> {
-    let layout = persistence_source::fjall::SourceBuildLayout::for_case_source(
+    let layout = persistence_source::store::SourceBuildLayout::for_case_source(
         ctx.case_root,
         source_id,
         &ctx.job_id.0,

@@ -6,8 +6,8 @@
 //! import pipeline.
 
 use evidence_core::reader::check_read_control;
-use persistence_source::fjall::{CatalogRecordStore, PersistMode, ScanDirection, SourceStore};
 use persistence_source::runtime::ReadWriteSourceStorageHandle;
+use persistence_source::store::{CatalogRecordStore, PersistMode, ScanDirection, SourceStore};
 use rusqlite::Connection;
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -22,7 +22,7 @@ pub enum CatalogProjectionError {
     #[error(transparent)]
     Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error(transparent)]
-    Fjall(#[from] persistence_source::fjall::FjallStorageError),
+    Fjall(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -68,14 +68,12 @@ fn storage_category(
     }
 }
 
-fn fjall_category(
-    error: &persistence_source::fjall::FjallStorageError,
-) -> domain::error::ErrorCategory {
+fn fjall_category(error: &persistence_source::store::StorageError) -> domain::error::ErrorCategory {
     use domain::error::ErrorCategory;
     match error {
-        persistence_source::fjall::FjallStorageError::Cancelled => ErrorCategory::Cancelled,
-        persistence_source::fjall::FjallStorageError::Io(_)
-        | persistence_source::fjall::FjallStorageError::StorageLocked { .. } => ErrorCategory::Io,
+        persistence_source::store::StorageError::Cancelled => ErrorCategory::Cancelled,
+        persistence_source::store::StorageError::Io(_)
+        | persistence_source::store::StorageError::StorageLocked { .. } => ErrorCategory::Io,
         _ => ErrorCategory::Internal,
     }
 }

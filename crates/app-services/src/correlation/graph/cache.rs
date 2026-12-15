@@ -1,7 +1,7 @@
 use super::super::CorrelationError;
 use domain::analysis_query::CorrelationSnapshot;
-use persistence_source::fjall::{ArtifactRecordStore, CatalogRecordStore, TimelineRecordStore};
 use persistence_source::repositories::correlation_repo;
+use persistence_source::store::{ArtifactRecordStore, CatalogRecordStore, TimelineRecordStore};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 

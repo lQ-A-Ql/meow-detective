@@ -1,5 +1,5 @@
 use domain::DataSourcePlatform;
-use persistence_source::fjall::TimelineRecordStore;
+use persistence_source::store::TimelineRecordStore;
 use serde_json::json;
 
 use super::{result::WorkOutput, NativeProcessingError};

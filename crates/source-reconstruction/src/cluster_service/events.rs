@@ -58,8 +58,8 @@ pub fn get_linux_evidence_events(
 struct EventSource {
     source_id: String,
     fjall: persistence_source::runtime::ReadOnlySourceStorageHandle,
-    snapshot: persistence_source::fjall::SourceReadSnapshot,
-    page: VecDeque<persistence_source::fjall::TimelineRecord>,
+    snapshot: persistence_source::store::SourceReadSnapshot,
+    page: VecDeque<persistence_source::store::TimelineRecord>,
     next_cursor: Option<Vec<u8>>,
     exhausted: bool,
 }
@@ -91,7 +91,7 @@ impl EventSource {
         })
     }
 
-    fn next_record(&mut self) -> Result<Option<persistence_source::fjall::TimelineRecord>> {
+    fn next_record(&mut self) -> Result<Option<persistence_source::store::TimelineRecord>> {
         if let Some(record) = self.page.pop_front() {
             return Ok(Some(record));
         }
@@ -104,7 +104,7 @@ impl EventSource {
                 &self.snapshot,
                 &self.source_id,
                 self.next_cursor.as_deref(),
-                persistence_source::fjall::ScanDirection::Forward,
+                persistence_source::store::ScanDirection::Forward,
                 128,
             )
             .map_err(|error| {
@@ -119,7 +119,7 @@ impl EventSource {
 
 struct HeapEvent {
     source_index: usize,
-    record: persistence_source::fjall::TimelineRecord,
+    record: persistence_source::store::TimelineRecord,
 }
 
 impl PartialEq for HeapEvent {
@@ -150,7 +150,7 @@ impl Ord for HeapEvent {
 
 fn event_from_fjall_record(
     source_id: &str,
-    record: persistence_source::fjall::TimelineRecord,
+    record: persistence_source::store::TimelineRecord,
 ) -> LinuxEvidenceEventDto {
     let attrs = serde_json::to_value(record.attrs)
         .ok()

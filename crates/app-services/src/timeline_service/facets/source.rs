@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use domain::DataSourceId;
-use persistence_source::fjall::{FacetSummary, FjallStorageError, SourceReadSnapshot};
+use persistence_source::store::{FacetSummary, SourceReadSnapshot, StorageError};
 use std::{collections::BTreeMap, path::Path};
 
 use super::epoch_to_datetime;
@@ -41,7 +41,7 @@ impl NativeFacetSource {
             store.timeline_facet_summary(&snapshot, &id.0, filter.event_type, start, end)?;
         let bounds = summary.min_timestamp.zip(summary.max_timestamp);
         if bounds.is_some_and(|(first, last)| first > last) {
-            return Err(FjallStorageError::TimelineIndexCorrupt.into());
+            return Err(StorageError::TimelineIndexCorrupt.into());
         }
         Ok(Some(Self {
             id: id.clone(),
@@ -63,7 +63,7 @@ impl NativeFacetSource {
         }
         let observed = self.collect_window(filter, histogram)?;
         if observed != self.summary.total {
-            return Err(FjallStorageError::TimelineIndexCorrupt.into());
+            return Err(StorageError::TimelineIndexCorrupt.into());
         }
         Ok(observed)
     }
@@ -81,12 +81,12 @@ impl NativeFacetSource {
             .into_iter()
             .map(|(start, end)| {
                 let start = DateTime::<Utc>::from_timestamp(start.max(first.timestamp()), 0)
-                    .ok_or(FjallStorageError::InvalidTimelineTimestampEncoding)?;
+                    .ok_or(StorageError::InvalidTimelineTimestampEncoding)?;
                 let end = DateTime::<Utc>::from_timestamp(end.min(last.timestamp()), 999_999_999)
-                    .ok_or(FjallStorageError::InvalidTimelineTimestampEncoding)?;
+                    .ok_or(StorageError::InvalidTimelineTimestampEncoding)?;
                 Ok(start..=end)
             })
-            .collect::<Result<Vec<_>, FjallStorageError>>()?;
+            .collect::<Result<Vec<_>, StorageError>>()?;
         let counts = self.store.timeline_count_windows(
             &self.snapshot,
             &self.id.0,
@@ -95,7 +95,7 @@ impl NativeFacetSource {
         )?;
         let total = counts.iter().try_fold(0u64, |sum, count| {
             sum.checked_add(*count)
-                .ok_or(FjallStorageError::TimelineIndexCorrupt)
+                .ok_or(StorageError::TimelineIndexCorrupt)
         })?;
         histogram.add_counts(&counts)?;
         Ok(total)

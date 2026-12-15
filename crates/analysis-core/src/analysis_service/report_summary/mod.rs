@@ -4,8 +4,8 @@ mod fields;
 use crate::analysis_service::AnalysisServiceError;
 use domain::report::ReportSourceSummary;
 use persistence_source::{
-    fjall::{ArtifactRecordStore, ScanDirection, SourceStore},
     store::meta,
+    store::{ArtifactRecordStore, ScanDirection, SourceStore},
 };
 use std::sync::atomic::AtomicBool;
 

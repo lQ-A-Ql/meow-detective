@@ -7,7 +7,7 @@
 //! check per replacement registered for that same source object.
 
 use super::state::{AnalysisOutputProducer, AnalysisOutputReplacement};
-use persistence_source::fjall::{ArtifactRecord, TimelineRecord};
+use persistence_source::store::{ArtifactRecord, TimelineRecord};
 use std::collections::HashMap;
 
 const EXTRACTOR_ID_ATTR: &str = "extractorId";

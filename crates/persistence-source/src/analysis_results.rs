@@ -146,7 +146,7 @@ pub enum AnalysisResultError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Storage(#[from] crate::fjall::FjallStorageError),
+    Storage(#[from] persistence_fjall::FjallStorageError),
     #[error(transparent)]
     Runtime(#[from] crate::runtime::StorageRuntimeError),
     #[error(transparent)]
