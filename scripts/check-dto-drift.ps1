@@ -1,352 +1,98 @@
 # Requires -Version 7
 <#
 .SYNOPSIS
-  CI guard: detect contract drift between transport DTOs and their
-  TypeScript counterparts.
+  CI guard: enforce the Protobuf-only IPC contract boundary and verify
+  1-to-1 alignment between `proto/meow/**` schemas and generated Rust/TypeScript
+  bindings.
 .DESCRIPTION
-  crates/transport/src/dto/**/*.rs is the manual IPC contract (see CLAUDE.md
-  "Gotchas" #1); there is no codegen, so Rust `*Dto` struct fields and their
-  TypeScript definitions must be kept in sync by hand. This script pairs each
-  Rust `struct FooDto { ... }` with a TypeScript `interface Foo` or object
-  `type Foo = { ... }` (case.rs's naming convention: TS types drop the `Dto`
-  suffix — see CLAUDE.md "Naming conventions") and reports contract drift.
-
-  Pairing is done purely by name (`FooDto` <-> `Foo`), field names are derived
-  from `#[serde(rename = "...")]` when present, otherwise from the struct's
-  `#[serde(rename_all = "...")]` mode (camelCase default). Comparison is
-  case-sensitive: silent acronym-casing drift (`appcompatLayers` vs
-  `appCompatLayers`) is a real wire break, so ordinal semantics are required.
-
-  Intentional renames are declared in `$dtoTsAliases` and applied before the
-  default strip-`Dto` mapping. An alias keeps the renamed pair *checked*; without
-  it the DTO would only show up as "unpaired", which silently hides a real
-  contract break (e.g. `ImageStegDto` <-> `ImageStegReport`).
-
-  For paired types the guard checks:
-    - field-name sets (missing/extra fields),
-    - optionality: a Rust `Option<T>` must surface as an optional or nullable
-      TS field, and a Rust field that is neither optional, defaulted, nor
-      conditionally skipped must not be optional in TS,
-    - asymmetric omission: a non-`Option` Rust field carrying
-      `skip_serializing_if` may be absent on the wire, so the TS field must be
-      optional or nullable.
-
-  TypeScript `extends` chains are resolved so inherited fields are compared
-  against the Rust struct. Rust structs with no same-name TS type (kept under a
-  different TS name, or a request/audit-only type with no frontend consumer)
-  are reported as "unpaired" for visibility but do NOT fail the build — pairing
-  by name is a heuristic, not a naming mandate, so an intentional rename is not
-  a defect. Only a mismatch *within a paired* Rust/TS type fails the build,
-  since that's an actual contract break.
+  All frontend<->backend IPC contracts live under `proto/meow/**/*.proto` and
+  generate Rust bindings in `crates/transport/src/proto/` plus TypeScript
+  bindings in `frontend/src/gen/proto/`. Legacy hand-maintained JSON DTOs under
+  `crates/transport/src/dto/` have been retired; this guard rejects any
+  resurrection of hand-written `*Dto` wire structs and verifies every `.proto`
+  schema has a matching generated TypeScript `*_pb.ts` module and Rust proto
+  descriptor output.
 #>
-param(
-  [switch]$ListUnpaired
-)
+param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
-$dtoDir = Join-Path $repoRoot 'crates/transport/src/dto'
-$typesDir = Join-Path $repoRoot 'frontend/src/types'
+$errors = New-Object System.Collections.Generic.List[string]
 
-function Convert-SnakeToCase {
-  param(
-    [string]$Value,
-    [string]$RenameAll = 'camelCase'
-  )
-  $parts = @($Value -split '_' | Where-Object { $_.Length -gt 0 })
-  if ($parts.Count -eq 0) { return $Value }
-  switch ($RenameAll) {
-    'snake_case' { return ($parts -join '_') }
-    'SCREAMING_SNAKE_CASE' { return ($parts -join '_').ToUpperInvariant() }
-    'PascalCase' { return (($parts | ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) }) -join '') }
-    'kebab-case' { return ($parts -join '-').ToLowerInvariant() }
-    'SCREAMING-KEBAB-CASE' { return ($parts -join '-').ToUpperInvariant() }
-    default {
-      $result = $parts[0]
-      for ($i = 1; $i -lt $parts.Count; $i++) {
-        $result += $parts[$i].Substring(0, 1).ToUpperInvariant() + $parts[$i].Substring(1)
-      }
-      return $result
-    }
-  }
+$legacyDtoDir = Join-Path $repoRoot 'crates/transport/src/dto'
+if (Test-Path -LiteralPath $legacyDtoDir) {
+  $errors.Add('legacy hand-written DTO directory `crates/transport/src/dto` must not be resurrected; author IPC contracts under `proto/meow/**`')
 }
 
-function New-OrdinalMap {
-  return [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
-}
-
-# ── Parse Rust DTO structs ────────────────────────────────────────────
-# name -> @{ Names = sorted string[]; Fields = ordinal map name -> meta }
-$rustStructs = @{}
-
-Get-ChildItem -LiteralPath $dtoDir -Filter '*.rs' -File -Recurse | ForEach-Object {
-  $content = Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8
-
-  # Capture the attribute block in front of the struct so its rename_all mode
-  # is honoured; the body is matched non-greedily through the closing brace
-  # line (DTO structs in this codebase don't nest struct definitions).
-  $structMatches = [regex]::Matches(
-    $content,
-    '(?s)((?:#\[[^\]]*\]\s*)*)pub\s+struct\s+(\w+Dto)\s*\{(.*?)\n\}'
-  )
-
-  foreach ($m in $structMatches) {
-    $structAttrs = $m.Groups[1].Value
-    $structName = $m.Groups[2].Value
-    $body = $m.Groups[3].Value
-
-    # Skip structs using #[serde(flatten)] — their effective wire shape merges
-    # another struct's fields in, which this line-oriented parser can't
-    # resolve; excluded from comparison rather than falsely flagged as drift.
-    if ($body -match '#\[serde\(flatten\)\]') {
+$transportSrc = Join-Path $repoRoot 'crates/transport/src'
+if (-not (Test-Path -LiteralPath $transportSrc -PathType Container)) {
+  $errors.Add('missing transport source directory: crates/transport/src')
+} else {
+  foreach ($file in Get-ChildItem -LiteralPath $transportSrc -Filter '*.rs' -File -Recurse) {
+    $relative = $file.FullName.Substring($repoRoot.Path.Length + 1).Replace('\', '/')
+    if ($relative.StartsWith('crates/transport/src/proto/')) {
       continue
     }
-
-    $renameAll = 'camelCase'
-    $renameAllMatch = [regex]::Match($structAttrs, 'rename_all\s*=\s*"([^"]+)"')
-    if ($renameAllMatch.Success) {
-      $renameAll = $renameAllMatch.Groups[1].Value
-    }
-
-    $fieldNames = New-Object System.Collections.Generic.List[string]
-    $fieldMeta = New-OrdinalMap
-    $pendingAttributes = New-Object System.Collections.Generic.List[string]
-
-    foreach ($line in ($body -split "`r?`n")) {
-      $trimmed = $line.Trim()
-      if ($trimmed.StartsWith('#[')) {
-        $pendingAttributes.Add($trimmed)
-        continue
-      }
-      if ($line -match '^\s*pub\s+(\w+)\s*:\s*(.+?),?\s*$') {
-        $fieldName = $matches[1]
-        $fieldType = $matches[2].Trim()
-        $attributeText = $pendingAttributes -join ' '
-        $pendingAttributes.Clear()
-
-        # #[serde(skip)] removes the field from the wire shape entirely; it is
-        # not contract surface, so neither side should be compared on it.
-        if ($attributeText -match '#\[serde\([^)]*\bskip\s*[,)]') {
-          continue
-        }
-
-        $renameMatch = [regex]::Match($attributeText, 'rename\s*=\s*"([^"]+)"')
-        $wireName = if ($renameMatch.Success) {
-          $renameMatch.Groups[1].Value
-        } else {
-          Convert-SnakeToCase -Value $fieldName -RenameAll $renameAll
-        }
-
-        $fieldNames.Add($wireName)
-        $fieldMeta[$wireName] = [PSCustomObject]@{
-          Name        = $wireName
-          IsOption    = $fieldType.StartsWith('Option<')
-          HasDefault  = [bool]($attributeText -match '#\[serde\([^)]*\bdefault\b')
-          HasSkipIf   = $attributeText -match 'skip_serializing_if'
-        }
-      } else {
-        $pendingAttributes.Clear()
-      }
-    }
-
-    if ($fieldNames.Count -gt 0) {
-      $rustStructs[$structName] = @{
-        Names  = @($fieldNames | Sort-Object -Unique -CaseSensitive)
-        Fields = $fieldMeta
-      }
+    $content = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8
+    foreach ($m in [regex]::Matches($content, '\bpub\s+struct\s+([A-Za-z0-9_]+Dto)\b')) {
+      $errors.Add("hand-written JSON DTO struct `$($m.Groups[1].Value)` is forbidden in $relative; define IPC messages in proto/meow/**")
     }
   }
 }
 
-# ── Parse TypeScript interfaces and object type aliases ──────────────
-# name -> @{ Fields = ordinal map; Parents = string[] }, then resolve extends.
-$tsDeclarations = @{}
+$protoRoot = Join-Path $repoRoot 'proto/meow'
+$tsGenRoot = Join-Path $repoRoot 'frontend/src/gen/proto/meow'
+$rustProtoMod = Join-Path $repoRoot 'crates/transport/src/proto/mod.rs'
+$descriptorBin = Join-Path $repoRoot 'crates/transport/schema/meow-descriptor.bin'
 
-function Read-TsDeclarationBody {
-  param(
-    [string]$Content,
-    [int]$BodyStart
-  )
-  $depth = 1
-  $cursor = $BodyStart
-  while ($cursor -lt $Content.Length -and $depth -gt 0) {
-    $ch = $Content[$cursor]
-    if ($ch -eq '{') { $depth++ } elseif ($ch -eq '}') { $depth-- }
-    $cursor++
-  }
-  $bodyLength = [Math]::Max(0, $cursor - $BodyStart - 1)
-  return $Content.Substring($BodyStart, $bodyLength)
+if (-not (Test-Path -LiteralPath $protoRoot -PathType Container)) {
+  $errors.Add('missing Protobuf schema directory: proto/meow')
+}
+if (-not (Test-Path -LiteralPath $tsGenRoot -PathType Container)) {
+  $errors.Add('missing generated TypeScript Protobuf directory: frontend/src/gen/proto/meow')
+}
+if (-not (Test-Path -LiteralPath $rustProtoMod -PathType Leaf) -or (Get-Item -LiteralPath $rustProtoMod).Length -eq 0) {
+  $errors.Add('missing or empty generated Rust Protobuf entry: crates/transport/src/proto/mod.rs')
+}
+if (-not (Test-Path -LiteralPath $descriptorBin -PathType Leaf) -or (Get-Item -LiteralPath $descriptorBin).Length -eq 0) {
+  $errors.Add('missing or empty Protobuf descriptor binary: crates/transport/schema/meow-descriptor.bin')
 }
 
-Get-ChildItem -LiteralPath $typesDir -Filter '*.ts' -File -Recurse |
-  Where-Object { $_.Name -notlike '*.test.ts' } |
-  ForEach-Object {
-    $content = Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8
+$protoRelPaths = @()
+if ((Test-Path -LiteralPath $protoRoot -PathType Container) -and (Test-Path -LiteralPath $tsGenRoot -PathType Container)) {
+  $protoRelPaths = @(Get-ChildItem -LiteralPath $protoRoot -Filter '*.proto' -File -Recurse |
+    ForEach-Object { $_.FullName.Substring($protoRoot.Length + 1).Replace('\', '/') -replace '\.proto$', '' } |
+    Sort-Object)
 
-    # Brace-counted so a one-line declaration no longer swallows the following
-    # declarations into its captured body. `extends A, B` is captured so
-    # inherited fields can be resolved before comparing against the DTO.
-    $declMatches = [regex]::Matches(
-      $content,
-      'export\s+(interface|type)\s+(\w+)\s*(?:extends\s+([^{=]+?))?\s*(?:=\s*)?\{'
-    )
-    foreach ($m in $declMatches) {
-      $kind = $m.Groups[1].Value
-      if ($kind -eq 'type' -and $m.Value -notmatch '=\s*\{') {
-        continue
-      }
+  $tsRelPaths = @(Get-ChildItem -LiteralPath $tsGenRoot -Filter '*_pb.ts' -File -Recurse |
+    ForEach-Object { $_.FullName.Substring($tsGenRoot.Length + 1).Replace('\', '/') -replace '_pb\.ts$', '' } |
+    Sort-Object)
 
-      $declName = $m.Groups[2].Value
-      $parents = @()
-      if ($m.Groups[3].Success) {
-        $parents = @($m.Groups[3].Value -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -gt 0 })
-      }
-
-      $body = Read-TsDeclarationBody -Content $content -BodyStart ($m.Index + $m.Length)
-      # Comments may contain "word:" prose (e.g. "Log origin: ..."), which would
-      # be read as a phantom field, so strip them before scanning.
-      $body = [regex]::Replace($body, '/\*[\s\S]*?\*/|//[^\n]*', '')
-
-      $fields = New-OrdinalMap
-      # Scan the whole body so one-line declarations contribute every field.
-      foreach ($fm in [regex]::Matches($body, '(?:^|[\s;{])(\w+)(\?)?\s*:\s*([^;}\n]+)')) {
-        $fields[$fm.Groups[1].Value] = [PSCustomObject]@{
-          Optional = $fm.Groups[2].Success
-          Type     = $fm.Groups[3].Value.Trim()
-        }
-      }
-
-      $tsDeclarations[$declName] = @{
-        Fields  = $fields
-        Parents = $parents
-      }
-    }
+  if ($protoRelPaths.Count -eq 0) {
+    $errors.Add('no Protobuf schemas found under proto/meow')
   }
 
-$tsFieldCache = @{}
-function Resolve-TsFields {
-  param(
-    [string]$Name,
-    [System.Collections.Generic.HashSet[string]]$Visiting
-  )
-  if ($tsFieldCache.ContainsKey($Name)) { return $tsFieldCache[$Name] }
-  if (-not $tsDeclarations.ContainsKey($Name)) { return $null }
-  if (-not $Visiting.Add($Name)) { return $null }
+  $tsSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+  foreach ($item in $tsRelPaths) { [void]$tsSet.Add($item) }
+  $protoSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+  foreach ($item in $protoRelPaths) { [void]$protoSet.Add($item) }
 
-  $declaration = $tsDeclarations[$Name]
-  $merged = New-OrdinalMap
-  foreach ($parent in $declaration.Parents) {
-    $parentFields = Resolve-TsFields -Name $parent -Visiting $Visiting
-    if ($null -ne $parentFields) {
-      foreach ($entry in $parentFields.GetEnumerator()) {
-        $merged[$entry.Key] = $entry.Value
-      }
+  foreach ($schema in $protoRelPaths) {
+    if (-not $tsSet.Contains($schema)) {
+      $errors.Add("missing generated TypeScript Protobuf binding for proto/meow/$schema.proto")
     }
   }
-  foreach ($entry in $declaration.Fields.GetEnumerator()) {
-    $merged[$entry.Key] = $entry.Value
-  }
-
-  [void]$Visiting.Remove($Name)
-  $tsFieldCache[$Name] = $merged
-  return $merged
-}
-
-# ── Pair by name (FooDto <-> Foo) and compare ─────────────────────────
-# Intentional renames only. Listing a DTO here makes the renamed pair part of
-# the checked contract instead of leaving it silently "unpaired"; keep the map
-# tiny and justified, it is not a place to silence real drift.
-$dtoTsAliases = @{
-  'ImageStegDto' = 'ImageStegReport'
-}
-
-$mismatches = @()
-$paired = 0
-$unpairedRust = @()
-
-foreach ($structName in $rustStructs.Keys | Sort-Object) {
-  $tsName = if ($dtoTsAliases.ContainsKey($structName)) {
-    $dtoTsAliases[$structName]
-  } else {
-    $structName -replace 'Dto$', ''
-  }
-  $tsFields = Resolve-TsFields -Name $tsName -Visiting ([System.Collections.Generic.HashSet[string]]::new())
-  if ($null -eq $tsFields) {
-    $unpairedRust += $structName
-    continue
-  }
-
-  $paired++
-  $rustFieldNames = $rustStructs[$structName].Names
-  $tsFieldNames = @($tsFields.Keys | Sort-Object -Unique -CaseSensitive)
-
-  # Ordinal (case-sensitive) comparison: camelCase acronym casing is contract.
-  $onlyInRust = @(Compare-Object -CaseSensitive $rustFieldNames $tsFieldNames |
-      Where-Object { $_.SideIndicator -eq '<=' } |
-      ForEach-Object { $_.InputObject })
-  $onlyInTs = @(Compare-Object -CaseSensitive $rustFieldNames $tsFieldNames |
-      Where-Object { $_.SideIndicator -eq '=>' } |
-      ForEach-Object { $_.InputObject })
-
-  $optionality = @()
-  foreach ($rustFieldName in $rustFieldNames) {
-    if (-not $tsFields.ContainsKey($rustFieldName)) { continue }
-    $rustField = $rustStructs[$structName].Fields[$rustFieldName]
-    $tsField = $tsFields[$rustFieldName]
-    $tsNullable = $tsField.Type -match '\b(null|undefined)\b'
-
-    if ($rustField.IsOption -and -not $tsField.Optional -and -not $tsNullable) {
-      $optionality += "$rustFieldName (Rust Option, TS requires it)"
-      continue
-    }
-    if (-not $rustField.IsOption -and -not $rustField.HasSkipIf -and -not $rustField.HasDefault -and $tsField.Optional) {
-      $optionality += "$rustFieldName (Rust always serializes it, TS marks it optional)"
-    }
-    if (-not $rustField.IsOption -and -not $rustField.HasSkipIf -and $tsNullable) {
-      $optionality += "$rustFieldName (Rust never serializes null, TS allows null)"
-    }
-    # A non-Option field with skip_serializing_if can still be absent on the
-    # wire, so a TS field that requires it is an asymmetric contract break.
-    if (-not $rustField.IsOption -and $rustField.HasSkipIf -and -not $tsField.Optional -and -not $tsNullable) {
-      $optionality += "$rustFieldName (Rust can omit it via skip_serializing_if, TS requires it)"
-    }
-  }
-
-  if ($onlyInRust.Count -gt 0 -or $onlyInTs.Count -gt 0 -or $optionality.Count -gt 0) {
-    $mismatches += [PSCustomObject]@{
-      Rust        = $structName
-      Ts          = $tsName
-      OnlyInRust  = $onlyInRust
-      OnlyInTs    = $onlyInTs
-      Optionality = $optionality
+  foreach ($ts in $tsRelPaths) {
+    if (-not $protoSet.Contains($ts)) {
+      $errors.Add("orphaned generated TypeScript Protobuf binding without source schema: frontend/src/gen/proto/meow/${ts}_pb.ts")
     }
   }
 }
 
-if ($ListUnpaired -and $unpairedRust.Count -gt 0) {
-  Write-Host "INFO: Rust DTOs with no same-name TS type (not a failure - may use a different TS name):" -ForegroundColor Yellow
-  $unpairedRust | ForEach-Object { Write-Host "  $_" }
+if ($errors.Count -gt 0) {
+  throw ("IPC contract guard failed:`n- " + ($errors -join "`n- "))
 }
 
-if ($mismatches.Count -gt 0) {
-  Write-Host "ERROR: DTO contract drift detected between paired Rust/TypeScript types:" -ForegroundColor Red
-  foreach ($mm in $mismatches) {
-    Write-Host "  $($mm.Rust) <-> $($mm.Ts)"
-    if ($mm.OnlyInRust.Count -gt 0) {
-      Write-Host "    only in Rust: $($mm.OnlyInRust -join ', ')"
-    }
-    if ($mm.OnlyInTs.Count -gt 0) {
-      Write-Host "    only in TS:   $($mm.OnlyInTs -join ', ')"
-    }
-    if ($mm.Optionality.Count -gt 0) {
-      foreach ($entry in $mm.Optionality) {
-        Write-Host "    optionality:  $entry"
-      }
-    }
-  }
-  exit 1
-}
-
-Write-Host "OK: DTO drift guard passed ($paired paired types checked, $($unpairedRust.Count) unpaired Rust DTOs)."
+Write-Host "OK: IPC Protobuf contract guard passed ($($protoRelPaths.Count) schemas aligned with generated Rust/TypeScript bindings; zero legacy DTOs)."

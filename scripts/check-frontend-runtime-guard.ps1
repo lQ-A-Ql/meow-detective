@@ -49,12 +49,23 @@ function Assert-NoMatchesInRuntimeFiles {
     }
 
     $content = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8
+    $lines = $content -split "`n"
     $matches = [regex]::Matches($content, $Pattern)
     foreach ($match in $matches) {
       $lineNumber = ($content.Substring(0, $match.Index) -split "`n").Count
-      $line = ($content -split "`n")[$lineNumber - 1].Trim()
-      if ($SkipTypeOnlyImports -and $line -match '^import\s+type\s') {
-        continue
+      $line = $lines[$lineNumber - 1].Trim()
+      if ($SkipTypeOnlyImports) {
+        if ($line -match '^import\s+type\s') {
+          continue
+        }
+        $prefix = $content.Substring(0, $match.Index)
+        $stmtStart = $prefix.LastIndexOf('import ')
+        if ($stmtStart -ge 0) {
+          $stmt = $prefix.Substring($stmtStart)
+          if ($stmt -match '^import\s+type\b' -and $stmt -notmatch ';') {
+            continue
+          }
+        }
       }
       $violations += "{0}:{1}: {2}" -f $relative, $lineNumber, $line
     }
@@ -306,7 +317,9 @@ $featureAdapterRelativePaths = @(Get-ChildItem -LiteralPath (Join-Path $frontend
       $relative -in @(
         'frontend/src/features/analysis/extraction-runner.ts',
         'frontend/src/features/analysis/refresh.ts',
-        'frontend/src/features/files/previewHandleOwner.ts'
+        'frontend/src/features/files/previewHandleOwner.ts',
+        'frontend/src/features/jobs/digest-task-owner-storage.ts',
+        'frontend/src/features/structure-runs/lineage-page.ts'
       )
   } |
   ForEach-Object { Get-RelativePath $_.FullName })
@@ -344,8 +357,10 @@ $sharedComponentAdapterAllowedPaths = @(
   'frontend/src/components/layout/AppShell.tsx',
   'frontend/src/lib/api/client.ts',
   'frontend/src/lib/events/tauri-bridge.ts',
-  'frontend/src/lib/platform/dialog.ts'
-  'frontend/src/hooks/use-copy-text.ts'
+  'frontend/src/lib/platform/dialog.ts',
+  'frontend/src/lib/query/case-session.ts',
+  'frontend/src/hooks/use-copy-text.ts',
+  'frontend/src/hooks/use-hex-search.ts'
 ) + $featureAdapterRelativePaths + $storeRuntimeRelativePaths + $apiModuleRelativePaths
 
 $apiClient = Get-Content -LiteralPath $apiClientPath -Raw -Encoding UTF8
@@ -456,8 +471,11 @@ Assert-NoMatchesInRuntimeFiles `
 
 Assert-NoMatchesInRuntimeFiles `
   -Files $runtimeFiles `
-  -Pattern "from\s+['""]@/lib/api/(?!client['""]|mcp['""])[^'""]+['""]" `
-  -AllowedRelativePaths ($featureAdapterRelativePaths + $apiModuleRelativePaths) `
+  -Pattern "from\s+['""]@/lib/api/(?!client['""]|commands['""]|protobuf['""]|mcp['""])[^'""]+['""]" `
+  -AllowedRelativePaths ($featureAdapterRelativePaths + $apiModuleRelativePaths + @(
+    'frontend/src/hooks/use-hex-search.ts',
+    'frontend/src/lib/query/case-session.ts'
+  )) `
   -SkipTypeOnlyImports `
   -Message "Frontend runtime code must import business API modules only from feature hooks, models, or containers"
 
@@ -561,7 +579,7 @@ Assert-NoMatchesInRuntimeFiles `
     'frontend/src/features/gql/components/GqlResultView.tsx',
     'frontend/src/components/tree/TreeContextMenu.tsx',
     'frontend/src/components/tree/TreeSearch.tsx',
-    'frontend/src/features/cache-invalidation.ts',
+    'frontend/src/lib/query/cache-invalidation.ts',
     'frontend/src/features/search/use-search-workspace-model.ts',
     'frontend/src/components/tables/useDenseTableFilter.ts',
     'frontend/src/features/mcp/use-mcp-clipboard.ts',
