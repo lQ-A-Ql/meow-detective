@@ -234,8 +234,8 @@ function Assert-PageShellComposition {
       $violations += "{0}: route shells must not import UI primitives or shared components; render a feature container instead" -f $relative
     }
     $imports = [regex]::Matches($content, '(?m)^\s*import\s+')
-    if ($imports.Count -ne 1 -or $content -notmatch '(?m)^import\s+\{\s*\w+Container\s*\}\s+from\s+[''\"]@/features/[^''\"]+/containers/[^''\"]+[''\"];?') {
-      $violations += "{0}: route shells must import exactly one feature container" -f $relative
+    if ($imports.Count -ne 1 -or $content -notmatch '(?m)^import\s+\{\s*\w+Container\s*\}\s+from\s+[''\"]@/features/[^''\"/]+[''\"];?') {
+      $violations += "{0}: route shells must import exactly one feature container from a feature barrel" -f $relative
     }
     if ($content -notmatch 'return\s+<\w+Container\s*/>;') {
       $violations += "{0}: route shells must return their feature container directly" -f $relative
