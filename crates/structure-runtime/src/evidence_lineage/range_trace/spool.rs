@@ -3,7 +3,14 @@ use std::sync::atomic::AtomicBool;
 use domain::structure::{NativeReadPlanExpansion, SourceRevisionRef, VerificationReceipt};
 use persistence_source::{
     analysis_results::SourcePageStorage,
-    fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope, WriteAction},
+    store::{
+        meta_records::{
+            read_meta_record, scan_meta_records_by_prefix, write_meta_record_idempotent,
+            write_meta_records_batch_idempotent, MetaBatchEntry, MetaKeySegment, MetaRecord,
+            MetaWriteOutcome,
+        },
+        WriteDurability,
+    },
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -113,22 +120,26 @@ impl<'a> Spool<'a> {
                 offset,
                 order: start + offset as u64,
             };
-            let mut actions = vec![
-                self.action(EVENT, &[record.attempt.sequence], &event)?,
-                self.action(ORDER, &[event.order], &record.attempt.sequence)?,
+            let mut entries = vec![
+                self.batch_entry(EVENT, &[record.attempt.sequence], &event)?,
+                self.batch_entry(ORDER, &[event.order], &record.attempt.sequence)?,
             ];
             if let Some(parent) = record.attempt.parent_sequence {
-                actions.push(self.action(
+                entries.push(self.batch_entry(
                     CHILD,
                     &[parent, event.order],
                     &record.attempt.sequence,
                 )?);
             }
-            self.native
-                .validated_store()
-                .source_store()
-                .database()
-                .write_batch_independent(&actions, PersistMode::Buffer)?;
+            if write_meta_records_batch_idempotent(
+                self.native.validated_store(),
+                &entries,
+                WriteDurability::Buffered,
+                true,
+            )? == MetaWriteOutcome::Conflict
+            {
+                return Err(LineagePublicationError::Binding);
+            }
         }
         self.remaining = start;
         self.native.validate()?;
@@ -184,43 +195,22 @@ impl<'a> Spool<'a> {
 
     pub fn optional_content(&self, sequence: u64) -> LineagePublicationResult<Option<Content>> {
         let handle = self.native.validated_store();
-        handle
-            .read_envelope(
-                &handle.snapshot(),
-                KeyspaceName::Meta,
-                &self.key(CONTENT, &[sequence])?,
-            )?
+        read_meta_record(handle, CONTENT, &self.segments(&[sequence]))?
             .map(|record| self.decode(CONTENT, record))
             .transpose()
     }
 
     pub fn write_content(&self, sequence: u64, content: &Content) -> LineagePublicationResult<()> {
-        let action = self.action(CONTENT, &[sequence], content)?;
-        self.native
-            .validated_store()
-            .source_store()
-            .database()
-            .write_batch_independent(&[action], PersistMode::Buffer)?;
-        Ok(())
+        self.write_single(CONTENT, &[sequence], content)
     }
 
     pub fn require_content(&self, sequence: u64) -> LineagePublicationResult<()> {
-        let action = self.action(REQUIRED, &[sequence], &sequence)?;
-        self.native
-            .validated_store()
-            .source_store()
-            .database()
-            .write_batch_independent(&[action], PersistMode::Buffer)?;
-        Ok(())
+        self.write_single(REQUIRED, &[sequence], &sequence)
     }
 
     pub fn is_required(&self, sequence: u64) -> LineagePublicationResult<bool> {
         let handle = self.native.validated_store();
-        let record = handle.read_envelope(
-            &handle.snapshot(),
-            KeyspaceName::Meta,
-            &self.key(REQUIRED, &[sequence])?,
-        )?;
+        let record = read_meta_record(handle, REQUIRED, &self.segments(&[sequence]))?;
         if let Some(record) = record {
             if self.decode::<u64>(REQUIRED, record)? != sequence {
                 return Err(LineagePublicationError::Binding);
@@ -235,22 +225,20 @@ impl<'a> Spool<'a> {
         sequence: u64,
         mut visit: impl FnMut(Event) -> LineagePublicationResult<()>,
     ) -> LineagePublicationResult<()> {
-        let prefix = self.key(CHILD, &[sequence])?;
+        let prefix_segments = self.segments(&[sequence]);
         let handle = self.native.validated_store();
-        let snapshot = handle.snapshot();
         let mut cursor = None;
         loop {
-            let page = snapshot.keyset_bounded(
-                KeyspaceName::Meta,
-                &prefix,
+            let page = scan_meta_records_by_prefix(
+                handle,
+                CHILD,
+                &prefix_segments,
                 cursor.as_deref(),
-                persistence_source::fjall::ScanDirection::Forward,
                 self.page_rows as usize,
                 self.page_bytes as usize,
             )?;
-            for index in page.entries {
-                let envelope = VersionedEnvelope::decode(&index.value)?;
-                let child: u64 = self.decode(CHILD, envelope)?;
+            for record in page.records {
+                let child: u64 = self.decode(CHILD, record)?;
                 let event = self.event(child)?;
                 if event.record.attempt.parent_sequence != Some(sequence) {
                     return Err(LineagePublicationError::Binding);
@@ -264,40 +252,62 @@ impl<'a> Spool<'a> {
         }
     }
 
-    fn key(&self, kind: &str, indices: &[u64]) -> LineagePublicationResult<Vec<u8>> {
-        let mut parts = vec![KeyPart::Text(self.binding_sha256.clone())];
-        parts.extend(indices.iter().copied().map(KeyPart::U64));
-        Ok(encode_key(kind, &parts)?)
+    fn segments(&self, indices: &[u64]) -> Vec<MetaKeySegment<'_>> {
+        let mut segments = Vec::with_capacity(1 + indices.len());
+        segments.push(MetaKeySegment::Text(&self.binding_sha256));
+        segments.extend(indices.iter().copied().map(MetaKeySegment::U64));
+        segments
     }
 
-    fn action(
+    fn build_record(
+        &self,
+        kind: &str,
+        value: &impl Serialize,
+    ) -> LineagePublicationResult<MetaRecord> {
+        let bytes = serde_json::to_vec(value)?;
+        self.require_size(bytes.len())?;
+        Ok(MetaRecord {
+            record_kind: kind.to_owned(),
+            schema_version: 1,
+            record_id: self.trace_id.clone(),
+            source_id: self.source.source_id.clone(),
+            revision: self.source.revision,
+            payload: bytes,
+        })
+    }
+
+    fn batch_entry<'entry>(
+        &'entry self,
+        kind: &'entry str,
+        indices: &[u64],
+        value: &impl Serialize,
+    ) -> LineagePublicationResult<MetaBatchEntry<'entry>> {
+        Ok(MetaBatchEntry {
+            family: kind,
+            segments: self.segments(indices),
+            record: self.build_record(kind, value)?,
+        })
+    }
+
+    fn write_single(
         &self,
         kind: &str,
         indices: &[u64],
         value: &impl Serialize,
-    ) -> LineagePublicationResult<WriteAction> {
-        let bytes = serde_json::to_vec(value)?;
-        self.require_size(bytes.len())?;
-        let record = VersionedEnvelope::new(
+    ) -> LineagePublicationResult<()> {
+        let record = self.build_record(kind, value)?;
+        if write_meta_record_idempotent(
+            self.native.validated_store(),
             kind,
-            1,
-            &self.trace_id,
-            &self.source.source_id,
-            self.source.revision,
-            bytes,
-        );
-        let key = self.key(kind, indices)?;
-        let handle = self.native.validated_store();
-        if let Some(prior) = handle.read_envelope(&handle.snapshot(), KeyspaceName::Meta, &key)? {
-            if prior != record {
-                return Err(LineagePublicationError::Binding);
-            }
+            &self.segments(indices),
+            &record,
+            WriteDurability::Buffered,
+            true,
+        )? == MetaWriteOutcome::Conflict
+        {
+            return Err(LineagePublicationError::Binding);
         }
-        Ok(WriteAction::Put {
-            keyspace: KeyspaceName::Meta,
-            key,
-            value: record.encode()?,
-        })
+        Ok(())
     }
 
     fn read<T: DeserializeOwned>(
@@ -306,12 +316,7 @@ impl<'a> Spool<'a> {
         indices: &[u64],
     ) -> LineagePublicationResult<T> {
         let handle = self.native.validated_store();
-        let record = handle
-            .read_envelope(
-                &handle.snapshot(),
-                KeyspaceName::Meta,
-                &self.key(kind, indices)?,
-            )?
+        let record = read_meta_record(handle, kind, &self.segments(indices))?
             .ok_or(LineagePublicationError::Binding)?;
         self.decode(kind, record)
     }
@@ -319,7 +324,7 @@ impl<'a> Spool<'a> {
     fn decode<T: DeserializeOwned>(
         &self,
         kind: &str,
-        record: VersionedEnvelope,
+        record: MetaRecord,
     ) -> LineagePublicationResult<T> {
         self.require_size(record.payload.len())?;
         if record.record_kind != kind

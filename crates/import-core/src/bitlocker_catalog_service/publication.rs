@@ -1,7 +1,8 @@
 use domain::{structure::SourceCaptureRef, DataSourceId};
 use persistence_source::{
-    fjall::{BatchReceiptState, KeyspaceName, PersistMode, SourceGenerationManifest},
+    fjall::{PersistMode, SourceGenerationManifest},
     runtime::ReadOnlySourceStorageHandle,
+    store::meta,
 };
 use persistence_sqlite::repositories::source_meta_repo::SourceMetaRepo;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -10,9 +11,8 @@ use source_kernel::source_runtime::SourcePublicationLease;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use super::{
-    result::{marker_key, CatalogRecord},
-    BitLockerCatalogError, BitLockerCatalogIdentity, BitLockerCatalogPublication,
-    BitLockerCatalogResult,
+    result::CatalogRecord, BitLockerCatalogError, BitLockerCatalogIdentity,
+    BitLockerCatalogPublication, BitLockerCatalogResult,
 };
 
 const CURRENT: &str = "bitlocker-catalog:current-publication:v1";
@@ -33,13 +33,14 @@ pub(super) fn seal(
 ) -> Result<String, BitLockerCatalogError> {
     super::active(cancel, None)?;
     let store = persistence_source::runtime::require_source_store(connection)?;
-    let receipt = store.write_envelope(
-        KeyspaceName::Meta,
-        marker_key(&record.identity)?,
-        &record.envelope()?,
-        PersistMode::SyncAll,
+    let adapter_hint = record.identity.adapter_hint()?;
+    let digest = meta::write_bitlocker_catalog_marker(
+        &store,
+        &adapter_hint,
+        &record.identity.capture.source.source_id,
+        record.identity.capture.source.revision,
+        record,
     )?;
-    let digest = hex::encode(receipt.batch_digest);
     persistence_source::fjall::seal_source_generation_with_control(
         &store,
         &record.identity.capture.source.source_id,
@@ -247,22 +248,15 @@ fn validate_record(
     record: &CatalogRecord,
     digest: &str,
 ) -> Result<(), BitLockerCatalogError> {
-    let expected = record.envelope()?;
-    let snapshot = native.snapshot();
-    if native.read_envelope(
-        &snapshot,
-        KeyspaceName::Meta,
-        &marker_key(&record.identity)?,
-    )? != Some(expected)
-    {
-        return Err(BitLockerCatalogError::Publication);
-    }
-    let mut bytes = [0; 32];
-    hex::decode_to_slice(digest, &mut bytes).map_err(|_| BitLockerCatalogError::Publication)?;
-    if !matches!(
-        native.batch_receipt_state(&bytes)?,
-        BatchReceiptState::Present { operation_count: 1 }
-    ) {
+    let adapter_hint = record.identity.adapter_hint()?;
+    if !meta::verify_bitlocker_catalog_marker(
+        native,
+        &adapter_hint,
+        &record.identity.capture.source.source_id,
+        record.identity.capture.source.revision,
+        record,
+        digest,
+    )? {
         return Err(BitLockerCatalogError::Publication);
     }
     Ok(())

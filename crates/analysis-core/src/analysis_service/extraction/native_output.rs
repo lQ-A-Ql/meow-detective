@@ -3,8 +3,8 @@ use super::state::PersistedExtractionOutcome;
 use crate::analysis_service::error::AnalysisServiceError;
 use domain::{Artifact, TimelineEvent};
 use persistence_source::fjall::{
-    ArtifactRecordStore, DatabaseConfig, FjallStorageError, PersistMode, SourceCloneProgress,
-    SourceReadSnapshot, SourceStore, TimelineRecordStore,
+    ArtifactRecordStore, FjallStorageError, PersistMode, SourceCloneProgress, SourceReadSnapshot,
+    SourceStore, TimelineRecordStore,
 };
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
@@ -287,12 +287,11 @@ pub(super) fn begin_streaming(
     let staged = PendingGeneration::create(&layout, metadata)?;
     let snapshot = Arc::new(snapshot);
     let (store, verified_clone) =
-        persistence_source::fjall::clone_verified_generation_with_control(
+        persistence_source::store::generation::clone_verified_generation_default(
             &source,
             &snapshot,
             source_id,
             &staged.path,
-            DatabaseConfig::default(),
             cancel_token,
             progress,
         )
@@ -332,12 +331,11 @@ pub(super) fn stage(
     let (metadata, snapshot) = metadata::MetadataPublication::capture(Arc::new(source.clone()))?;
     let staged = PendingGeneration::create(&layout, metadata)?;
     let (store, verified_clone) =
-        persistence_source::fjall::clone_verified_generation_with_control(
+        persistence_source::store::generation::clone_verified_generation_default(
             &source,
             &snapshot,
             source_id,
             &staged.path,
-            DatabaseConfig::default(),
             &AtomicBool::new(false),
             |_| {},
         )

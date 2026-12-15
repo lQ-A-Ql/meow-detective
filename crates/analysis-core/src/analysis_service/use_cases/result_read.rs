@@ -5,7 +5,7 @@ use domain::{
 };
 use persistence_source::{
     analysis_results::{read_analysis_result, AnalysisResultError},
-    fjall::{KeyspaceName, SourceReadSnapshot},
+    fjall::SourceReadSnapshot,
     repositories::artifact_repo::ArtifactRepo,
     runtime::{ReadOnlySourceStorageHandle, StorageRuntimeError},
 };
@@ -248,10 +248,12 @@ impl AnalysisQuerySource for AnalysisResultRead {
     }
 
     fn read_summary_cache(&self, key: &[u8]) -> Result<Option<Vec<u8>>, AnalysisServiceError> {
-        self.handle
-            .source_store()
-            .read_raw(&self.snapshot, KeyspaceName::Meta, key)
-            .map_err(|error| AnalysisServiceError::Other(error.to_string()))
+        persistence_source::store::meta::read_summary_cache_raw(
+            self.handle.source_store(),
+            &self.snapshot,
+            key,
+        )
+        .map_err(|error| AnalysisServiceError::Other(error.to_string()))
     }
 }
 

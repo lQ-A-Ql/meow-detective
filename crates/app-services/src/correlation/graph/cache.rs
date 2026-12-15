@@ -67,10 +67,10 @@ pub(super) fn artifact_generation_key(conn: &Connection) -> Result<String, Corre
     let path = source.database().path();
     let mut generation = Sha256::new();
     generation.update(path.as_os_str().as_encoded_bytes());
-    match std::fs::read(path.join(persistence_source::fjall::SOURCE_GENERATION_SEAL_FILE)) {
-        Ok(seal) => generation.update(seal),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(CorrelationError::Other(error.to_string())),
+    if let Some(seal) = persistence_source::store::generation::read_generation_seal_bytes(&source)
+        .map_err(|error| CorrelationError::Other(error.to_string()))?
+    {
+        generation.update(seal);
     }
     Ok(format!(
         "v2:{artifact}:{timeline}:{catalog}:{:x}",

@@ -3,8 +3,8 @@ use std::path::Path;
 use domain::structure::{SourceRevisionRef, VerificationReceipt};
 use persistence_source::{
     analysis_results::AnalysisResultScope,
-    fjall::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope},
     runtime::SourceStorageHandle,
+    store::meta_records::{read_meta_record, MetaKeySegment, MetaRecord},
 };
 use persistence_sqlite::repositories::{
     datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
@@ -56,31 +56,24 @@ pub(super) fn store_identity(source: &SourceRevisionRef, generation: &str) -> Re
     )?)
 }
 
-pub(super) fn key(trace: &str, kind: &str, item: &str) -> Result<Vec<u8>> {
-    Ok(encode_key(
-        kind,
-        &[KeyPart::Text(trace.into()), KeyPart::Text(item.into())],
-    )?)
-}
-
 pub(super) fn envelope(
     source: &SourceRevisionRef,
     kind: &str,
     value: &impl Serialize,
-) -> Result<VersionedEnvelope> {
+) -> Result<MetaRecord> {
     let bytes = serde_json::to_vec(value)?;
-    Ok(VersionedEnvelope::new(
-        kind,
-        1,
-        digest(&bytes),
-        &source.source_id,
-        source.revision,
-        bytes,
-    ))
+    Ok(MetaRecord {
+        record_kind: kind.to_owned(),
+        schema_version: 1,
+        record_id: digest(&bytes),
+        source_id: source.source_id.clone(),
+        revision: source.revision,
+        payload: bytes,
+    })
 }
 
 pub(super) fn validate_envelope(
-    record: &VersionedEnvelope,
+    record: &MetaRecord,
     source: &SourceRevisionRef,
     kind: &str,
     max_bytes: u64,
@@ -103,18 +96,20 @@ pub(super) fn read<Mode>(
     kind: &str,
     item: &str,
     max_bytes: u64,
-) -> Result<VersionedEnvelope> {
+) -> Result<MetaRecord> {
     let trace = receipt
         .native_trace
         .as_ref()
         .ok_or(NativeTraceError::Binding)?;
-    let record = store
-        .read_envelope(
-            &store.snapshot(),
-            KeyspaceName::Meta,
-            &key(&trace.trace_id, kind, item)?,
-        )?
-        .ok_or(NativeTraceError::Binding)?;
+    let record = read_meta_record(
+        store,
+        kind,
+        &[
+            MetaKeySegment::Text(&trace.trace_id),
+            MetaKeySegment::Text(item),
+        ],
+    )?
+    .ok_or(NativeTraceError::Binding)?;
     validate_envelope(&record, &receipt.source_revision, kind, max_bytes)?;
     Ok(record)
 }

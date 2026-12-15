@@ -1,12 +1,11 @@
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::LinuxArtifactSummaryDto;
-use persistence_source::fjall::{encode_key, KeyPart, KeyspaceName, PersistMode};
+use persistence_source::store::meta;
 use persistence_sqlite::repositories::analysis_scan_repo::AnalysisScanRepo;
 use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Serialize};
 
-const CACHE_FAMILY: &str = "linux.summary";
 const CACHE_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy)]
@@ -71,15 +70,11 @@ fn static_key(
     revisions: LinuxSummaryRevisions,
 ) -> Result<Vec<u8>, AnalysisServiceError> {
     let source_id = source_id(conn)?;
-    encode_key(
-        CACHE_FAMILY,
-        &[
-            KeyPart::U32(CACHE_SCHEMA_VERSION),
-            KeyPart::Text(source_id),
-            KeyPart::Text("static".into()),
-            KeyPart::U64(revisions.artifact),
-            KeyPart::U64(revisions.analysis),
-        ],
+    meta::linux_summary_static_key(
+        CACHE_SCHEMA_VERSION,
+        &source_id,
+        revisions.artifact,
+        revisions.analysis,
     )
     .map_err(|error| AnalysisServiceError::Other(error.to_string()))
 }
@@ -91,17 +86,13 @@ fn page_key(
     limit: u32,
 ) -> Result<Vec<u8>, AnalysisServiceError> {
     let source_id = source_id(conn)?;
-    encode_key(
-        CACHE_FAMILY,
-        &[
-            KeyPart::U32(CACHE_SCHEMA_VERSION),
-            KeyPart::Text(source_id),
-            KeyPart::Text("page".into()),
-            KeyPart::U64(revisions.artifact),
-            KeyPart::U64(revisions.analysis),
-            KeyPart::U64(offset),
-            KeyPart::U32(limit),
-        ],
+    meta::linux_summary_page_key(
+        CACHE_SCHEMA_VERSION,
+        &source_id,
+        revisions.artifact,
+        revisions.analysis,
+        offset,
+        limit,
     )
     .map_err(|error| AnalysisServiceError::Other(error.to_string()))
 }
@@ -136,8 +127,7 @@ fn write<T: Serialize>(
     let value = serde_json::to_vec(value).map_err(|error| {
         AnalysisServiceError::Other(format!("encode Linux summary cache: {error}"))
     })?;
-    store
-        .write_raw(KeyspaceName::Meta, key, value, PersistMode::SyncData)
+    meta::write_summary_cache_raw(&store, key, value)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     Ok(())
 }

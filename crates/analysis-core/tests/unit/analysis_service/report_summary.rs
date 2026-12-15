@@ -1,6 +1,7 @@
 use super::*;
 use crate::analysis_service::{extract_registry_candidate, EvidenceCandidate};
 use domain::FileEntryId;
+use persistence_source::fjall::{KeyspaceName, PersistMode};
 
 #[test]
 fn registry_fixture_projection_uses_extracted_system_fields() {

@@ -1,7 +1,8 @@
 use std::sync::{atomic::AtomicBool, Arc, RwLockWriteGuard};
 
-use persistence_source::fjall::{
-    decode_key, KeyspaceName, PersistMode, ScanBounds, SourceReadSnapshot, SourceStore, WriteAction,
+use persistence_source::{
+    fjall::{SourceReadSnapshot, SourceStore},
+    store::analysis_baseline::{self, AnalysisBaselineError},
 };
 use source_kernel::source_runtime::read_scope::SourceReadScope;
 
@@ -11,13 +12,6 @@ use crate::analysis_service::ensure_not_cancelled;
 #[cfg(test)]
 #[path = "../../../../tests/unit/analysis_service/extraction/native_output_metadata.rs"]
 mod tests;
-
-#[derive(PartialEq, Eq)]
-pub(super) enum MetadataKind {
-    Analysis,
-    Catalog,
-    Publication,
-}
 
 pub(super) struct MetadataPublication {
     source: Arc<SourceStore>,
@@ -58,28 +52,6 @@ impl MetadataPublication {
                 error => clone_error(error),
             })
     }
-}
-
-pub(super) fn kind(key: &[u8]) -> Result<MetadataKind, AnalysisServiceError> {
-    let (family, _) = decode_key(key).map_err(clone_error)?;
-    Ok(
-        if family.starts_with("artifact.")
-            || family.starts_with("timeline.")
-            || matches!(
-                family.as_str(),
-                "timeline_projection_state" | "report-summary"
-            )
-        {
-            MetadataKind::Analysis
-        } else if family.starts_with("catalog.")
-            || family.starts_with("physical.content.")
-            || matches!(family.as_str(), "projection" | "partition_projection")
-        {
-            MetadataKind::Catalog
-        } else {
-            MetadataKind::Publication
-        },
-    )
 }
 
 pub(super) fn capture_current(
@@ -123,52 +95,8 @@ fn merge_retained(
     published: &SourceReadSnapshot,
     cancel: &AtomicBool,
 ) -> Result<(), AnalysisServiceError> {
-    let mut cursor = None;
-    loop {
-        ensure_not_cancelled(cancel)?;
-        let page = retained
-            .range_keyset(
-                KeyspaceName::Meta,
-                ScanBounds::unbounded(),
-                cursor.as_deref(),
-                512,
-            )
-            .map_err(clone_error)?;
-        if page.is_empty() {
-            return Ok(());
-        }
-        cursor = page.last().map(|entry| entry.key.clone());
-        let mut actions = Vec::new();
-        for entry in page {
-            let ownership = kind(&entry.key)?;
-            if ownership == MetadataKind::Analysis {
-                continue;
-            }
-            let current = published
-                .get(KeyspaceName::Meta, &entry.key)
-                .map_err(clone_error)?;
-            if current.as_ref() == Some(&entry.value) {
-                continue;
-            }
-            if ownership == MetadataKind::Catalog {
-                return Err(AnalysisServiceError::InvalidInput(
-                    "current catalog metadata differs from the analysis baseline".into(),
-                ));
-            }
-            actions.push(match current {
-                Some(value) => WriteAction::Put {
-                    keyspace: KeyspaceName::Meta,
-                    key: entry.key,
-                    value,
-                },
-                None => WriteAction::Delete {
-                    keyspace: KeyspaceName::Meta,
-                    key: entry.key,
-                },
-            });
-        }
-        write(target, &actions)?;
-    }
+    analysis_baseline::merge_retained_metadata(target, retained, published, cancel)
+        .map_err(map_baseline_error)
 }
 
 fn merge_new(
@@ -177,53 +105,17 @@ fn merge_new(
     published: &SourceReadSnapshot,
     cancel: &AtomicBool,
 ) -> Result<(), AnalysisServiceError> {
-    let mut cursor = None;
-    loop {
-        ensure_not_cancelled(cancel)?;
-        let page = published
-            .range_keyset(
-                KeyspaceName::Meta,
-                ScanBounds::unbounded(),
-                cursor.as_deref(),
-                512,
-            )
-            .map_err(clone_error)?;
-        if page.is_empty() {
-            return Ok(());
-        }
-        cursor = page.last().map(|entry| entry.key.clone());
-        let mut actions = Vec::new();
-        for entry in page {
-            let ownership = kind(&entry.key)?;
-            if ownership == MetadataKind::Analysis
-                || retained
-                    .get(KeyspaceName::Meta, &entry.key)
-                    .map_err(clone_error)?
-                    .is_some()
-            {
-                continue;
-            }
-            if ownership == MetadataKind::Catalog {
-                return Err(AnalysisServiceError::InvalidInput(
-                    "analysis baseline is missing current catalog metadata".into(),
-                ));
-            }
-            actions.push(WriteAction::Put {
-                keyspace: KeyspaceName::Meta,
-                key: entry.key,
-                value: entry.value,
-            });
-        }
-        write(target, &actions)?;
-    }
+    analysis_baseline::merge_new_metadata(target, retained, published, cancel)
+        .map_err(map_baseline_error)
 }
 
-fn write(target: &SourceStore, actions: &[WriteAction]) -> Result<(), AnalysisServiceError> {
-    if !actions.is_empty() {
-        target
-            .database()
-            .write_batch(actions, PersistMode::Buffer)
-            .map_err(clone_error)?;
+fn map_baseline_error(error: AnalysisBaselineError) -> AnalysisServiceError {
+    match error {
+        AnalysisBaselineError::Cancelled => AnalysisServiceError::Cancelled,
+        AnalysisBaselineError::CatalogMetadataChanged
+        | AnalysisBaselineError::MissingCatalogMetadata => {
+            AnalysisServiceError::InvalidInput(error.to_string())
+        }
+        AnalysisBaselineError::Storage(error) => clone_error(error),
     }
-    Ok(())
 }

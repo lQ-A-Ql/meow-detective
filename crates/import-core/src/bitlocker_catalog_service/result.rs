@@ -1,5 +1,5 @@
 use domain::structure::{canonical_identity, SourceCaptureRef};
-use persistence_source::fjall::{SourceGenerationManifest, VersionedEnvelope};
+use persistence_source::fjall::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
 
 use crate::native_catalog_service::{CatalogCounts, CatalogNamespaceLocator};
@@ -103,26 +103,4 @@ impl CatalogRecord {
             work_key: result.publication.work_key.clone(),
         }
     }
-
-    pub fn envelope(&self) -> Result<VersionedEnvelope, BitLockerCatalogError> {
-        Ok(VersionedEnvelope::new(
-            "bitlocker_catalog_publication",
-            1,
-            self.identity.adapter_hint()?,
-            &self.identity.capture.source.source_id,
-            self.identity.capture.source.revision,
-            serde_json::to_vec(self)?,
-        ))
-    }
-}
-
-pub(super) fn marker_key(
-    identity: &BitLockerCatalogIdentity,
-) -> Result<Vec<u8>, BitLockerCatalogError> {
-    Ok(persistence_source::fjall::encode_key(
-        "bitlocker-catalog",
-        &[persistence_source::fjall::KeyPart::Text(
-            identity.adapter_hint()?,
-        )],
-    )?)
 }

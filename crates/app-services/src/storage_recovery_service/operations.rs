@@ -1,9 +1,10 @@
 use super::{RecoveryDisposition, StorageRecoveryError, StorageRecoveryItem};
 use persistence_source::fjall::{
-    scan_recovery_consistency, BatchReceiptState, DatabaseConfig, RecoveryScan, RecoveryState,
-    SourceBuildLayout, SourceStore, SOURCE_GENERATION_MANIFEST_FILE,
+    scan_recovery_consistency, BatchReceiptState, RecoveryScan, RecoveryState, SourceBuildLayout,
+    SourceStore,
 };
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use persistence_source::store::generation;
 use persistence_sqlite::repositories::storage_control_repo::{
     StorageControlRepo, StorageOperationRecord, StorageOperationState,
 };
@@ -58,11 +59,7 @@ fn scan_operation(
     let published_receipt_verified = operation.operation_kind == "source_import"
         && storage.handle.is_some()
         && matches!(storage.receipt, BatchReceiptState::Present { .. })
-        && storage
-            .layout
-            .published_path()
-            .join(SOURCE_GENERATION_MANIFEST_FILE)
-            .is_file();
+        && generation::has_generation_manifest(storage.layout.published_path());
     let mut report = scan_consistency(&storage);
     publish_sealed_generation(case_root, &operation, &source_id, &mut storage, &mut report)?;
     let generation_validation = if !published_receipt_verified
@@ -107,15 +104,9 @@ fn operation_storage(
     let build_store = if handle.is_none()
         && build_exists
         && (operation.expected_batch_digest.is_some()
-            || layout
-                .build_path()
-                .join(SOURCE_GENERATION_MANIFEST_FILE)
-                .is_file())
+            || generation::has_generation_manifest(layout.build_path()))
     {
-        Some(SourceStore::open(
-            layout.build_path(),
-            DatabaseConfig::default(),
-        )?)
+        Some(generation::open_store_default(layout.build_path())?)
     } else {
         None
     };
@@ -161,10 +152,7 @@ fn operation_receipt(
     match (handle, build_store) {
         (Some(handle), _)
             if operation.operation_kind == "source_import"
-                && layout
-                    .published_path()
-                    .join(SOURCE_GENERATION_MANIFEST_FILE)
-                    .is_file() =>
+                && generation::has_generation_manifest(layout.published_path()) =>
         {
             source_import_receipt_state_from_handle(
                 handle,
@@ -178,10 +166,7 @@ fn operation_receipt(
         )),
         (None, Some(store))
             if operation.operation_kind == "source_import"
-                && layout
-                    .build_path()
-                    .join(SOURCE_GENERATION_MANIFEST_FILE)
-                    .is_file() =>
+                && generation::has_generation_manifest(layout.build_path()) =>
         {
             source_import_receipt_state_from_store(
                 store,
@@ -220,11 +205,7 @@ fn publish_sealed_generation(
         persistence_source::fjall::FjallStorageError,
     >,
 ) -> Result<(), StorageRecoveryError> {
-    let source_generation = storage
-        .layout
-        .build_path()
-        .join(SOURCE_GENERATION_MANIFEST_FILE)
-        .is_file();
+    let source_generation = generation::has_generation_manifest(storage.layout.build_path());
     if operation.operation_kind != "source_import"
         || storage.handle.is_some()
         || !storage.build_exists
@@ -235,14 +216,13 @@ fn publish_sealed_generation(
     {
         return Ok(());
     }
-    let build_store =
-        match SourceStore::open(storage.layout.build_path(), DatabaseConfig::default()) {
-            Ok(store) => store,
-            Err(error) => {
-                *report = Err(error);
-                return Ok(());
-            }
-        };
+    let build_store = match generation::open_store_default(storage.layout.build_path()) {
+        Ok(store) => store,
+        Err(error) => {
+            *report = Err(error);
+            return Ok(());
+        }
+    };
     let manifest = match persistence_source::fjall::verify_source_generation_with_control(
         &build_store,
         source_id,
@@ -302,11 +282,7 @@ fn validate_published_generation(
     source_id: &str,
 ) -> Result<(), StorageRecoveryError> {
     if !storage.layout.published_path().is_dir()
-        || !storage
-            .layout
-            .published_path()
-            .join(SOURCE_GENERATION_MANIFEST_FILE)
-            .is_file()
+        || !generation::has_generation_manifest(storage.layout.published_path())
     {
         return Ok(());
     }

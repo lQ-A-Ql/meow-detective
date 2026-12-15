@@ -214,6 +214,7 @@ Assert-NoRustReference 'crates/persistence-sqlite/src' '\btransport\s*::' 'persi
 Assert-NoRustReference 'crates/persistence-sqlite/tests' '\btransport\s*::' 'persistence-sqlite tests depend on the transport contract'
 foreach ($dir in @('crates/app-services/src', 'crates/analysis-core/src', 'crates/ceph-reconstruction/src', 'crates/evidence-access/src', 'crates/import-core/src', 'crates/source-kernel/src', 'crates/source-reconstruction/src', 'crates/structure-runtime/src', 'apps/desktop/src-tauri/src')) {
   Assert-NoRustReference $dir '\blatest_source_version\b' 'source schema version checks must go through persistence-source::control::latest_source_schema_version'
+  Assert-NoRustReference $dir '\b(?:KeyspaceName|KeyPart|encode_key|decode_key|VersionedEnvelope|WriteAction|DatabaseConfig|WriteSessionConfig|SegmentLimits|SOURCE_GENERATION_MANIFEST_FILE|SOURCE_GENERATION_SEAL_FILE|timeline_projection_state_key|decode_timeline_projection_state)\b' 'raw Fjall KV primitives must stay encapsulated inside persistence-source::store'
 }
 
 foreach ($relativePath in @(

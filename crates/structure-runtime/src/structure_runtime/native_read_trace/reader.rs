@@ -3,7 +3,7 @@ use std::{ops::Deref, path::Path, sync::Arc};
 use domain::structure::{NativeReadTraceBinding, ReadOperationPlan, VerificationReceipt};
 use persistence_source::{
     analysis_results::{ReadOnlySourcePageStorage, SourcePageStorage},
-    fjall::VersionedEnvelope,
+    store::meta_records::MetaRecord,
 };
 
 use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
@@ -27,7 +27,7 @@ impl TraceSource<'_> {
         kind: &str,
         item: &str,
         limit: u64,
-    ) -> Result<VersionedEnvelope> {
+    ) -> Result<MetaRecord> {
         match self {
             Self::Published(source) => storage::read(source.store()?, receipt, kind, item, limit),
             Self::Preparing(source) => storage::read(source.store()?, receipt, kind, item, limit),

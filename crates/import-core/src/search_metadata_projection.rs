@@ -41,9 +41,6 @@ fn publish_with_writer(
     index_generation: &str,
     schema_version: u32,
 ) -> Result<(), crate::import_analysis::ImportAnalysisError> {
-    use persistence_source::fjall::{
-        encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope,
-    };
     let transaction =
         rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
     scope.validate_full()?;
@@ -59,20 +56,13 @@ fn publish_with_writer(
         schema_version,
         index_path: index_path.to_string_lossy().into_owned(),
     };
-    let envelope = VersionedEnvelope::from_serializable(
-        "search_projection_generation",
-        SEARCH_PROJECTION_MARKER_SCHEMA_VERSION,
-        format!("search:{}", source_id.0),
+    let source = persistence_source::runtime::open_source_for_build(&transaction, &source_id)?;
+    persistence_source::store::meta::publish_search_projection_marker(
+        &source,
         &source_id.0,
-        1,
         &marker,
     )
     .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
-    let key = encode_key("search", &[KeyPart::Text(source_id.0.clone())])
-        .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
-    persistence_source::runtime::open_source_for_build(&transaction, &source_id)?
-        .write_envelope(KeyspaceName::Meta, key, &envelope, PersistMode::SyncAll)
-        .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
     scope.validate_full()?;
     transaction.commit()?;
     Ok(())

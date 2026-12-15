@@ -1,10 +1,8 @@
 use domain::{CaseId, DataSourceId};
 use persistence_source::{
     control::opening::open_source_database,
-    fjall::{
-        clone_catalog_generation_with_control, pin_verified_immutable_catalog, DatabaseConfig,
-        SourceGenerationManifest,
-    },
+    fjall::{pin_verified_immutable_catalog, SourceGenerationManifest},
+    store::generation::clone_catalog_generation_default,
 };
 use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
 use std::{path::PathBuf, sync::Arc};
@@ -145,11 +143,10 @@ impl CatalogBuild {
         let root = database
             .parent()
             .ok_or(BitLockerCatalogError::Publication)?;
-        let target = clone_catalog_generation_with_control(
+        let target = clone_catalog_generation_default(
             &parent_store,
             &id.0,
             root.join(&generation),
-            DatabaseConfig::default(),
             request.cancel,
             |_| {},
         )?;

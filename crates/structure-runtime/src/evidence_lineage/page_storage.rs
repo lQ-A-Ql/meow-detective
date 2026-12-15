@@ -1,7 +1,13 @@
 use persistence_source::{
     analysis_results::SourcePageStorage,
-    fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope, WriteAction},
     runtime::SourceStorageHandle,
+    store::{
+        meta_records::{
+            read_meta_record, write_meta_record_idempotent, MetaKeySegment, MetaRecord,
+            MetaWriteOutcome,
+        },
+        WriteDurability,
+    },
 };
 use persistence_sqlite::repositories::evidence_lineage_repo::VerifiedLineagePage;
 use sha2::{Digest, Sha256};
@@ -28,7 +34,7 @@ pub(super) fn write_page(
         page.index,
         &digest,
         bytes,
-        PersistMode::Buffer,
+        WriteDurability::Buffered,
     )?;
     Ok(LineagePageCursor {
         index: page.index,
@@ -50,10 +56,16 @@ fn read_at<Mode>(
     index: u64,
     expected_digest: Option<&str>,
 ) -> LineagePublicationResult<(LineagePageCursor, VerifiedLineagePage)> {
-    let key = key(&manifest.binding, PAGE_KIND, index)?;
-    let record = native
-        .read_envelope(&native.snapshot(), KeyspaceName::Meta, &key)?
-        .ok_or(LineagePublicationError::Binding)?;
+    let binding_key = binding_digest(&manifest.binding)?;
+    let record = read_meta_record(
+        native,
+        PAGE_KIND,
+        &[
+            MetaKeySegment::Text(&binding_key),
+            MetaKeySegment::U64(index),
+        ],
+    )?
+    .ok_or(LineagePublicationError::Binding)?;
     let source = manifest.binding.receipt.generation().source_revision();
     if record.record_kind != PAGE_KIND
         || record.schema_version != 1
@@ -113,7 +125,7 @@ pub(super) fn write_manifest(
         0,
         &digest,
         bytes,
-        PersistMode::SyncAll,
+        WriteDurability::SyncAll,
     )
 }
 
@@ -126,13 +138,13 @@ pub(super) fn read_manifest<Mode>(
     expected: &LineageManifest,
     digest: &str,
 ) -> LineagePublicationResult<()> {
-    let record = native
-        .read_envelope(
-            &native.snapshot(),
-            KeyspaceName::Meta,
-            &key(&expected.binding, MANIFEST_KIND, 0)?,
-        )?
-        .ok_or(LineagePublicationError::Binding)?;
+    let binding_key = binding_digest(&expected.binding)?;
+    let record = read_meta_record(
+        native,
+        MANIFEST_KIND,
+        &[MetaKeySegment::Text(&binding_key), MetaKeySegment::U64(0)],
+    )?
+    .ok_or(LineagePublicationError::Binding)?;
     if record.record_kind != MANIFEST_KIND
         || record.schema_version != 1
         || record.source_id
@@ -180,33 +192,32 @@ fn write(
     index: u64,
     digest: &str,
     bytes: Vec<u8>,
-    mode: PersistMode,
+    durability: WriteDurability,
 ) -> LineagePublicationResult<()> {
     let native = native.store()?;
     let source = binding.receipt.generation().source_revision();
-    let key = key(binding, kind, index)?;
-    let envelope =
-        VersionedEnvelope::new(kind, 1, digest, &source.source_id, source.revision, bytes);
-    if let Some(prior) = native.read_envelope(&native.snapshot(), KeyspaceName::Meta, &key)? {
-        if prior != envelope {
-            return Err(LineagePublicationError::Binding);
-        }
-        return Ok(());
-    }
-    native.source_store().database().write_batch_independent(
-        &[WriteAction::Put {
-            keyspace: KeyspaceName::Meta,
-            key,
-            value: envelope.encode()?,
-        }],
-        mode,
-    )?;
-    Ok(())
-}
-
-fn key(binding: &LineageBinding, kind: &str, index: u64) -> LineagePublicationResult<Vec<u8>> {
-    Ok(encode_key(
+    let binding_key = binding_digest(binding)?;
+    let record = MetaRecord {
+        record_kind: kind.to_owned(),
+        schema_version: 1,
+        record_id: digest.to_owned(),
+        source_id: source.source_id.clone(),
+        revision: source.revision,
+        payload: bytes,
+    };
+    let outcome = write_meta_record_idempotent(
+        native,
         kind,
-        &[KeyPart::Text(binding_digest(binding)?), KeyPart::U64(index)],
-    )?)
+        &[
+            MetaKeySegment::Text(&binding_key),
+            MetaKeySegment::U64(index),
+        ],
+        &record,
+        durability,
+        true,
+    )?;
+    if outcome == MetaWriteOutcome::Conflict {
+        return Err(LineagePublicationError::Binding);
+    }
+    Ok(())
 }

@@ -6,10 +6,7 @@
 //! import pipeline.
 
 use evidence_core::reader::check_read_control;
-use persistence_source::fjall::{
-    encode_key, CatalogRecordStore, KeyPart, KeyspaceName, PersistMode, ScanDirection, SourceStore,
-    VersionedEnvelope,
-};
+use persistence_source::fjall::{CatalogRecordStore, PersistMode, ScanDirection, SourceStore};
 use persistence_source::runtime::ReadWriteSourceStorageHandle;
 use rusqlite::Connection;
 use std::sync::{atomic::AtomicBool, Arc};
@@ -158,15 +155,6 @@ pub fn mark_catalog_projection_seeded(
     source: &ReadWriteSourceStorageHandle,
     source_id: &str,
 ) -> Result<(), CatalogProjectionError> {
-    let key = encode_key("projection", &[KeyPart::Text(source_id.to_owned())])?;
-    let marker = VersionedEnvelope::new(
-        "catalog_projection_seeded",
-        1,
-        format!("projection:{source_id}"),
-        source_id,
-        1,
-        source_id.as_bytes().to_vec(),
-    );
-    source.write_envelope(KeyspaceName::Meta, key, &marker, PersistMode::SyncAll)?;
+    persistence_source::store::meta::mark_catalog_projection_seeded(source, source_id)?;
     Ok(())
 }

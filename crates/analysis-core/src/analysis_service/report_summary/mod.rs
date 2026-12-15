@@ -3,16 +3,16 @@ mod fields;
 
 use crate::analysis_service::AnalysisServiceError;
 use domain::report::ReportSourceSummary;
-use persistence_source::fjall::{
-    encode_key, ArtifactRecordStore, KeyPart, KeyspaceName, PersistMode, ScanDirection,
-    SourceStore, VersionedEnvelope,
+use persistence_source::{
+    fjall::{ArtifactRecordStore, ScanDirection, SourceStore},
+    store::meta,
 };
 use std::sync::atomic::AtomicBool;
 
 pub use aggregation::Summary as ReportSummaryAccumulator;
 
 pub fn summary_key(source_id: &str) -> Result<Vec<u8>, AnalysisServiceError> {
-    encode_key("report-summary", &[KeyPart::Text(source_id.to_owned())])
+    meta::report_summary_key(source_id)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))
 }
 
@@ -28,14 +28,8 @@ pub(crate) fn rebuild_if_needed(
 ) -> Result<(), AnalysisServiceError> {
     crate::analysis_service::ensure_not_cancelled(cancel)?;
     if !changed
-        && store
-            .read_envelope(
-                &store.database().read_snapshot(),
-                KeyspaceName::Meta,
-                &summary_key(source_id)?,
-            )
+        && meta::has_report_summary(store, source_id)
             .map_err(|error| AnalysisServiceError::Other(error.to_string()))?
-            .is_some()
     {
         return Ok(());
     }
@@ -74,16 +68,7 @@ pub(crate) fn rebuild(
         }
     }
     let data: ReportSourceSummary = summary.finish();
-    let envelope =
-        VersionedEnvelope::from_serializable("report_summary", 1, source_id, source_id, 1, &data)
-            .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
-    store
-        .write_envelope(
-            KeyspaceName::Meta,
-            summary_key(source_id)?,
-            &envelope,
-            PersistMode::Buffer,
-        )
+    meta::write_report_summary(store, source_id, &data)
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     Ok(())
 }

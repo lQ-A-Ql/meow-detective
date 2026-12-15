@@ -5,9 +5,9 @@ use super::{
 };
 use domain::DataSourcePlatform;
 use persistence_source::fjall::{
-    CatalogRecordStore, PersistMode, ScanDirection, SegmentLimits, SegmentedReplaceOutcome,
-    TimelineRecord, TimelineRecordStore,
+    CatalogRecordStore, ScanDirection, SegmentedReplaceOutcome, TimelineRecord, TimelineRecordStore,
 };
+use persistence_source::store::{generation, meta, WriteDurability};
 use persistence_sqlite::repositories::timeline_projection_repo::TimelineProjectionRepo;
 use rusqlite::Connection;
 use std::{
@@ -172,24 +172,9 @@ fn completed_input(
     source: &str,
     identity: &str,
 ) -> Result<bool, TimelineProjectionError> {
-    let key = persistence_source::fjall::timeline_projection_state_key(source)?;
-    let snapshot = store.database().read_snapshot();
-    let Some(envelope) = store.read_envelope(
-        &snapshot,
-        persistence_source::fjall::KeyspaceName::Meta,
-        &key,
-    )?
-    else {
-        return Ok(false);
-    };
-    Ok(
-        persistence_source::fjall::decode_timeline_projection_state(&envelope)?.is_some_and(
-            |marker| {
-                marker.status == persistence_source::fjall::TimelineProjectionState::Complete
-                    && marker.identity == identity
-            },
-        ),
-    )
+    Ok(meta::is_timeline_projection_complete(
+        store, source, identity,
+    )?)
 }
 
 fn projection_stats(
@@ -300,23 +285,21 @@ fn stream_file_events(
         }
     };
     let commit_started = Instant::now();
-    let outcome = timeline
-        .replace_by_parser_prefix_parallel(
-            source,
-            "timeline.file_",
-            identity,
-            PersistMode::SyncAll,
-            SegmentLimits::default_limits(),
-            persistence_source::fjall::WriteSessionConfig::default(),
-            cancel,
-            next_batch,
-        )
-        .map_err(|error| match error {
-            persistence_source::fjall::TimelineStreamError::Storage(error) => {
-                TimelineProjectionError::Storage(error)
-            }
-            persistence_source::fjall::TimelineStreamError::Producer(error) => error,
-        })?;
+    let outcome = generation::replace_timeline_by_parser_prefix_parallel(
+        timeline,
+        source,
+        "timeline.file_",
+        identity,
+        WriteDurability::SyncAll,
+        cancel,
+        next_batch,
+    )
+    .map_err(|error| match error {
+        persistence_source::fjall::TimelineStreamError::Storage(error) => {
+            TimelineProjectionError::Storage(error)
+        }
+        persistence_source::fjall::TimelineStreamError::Producer(error) => error,
+    })?;
     timings.event_commit += commit_started.elapsed();
     ensure_active(cancel)?;
     Ok(outcome)

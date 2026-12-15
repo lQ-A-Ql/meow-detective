@@ -1,5 +1,11 @@
 use domain::structure::{NativeReadTraceKind, ReadOperation, ResourceKind};
-use persistence_source::fjall::{KeyspaceName, PersistMode, VersionedEnvelope, WriteAction};
+use persistence_source::store::{
+    meta_records::{
+        read_meta_record, write_meta_record_idempotent, write_meta_records_batch, MetaBatchEntry,
+        MetaKeySegment, MetaRecord, MetaWriteOutcome,
+    },
+    WriteDurability,
+};
 use serde::de::DeserializeOwned;
 
 use source_kernel::resource_budget::ResourceError;
@@ -69,36 +75,38 @@ impl WriterState {
             index: self.page.index,
             page_sha256: envelope.record_id.clone(),
         };
-        let mut actions = vec![WriteAction::Put {
-            keyspace: KeyspaceName::Meta,
-            key: storage::key(
-                &writer.trace_id,
-                storage::PAGE,
-                &self.page.index.to_string(),
-            )?,
-            value: envelope.encode()?,
-        }];
-        for (offset, record) in self.page.records.iter().enumerate() {
+        let page_index_key = self.page.index.to_string();
+        let event_keys = self
+            .page
+            .records
+            .iter()
+            .map(|record| record.attempt.sequence.to_string())
+            .collect::<Vec<_>>();
+        let mut entries = Vec::with_capacity(1 + self.page.records.len());
+        entries.push(MetaBatchEntry {
+            family: storage::PAGE,
+            segments: vec![
+                MetaKeySegment::Text(&writer.trace_id),
+                MetaKeySegment::Text(&page_index_key),
+            ],
+            record: envelope,
+        });
+        for (offset, sequence_key) in event_keys.iter().enumerate() {
             let index = EventIndex {
                 page: cursor.clone(),
                 offset: offset as u32,
             };
-            let envelope = storage::envelope(source, storage::EVENT, &index)?;
-            actions.push(WriteAction::Put {
-                keyspace: KeyspaceName::Meta,
-                key: storage::key(
-                    &writer.trace_id,
-                    storage::EVENT,
-                    &record.attempt.sequence.to_string(),
-                )?,
-                value: envelope.encode()?,
+            entries.push(MetaBatchEntry {
+                family: storage::EVENT,
+                segments: vec![
+                    MetaKeySegment::Text(&writer.trace_id),
+                    MetaKeySegment::Text(sequence_key),
+                ],
+                record: storage::envelope(source, storage::EVENT, &index)?,
             });
         }
-        self.native(writer)?
-            .store()?
-            .source_store()
-            .database()
-            .write_batch(&actions, PersistMode::Buffer)?;
+        let native = self.native(writer)?.store()?;
+        write_meta_records_batch(native, &entries, WriteDurability::Buffered, false)?;
         self.page = NativeTracePage {
             binding_sha256: self.page.binding_sha256.clone(),
             trace_id: writer.trace_id.clone(),
@@ -118,7 +126,7 @@ impl WriterState {
         writer: &NativeTraceWriter,
         kind: &str,
         item: &str,
-        envelope: VersionedEnvelope,
+        envelope: MetaRecord,
     ) -> Result<bool> {
         if envelope.payload.len() as u64 > writer.configuration.policy.page_bytes {
             return Err(ResourceError::Limit {
@@ -128,25 +136,27 @@ impl WriterState {
             }
             .into());
         }
-        let key = storage::key(&writer.trace_id, kind, item)?;
         let native = self.native(writer)?.store()?;
-        if let Some(prior) = native.read_envelope(&native.snapshot(), KeyspaceName::Meta, &key)? {
-            if prior != envelope {
-                return Err(NativeTraceError::Binding);
-            }
-            return Ok(false);
-        }
-        native.source_store().write_envelope(
-            KeyspaceName::Meta,
-            key,
+        let durability = if kind == storage::PLAN {
+            WriteDurability::Buffered
+        } else {
+            WriteDurability::SyncAll
+        };
+        match write_meta_record_idempotent(
+            native,
+            kind,
+            &[
+                MetaKeySegment::Text(&writer.trace_id),
+                MetaKeySegment::Text(item),
+            ],
             &envelope,
-            if kind == storage::PLAN {
-                PersistMode::Buffer
-            } else {
-                PersistMode::SyncAll
-            },
-        )?;
-        Ok(true)
+            durability,
+            false,
+        )? {
+            MetaWriteOutcome::Written => Ok(true),
+            MetaWriteOutcome::Unchanged => Ok(false),
+            MetaWriteOutcome::Conflict => Err(NativeTraceError::Binding),
+        }
     }
 
     pub(super) fn read_value<T: DeserializeOwned>(
@@ -156,22 +166,24 @@ impl WriterState {
         item: &str,
     ) -> Result<Option<T>> {
         let native = self.native(writer)?.store()?;
-        native
-            .read_envelope(
-                &native.snapshot(),
-                KeyspaceName::Meta,
-                &storage::key(&writer.trace_id, kind, item)?,
-            )?
-            .map(|record| {
-                storage::validate_envelope(
-                    &record,
-                    &writer.binding.source_revision,
-                    kind,
-                    writer.configuration.policy.page_bytes,
-                )?;
-                Ok(serde_json::from_slice(&record.payload)?)
-            })
-            .transpose()
+        read_meta_record(
+            native,
+            kind,
+            &[
+                MetaKeySegment::Text(&writer.trace_id),
+                MetaKeySegment::Text(item),
+            ],
+        )?
+        .map(|record| {
+            storage::validate_envelope(
+                &record,
+                &writer.binding.source_revision,
+                kind,
+                writer.configuration.policy.page_bytes,
+            )?;
+            Ok(serde_json::from_slice(&record.payload)?)
+        })
+        .transpose()
     }
 
     pub(super) fn has_event(&mut self, writer: &NativeTraceWriter, sequence: u64) -> Result<bool> {
