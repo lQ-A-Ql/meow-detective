@@ -3,6 +3,7 @@ pub mod migrations;
 pub mod read_operation;
 pub mod read_pool;
 pub mod repositories;
+pub mod session;
 pub(crate) mod sql_builder;
 pub mod util;
 
@@ -13,3 +14,7 @@ pub use connection::{
     DbErrorCategory, DbResult,
 };
 pub use migrations::runner;
+pub use session::{
+    CaseReadAccess, CaseReadSession, CaseReadSnapshot, CaseWriteAccess, CaseWriteSession,
+    CaseWriteTx,
+};

@@ -14,6 +14,22 @@ pub struct CaseRepo<'a> {
     conn: &'a Connection,
 }
 
+impl CaseRepo<'_> {
+    pub fn create_in(
+        session: &(impl crate::CaseWriteAccess + ?Sized),
+        case: &CaseMeta,
+    ) -> DbResult<CaseId> {
+        CaseRepo::new(crate::session::write_conn(session)).create(case)
+    }
+
+    pub fn find_by_id_in(
+        session: &(impl crate::CaseReadAccess + ?Sized),
+        id: &CaseId,
+    ) -> DbResult<Option<CaseMeta>> {
+        CaseRepo::new(crate::session::read_conn(session)).find_by_id(id)
+    }
+}
+
 impl<'a> CaseRepo<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }

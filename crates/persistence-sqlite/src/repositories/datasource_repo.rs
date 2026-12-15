@@ -46,6 +46,25 @@ pub struct DataSourceRepo<'a> {
     conn: &'a Connection,
 }
 
+impl DataSourceRepo<'_> {
+    pub fn insert_with_storage_in(
+        session: &(impl crate::CaseWriteAccess + ?Sized),
+        case_id: &CaseId,
+        ds: &DataSource,
+        storage: &DataSourceStorage,
+    ) -> DbResult<()> {
+        DataSourceRepo::new(crate::session::write_conn(session))
+            .insert_with_storage(case_id, ds, storage)
+    }
+
+    pub fn find_storage_in(
+        session: &(impl crate::CaseReadAccess + ?Sized),
+        data_source_id: &DataSourceId,
+    ) -> DbResult<Option<DataSourceStorage>> {
+        DataSourceRepo::new(crate::session::read_conn(session)).find_storage(data_source_id)
+    }
+}
+
 impl<'a> DataSourceRepo<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }

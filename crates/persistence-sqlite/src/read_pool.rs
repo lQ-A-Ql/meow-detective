@@ -8,7 +8,7 @@ use std::time::Duration;
 const READ_POOL_MAX_SIZE: u32 = 4;
 
 #[derive(Debug, Clone)]
-struct ReadOnlyConnectionManager {
+pub(crate) struct ReadOnlyConnectionManager {
     path: PathBuf,
 }
 
@@ -74,5 +74,18 @@ impl ReadOnlyDbPool {
             .get()
             .map(ReadOnlyDbConnection)
             .map_err(|error| DbError::System(format!("Failed to acquire read connection: {error}")))
+    }
+
+    pub(crate) fn acquire_pooled(&self) -> DbResult<PooledConnection<ReadOnlyConnectionManager>> {
+        crate::read_operation::ensure_active()?;
+        let mut connection = self.pool.get().map_err(|error| {
+            DbError::System(format!("Failed to acquire read connection: {error}"))
+        })?;
+        crate::read_operation::configure_connection(&mut connection)?;
+        Ok(connection)
+    }
+
+    pub fn acquire_session(&self) -> DbResult<crate::CaseReadSession> {
+        Ok(crate::CaseReadSession::from_pooled(self.acquire_pooled()?))
     }
 }
