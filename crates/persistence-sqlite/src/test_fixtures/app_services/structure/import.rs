@@ -175,3 +175,65 @@ pub fn open_read_only_import_cancellation_case(
     write_conn(&session).pragma_update(None, "query_only", true)?;
     Ok(session)
 }
+
+#[derive(Clone, Copy)]
+pub enum ManifestHandoffFault {
+    InvalidDigest,
+    InvalidPayload,
+    ForeignSet,
+    Missing,
+}
+
+/// Corrupt only the named handoff to exercise the run-local recovery boundary.
+pub fn corrupt_manifest_handoff(
+    session: &(impl CaseWriteAccess + ?Sized),
+    key: &domain::structure::RunKey,
+    fault: ManifestHandoffFault,
+) -> DbResult<()> {
+    if matches!(fault, ManifestHandoffFault::ForeignSet) {
+        crate::repositories::LinuxImportSetRepo::new(session).insert(
+            &crate::repositories::LinuxImportSetRecord {
+                id: "00000000-0000-4000-8000-000000000001".into(),
+                case_id: key.case_id.clone(),
+                name: "Foreign manifest set".into(),
+                root_path: "unused-test-source".into(),
+                import_state: "pending".into(),
+                member_count: 2,
+                ready_count: 0,
+                failed_count: 0,
+                last_error: None,
+            },
+        )?;
+    }
+    let (sql, value) = match fault {
+        ManifestHandoffFault::InvalidDigest => (
+            "UPDATE structure_import_manifest_handoffs SET manifest_sha256=?3 WHERE case_id=?1 AND run_id=?2", "0000000000000000000000000000000000000000000000000000000000000000"),
+        ManifestHandoffFault::InvalidPayload => (
+            "UPDATE structure_import_manifest_handoffs SET manifest_payload=?3,manifest_sha256='9e1ff4275ee1300de350456bdb3d63d7a66e565f65181e8f94f329a782503d26' WHERE case_id=?1 AND run_id=?2", "invalid json"),
+        ManifestHandoffFault::ForeignSet => (
+            "UPDATE structure_import_manifest_handoffs SET import_set_id=?3 WHERE case_id=?1 AND run_id=?2", "00000000-0000-4000-8000-000000000001"),
+        ManifestHandoffFault::Missing => (
+            "DELETE FROM structure_import_manifest_handoffs WHERE case_id=?1 AND run_id=?2 AND ?3='delete'", "delete"),
+    };
+    write_conn(session).execute(sql, params![key.case_id, key.run_id, value])?;
+    Ok(())
+}
+
+pub fn manifest_handoff_error(
+    session: &(impl CaseReadAccess + ?Sized),
+    key: &domain::structure::RunKey,
+) -> DbResult<Option<String>> {
+    Ok(read_conn(session).query_row(
+        "SELECT error_message FROM structure_import_manifest_handoffs WHERE case_id=?1 AND run_id=?2",
+        params![key.case_id,key.run_id], |row| row.get(0),
+    )?)
+}
+
+/// Fail the actual database status write after a local manifest recovery error.
+pub fn reject_manifest_status_write(session: &(impl CaseWriteAccess + ?Sized)) -> DbResult<()> {
+    write_conn(session).execute_batch(
+        "CREATE TEMP TRIGGER reject_manifest_status BEFORE UPDATE OF status ON structure_import_manifest_handoffs
+         BEGIN SELECT RAISE(ABORT,'injected manifest database failure'); END;",
+    )?;
+    Ok(())
+}

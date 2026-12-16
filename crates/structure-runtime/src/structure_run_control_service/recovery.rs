@@ -15,7 +15,13 @@ pub fn recover_case_runs(
     case_root: &Path,
     case_id: &str,
 ) -> Result<u32> {
-    crate::structure_import_service::recover_pending_manifests(connection, case_root, case_id)?;
+    let manifests =
+        crate::structure_import_service::recover_pending_manifests(connection, case_root, case_id)?;
+    for (run_id, outcome) in &manifests.by_run {
+        if let Err(failure) = outcome {
+            tracing::warn!(run_id, failure = %failure, "import manifest recovery failed");
+        }
+    }
     let mut recovered = 0;
     let mut after = None;
     loop {
@@ -29,6 +35,26 @@ pub fn recover_case_runs(
         }
         for run_id in ids {
             after = Some(run_id.clone());
+            if manifests
+                .by_run
+                .get(&run_id)
+                .is_some_and(std::result::Result::is_err)
+            {
+                continue;
+            }
+            let key = domain::structure::RunKey {
+                case_id: case_id.into(),
+                run_id: run_id.clone(),
+            };
+            match crate::structure_import_service::recover_run_manifest(connection, case_root, &key)
+            {
+                Ok(_) => {}
+                Err(crate::structure_import_service::StructureImportError::Manifest(failure)) => {
+                    tracing::warn!(run_id, failure = %failure, "import manifest recovery failed");
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            }
             let Some(record) =
                 StructureRunRepo::new(connection).get(&domain::structure::RunKey {
                     case_id: case_id.to_owned(),

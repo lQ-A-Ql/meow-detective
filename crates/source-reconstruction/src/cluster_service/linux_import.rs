@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -310,14 +311,17 @@ pub fn write_linux_evidence_set_manifest_payload(
     import_set_id: &str,
     payload: &[u8],
 ) -> Result<PathBuf> {
+    uuid::Uuid::parse_str(import_set_id).map_err(|_| ClusterServiceError::InvalidClusterId)?;
+    validate_manifest_payload(payload, import_set_id)?;
     let manifest_path = case_root
         .join("import-sets")
         .join(import_set_id)
         .join("import-set-manifest.json");
+    persistence_source::control::safe_case_managed_destination(case_root, &manifest_path)?;
     if let Some(parent) = manifest_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    write_payload_atomically(&manifest_path, payload)?;
+    write_payload_noclobber(&manifest_path, payload)?;
     Ok(manifest_path)
 }
 
@@ -374,7 +378,14 @@ pub(super) fn read_validated_manifest(
         "import-sets/{import_set_id}/import-set-manifest.json"
     ));
     let payload = std::fs::read(&manifest_path)?;
-    let manifest: LinuxEvidenceSetManifest = serde_json::from_slice(&payload)?;
+    validate_manifest_payload(&payload, import_set_id)
+}
+
+fn validate_manifest_payload(
+    payload: &[u8],
+    import_set_id: &str,
+) -> Result<LinuxEvidenceSetManifest> {
+    let manifest: LinuxEvidenceSetManifest = serde_json::from_slice(payload)?;
     if manifest.schema_version != 2
         || manifest.import_set_id != import_set_id
         || manifest.member_count != manifest.members.len() as u32
@@ -404,6 +415,24 @@ fn manifest_digest(manifest: &LinuxEvidenceSetManifest) -> Result<String> {
 fn write_manifest_atomically(case_path: &Path, manifest: &LinuxEvidenceSetManifest) -> Result<()> {
     let payload = serde_json::to_vec_pretty(manifest)?;
     write_payload_atomically(case_path, &payload)
+}
+
+fn write_payload_noclobber(path: &Path, payload: &[u8]) -> Result<()> {
+    let parent = path.parent().ok_or(ClusterServiceError::InvalidClusterId)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    temporary.write_all(payload)?;
+    temporary.as_file().sync_all()?;
+    match temporary.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            if std::fs::read(path)? == payload {
+                Ok(())
+            } else {
+                Err(error.error.into())
+            }
+        }
+        Err(error) => Err(error.error.into()),
+    }
 }
 
 fn write_payload_atomically(case_path: &Path, payload: &[u8]) -> Result<()> {

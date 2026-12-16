@@ -47,7 +47,7 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
                 persistence_sqlite::test_fixtures::manifest_handoffs(&*connection).unwrap();
             assert_eq!(handoffs.len(), 1);
             let (set, status) = handoffs.into_iter().next().unwrap();
-            assert_eq!(status, "prepared");
+            assert_eq!(status, "failed");
             assert!(!active
                 .case_root
                 .join("import-sets")

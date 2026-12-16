@@ -1,7 +1,7 @@
 use persistence_sqlite::repositories::RunCreation;
 use source_kernel::source_db::ActiveCase;
 use structure_runtime::structure_import_service::{
-    recover_pending_manifests, replay_import_job, submit_import_job, ImportJobRequest,
+    recover_run_manifest, replay_import_job, submit_import_job, ImportJobRequest,
 };
 
 use super::{planner, ImportError, ImportRequest};
@@ -19,7 +19,11 @@ pub(super) fn submit(
         &request.client_request_key,
         &input_sha256,
     )? {
-        recover_pending_manifests(&connection, &active.case_root, &active.meta.id.0)?;
+        recover_run_manifest(
+            &connection,
+            &active.case_root,
+            &existing.run.registration.owner.key,
+        )?;
         return Ok(existing);
     }
     let plan = planner::plan(request)?;

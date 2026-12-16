@@ -140,13 +140,9 @@ fn execute_observed_and_publish(
         cancel,
         capabilities,
     } = execution;
-    crate::structure_import_service::recover_pending_manifests(
-        connection,
-        root,
-        &owner.key.case_id,
-    )?;
     run.require_queued(owner)
         .map_err(|_| StructureRunControlError::Unavailable)?;
+    crate::structure_import_service::recover_run_manifest(connection, root, &owner.key)?;
     if cancel.load(Ordering::Acquire)
         || StructureRunControlRepo::new(connection)
             .snapshot(owner)?

@@ -85,6 +85,6 @@ pub fn submit_import_job(request: ImportJobRequest<'_>) -> StructureImportResult
         )?;
         Ok::<_, StructureImportError>(created)
     })?;
-    super::recover_pending_manifests(connection, root, &case_id.0)?;
+    super::recover_run_manifest(connection, root, &created.run.registration.owner.key)?;
     Ok(created)
 }

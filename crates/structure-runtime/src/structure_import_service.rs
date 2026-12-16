@@ -26,8 +26,11 @@ pub use processing::{
     submit_structure_processing, submit_structure_processing_in_transaction,
     StructureProcessingRequest,
 };
-pub use recovery::recover_pending_manifests;
 pub use recovery::request_identity as import_request_identity;
+pub use recovery::{
+    recover_pending_manifests, recover_run_manifest, ManifestRecoveryFailure,
+    ManifestRecoveryReport, ManifestRecoveryState,
+};
 pub use submission::{submit_structure_import, submit_structure_import_for_task};
 
 pub struct StructureImportRequest<
@@ -50,6 +53,8 @@ pub struct StructureImportRequest<
 pub enum StructureImportError {
     #[error("structure import requires at least one authorized source")]
     EmptySources,
+    #[error(transparent)]
+    Manifest(#[from] ManifestRecoveryFailure),
     #[error("structure import input settings do not match its evidence set")]
     InputSettings,
     #[error("structure import source kind cannot be authorized")]
@@ -87,6 +92,10 @@ impl domain::error::ServiceErrorCategory for StructureImportError {
             Self::EmptySources | Self::InputSettings | Self::Model(_) => {
                 domain::error::ErrorCategory::Validation
             }
+            Self::Manifest(ManifestRecoveryFailure::WriteUnavailable) => {
+                domain::error::ErrorCategory::Io
+            }
+            Self::Manifest(_) => domain::error::ErrorCategory::Validation,
             Self::SourceKind => domain::error::ErrorCategory::Unsupported,
             Self::Intake(_) | Self::Catalog(_) | Self::Submission(_) | Self::Collection(_) => {
                 domain::error::ErrorCategory::Parser

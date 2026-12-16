@@ -41,7 +41,6 @@ fn submit_with_evidence_task(
         max_analysis_workers,
         analysis_mode,
     } = request;
-    super::recovery::recover_pending_manifests(connection, case_root, &case_id.0)?;
     let creation = connection.with_immediate_tx(|transaction| {
         submit_in_transaction(
             StructureImportRequest {
@@ -59,7 +58,11 @@ fn submit_with_evidence_task(
             evidence_task_id,
         )
     })?;
-    super::recovery::recover_pending_manifests(connection, case_root, &case_id.0)?;
+    super::recovery::recover_run_manifest(
+        connection,
+        case_root,
+        &creation.run.registration.owner.key,
+    )?;
     Ok(creation)
 }
 

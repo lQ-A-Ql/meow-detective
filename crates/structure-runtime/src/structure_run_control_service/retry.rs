@@ -110,12 +110,12 @@ fn resume_completed(
         let connection = active
             .write_session()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
-        crate::structure_import_service::recover_pending_manifests(
+        let run = metadata::run(&*connection, &active.meta.id, &request.run_id)?;
+        crate::structure_import_service::recover_run_manifest(
             &*connection,
             &active.case_root,
-            &active.meta.id.0,
+            run.record.key(),
         )?;
-        let run = metadata::run(&*connection, &active.meta.id, &request.run_id)?;
         let controls = StructureRunControlRepo::new(&*connection);
         if let Some(owner) =
             controls.resumed_request(run.record.key(), &request.client_request_key)?

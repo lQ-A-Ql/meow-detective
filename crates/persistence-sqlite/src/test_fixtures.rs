@@ -51,10 +51,12 @@ pub use app_services::structure::control::{
     set_confirmation_interrupted, set_source_platform as set_control_source_platform,
 };
 pub use app_services::structure::import::{
-    authorized_import_counts, clear_timeline_output_observer, exit_before_import_request_binding,
-    import_set_count, import_set_outcome, import_source_operation_states, manifest_handoffs,
+    authorized_import_counts, clear_timeline_output_observer, corrupt_manifest_handoff,
+    exit_before_import_request_binding, import_set_count, import_set_outcome,
+    import_source_operation_states, manifest_handoff_error, manifest_handoffs,
     observe_committed_timeline_output, open_read_only_import_cancellation_case,
-    reject_job_completion, reject_run_completion, single_imported_source, unpublished_input_counts,
+    reject_job_completion, reject_manifest_status_write, reject_run_completion,
+    single_imported_source, unpublished_input_counts, ManifestHandoffFault,
 };
 pub use app_services::structure::query::{
     assert_case_notes_write_rejected, corrupt_lineage_snapshot_anchor,
