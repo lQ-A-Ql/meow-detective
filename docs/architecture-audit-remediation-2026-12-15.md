@@ -189,6 +189,8 @@
 - **修复约束**：区分“写失败/取消及失败原因的控制记录”和“发布已验证证据”。仅控制记录的收尾允许在案件所有权、attempt、当前控制选择与取消约束下提交；成功/部分成功目标、evidence IDs、分析/原生产物、血缘或发布声明仍必须走非空、有效且同案的证据 guards。不得把 `validate_guards([])` 改成成功，也不得仅以 `guards.is_empty()` 决定任意报告都能绕过证据发布。无凭证报告一旦含任何成功证据声明应明确拒绝。
 - **验收**：两项端到端回归分别让 Run 实际进入 Running 后所有活动失败，以及首份有效 proof 前触发取消；断言 Run 正常终态、Job 对应失败/取消状态、原始原因及目标/goal 失败记录完整，不被收尾错误覆盖为 Interrupted；不得新建证据发布记录。加入“无凭证却携带成功目标/产物”的拒绝负例，并保留已有空 guard、异案、撤销、失效证据的发布拒绝测试。
 
+- **验证完成（2026-12-16，独立修复提交）**：修复前资源限制、I/O 失败、Running 后首份证明前取消分别独立复现 `publication requires input guards`；共同进程的后续夹具锁中毒未作为独立复现证据。修复把无可用证据时的控制记账放入同一案件事务，并先验证无正向证据声明；非空 guards 继续使用原发布 fence，`validate_guards([])` 保持拒绝。三项完整 Run/Job 生命周期回归与十二项收尾/撤销/退休窗口/回滚专项通过；`structure-runtime` 全 target 严格 Clippy、格式、模块/函数/测试布局、SQLite/来源持久层及 Stage 2/4 边界、文档守卫通过，独立复核无新增问题。尺寸及测试基线未新增，本条不代表全工作区回归已执行。
+
 **专项 D（P2，既有问题）：证据集清单恢复按 Run 隔离**
 
 - **已核验链路**：[job_submission.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_import_service/job_submission.rs) 先提交 Job、Run、请求绑定，再调用全案 `recover_pending_manifests`；[recovery.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_import_service/recovery.rs) 在清单校验、文件内容比较或写入失败时立即返回。因而不相关 Run 的待恢复文件可让当前导入在已经登记后返回错误。按既有缺陷治理，不归因于本次门面收口。

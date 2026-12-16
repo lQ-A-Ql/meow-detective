@@ -39,8 +39,16 @@ pub(super) fn commit_report(
     cancelled: bool,
 ) -> Result<RunState, StructureRunServiceError> {
     let scopes = super::completion_scopes::selected(report);
-    SourcePublicationFence::with_case_guards(connection, scopes.clone(), |connection| {
+    let operation = |connection: &mut persistence_sqlite::CaseWriteSession| {
         connection.with_immediate_tx(|transaction| {
+            if scopes.is_empty() {
+                super::completion_scopes::require_failure_only(
+                    transaction,
+                    owner,
+                    submission,
+                    report,
+                )?;
+            }
             let revisions = SourceRevisionRepo::new(&transaction);
             for scope in &scopes {
                 scope.validate()?;
@@ -86,13 +94,21 @@ pub(super) fn commit_report(
                         .goals
                         .contains(&domain::structure::StructureGoal::Inventory),
             )?;
+            if scopes.is_empty() && !matches!(state, RunState::Failed | RunState::Cancelled) {
+                return Err(StructureRunServiceError::InvalidRequest);
+            }
             repository.transition_in_transaction(owner, RunState::Running, state)?;
             for scope in &scopes {
                 scope.validate()?;
             }
             Ok(state)
         })
-    })
+    };
+    if scopes.is_empty() {
+        operation(connection)
+    } else {
+        SourcePublicationFence::with_case_guards(connection, scopes.clone(), operation)
+    }
 }
 
 fn classify(

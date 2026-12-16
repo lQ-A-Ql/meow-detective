@@ -6,6 +6,9 @@ mod fixture;
 #[path = "structure_window_availability.rs"]
 mod window_availability;
 
+#[path = "structure_run_failure_completion.rs"]
+mod failure_completion;
+
 use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::structure::{RunOwner, RunState, StructureRequest, StructureSubmission, TargetStatus};
