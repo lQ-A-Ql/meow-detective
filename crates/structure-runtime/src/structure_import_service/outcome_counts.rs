@@ -451,6 +451,11 @@ fn saved_result_error(
         ) => {
             StructureImportError::ResultRecovery(domain::structure::RunRecoveryCode::ResultMissing)
         }
+        persistence_source::analysis_results::AnalysisResultError::Runtime(
+            persistence_source::runtime::StorageRuntimeError::Source(ref source),
+        ) if source.is_invalid_database_version() => {
+            StructureImportError::ResultRecovery(domain::structure::RunRecoveryCode::ResultInvalid)
+        }
         error => StructureRunServiceError::from(RuntimeError::from(error)).into(),
     }
 }

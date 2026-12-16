@@ -134,7 +134,7 @@ describe('saved import recovery controls', () => {
   it('shows the concrete publication failure and retries the original run without creating a new request identity', async () => {
     const view = show(run({ stage: 'publication', retryable: true }));
     expect(screen.getByRole('alert')).toHaveTextContent('The saved import output is unavailable.');
-    const retry = screen.getByRole('button', { name: 'Retry' });
+    const retry = screen.getByRole('button', { name: 'Retry publication' });
     fireEvent.click(retry);
     await waitFor(() => expect(requests.retry).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(retry).not.toBeDisabled());
@@ -169,7 +169,7 @@ describe('saved import recovery controls', () => {
     ['non-retryable publication', { stage: 'publication', retryable: false }],
   ] as const)('does not offer a successful run retry for %s', (_name, failure) => {
     const view = show(run(failure));
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Retry/ })).not.toBeInTheDocument();
     expect(requests.retry).not.toHaveBeenCalled();
     view.cache.clear();
   });
@@ -178,7 +178,7 @@ describe('saved import recovery controls', () => {
     let complete: (value: unknown) => void = () => undefined;
     requests.retry.mockImplementation(() => new Promise((resolve) => (complete = resolve)));
     const view = show(run({ stage: 'publication', retryable: true }));
-    const retry = screen.getByRole('button', { name: 'Retry' });
+    const retry = screen.getByRole('button', { name: 'Retry publication' });
     fireEvent.click(retry);
     await waitFor(() => expect(retry).toBeDisabled());
     fireEvent.click(retry);

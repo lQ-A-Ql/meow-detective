@@ -78,6 +78,13 @@ pub enum FjallStorageError {
     AlreadyPublished(PathBuf),
 }
 
+impl FjallStorageError {
+    /// The engine rejected the on-disk database header.
+    pub fn is_invalid_database_version(&self) -> bool {
+        matches!(self, Self::Engine(fjall::Error::InvalidVersion(_)))
+    }
+}
+
 impl From<std::io::Error> for FjallStorageError {
     fn from(error: std::io::Error) -> Self {
         Self::Io(error)

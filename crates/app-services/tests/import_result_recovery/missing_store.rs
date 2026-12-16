@@ -5,6 +5,15 @@ use persistence_sqlite::repositories::{
 
 #[test]
 fn missing_result_store_version_keeps_receipts_and_does_not_block_case_or_other_run() {
+    check_result_store_version(false, RunRecoveryCode::ResultMissing);
+}
+
+#[test]
+fn malformed_result_store_version_keeps_receipts_and_does_not_block_case_or_other_run() {
+    check_result_store_version(true, RunRecoveryCode::ResultInvalid);
+}
+
+fn check_result_store_version(malformed: bool, expected: RunRecoveryCode) {
     let mut f = fixture::Fixture::new();
     let a = f
         .submit_single("missing-store-a")
@@ -54,12 +63,19 @@ fn missing_result_store_version_keeps_receipts_and_does_not_block_case_or_other_
         .receipt,
         *receipt
     );
-    std::fs::remove_file(&version).unwrap();
-    assert!(
-        store.is_dir(),
-        "only the result-store version marker is absent"
+    // Clear both shared store caches so opening the case reads the on-disk header.
+    drop(
+        persistence_source::runtime::close_source_store_at_path(&store)
+            .unwrap()
+            .expect("result store must not have active readers"),
     );
-    assert!(!version.exists());
+    if malformed {
+        std::fs::write(&version, b"not a Fjall header").unwrap();
+    } else {
+        std::fs::remove_file(&version).unwrap();
+    }
+    assert!(store.is_dir());
+    assert_eq!(version.exists(), malformed);
     assert_eq!(
         saved_outputs(&f, &a),
         before,
@@ -67,7 +83,7 @@ fn missing_result_store_version_keeps_receipts_and_does_not_block_case_or_other_
     );
 
     let reopened = cases::open_case(&f.active.case_root)
-        .expect("a missing result-store version must not reject the entire case");
+        .expect("an unreadable result-store version must not reject the entire case");
     let lifecycle = StructureLifecycleRepo::new(&f.connection);
     assert!(lifecycle.get_outcome(&a).unwrap().is_none());
     assert!(lifecycle.get_publication(&a).unwrap().is_none());
@@ -80,7 +96,7 @@ fn missing_result_store_version_keeps_receipts_and_does_not_block_case_or_other_
         .unwrap()
         .unwrap();
     assert_eq!(issue.stage, RunRecoveryStage::Publication);
-    assert_eq!(issue.code, RunRecoveryCode::ResultMissing);
+    assert_eq!(issue.code, expected);
     let job = f.job(&a);
     let a_job = JobRepo::new(&f.connection)
         .find_by_id(&job)
