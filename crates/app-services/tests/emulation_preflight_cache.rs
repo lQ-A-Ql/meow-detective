@@ -1,7 +1,8 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::DataSourcePlatform;
 use emulation_services::emulation_plan as mount_service;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::instrumentation::ProcessMeasurement;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -23,7 +24,7 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
         .finish()
         .unwrap();
     let initramfs = cpio::newc::trailer(archive).unwrap();
-    let bytes = testing::builders::ext4::linux_root_ext4_image_with_initramfs(&initramfs);
+    let bytes = testing::builders::linux_root_ext4_image_with_initramfs(&initramfs);
     std::fs::write(&image, &bytes).unwrap();
     let active = case_service::create_case(root.path(), "preflight-cache", None).unwrap();
     let mut conn = active.write_session().unwrap();
@@ -46,8 +47,7 @@ fn fresh_ext4_image_cache_rejects_changed_or_missing_sources() {
             max_analysis_workers: Some(1),
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             cancel: &Arc::new(AtomicBool::new(false)),
-            capabilities:
-                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
         },
     )
     .unwrap();

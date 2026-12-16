@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use domain::structure::{StructureGoal, StructureGoalFailure};
-use import_core::native_processing_service::NativeProcessingProgress;
+use import_core::processing::NativeProcessingProgress;
 
 use super::super::{
     native_processing::{

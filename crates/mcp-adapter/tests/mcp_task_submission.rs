@@ -1,4 +1,5 @@
-use app_services::{case_service, job_service};
+use app_services::cases as case_service;
+use app_services::tasks as job_service;
 use domain::report::ReportFormat;
 use mcp_adapter::task_submission::{self, TaskSubmission};
 use persistence_sqlite::repositories::EvidenceTaskRepo;
@@ -64,8 +65,8 @@ fn process_exit_before_binding_rolls_back_job_and_after_commit_reuses_it() {
         assert!(McpTaskBindingRepo::new(&*connection)
             .start_job(&first.job_id)
             .unwrap());
-        let report = app_services::report::export_report_for_case(
-            app_services::report::ReportExportContext {
+        let report = app_services::investigation::export_report_for_case(
+            app_services::investigation::ReportExportContext {
                 connection: &mut connection,
                 case: &active.meta,
                 case_root: &active.case_root,
@@ -79,7 +80,7 @@ fn process_exit_before_binding_rolls_back_job_and_after_commit_reuses_it() {
             .unwrap();
         assert!(!reserve(&mut connection).launch);
         assert_eq!(
-            app_services::report::get_report_history(&*connection, &active.meta.id.0)
+            app_services::investigation::get_report_history(&*connection, &active.meta.id.0)
                 .unwrap()
                 .len(),
             1
@@ -155,7 +156,7 @@ fn content_binding_and_task_commit_together_and_reuse_the_original_dispatch() {
     assert!(McpTaskBindingRepo::new(&*connection)
         .start_job(&id)
         .unwrap());
-    let summary = app_services::content_index_service::build(
+    let summary = app_services::search::build(
         &mut connection,
         &case.active.case_root,
         &case.active.meta.id,
@@ -165,7 +166,7 @@ fn content_binding_and_task_commit_together_and_reuse_the_original_dispatch() {
     )
     .unwrap();
     assert_eq!(summary.indexed, 1);
-    app_services::evidence_tasks::finish(
+    app_services::tasks::finish(
         &mut connection,
         &case.active.meta.id,
         &id.0,

@@ -12,8 +12,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
     };
     let (case_root, admitted) = {
         let active =
-            app_services::case_service::create_case(temporary.path(), "Report recovery", None)
-                .unwrap();
+            app_services::cases::create_case(temporary.path(), "Report recovery", None).unwrap();
         let case_root = active.case_root.clone();
         let mut connection = active.write_session().unwrap();
         let admitted = mcp_adapter::task_submission::report(
@@ -30,11 +29,10 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
         .unwrap();
         (case_root, admitted)
     };
-    let reopened = app_services::case_service::open_case(&case_root).unwrap();
-    app_services::job_service::recover_interrupted_jobs(&*reopened.write_session().unwrap())
-        .unwrap();
+    let reopened = app_services::cases::open_case(&case_root).unwrap();
+    app_services::tasks::recover_interrupted_jobs(&*reopened.write_session().unwrap()).unwrap();
     state.set_test_case(Some(reopened));
-    let snapshot = crate::state::case_access::require_active_case(&state).unwrap();
+    let snapshot = crate::state::require_active_case(&state).unwrap();
     crate::mcp_host::recovery::recover_pending(&state, &snapshot).unwrap();
     for (_, result) in state
         .task_manager()
@@ -62,7 +60,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
         1
     );
     assert_eq!(
-        app_services::report::get_report_history(&connection, &snapshot.case_id)
+        app_services::investigation::get_report_history(&connection, &snapshot.case_id)
             .unwrap()
             .len(),
         1
@@ -74,7 +72,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
 async fn report_requests_share_idempotency_across_connections() {
     let (state, endpoint, temporary) = server().await;
     state.set_test_case(Some(
-        app_services::case_service::create_case(temporary.path(), "Report requests", None).unwrap(),
+        app_services::cases::create_case(temporary.path(), "Report requests", None).unwrap(),
     ));
     let input = wire::StartReportExportRequest {
         template_id: "report-summary".into(),
@@ -156,8 +154,7 @@ async fn report_requests_share_idempotency_across_connections() {
 #[tokio::test]
 async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session() {
     let (state, endpoint, temporary) = server().await;
-    let active =
-        app_services::case_service::create_case(temporary.path(), "Protocol task", None).unwrap();
+    let active = app_services::cases::create_case(temporary.path(), "Protocol task", None).unwrap();
     let case_root = active.case_root.clone();
     state.set_test_case(Some(active));
     let metadata = json!({
@@ -208,9 +205,7 @@ async fn protocol_tasks_are_shared_between_clients_and_bound_to_the_case_session
     })
     .await
     .unwrap();
-    state.set_test_case(Some(
-        app_services::case_service::open_case(&case_root).unwrap(),
-    ));
+    state.set_test_case(Some(app_services::cases::open_case(&case_root).unwrap()));
     let stale: Value = request(&endpoint, query).await.json().await.unwrap();
     assert!(stale["error"].is_object(), "{stale}");
     state.mcp_host().shutdown();

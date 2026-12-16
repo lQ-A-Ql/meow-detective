@@ -111,7 +111,7 @@ fn maps_distro_ids_to_vmware_guestids() {
 
 #[test]
 fn probes_a_synthetic_linux_root() {
-    let fs = open_fs(testing::builders::ext4::linux_root_ext4_image());
+    let fs = open_fs(testing::builders::linux_root_ext4_image());
     let probe = probe_linux_fs_root(&fs, "Ext4")
         .expect("probe succeeds")
         .expect("Linux root");
@@ -123,20 +123,20 @@ fn probes_a_synthetic_linux_root() {
 
 #[test]
 fn flags_btrfs_roots_and_missing_boot_assets() {
-    let fs = open_fs(testing::builders::ext4::linux_root_ext4_image());
+    let fs = open_fs(testing::builders::linux_root_ext4_image());
     let probe = probe_linux_fs_root(&fs, "Btrfs")
         .expect("probe succeeds")
         .expect("Linux root");
     assert!(probe.risk_notes.iter().any(|note| note == "btrfs-root"));
 
-    let fs = open_fs(testing::builders::ext4::minimal_ext4_image());
+    let fs = open_fs(testing::builders::minimal_ext4_image());
     let probe = probe_linux_fs_root(&fs, "Ext4").unwrap();
     assert!(probe.is_none(), "a root without /etc is not a system root");
 }
 
 #[test]
 fn flags_missing_kernel_and_fstab() {
-    let fs = open_fs(testing::builders::ext4::linux_root_ext4_image_without_boot_assets());
+    let fs = open_fs(testing::builders::linux_root_ext4_image_without_boot_assets());
     let probe = probe_linux_fs_root(&fs, "Ext4")
         .expect("probe succeeds")
         .expect("Linux root");
@@ -149,7 +149,7 @@ fn flags_missing_kernel_and_fstab() {
 
 #[test]
 fn reads_os_release_from_the_usr_lib_fallback() {
-    let fs = open_fs(testing::builders::ext4::linux_root_ext4_image_usr_lib_os_release());
+    let fs = open_fs(testing::builders::linux_root_ext4_image_usr_lib_os_release());
     let probe = probe_linux_fs_root(&fs, "Ext4")
         .expect("probe succeeds")
         .expect("Linux root");
@@ -161,12 +161,10 @@ fn reads_os_release_from_the_usr_lib_fallback() {
 
 #[test]
 fn selected_identity_obeys_priority_and_resolves_evidence_symlinks() {
-    let fs = open_fs(
-        testing::builders::ext4::linux_root_ext4_image_os_release_files(
-            b"ID=primary\nPRETTY_NAME='Primary Linux'\n",
-            b"ID=vendor\nPRETTY_NAME='Vendor Linux'\n",
-        ),
-    );
+    let fs = open_fs(testing::builders::linux_root_ext4_image_os_release_files(
+        b"ID=primary\nPRETTY_NAME='Primary Linux'\n",
+        b"ID=vendor\nPRETTY_NAME='Vendor Linux'\n",
+    ));
     assert_eq!(
         os_release_from_filesystem(&fs)
             .unwrap()
@@ -175,9 +173,9 @@ fn selected_identity_obeys_priority_and_resolves_evidence_symlinks() {
             .as_deref(),
         Some("primary")
     );
-    let fs = open_fs(
-        testing::builders::ext4::linux_root_ext4_image_os_release_symlink(b"../usr/lib/os-release"),
-    );
+    let fs = open_fs(testing::builders::linux_root_ext4_image_os_release_symlink(
+        b"../usr/lib/os-release",
+    ));
     assert_eq!(
         os_release_from_filesystem(&fs)
             .unwrap()
@@ -190,15 +188,15 @@ fn selected_identity_obeys_priority_and_resolves_evidence_symlinks() {
 
 #[test]
 fn selected_invalid_file_and_broken_link_return_errors() {
-    let fs = open_fs(
-        testing::builders::ext4::linux_root_ext4_image_os_release_files(
-            b"ID=\"invalid",
-            b"ID=vendor\n",
-        ),
-    );
+    let fs = open_fs(testing::builders::linux_root_ext4_image_os_release_files(
+        b"ID=\"invalid",
+        b"ID=vendor\n",
+    ));
     assert!(os_release_from_filesystem(&fs).is_err());
     for target in [b"../../outside".as_slice(), b"os-release", b"../missing"] {
-        let fs = open_fs(testing::builders::ext4::linux_root_ext4_image_os_release_symlink(target));
+        let fs = open_fs(testing::builders::linux_root_ext4_image_os_release_symlink(
+            target,
+        ));
         assert!(os_release_from_filesystem(&fs).is_err(), "{target:?}");
     }
 }

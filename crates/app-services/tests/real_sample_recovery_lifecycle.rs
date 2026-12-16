@@ -1,4 +1,5 @@
-use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::RunKey,
     structure_query::{RetryRunRequest, RunScope},
@@ -6,7 +7,7 @@ use domain::{
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::task_runtime::TaskManager;
 use std::{fs::OpenOptions, path::PathBuf, sync::Arc, time::Duration};
-use structure_runtime::structure_run_control_service::StructureRunControlService;
+use structure_runtime::runs::StructureRunControlService;
 
 #[path = "support/real_sample_case_lifecycle.rs"]
 mod case_lifecycle;

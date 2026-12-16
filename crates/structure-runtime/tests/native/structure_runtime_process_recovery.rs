@@ -18,11 +18,16 @@ use persistence_sqlite::repositories::StoredStructureReceipt;
 use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use serde::{Deserialize, Serialize};
-use structure_runtime::structure_runtime::{
-    native_catalog::{published_source_seed, register_published_catalog, NativeNamespaceResult},
-    registered_registry, registered_source_seed, run, source_scope_id, ExecutableRegistry,
-    NativeActivityResult, RuntimeStart,
-};
+use structure_runtime::structure_runtime::published_source_seed;
+use structure_runtime::structure_runtime::register_published_catalog;
+use structure_runtime::structure_runtime::registered_registry;
+use structure_runtime::structure_runtime::registered_source_seed;
+use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::NativeActivityResult;
+use structure_runtime::structure_runtime::NativeNamespaceResult;
+use structure_runtime::structure_runtime::RuntimeStart;
 
 #[derive(Serialize, Deserialize)]
 struct Scenario {

@@ -11,12 +11,14 @@ use super::{
     publication::{publication_request, RbdPublicationAttempt, RbdPublicationValidator},
     ready_source_summary_if_current, record_catalog_failure, start_catalog,
 };
-use crate::derived_source_service::{
-    catalog_manifest::{load_current_source_summary, verify_current_source_manifest_deep},
-    finalizer::{catalog_phase_is_current, ProcessingPhaseAttempt},
-    DerivedSourceError, DerivedSourceResult, MaterializedRbdSource,
-};
+use crate::derived_source_service::catalog_manifest::load_current_source_summary;
+use crate::derived_source_service::catalog_manifest::verify_current_source_manifest_deep;
+use crate::derived_source_service::DerivedSourceError;
+use crate::derived_source_service::DerivedSourceResult;
+use crate::derived_source_service::MaterializedRbdSource;
 use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
+use import_core::processing::catalog_phase_is_current;
+use import_core::processing::ProcessingPhaseAttempt;
 
 pub(super) fn reuse_existing_catalog(
     case_conn: &mut persistence_sqlite::CaseWriteSession,

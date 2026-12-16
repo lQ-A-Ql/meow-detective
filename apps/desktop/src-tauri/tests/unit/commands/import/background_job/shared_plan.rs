@@ -1,6 +1,7 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{
         ActivityState, ConflictReason, RunState, StructureBootstrapResult, StructureGoal,
@@ -8,7 +9,7 @@ use domain::{
     },
     DataSourceKind,
 };
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::LinuxClusterQueryRepo;
@@ -17,12 +18,11 @@ use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_reconstruction::cluster_service;
-use structure_runtime::{
-    structure_import_service::{
-        publish_import_outcome, submit_structure_import, StructureImportRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 #[test]
 fn native_lvm_collection_queues_and_finishes_its_independent_source() {

@@ -97,7 +97,8 @@ fn exif_block_input_bound_is_enforced_for_native_decode() {
 
 #[test]
 fn repeated_native_exif_blocks_stop_at_the_report_limit() {
-    use image_inspection::png_codec::{chunk, Encoder};
+    use image_inspection::png_codec as chunk;
+    use image_inspection::png_codec::Encoder;
     let tiff = fixture::tiff(true);
     let mut bytes = Vec::new();
     {

@@ -1,8 +1,11 @@
 use crate::commands::command_support::{get_case_connection, get_case_read_connection};
-use crate::post_import_scheduler::{cancel_source, retry_admission, Admission, QueuedCapability};
-use crate::state::case_access::require_active_case;
+use crate::post_import_scheduler::cancel_source;
+use crate::post_import_scheduler::retry_admission;
+use crate::state::require_active_case;
 use crate::state::AppState;
-use app_services::capability_service;
+use app_services::cases as capability_service;
+use app_services::import::ExecutableCapability as QueuedCapability;
+use app_services::import::RetryOutcome as Admission;
 use domain::capability::CapabilityKind;
 use tauri::{
     ipc::{Request, Response},

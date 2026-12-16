@@ -1,7 +1,6 @@
-use crate::{
-    commands::protobuf,
-    state::{case_access::require_case, AppState},
-};
+use crate::commands::protobuf;
+use crate::state::require_case;
+use crate::state::AppState;
 use tauri::{
     ipc::{Request, Response},
     State,

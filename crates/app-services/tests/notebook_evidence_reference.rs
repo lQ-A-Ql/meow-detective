@@ -3,7 +3,8 @@ mod fixture;
 #[path = "support/timeline_projection.rs"]
 mod timeline_projection;
 
-use app_services::notebook_service::{self, NotebookError};
+use app_services::investigation as notebook_service;
+use app_services::investigation::NotebookError;
 use domain::error::ServiceErrorCategory;
 use domain::{
     evidence_lineage::{EvidenceRef, GenerationRef},
@@ -187,7 +188,7 @@ fn notebook_citations_keep_artifact_and_timeline_record_generations() {
             let store =
                 persistence_source::runtime::require_source_store_for_write(&source).unwrap();
             timeline_projection::mark_complete(&store, "source", 1);
-            let artifacts = app_services::artifact_service::get_artifact_rows_page_for_case(
+            let artifacts = app_services::analysis::get_artifact_rows_page_for_case(
                 connection,
                 &case.active.case_root,
                 &case.active.meta.id,
@@ -196,7 +197,7 @@ fn notebook_citations_keep_artifact_and_timeline_record_generations() {
                 1,
             )
             .unwrap();
-            let events = app_services::timeline_service::query_timeline_for_case(
+            let events = app_services::analysis::query_timeline_for_case(
                 connection,
                 &case.active.case_root,
                 &case.active.meta.id,

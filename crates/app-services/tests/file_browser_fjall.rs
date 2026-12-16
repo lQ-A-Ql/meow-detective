@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use chrono::Utc;
 use domain::file_catalog::FileRowsRequest;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, FileEntryId};

@@ -10,7 +10,7 @@ fn prepare_nested(
 ) -> (StructureBootstrapDefinition, SourceCaptureRef, PathBuf) {
     let path = fixture.root.path().join("nested-parent");
     std::fs::create_dir(&path).unwrap();
-    let logical = testing::builders::ext4::minimal_ext4_image();
+    let logical = testing::builders::minimal_ext4_image();
     let mut vhd = logical.clone();
     let mut footer = [0u8; 512];
     footer[..8].copy_from_slice(b"conectix");
@@ -42,7 +42,7 @@ fn prepare_nested(
         .unwrap()
         .unwrap();
     let global = persistence_source::control::encode_source_scoped_id(&parent_id, &entry.id.0);
-    let identity = evidence_access::digest_service::identity::snapshot(
+    let identity = evidence_access::digest_service::digest_identity_snapshot(
         &fixture.connection,
         fixture.root.path(),
         &fixture.case,

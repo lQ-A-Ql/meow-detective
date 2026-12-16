@@ -59,11 +59,7 @@ fn ext4_plan_shadow(
 fn shadow_bypass_sets_password_hash_through_the_overlay() {
     let temp = tempfile::TempDir::new().unwrap();
     let image_path = temp.path().join("linux.raw");
-    std::fs::write(
-        &image_path,
-        testing::builders::ext4::linux_root_ext4_image(),
-    )
-    .unwrap();
+    std::fs::write(&image_path, testing::builders::linux_root_ext4_image()).unwrap();
     let parent_bytes = std::fs::read(&image_path).unwrap();
     let provider =
         evidence_block::open_block_provider(&image_path, evidence_block::EvidenceImageKind::Raw)
@@ -137,7 +133,7 @@ fn cow_disk_over(temp: &tempfile::TempDir, image: Vec<u8>) -> Arc<CowDisk> {
 // data at blocks 14-15) whose superblock `s_start` is set by the caller.
 fn linux_root_with_journal(start: u32) -> Vec<u8> {
     const BLOCK: usize = 4096;
-    let mut image = testing::builders::ext4::linux_root_ext4_image();
+    let mut image = testing::builders::linux_root_ext4_image();
     let superblock = &mut image[1024..2048];
     superblock[0x5C..0x60].copy_from_slice(&4u32.to_le_bytes()); // EXT4_FEATURE_COMPAT_HAS_JOURNAL
     superblock[0xE0..0xE4].copy_from_slice(&14u32.to_le_bytes());
@@ -268,11 +264,7 @@ fn account_sort_key_prefers_interactive_local_users() {
 fn extent_map_reports_physical_layout_of_shadow() {
     let temp = tempfile::TempDir::new().unwrap();
     let image_path = temp.path().join("linux.raw");
-    std::fs::write(
-        &image_path,
-        testing::builders::ext4::linux_root_ext4_image(),
-    )
-    .unwrap();
+    std::fs::write(&image_path, testing::builders::linux_root_ext4_image()).unwrap();
     let provider =
         evidence_block::open_block_provider(&image_path, evidence_block::EvidenceImageKind::Raw)
             .unwrap();

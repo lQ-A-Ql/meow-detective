@@ -1,7 +1,9 @@
-use app_services::timeline_service::{
-    get_timeline_projection_status, rebuild_timeline_projection, TimelineProjectionPolicy,
-};
-use app_services::{capability_service, case_service, post_import_service};
+use app_services::analysis::get_timeline_projection_status;
+use app_services::analysis::rebuild_timeline_projection;
+use app_services::analysis::TimelineProjectionPolicy;
+use app_services::cases as capability_service;
+use app_services::cases as case_service;
+use app_services::import as post_import_service;
 use domain::capability::{
     CapabilityKind as CapabilityKindDto, CapabilityState as CapabilityStateDto,
 };
@@ -10,9 +12,10 @@ use domain::{
     structure::{ActivityState, RunState},
     DataSourceId, DataSourcePlatform,
 };
-use import_core::application_events::ApplicationEvent;
-use import_core::import_analysis::ImportAnalysisMode;
-use import_core::native_processing_service::{NativeProcessingKind, NativeProcessingResult};
+use import_core::pipeline::ApplicationEvent;
+use import_core::processing::ImportAnalysisMode;
+use import_core::processing::NativeProcessingKind;
+use import_core::processing::NativeProcessingResult;
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };
@@ -79,21 +82,26 @@ fn import_directory_with_entries(
     let case = case_service::create_case(root.path(), "capability lifecycle", None).unwrap();
     let (source, outcome) = case
         .with_write(|conn| -> persistence_sqlite::DbResult<_> {
-            let config = import_core::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::pipeline::prepare_import_source_config_from_path(
                 &evidence.to_string_lossy(),
                 platform,
             )
             .unwrap();
             let job = JobRepo::new(conn).create(&case.meta.id.0, "directory import")?;
             let outcome = unified_import_fixture::execute_terminal(
-                conn, &case.meta.id, &case.case_root, config, &job,
+                conn,
+                &case.meta.id,
+                &case.case_root,
+                config,
+                &job,
                 unified_import_fixture::ImportSettings {
-                max_import_workers: Some(1),
-                max_analysis_workers: Some(1),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-                cancel: &Arc::new(AtomicBool::new(false)),
-                capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
-            })
+                    max_import_workers: Some(1),
+                    max_analysis_workers: Some(1),
+                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    cancel: &Arc::new(AtomicBool::new(false)),
+                    capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
+                },
+            )
             .unwrap();
             let source = DataSourceRepo::new(conn)
                 .find_by_case(&case.meta.id)?
@@ -113,9 +121,7 @@ fn import_directory_with_entries(
 fn runtime() -> post_import_service::PostImportRuntime {
     post_import_service::PostImportRuntime {
         tasks: Arc::new(TaskManager::new()),
-        capabilities: Arc::new(
-            app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
-        ),
+        capabilities: Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
         events: None,
     }
 }
@@ -153,11 +159,10 @@ fn processing_run(
 
 fn prepare_processing(
     fixture: &ImportedCase,
-    selection: structure_runtime::structure_import_service::NativeProcessingSelection,
+    selection: structure_runtime::intake::NativeProcessingSelection,
 ) -> RunRecord {
-    use structure_runtime::structure_import_service::{
-        submit_structure_processing, StructureProcessingRequest,
-    };
+    use structure_runtime::intake::submit_structure_processing;
+    use structure_runtime::intake::StructureProcessingRequest;
     let mut conn = fixture.case.write_session().unwrap();
     let job = JobRepo::new(&*conn)
         .create(&fixture.case.meta.id.0, "Source processing")
@@ -320,7 +325,7 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
     let mut runtime = runtime();
     let events = Arc::new(ProgressEvents::default());
     runtime.events = Some(events.clone());
-    let timeline_events_before = app_services::timeline_service::count_timeline_events_for_case(
+    let timeline_events_before = app_services::analysis::count_timeline_events_for_case(
         &*fixture.case.write_session().unwrap(),
         &fixture.case.case_root,
         &fixture.case.meta.id,
@@ -402,15 +407,14 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
             .collect::<Vec<_>>();
         assert!(matches!(
             changes.first(),
-            Some(import_core::application_events::JobChange::Created(_))
+            Some(import_core::pipeline::JobChange::Created(_))
         ));
-        assert!(changes.iter().any(|change| matches!(
-            change,
-            import_core::application_events::JobChange::Started(_)
-        )));
+        assert!(changes
+            .iter()
+            .any(|change| matches!(change, import_core::pipeline::JobChange::Started(_))));
         assert!(matches!(
             changes.last(),
-            Some(import_core::application_events::JobChange::Completed(_))
+            Some(import_core::pipeline::JobChange::Completed(_))
         ));
     }
     let analysis_progress = events
@@ -431,7 +435,7 @@ fn explicit_artifacts_and_timeline_retries_use_the_shared_runtime() {
         .iter()
         .any(|event| event.phase == domain::analysis_query::AnalysisExtractionPhaseDto::Completed));
     assert_eq!(
-        app_services::timeline_service::count_timeline_events_for_case(
+        app_services::analysis::count_timeline_events_for_case(
             &*fixture.case.write_session().unwrap(),
             &fixture.case.case_root,
             &fixture.case.meta.id
@@ -528,7 +532,7 @@ fn published_artifacts_are_queryable_before_timeline_starts() {
     runtime.events = Some(events.clone());
     prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
     assert!(post_import_service::cancel_capability(
         &runtime,
@@ -590,21 +594,19 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
     let before = fixture
         .case
         .with_write(|conn| -> persistence_sqlite::DbResult<_> {
-            app_services::case_projection_service::rebuild_case_projections(
+            app_services::cases::rebuild_case_projections(
                 conn,
                 &fixture.case.case_root,
                 &fixture.case.meta.id.0,
                 &AtomicBool::new(false),
             )
             .unwrap();
-            Ok(
-                app_services::graph_service::get_graph_snapshot_for_case_read_only(
-                    conn,
-                    &fixture.case.case_root,
-                    &fixture.case.meta.id.0,
-                )
-                .unwrap(),
+            Ok(app_services::graph::get_graph_snapshot_for_case_read_only(
+                conn,
+                &fixture.case.case_root,
+                &fixture.case.meta.id.0,
             )
+            .unwrap())
         })
         .unwrap();
     assert!(before.total_nodes > 0);
@@ -621,7 +623,7 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
     let runtime = runtime();
     prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
     post_import_service::enqueue_case_pending(
         &runtime,
@@ -635,14 +637,12 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
     let after = fixture
         .case
         .with_write(|conn| -> persistence_sqlite::DbResult<_> {
-            Ok(
-                app_services::graph_service::get_graph_snapshot_for_case_read_only(
-                    conn,
-                    &fixture.case.case_root,
-                    &fixture.case.meta.id.0,
-                )
-                .unwrap(),
+            Ok(app_services::graph::get_graph_snapshot_for_case_read_only(
+                conn,
+                &fixture.case.case_root,
+                &fixture.case.meta.id.0,
             )
+            .unwrap())
         })
         .unwrap();
     assert_eq!(after.projection_status, "ready");
@@ -663,7 +663,8 @@ fn completed_capabilities_refresh_the_case_graph_publication() {
 
 #[test]
 fn case_projection_requests_coalesce_until_source_work_finishes() {
-    use app_services::case_projection_service::{schedule_case_projection, CaseProjectionRuntime};
+    use app_services::cases::schedule_case_projection;
+    use app_services::cases::CaseProjectionRuntime;
     let fixture = import_directory();
     let runtime = runtime();
     let root = fixture.case.case_root.clone();
@@ -680,7 +681,7 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
                 &source.0,
                 format!(
                     "{}source-graph",
-                    app_services::post_import_service::CAPABILITY_TASK_GROUP_PREFIX
+                    app_services::import::CAPABILITY_TASK_GROUP_PREFIX
                 ),
             ),
             TaskPriority::Background,
@@ -736,7 +737,7 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
                 &second_source.0,
                 format!(
                     "{}queued-source-graph",
-                    app_services::post_import_service::CAPABILITY_TASK_GROUP_PREFIX
+                    app_services::import::CAPABILITY_TASK_GROUP_PREFIX
                 ),
             ),
             TaskPriority::Background,
@@ -776,7 +777,7 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
                     .count(),
                 1
             );
-            let graph = app_services::graph_service::get_graph_snapshot_for_case_read_only(
+            let graph = app_services::graph::get_graph_snapshot_for_case_read_only(
                 conn,
                 &fixture.case.case_root,
                 &fixture.case.meta.id.0,
@@ -796,18 +797,16 @@ fn rejected_case_projection_registration_leaves_a_terminal_job() {
     runtime
         .tasks
         .retire_case_and_drain(&fixture.case.meta.id.0, Duration::from_secs(1));
-    let projections = app_services::case_projection_service::CaseProjectionRuntime {
+    let projections = app_services::cases::CaseProjectionRuntime {
         tasks: runtime.tasks,
         events: None,
     };
-    assert!(
-        app_services::case_projection_service::schedule_case_projection(
-            &projections,
-            &fixture.case.meta.id.0,
-            &fixture.case.case_root,
-        )
-        .is_err()
-    );
+    assert!(app_services::cases::schedule_case_projection(
+        &projections,
+        &fixture.case.meta.id.0,
+        &fixture.case.case_root,
+    )
+    .is_err());
     fixture
         .case
         .with_write(|conn| -> persistence_sqlite::DbResult<_> {
@@ -860,7 +859,7 @@ fn rejected_registration_cannot_leave_a_retry_queued() {
     let runtime = runtime();
     prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
     post_import_service::cancel_capability(
         &runtime,
@@ -905,7 +904,7 @@ fn explicit_artifact_retry_executes_a_new_canonical_attempt() {
     let runtime = runtime();
     let before = prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
     assert!(post_import_service::cancel_capability(
         &runtime,
@@ -1012,7 +1011,7 @@ fn android_partial_extraction_publishes_available_facts_and_a_partial_capability
     let runtime = runtime();
     prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
     post_import_service::enqueue_case_pending(
         &runtime,
@@ -1054,11 +1053,11 @@ fn case_open_resumes_queued_processing_after_job_recovery() {
     let fixture = import_directory();
     let before = prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
     {
         let conn = fixture.case.write_session().unwrap();
-        app_services::job_service::recover_interrupted_jobs(&*conn).unwrap();
+        app_services::tasks::recover_interrupted_jobs(&*conn).unwrap();
         let job = JobRepo::new(&*conn)
             .find_by_id(&domain::JobId(before.registration.job_id.clone().unwrap()))
             .unwrap()
@@ -1110,11 +1109,11 @@ fn queued_processing_runs_are_cancelled_before_source_retirement() {
     let runtime = runtime();
     prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
     prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Timeline,
+        structure_runtime::intake::NativeProcessingSelection::Timeline,
     );
     let mut conn =
         persistence_sqlite::CaseWriteSession::open_existing(&fixture.case.db_path()).unwrap();
@@ -1174,7 +1173,7 @@ fn queued_processing_runs_are_cancelled_before_source_retirement() {
 #[test]
 fn closing_queued_rebuilds_preserves_results_and_exposes_each_attempt() {
     use persistence_sqlite::repositories::SourceCapabilityRepo;
-    use structure_runtime::structure_import_service::NativeProcessingSelection;
+    use structure_runtime::intake::NativeProcessingSelection;
     let fixture = import_directory();
     let artifacts = prepare_processing(&fixture, NativeProcessingSelection::Artifacts);
     let timeline = prepare_processing(&fixture, NativeProcessingSelection::Timeline);
@@ -1263,7 +1262,7 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
             &fixture.source,
         )
         .unwrap();
-        app_services::search_service::clear_source_file_search_cache(
+        app_services::search::clear_source_file_search_cache(
             &fixture.case.case_root,
             &fixture.source.0,
         )
@@ -1275,7 +1274,7 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
                 let index = search::SearchIndex::create(&next).unwrap();
                 index.metadata_writer().unwrap().commit().unwrap();
                 drop(index);
-                import_core::import_analysis::replace_index_generation(&next, &path).unwrap();
+                import_core::processing::replace_index_generation(&next, &path).unwrap();
             }
             "missing-marker" => {
                 let handle = persistence_source::runtime::open_source_read_write(
@@ -1307,7 +1306,7 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
             case_service::open_case(&fixture.case.case_root).is_ok(),
             "{fault}"
         );
-        assert!(!app_services::search_service::publication::is_current(
+        assert!(!app_services::search::is_current(
             &*connection,
             &fixture.case.case_root,
             &fixture.source
@@ -1330,7 +1329,7 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
             }
         }
         assert!(
-            app_services::search_service::publication::is_current(
+            app_services::search::is_current(
                 &*connection,
                 &fixture.case.case_root,
                 &fixture.source

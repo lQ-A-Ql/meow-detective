@@ -5,7 +5,8 @@ use domain::{
     },
     CaseId, DataSource, StorageObjectKind,
 };
-use evidence_access::mdraid::{MdRaidArrayPlan, MdRaidPlanError};
+use evidence_access::storage_pools::MdRaidArrayPlan;
+use evidence_access::storage_pools::MdRaidPlanError;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRecord;
 use persistence_sqlite::repositories::StorageObjectRepo;
@@ -42,7 +43,7 @@ pub(super) fn bind(
     })?;
     let mut native_versions = Vec::new();
     for member in &plan.members {
-        let version = evidence_access::mdraid::mdraid_native_version(&member.superblock);
+        let version = evidence_access::storage_pools::mdraid_native_version(&member.superblock);
         if !native_versions.contains(&version) {
             native_versions.push(version);
         }

@@ -8,8 +8,8 @@ pub(crate) mod btrfs_adapter;
 mod candidate_reader;
 pub(crate) use candidate_reader::open_candidate_block_reader;
 pub use candidate_reader::{open_candidate_block_reader_with_lvm_cache, open_image_candidate};
-pub mod catalog_entry;
-pub mod catalog_walk;
+pub(crate) mod catalog_entry;
+pub(crate) mod catalog_walk;
 pub(crate) mod cephfs_adapter;
 mod checkpointed_enumeration;
 mod data_source_derivation;
@@ -19,7 +19,7 @@ mod enumeration;
 mod error;
 mod extraction;
 mod file_graph;
-pub mod filesystem_locators;
+pub(crate) mod filesystem_locators;
 mod filesystem_range;
 mod linux_root_mounts;
 pub use linux_root_mounts::{matches_linux_root_spec, root_entries as linux_root_mount_entries};
@@ -41,6 +41,10 @@ pub use browse::{
     get_file_children_lazy, get_file_children_lazy_with_visibility, get_file_rows_for_request,
     get_file_tree_real, get_file_tree_real_with_visibility,
 };
+pub use catalog_entry::{child, extension, visibility};
+pub use catalog_walk::{
+    progress_percent, with_catalog_walk, CatalogWalker, FilesystemFactory, WalkReader, WalkSettings,
+};
 pub use checkpointed_enumeration::replace_placeholder_root_checkpointed;
 pub use data_sources::{get_recent_objects_for_case, rename_data_source_real};
 pub use enumeration::enumerate_filesystem_with_root_name_and_cancel_with_catalog;
@@ -58,6 +62,9 @@ pub use extraction::{
     FileExtractionProgressCallback, FileExtractionProgressPhase, FileExtractionProgressUpdate,
 };
 pub use file_graph::populate_file_graph_for_data_source;
+pub use filesystem_locators::{
+    derived_filesystem_locator_scope, persist_filesystem_locators, preview_candidate_for_locator,
+};
 pub use filesystem_range::open_filesystem_range_file;
 pub use metadata::preview_sessions::{
     close_preview_session_for_case, invalidate_preview_source, open_preview_session_for_case,
@@ -84,7 +91,11 @@ pub use partition_roots::{
     replace_placeholder_root_with_real, replace_placeholder_root_with_real_and_cancel,
 };
 pub use preview_runtime::{PreviewRuntimeRegistry, PreviewRuntimeStats};
-pub mod session_preview;
+mod session_preview;
+pub use session_preview::{
+    document_preview_for_session, image_metadata_for_session, image_preview_for_session,
+    image_steg_for_session, media_preview_for_session, ntfs_for_session, text_preview_for_session,
+};
 pub use source_read::{
     source_read_session_reservation, SourceReadContext, SourceReadFileHint, SourceReadSession,
 };

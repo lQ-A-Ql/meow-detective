@@ -5,7 +5,8 @@ use tauri::{
 use transport::{analysis::requests, proto::meow::analysis::v1 as wire, CommandError};
 
 use super::support::run_bound_read;
-use crate::state::{case_access::require_case, AppState};
+use crate::state::require_case;
+use crate::state::AppState;
 
 #[tauri::command(async)]
 pub fn get_linux_evidence_events(

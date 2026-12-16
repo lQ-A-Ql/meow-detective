@@ -13,13 +13,14 @@ use domain::{
     structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent},
     CaseId, CaseMeta, DataSource, DataSourceKind, DataSourcePlatform, JobId,
 };
-use import_core::{
-    import_precheck::{prepare_import_source_config_with_kind, ImportSourceConfig},
-    native_catalog_service::{
-        build_native_catalog, CatalogBuildResult, CatalogContent, CatalogInputPolicy,
-        NativeCatalogError, NativeCatalogRequest,
-    },
-};
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::CatalogBuildResult;
+use import_core::catalog::CatalogContent;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::NativeCatalogError;
+use import_core::catalog::NativeCatalogRequest;
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::pipeline::ImportSourceConfig;
 use persistence_source::repositories::DataSourceRepo as SourceDataSourceRepo;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -115,7 +116,7 @@ impl Fixture {
             &self.source.kind,
         )
         .unwrap();
-        let content = evidence_access::source_runtime::content::capture_factory(
+        let content = evidence_access::source_runtime::capture_source_content_factory(
             &self.source.source_path,
             &self.source.kind,
             &factory,
@@ -144,7 +145,7 @@ impl Fixture {
             .with_immediate_tx(|transaction| {
                 SourceDataSourceRepo::new(transaction)
                     .upsert_source_local_metadata(&self.case_id, &self.source)?;
-                evidence_access::source_runtime::content::persist_registered_content(
+                evidence_access::source_runtime::persist_registered_content(
                     transaction,
                     &revision,
                     &content,
@@ -191,10 +192,10 @@ fn bootstrap_fixture(path: &Path, kind: DataSourceKind) -> (Fixture, SourceCaptu
         StructureResourcePolicy, StructureSourceImportOptions, StructureSubmission,
         VersionSelection,
     };
-    use structure_runtime::structure_intake_service::{
-        execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
-        StructureIntakeExecution,
-    };
+    use structure_runtime::intake::execute_structure_intake;
+    use structure_runtime::intake::prepare_structure_intake;
+    use structure_runtime::intake::PrepareStructureIntake;
+    use structure_runtime::intake::StructureIntakeExecution;
 
     let workspace = repository().join("target/test-workspaces/native-catalog-bootstrap");
     std::fs::create_dir_all(&workspace).unwrap();
@@ -446,7 +447,7 @@ fn explicit_raw_iso_preserves_the_committed_native_directory_oracle() {
     let (_, revision) = SourceRevisionRepo::new(&fixture.connection)
         .current(&fixture.case_id.0, &fixture.source.id.0)
         .unwrap();
-    let (content, _permit) = evidence_access::source_runtime::content::load_registered_content(
+    let (content, _permit) = evidence_access::source_runtime::load_registered_content(
         &fixture.connection,
         fixture.root.path(),
         &capture.source,
@@ -612,7 +613,7 @@ fn production_bootstrap_raw_capture_builds_catalog_without_rebinding_revision() 
     let (_, before) = SourceRevisionRepo::new(&fixture.connection)
         .current(&fixture.case_id.0, &fixture.source.id.0)
         .unwrap();
-    let (content, _permit) = evidence_access::source_runtime::content::load_registered_content(
+    let (content, _permit) = evidence_access::source_runtime::load_registered_content(
         &fixture.connection,
         fixture.root.path(),
         &capture.source,
@@ -663,7 +664,7 @@ fn published_catalog_query_returns_the_original_manifest_receipt_and_namespace()
     );
     let original =
         build_native_catalog(fixture.request(CatalogInputPolicy::Frozen(capture.clone()))).unwrap();
-    let stored = import_core::native_catalog_service::published_catalog_result(
+    let stored = import_core::catalog::published_catalog_result(
         &fixture.connection,
         fixture.root.path(),
         &capture,
@@ -692,30 +693,26 @@ fn published_catalog_query_validates_platform_and_all_payload_fields() {
     assert_eq!(result.platform, DataSourcePlatform::Linux);
     let mut changed = result.clone();
     changed.counts.files += 1;
-    assert!(
-        import_core::native_catalog_service::validate_published_catalog_result(
-            &changed,
-            &fixture.connection,
-            fixture.root.path(),
-            &fixture.cancel,
-        )
-        .is_err()
-    );
+    assert!(import_core::catalog::validate_published_catalog_result(
+        &changed,
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.cancel,
+    )
+    .is_err());
     persistence_sqlite::test_fixtures::set_source_platform(
         &fixture.connection,
         &fixture.source.id,
         "windows",
     )
     .unwrap();
-    assert!(
-        import_core::native_catalog_service::validate_published_catalog_result(
-            &result,
-            &fixture.connection,
-            fixture.root.path(),
-            &fixture.cancel,
-        )
-        .is_err()
-    );
+    assert!(import_core::catalog::validate_published_catalog_result(
+        &result,
+        &fixture.connection,
+        fixture.root.path(),
+        &fixture.cancel,
+    )
+    .is_err());
 }
 
 #[test]
@@ -739,7 +736,7 @@ fn prepared_catalog_handoff_recovers_through_the_typed_writer() {
     .unwrap();
     assert_eq!(changed, 1);
     assert_eq!(
-        import_core::native_catalog_service::recover_catalog_handoffs(
+        import_core::catalog::recover_catalog_handoffs(
             &fixture.connection,
             fixture.root.path(),
             &original.capture.source.case_id,
@@ -748,7 +745,7 @@ fn prepared_catalog_handoff_recovers_through_the_typed_writer() {
         .unwrap(),
         1
     );
-    let stored = import_core::native_catalog_service::published_catalog_result(
+    let stored = import_core::catalog::published_catalog_result(
         &fixture.connection,
         fixture.root.path(),
         &original.capture,
@@ -813,12 +810,10 @@ fn frozen_catalog_rejects_a_different_native_file_with_identical_content() {
     );
     assert!(
         persistence_sqlite::repositories::StorageControlRepo::new(&fixture.connection,)
-            .find_operation(
-                &import_core::native_catalog_service::source_import_operation_id(
-                    &fixture.source.id,
-                    &fixture.job,
-                )
-            )
+            .find_operation(&import_core::catalog::source_import_operation_id(
+                &fixture.source.id,
+                &fixture.job,
+            ))
             .unwrap()
             .is_none()
     );
@@ -826,12 +821,10 @@ fn frozen_catalog_rejects_a_different_native_file_with_identical_content() {
 
 #[test]
 fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
-    use import_core::{
-        import_analysis::ImportAnalysisMode,
-        native_processing_service::{
-            execute_native_processing, NativeProcessingKind, NativeProcessingRequest,
-        },
-    };
+    use import_core::processing::execute_native_processing;
+    use import_core::processing::ImportAnalysisMode;
+    use import_core::processing::NativeProcessingKind;
+    use import_core::processing::NativeProcessingRequest;
     let mut fixture = Fixture::new(
         &fixture_path("public-medium/iso/medium.iso"),
         DataSourceKind::Raw,
@@ -878,7 +871,7 @@ fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
             progress: None,
         })
         .unwrap();
-        let result = import_core::native_catalog_service::published_catalog_result(
+        let result = import_core::catalog::published_catalog_result(
             &fixture.connection,
             fixture.root.path(),
             &capture,

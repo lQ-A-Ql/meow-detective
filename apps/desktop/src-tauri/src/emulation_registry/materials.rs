@@ -166,11 +166,11 @@ pub(super) fn detect_firmware(
     disk: &std::sync::Arc<CowDisk>,
 ) -> Result<VmwareFirmware, EmulationError> {
     let mut reader = emulation_services::emulation_cow_reader::CowDiskReader::new(disk.clone());
-    let partitions = evidence_core::volume::gpt::read_gpt_partitions(&mut reader, disk.len())?;
+    let partitions = evidence_core::volume::read_gpt_partitions(&mut reader, disk.len())?;
     Ok(match partitions {
         Some(partitions)
             if !partitions.iter().any(|partition| {
-                partition.type_guid == evidence_core::volume::gpt::BIOS_BOOT_PARTITION_GUID
+                partition.type_guid == evidence_core::volume::BIOS_BOOT_PARTITION_GUID
             }) =>
         {
             VmwareFirmware::Efi

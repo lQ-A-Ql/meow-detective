@@ -1,4 +1,5 @@
-use app_services::report::{self, ReportExportContext};
+use app_services::investigation as report;
+use app_services::investigation::ReportExportContext;
 use domain::{
     report::{ExportReportRequest, ReportFormat, ReportScope, ReportStatus, SaveReportRequest},
     DataSourceId,

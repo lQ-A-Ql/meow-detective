@@ -83,7 +83,7 @@ fn append_partitions(
         source_kernel::source_db::open_reconstruction_source_by_id(conn, root, case, &source.id)
             .map_err(|error| error.into_db_error())?;
     let partitions =
-        evidence_access::partition_query_service::PartitionQueryRepo::new(&ready.connection)
+        evidence_access::datasource_service::PartitionQueryRepo::new(&ready.connection)
             .find_by_data_source(&source.id.0)?;
     let id = format!("data-source:{}", source.id.0);
     for partition in partitions {
@@ -137,7 +137,7 @@ fn append_lvm(
     nodes: &mut Vec<Node>,
     edges: &mut Vec<Edge>,
 ) -> DbResult<()> {
-    let plan = evidence_access::lvm::read_lvm_descriptor(&source.source_path)
+    let plan = evidence_access::storage_pools::read_lvm_descriptor(&source.source_path)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     let inputs = SourceRevisionRepo::new(conn).inputs(&case.0, &source.id.0)?;
     let vg_id = native_identity(versions, &inputs, "lvm.vg_uuid", &plan.vg_uuid)?;
@@ -190,7 +190,7 @@ fn append_lvm(
 
 fn append_logical_volume(
     source: &domain::DataSource,
-    plan: &evidence_access::lvm::LvmVolumePlan,
+    plan: &evidence_access::storage_pools::LvmVolumePlan,
     inputs: &[SourceRevisionRef],
     versions: &BTreeMap<String, Vec<StorageObjectVersion>>,
     vg_id: &str,

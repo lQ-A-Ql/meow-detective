@@ -8,7 +8,7 @@ use persistence_source::test_fixtures::KeyspaceName;
 fn registry_fixture_projection_uses_extracted_system_fields() {
     let root = tempfile::tempdir().unwrap();
     let store = SourceStore::open(root.path().join("source.fjall"), Default::default()).unwrap();
-    let bytes = testing::builders::registry::synthetic_software_hive();
+    let bytes = testing::builders::synthetic_software_hive();
     let candidate = EvidenceCandidate {
         file_id: FileEntryId("software".into()),
         data_source_id: "source-1".into(),

@@ -137,9 +137,9 @@ fn enumerate_staged_catalog(
     cancel_token: Arc<AtomicBool>,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<(u64, u64, u64)> {
-    use import_core::native_catalog_service::{
-        build_native_catalog, CatalogInputPolicy, NativeCatalogRequest,
-    };
+    use import_core::catalog::build_native_catalog;
+    use import_core::catalog::CatalogInputPolicy;
+    use import_core::catalog::NativeCatalogRequest;
     let mut connection =
         persistence_sqlite::CaseWriteSession::open_existing(&case_root.join("app.db"))?;
     let case = persistence_source::repositories::DataSourceRepo::new(source_conn)
@@ -156,7 +156,7 @@ fn enumerate_staged_catalog(
         .parse()
         .expect("registered E01 platform");
     let mut config =
-        import_core::import_precheck::ImportSourceConfig::from_registered(&source, platform, None)
+        import_core::pipeline::ImportSourceConfig::from_registered(&source, platform, None)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     config.prepared_probe = Some(probe.clone());
     let job =
@@ -199,7 +199,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
     );
 
     let temp = TempDir::new().expect("create isolated catalog test root");
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "catalog-integrity",
         Some("catalog-integrity-test"),
@@ -326,15 +326,15 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                     );
                     let tasks = source_kernel::task_runtime::TaskManager::new();
                     let scheduled =
-                        app_services::structure_unlocked_import_service::schedule_unlocked_catalog(
-                            app_services::structure_unlocked_import_service::UnlockedCatalogImport {
+                        app_services::import::schedule_unlocked_catalog(
+                            app_services::import::UnlockedCatalogImport {
                                 connection: case_conn,
                                 root: &active.case_root,
                                 source_revision: &revision,
                                 partition_index,
                                 readers: runtimes,
                                 capabilities: Arc::new(
-                                    app_services::structure_run_capabilities::StructureRunCapabilityPort::with_bitlocker(
+                                    app_services::import::StructureRunCapabilityPort::with_bitlocker(
                                         preview_runtime.clone(),
                                         bitlocker_runtime.clone(),
                                     ),
@@ -343,7 +343,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                             },
                         )
                         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-                    let catalog = app_services::structure_unlocked_import_service::finish_unlocked_catalog(
+                    let catalog = app_services::import::finish_unlocked_catalog(
                         scheduled, &tasks,
                     )
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;

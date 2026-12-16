@@ -1,7 +1,8 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::DataSourcePlatform;
 use emulation_services::emulation_plan as mount_service;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::instrumentation::ProcessMeasurement;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -52,14 +53,19 @@ fn fresh_import_reuses_preflight_across_sequential_and_concurrent_consumers() {
             let job =
                 JobRepo::new(conn).create(&active.meta.id.0, "Preflight acceptance import")?;
             unified_import_fixture::execute(
-                conn, &active.meta.id, &active.case_root, config, &job,
+                conn,
+                &active.meta.id,
+                &active.case_root,
+                config,
+                &job,
                 unified_import_fixture::ImportSettings {
-                max_import_workers: Some(2),
-                max_analysis_workers: Some(2),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-                cancel: &Arc::new(AtomicBool::new(false)),
-                capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
-            })
+                    max_import_workers: Some(2),
+                    max_analysis_workers: Some(2),
+                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    cancel: &Arc::new(AtomicBool::new(false)),
+                    capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
+                },
+            )
             .inspect_err(|_| {
                 logs.flush().unwrap();
             })

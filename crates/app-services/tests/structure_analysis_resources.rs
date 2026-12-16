@@ -1,15 +1,14 @@
 use std::sync::Arc;
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use evidence_access::{
     bitlocker_runtime::BitLockerUnlockRegistry, file_service::PreviewRuntimeRegistry,
 };
-use structure_runtime::structure_runtime::{
-    native_processing::{
-        register_selected_native_processing, NativeProcessingSelection, NativeProcessingSettings,
-    },
-    AnalysisExecutionPort, ExecutableRegistry,
-};
+use structure_runtime::structure_runtime::register_selected_native_processing;
+use structure_runtime::structure_runtime::AnalysisExecutionPort;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::NativeProcessingSelection;
+use structure_runtime::structure_runtime::NativeProcessingSettings;
 
 #[test]
 fn plugin_operation_owns_the_configured_unlock_registry_until_release() {

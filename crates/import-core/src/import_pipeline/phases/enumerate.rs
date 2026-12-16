@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Instant};
 
-use crate::import_pipeline::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 
 use super::partition_factory::partition_factory;
 use crate::staging;

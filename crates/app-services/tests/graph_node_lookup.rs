@@ -3,7 +3,8 @@ mod fixture;
 
 use std::sync::atomic::AtomicBool;
 
-use app_services::graph_service::{self, GraphServiceError};
+use app_services::graph as graph_service;
+use app_services::graph::GraphServiceError;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, GraphNode, NodeType};
 use persistence_source::repositories::GraphRepo;
 use persistence_source::runtime::StorageRuntimeError;

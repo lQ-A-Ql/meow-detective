@@ -12,7 +12,7 @@ use domain::structure::{
     canonical_identity, ByteRange, SourceCaptureRef, StructureGoal, StructureGoalFailure,
     StructureRequest, TargetSelector, TargetStatus,
 };
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use structure_runtime::structure_runtime::{
     goal_requirements::{
         register_requested_analysis, requested_layer_analysis_seeds, validate_analysis_profiles,
@@ -79,7 +79,7 @@ fn execute(
 }
 
 fn full_namespace(fixture: &Fixture, capture: &SourceCaptureRef) -> TargetSelector {
-    let locator = import_core::native_catalog_service::published_namespace_locator(
+    let locator = import_core::catalog::published_namespace_locator(
         fixture.root.path(),
         &capture.source,
         512,
@@ -462,9 +462,8 @@ fn goal_retirement_diagnostics(
 #[test]
 fn unknown_platform_is_rejected_before_a_native_catalog_is_registered() {
     use domain::{DataSourceKind, DataSourcePlatform};
-    use import_core::import_precheck::{
-        prepare_import_source_config_with_kind, ImportSourceConfigError,
-    };
+    use import_core::pipeline::prepare_import_source_config_with_kind;
+    use import_core::pipeline::ImportSourceConfigError;
 
     let fixture = Fixture::new();
     let path = fixture.root.path().join("unspecified-platform");
@@ -1230,7 +1229,7 @@ fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default
     };
     let mut fixture = Fixture::new();
     let path = std::path::PathBuf::from(std::env::var("FORENSICS_CEPH_METADATA_INPUT").unwrap());
-    let mut config = import_core::import_precheck::prepare_import_source_config(
+    let mut config = import_core::pipeline::prepare_import_source_config(
         path.to_str().unwrap(),
         domain::DataSourcePlatform::Unknown,
         None,

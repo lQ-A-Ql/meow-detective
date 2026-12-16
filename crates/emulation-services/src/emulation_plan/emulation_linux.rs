@@ -12,7 +12,7 @@ use domain::emulation::{
     EmulationInstallPlatform as EmulationInstallPlatformDto,
 };
 use domain::DataSourceId;
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use persistence_source::repositories::FileRepo;
 
@@ -28,7 +28,7 @@ use super::EmulationPlanError;
 pub(crate) fn linux_installs_from_catalog(
     repo: &FileRepo<'_>,
     data_source_id: &DataSourceId,
-    partitions: &[evidence_access::partition_query_service::PartitionRecord],
+    partitions: &[evidence_access::datasource_service::StoredPartitionRecord],
 ) -> Result<Vec<EmulationInstallDto>, EmulationPlanError> {
     let mut installs = Vec::new();
     for partition in partitions {
@@ -217,7 +217,7 @@ pub fn linux_guest_os_id(distro_id: Option<&str>) -> &'static str {
 
 pub(super) fn open_linux_fs(
     context: &EvidenceContext,
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<std::rc::Rc<dyn FileSystemReader>, EmulationPlanError> {
     if let Some(fs) = context
         .filesystems
@@ -243,7 +243,7 @@ pub(super) fn open_linux_fs(
 /// direct partitions, the LV reader for LVM logical volumes.
 pub(super) fn open_linux_volume_reader(
     context: &EvidenceContext,
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<Box<dyn EvidenceReader>, EmulationPlanError> {
     if record.lvm_lv_name.is_some() {
         return open_lvm_lv_reader(context, record);
@@ -256,7 +256,7 @@ pub(super) fn open_linux_volume_reader(
 
 fn open_lvm_lv_reader(
     context: &EvidenceContext,
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<Box<dyn EvidenceReader>, EmulationPlanError> {
     let candidate = evidence_access::file_service::preview_partition_candidate_from_record(record)
         .map_err(|error| EmulationPlanError::Reader(error.to_string()))?;
@@ -306,7 +306,7 @@ fn open_fs_by_label(
 
 pub(super) fn inspect_guest_profile(
     context: &EvidenceContext,
-    all_partitions: &[evidence_access::partition_query_service::PartitionRecord],
+    all_partitions: &[evidence_access::datasource_service::StoredPartitionRecord],
     controller_evidence: LinuxControllerEvidence,
 ) -> Result<LinuxGuestProfile, EmulationPlanError> {
     let mut distro_id = None;

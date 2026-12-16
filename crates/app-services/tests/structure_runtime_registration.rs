@@ -6,15 +6,15 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure::{
     ActivityState, ByteRange, RunState, StructureSubmission, TargetSelector, TargetStatus,
 };
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
-};
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 
 use fixture::Fixture;

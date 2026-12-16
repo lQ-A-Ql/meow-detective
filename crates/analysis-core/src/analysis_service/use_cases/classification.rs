@@ -40,9 +40,8 @@ pub fn get_file_classification_board(
     let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
         .current(&case_id.0, &data_source_id.0)?
         .0;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-        case_conn, case_root, &reference,
-    )?;
+    let scope =
+        evidence_access::source_runtime::acquire_catalog_scope(case_conn, case_root, &reference)?;
     let generation = scope.generation_ref()?;
     let source =
         open_ready_analysis_source_read_only(case_conn, case_root, case_id, data_source_id)?;

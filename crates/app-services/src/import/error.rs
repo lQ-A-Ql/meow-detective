@@ -1,6 +1,6 @@
-use import_core::import_precheck::ImportSourceConfigError;
+use import_core::pipeline::ImportSourceConfigError;
 use source_reconstruction::cluster_service::ClusterServiceError;
-use structure_runtime::structure_import_service::StructureImportError;
+use structure_runtime::intake::StructureImportError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
@@ -29,7 +29,7 @@ pub enum ImportError {
     #[error(transparent)]
     Identity(#[from] domain::structure::CanonicalIdentityError),
     #[error(transparent)]
-    Control(#[from] structure_runtime::structure_run_control_service::StructureRunControlError),
+    Control(#[from] structure_runtime::runs::StructureRunControlError),
 }
 
 impl domain::error::ServiceErrorCategory for ImportError {

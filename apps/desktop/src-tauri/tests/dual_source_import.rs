@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::analysis_query::ReleaseGateStatusDto;
 use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, CaseMeta, DataSourceId, DataSourcePlatform, FileEntryId};
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::ArtifactRepo;
 use persistence_source::repositories::FileRepo;
@@ -164,7 +164,7 @@ fn import_fixture_serially(
     let source_path = source_path
         .to_str()
         .expect("real-sample fixture path must be valid UTF-8");
-    let config = import_core::import_precheck::prepare_import_source_config(
+    let config = import_core::pipeline::prepare_import_source_config(
         source_path,
         platform,
         Some(profile.to_string()),
@@ -485,10 +485,9 @@ fn assert_source_scoped_analysis_ids(
     windows_ds: &DataSourceId,
     linux_ds: &DataSourceId,
 ) {
-    let artifacts = app_services::artifact_service::get_artifact_rows_for_case(
-        case_conn, case_root, case_id, None,
-    )
-    .expect("get artifact rows");
+    let artifacts =
+        app_services::analysis::get_artifact_rows_for_case(case_conn, case_root, case_id, None)
+            .expect("get artifact rows");
     assert!(
         artifacts
             .iter()
@@ -503,10 +502,9 @@ fn assert_source_scoped_analysis_ids(
         "artifact source-object references must remain within their owning data source"
     );
 
-    let timeline = app_services::timeline_service::query_timeline_for_case(
-        case_conn, case_root, case_id, 0, 100,
-    )
-    .expect("get timeline rows");
+    let timeline =
+        app_services::analysis::query_timeline_for_case(case_conn, case_root, case_id, 0, 100)
+            .expect("get timeline rows");
     assert!(
         timeline
             .items
@@ -534,7 +532,7 @@ fn assert_source_scoped_analysis_ids(
     assert_platform_integrity_gate(case_conn, case_root, case_id, &windows, &linux);
 
     let correlation =
-        app_services::correlation::get_correlation_snapshot_for_case(case_conn, case_root, case_id)
+        app_services::analysis::get_correlation_snapshot_for_case(case_conn, case_root, case_id)
             .expect("get correlation snapshot");
     assert!(
         correlation
@@ -594,25 +592,27 @@ fn source_analysis_baseline(
         .into_iter()
         .next()
         .expect("real-sample baseline must contain a timeline event");
-    let artifact_ref = app_services::artifact_service::get_artifact_rows_for_case(
-        case_conn, case_root, case_id, None,
-    )
-    .unwrap()
-    .into_iter()
-    .find(|row| row.id == source_db::encode_source_scoped_id(data_source_id, &artifact.id.0))
-    .unwrap()
-    .evidence_ref
-    .unwrap();
-    let timeline_ref = app_services::timeline_service::query_timeline_for_case(
-        case_conn, case_root, case_id, 0, 1000,
-    )
-    .unwrap()
-    .items
-    .into_iter()
-    .find(|row| row.id == source_db::encode_source_scoped_id(data_source_id, &timeline_event.id.0))
-    .unwrap()
-    .evidence_ref
-    .unwrap();
+    let artifact_ref =
+        app_services::analysis::get_artifact_rows_for_case(case_conn, case_root, case_id, None)
+            .unwrap()
+            .into_iter()
+            .find(|row| {
+                row.id == source_db::encode_source_scoped_id(data_source_id, &artifact.id.0)
+            })
+            .unwrap()
+            .evidence_ref
+            .unwrap();
+    let timeline_ref =
+        app_services::analysis::query_timeline_for_case(case_conn, case_root, case_id, 0, 1000)
+            .unwrap()
+            .items
+            .into_iter()
+            .find(|row| {
+                row.id == source_db::encode_source_scoped_id(data_source_id, &timeline_event.id.0)
+            })
+            .unwrap()
+            .evidence_ref
+            .unwrap();
 
     SourceAnalysisBaseline {
         artifact_families,
@@ -666,7 +666,7 @@ fn assert_source_analysis_is_visible(
 ) {
     let artifact_id =
         source_db::encode_source_scoped_id(data_source_id, &baseline.artifact_local_id);
-    let artifact = app_services::artifact_service::get_artifact_row_by_id_for_case(
+    let artifact = app_services::analysis::get_artifact_row_by_id_for_case(
         case_conn,
         case_root,
         case_id,
@@ -683,7 +683,7 @@ fn assert_source_analysis_is_visible(
 
     let timeline_id =
         source_db::encode_source_scoped_id(data_source_id, &baseline.timeline_local_id);
-    let event = app_services::timeline_service::get_timeline_event_by_id_for_case(
+    let event = app_services::analysis::get_timeline_event_by_id_for_case(
         case_conn,
         case_root,
         case_id,
@@ -708,10 +708,9 @@ fn assert_platform_integrity_gate(
     windows: &SourceAnalysisBaseline,
     linux: &SourceAnalysisBaseline,
 ) {
-    let snapshot = app_services::v3_governance_service::get_v3_governance_snapshot_for_case(
-        case_conn, case_root, &case_id.0,
-    )
-    .expect("build source-aware V3 governance snapshot");
+    let snapshot =
+        app_services::cases::get_v3_governance_snapshot_for_case(case_conn, case_root, &case_id.0)
+            .expect("build source-aware V3 governance snapshot");
     let gate = snapshot
         .v2
         .release_gates

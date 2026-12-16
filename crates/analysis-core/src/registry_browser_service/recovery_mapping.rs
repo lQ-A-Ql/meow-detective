@@ -1,6 +1,8 @@
-use artifacts_windows::registry::log_replay::{
-    LogDisposition, LogFormat, LogReplayReport, LogSlot, RecoveryState,
-};
+use artifacts_windows::registry::LogDisposition;
+use artifacts_windows::registry::LogFormat;
+use artifacts_windows::registry::LogReplayReport;
+use artifacts_windows::registry::LogSlot;
+use artifacts_windows::registry::RecoveryState;
 use domain::registry_browser::*;
 
 pub(super) fn summary(

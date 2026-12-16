@@ -1,14 +1,13 @@
 use std::sync::atomic::AtomicBool;
 
 use domain::structure::{canonical_identity, RunOwner, StructureInputRef};
-use import_core::{
-    import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
-};
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::StructureRunInputRepo;
-use structure_runtime::{
-    structure_import_service::{submit_structure_import, StructureImportRequest},
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 use super::*;
 

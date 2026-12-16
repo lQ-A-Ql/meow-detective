@@ -779,7 +779,7 @@ fn analysis_text_indexing_raw_exfat_uses_bytes_only_reader() {
         .current(&fixture.case_id.0, &fixture.source.id.0)
         .unwrap()
         .0;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let scope = evidence_access::source_runtime::acquire_catalog_scope(
         &case,
         &fixture.case_root,
         &reference,

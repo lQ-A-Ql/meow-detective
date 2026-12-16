@@ -1,9 +1,12 @@
-use import_core::native_catalog_service::{
-    cache_statuses_from_profile, format_partition_record_root_name, format_partition_root_name,
-    import_phase_progress_from_profile, job_cancellation_dto, partial_results_from_profile,
-    ImportEventSink,
-};
-use import_core::{import_analysis, import_precheck};
+use import_core::catalog::cache_statuses_from_profile;
+use import_core::catalog::format_partition_record_root_name;
+use import_core::catalog::format_partition_root_name;
+use import_core::catalog::import_phase_progress_from_profile;
+use import_core::catalog::job_cancellation_dto;
+use import_core::catalog::partial_results_from_profile;
+use import_core::catalog::ImportEventSink;
+use import_core::pipeline as import_precheck;
+use import_core::processing as import_analysis;
 crate::native_source_test_support!();
 use crate::{case_service, search_service};
 use chrono::{DateTime, TimeZone, Utc};
@@ -15,12 +18,11 @@ use persistence_source::store::{FileEntryRecord, ScanDirection};
 use persistence_sqlite::repositories::JobRepo;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use structure_runtime::{
-    structure_import_service::{
-        publish_import_outcome, submit_structure_import, StructureImportRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 use tempfile::TempDir;
 
 fn import_config_for_path(path: &std::path::Path) -> import_precheck::ImportSourceConfig {
@@ -191,7 +193,7 @@ impl ImportEventSink for RecordingImportEventSink {
     }
 }
 
-impl crate::structure_run_capabilities::NativeProcessingProgress for RecordingImportEventSink {
+impl import_core::processing::NativeProcessingProgress for RecordingImportEventSink {
     fn run_changed(&self, signal: &domain::structure_query::RunSignal) {
         self.signals.lock().unwrap().push(signal.clone());
     }
@@ -874,19 +876,14 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
             assert_eq!(storage.import_state, "failed");
             assert_eq!(
                 storage.last_error,
-                Some(
-                    import_core::native_catalog_service::NativeCatalogError::TargetFailure(failure)
-                        .to_string()
-                )
+                Some(import_core::catalog::NativeCatalogError::TargetFailure(failure).to_string())
             );
             let control = StorageControlRepo::new(&*conn);
             let operation = control
-                .find_operation(
-                    &import_core::native_catalog_service::source_import_operation_id(
-                        &data_source_id,
-                        &job_id,
-                    ),
-                )?
+                .find_operation(&import_core::catalog::source_import_operation_id(
+                    &data_source_id,
+                    &job_id,
+                ))?
                 .unwrap();
             assert_eq!(operation.state, StorageOperationState::Failed);
             assert!(operation.expected_batch_digest.is_none());
@@ -1125,8 +1122,8 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
     active
         .with_write(|conn| {
             let job_id = JobRepo::new(&*conn).create(&active.meta.id.0, "Import sink")?;
-            let created = structure_runtime::structure_import_service::submit_structure_import(
-                structure_runtime::structure_import_service::StructureImportRequest {
+            let created = structure_runtime::intake::submit_structure_import(
+                structure_runtime::intake::StructureImportRequest {
                     connection: conn,
                     case_root: &active.case_root,
                     case_id: &active.meta.id,
@@ -1144,8 +1141,8 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
                 crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
                     .with_import_events(event_sink.clone())
                     .with_processing_progress(event_sink.clone());
-            let state = structure_runtime::structure_run_service::execute_structure_run(
-                structure_runtime::structure_run_service::StructureRunExecution {
+            let state = structure_runtime::runs::execute_structure_run(
+                structure_runtime::runs::StructureRunExecution {
                     connection: conn,
                     case_root: &active.case_root,
                     active_case_id: &active.meta.id,
@@ -1366,7 +1363,7 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             assert_eq!(page.total, 0);
             assert!(page.items.is_empty());
 
-            let first = crate::timeline_service::materialize_file_activity(
+            let first = import_core::projections::materialize_file_activity(
                 &mut source_conn,
                 domain::DataSourcePlatform::Windows,
                 cancel.as_ref(),
@@ -1389,7 +1386,7 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
                 ])
             );
 
-            let second = crate::timeline_service::materialize_file_activity(
+            let second = import_core::projections::materialize_file_activity(
                 &mut source_conn,
                 domain::DataSourcePlatform::Windows,
                 cancel.as_ref(),

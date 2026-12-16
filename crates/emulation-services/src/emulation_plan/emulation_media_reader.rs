@@ -10,7 +10,7 @@ pub(super) fn open_for_scope(
     source: &DataSource,
     scope: &source_kernel::source_runtime::SourceReadScope,
 ) -> Result<Box<dyn EvidenceReader>, EmulationPlanError> {
-    Ok(evidence_access::source_runtime::media::open_for_scope(
+    Ok(evidence_access::source_runtime::open_media_for_scope(
         conn, root, case, source, scope,
     )?)
 }

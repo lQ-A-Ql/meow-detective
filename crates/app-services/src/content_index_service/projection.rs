@@ -45,7 +45,7 @@ pub(super) fn read(
     if entry.size.is_some_and(|size| size != bytes.len() as u64) {
         return Ok(("unreadable", String::new()));
     }
-    let text = search::extract_text_bytes(bytes, &entry.id.0, None);
+    let text = ::search::extract_text_bytes(bytes, &entry.id.0, None);
     let status = if text.extractable {
         "indexed"
     } else if text.encoding == "binary" {

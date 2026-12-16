@@ -4,15 +4,16 @@ use std::{
 };
 
 use domain::{structure::AcquisitionId, CaseId, DataSource, DataSourceKind, DataSourcePlatform};
-use import_core::{
-    import_analysis::ImportAnalysisMode,
-    import_precheck::prepare_import_source_config_with_kind,
-    native_catalog_service::{build_native_catalog, CatalogInputPolicy, NativeCatalogRequest},
-    native_processing_service::{
-        execute_native_processing, NativeProcessingError, NativeProcessingKind,
-        NativeProcessingRequest, NativeProcessingResult,
-    },
-};
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::NativeCatalogRequest;
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::processing::execute_native_processing;
+use import_core::processing::ImportAnalysisMode;
+use import_core::processing::NativeProcessingError;
+use import_core::processing::NativeProcessingKind;
+use import_core::processing::NativeProcessingRequest;
+use import_core::processing::NativeProcessingResult;
 use persistence_sqlite::repositories::JobRepo;
 
 pub struct Fixture {

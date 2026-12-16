@@ -1,6 +1,6 @@
 use super::*;
 use crate::commands::command_support::run_case_read_command;
-use crate::state::case_access::require_active_case;
+use crate::state::require_active_case;
 use std::time::Duration;
 
 impl AppState {
@@ -22,7 +22,7 @@ fn case() -> (tempfile::TempDir, AppState) {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.codex-tmp/case-database");
     std::fs::create_dir_all(&parent).unwrap();
     let temp = tempfile::tempdir_in(parent).unwrap();
-    let active = app_services::case_service::create_case(temp.path(), "access", None).unwrap();
+    let active = app_services::cases::create_case(temp.path(), "access", None).unwrap();
     let state = AppState::default();
     *state.active_case.lock().unwrap() = Some(active);
     (temp, state)
@@ -158,7 +158,7 @@ async fn opaque_session_retains_the_captured_case_until_blocking_read_exits() {
             worker_state.with_case_read_session(&expected, |session| {
                 started_tx.send(()).unwrap();
                 release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-                app_services::notebook_service::list_steps(
+                app_services::investigation::list_steps(
                     session,
                     &expected.case_id,
                     &domain::notebook::StepFilters::default(),

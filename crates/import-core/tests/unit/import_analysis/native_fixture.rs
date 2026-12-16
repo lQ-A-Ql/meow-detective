@@ -138,7 +138,7 @@ impl Fixture {
         let factory =
             evidence_access::source_runtime::open_factory(&self.evidence, &self.source.kind)
                 .unwrap();
-        let content = evidence_access::source_runtime::content::capture_factory(
+        let content = evidence_access::source_runtime::capture_source_content_factory(
             &self.evidence,
             &self.source.kind,
             &factory,
@@ -163,10 +163,8 @@ impl Fixture {
         persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&self.case_id, &self.source)
             .unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
-            &control, &revision, &content,
-        )
-        .unwrap();
+        evidence_access::source_runtime::persist_registered_content(&control, &revision, &content)
+            .unwrap();
         SourceCaptureRef::new(revision, acquisition).unwrap()
     }
 

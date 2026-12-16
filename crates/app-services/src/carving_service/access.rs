@@ -43,7 +43,8 @@ pub(crate) fn source_revision_for(
         file_id: None,
         partition_index: None,
     };
-    let identity = evidence_access::digest_service::identity::snapshot(conn, root, case, &target)?;
+    let identity =
+        evidence_access::digest_service::digest_identity_snapshot(conn, root, case, &target)?;
     Ok(format!("{}:{}", validator, identity.revision))
 }
 pub(super) fn factory(

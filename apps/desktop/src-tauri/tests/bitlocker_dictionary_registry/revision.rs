@@ -12,11 +12,10 @@ fn dictionary_registry_preserves_the_original_scope_and_rejects_a_replaced_revis
     std::fs::create_dir_all(&parent).unwrap();
     let directory = tempfile::tempdir_in(parent).unwrap();
     let active =
-        app_services::case_service::create_case(directory.path(), "Dictionary input", None)
-            .unwrap();
+        app_services::cases::create_case(directory.path(), "Dictionary input", None).unwrap();
     let image = directory.path().join("evidence.raw");
     std::fs::write(&image, vec![0_u8; 8192]).unwrap();
-    let content = evidence_access::source_runtime::content::capture(
+    let content = evidence_access::source_runtime::capture_source_content(
         &image,
         &DataSourceKind::Raw,
         &std::sync::atomic::AtomicBool::new(false),

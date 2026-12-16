@@ -1,6 +1,6 @@
 mod codec;
 
-use app_services::settings_service;
+use app_services::cases as settings_service;
 use tauri::{
     ipc::{Request, Response},
     State,

@@ -1,6 +1,6 @@
 use super::entry::IndexKey;
 use crate::search_service::SearchError;
-use search::FileSearchOptions;
+use ::search::FileSearchOptions;
 use source_kernel::resources::ResourceError;
 
 pub(super) const WORKSPACE_BYTES: u64 = 512 * 1024 * 1024;

@@ -1,4 +1,5 @@
-use app_services::{import::ImportAnalysisMode, settings_service::AppSettings};
+use app_services::cases::AppSettings;
+use app_services::import::ImportAnalysisMode;
 use prost::Message;
 use transport::{proto::meow::application::settings::v1 as wire, rpc, CommandError};
 

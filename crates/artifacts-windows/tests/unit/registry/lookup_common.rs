@@ -7,7 +7,8 @@ const REG_MULTI_SZ: u32 = 7;
 const REG_QWORD: u32 = 11;
 const USER_ASSIST_ENTRY_SIZE: usize = 72;
 const SAM_ACCOUNT_DISABLED: u32 = 0x0001;
-use testing::builders::registry::cells::{allocate, initialize};
+use testing::builders::allocate_registry_cell as allocate;
+use testing::builders::initialize_registry_cells as initialize;
 
 pub(crate) fn empty_hive(root_name: &str) -> Vec<u8> {
     let mut data = vec![0u8; 0x8000];

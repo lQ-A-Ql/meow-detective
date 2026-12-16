@@ -8,7 +8,9 @@ use std::{
     time::Duration,
 };
 
-use app_services::evidence_tasks::{self, EvidenceTaskError, EvidenceTaskPlan};
+use app_services::tasks as evidence_tasks;
+use app_services::tasks::EvidenceTaskError;
+use app_services::tasks::EvidenceTaskPlan;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{
     evidence_task::{EvidenceTaskRequest, EvidenceTaskResult, EvidenceTaskState},

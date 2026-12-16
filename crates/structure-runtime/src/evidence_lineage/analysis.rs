@@ -30,7 +30,7 @@ pub(super) fn prepare(
     let mut inputs = vec![];
     let mut baseline_reference = None;
     if result.profile_id == crate::structure_runtime::native_processing::NATIVE_PROCESSING_ADAPTER {
-        let processing: import_core::native_processing_service::NativeProcessingResult =
+        let processing: import_core::processing::NativeProcessingResult =
             serde_json::from_value(result.details.clone())?;
         if let Some(baseline) = processing.manifest.baseline {
             let stored = persistence_source::analysis_results::read_analysis_result(

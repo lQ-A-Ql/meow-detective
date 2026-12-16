@@ -12,11 +12,10 @@ use domain::structure::{
     ActivityState, RunOwner, SourceCaptureRef, SourceRevisionRef, StructureBootstrapResult,
     StructureInputRef, StructureSubmission, TargetFailure,
 };
-use import_core::{
-    import_analysis::JobOutcomeCounts,
-    native_catalog_service::CatalogBuildResult,
-    native_processing_service::{NativeProcessingKind, NativeProcessingResult},
-};
+use import_core::catalog::CatalogBuildResult;
+use import_core::processing::JobOutcomeCounts;
+use import_core::processing::NativeProcessingKind;
+use import_core::processing::NativeProcessingResult;
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };
@@ -405,7 +404,7 @@ fn published_catalog(
     if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
         return Ok(None);
     }
-    import_core::native_catalog_service::published_catalog_result(
+    import_core::catalog::published_catalog_result(
         connection,
         case_root,
         capture,

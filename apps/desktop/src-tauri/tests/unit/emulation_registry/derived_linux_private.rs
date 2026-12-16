@@ -1,5 +1,5 @@
 use super::super::{EmulationRegistry, EmulationState};
-use app_services::case_service;
+use app_services::cases as case_service;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
@@ -69,9 +69,8 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
             cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
-            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
-            capabilities:
-                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
+            capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
         },
     )
     .unwrap();
@@ -81,7 +80,8 @@ fn linux_lv_uses_parent_boot_media_and_releases_it_when_the_parent_is_retired() 
         .unwrap()
         .remove(0);
     let plans =
-        evidence_access::lvm::discover_volumes_from_collection(&collection, &cancel).unwrap();
+        evidence_access::storage_pools::discover_volumes_from_collection(&collection, &cancel)
+            .unwrap();
     eprintln!("phase=discover-volumes elapsed={:?}", start.elapsed());
     let plan = plans
         .iter()
@@ -142,7 +142,7 @@ fn retained_linux_lv_uses_current_parent_media_and_releases_the_session() {
         .into_iter()
         .filter(|source| source.kind == domain::DataSourceKind::LvmLogicalVolume)
         .find(|source| {
-            evidence_access::lvm::read_lvm_descriptor(&source.source_path)
+            evidence_access::storage_pools::read_lvm_descriptor(&source.source_path)
                 .unwrap()
                 .lv_name
                 == "root"
@@ -177,8 +177,8 @@ fn complete_source_search(
         return;
     }
     drop(native);
-    let stats = import_core::import_analysis::run_search_index_phase(
-        import_core::import_analysis::SearchIndexPhaseOptions {
+    let stats = import_core::processing::run_search_index_phase(
+        import_core::processing::SearchIndexPhaseOptions {
             scope: source_kernel::source_runtime::acquire_published_scope(
                 root,
                 &persistence_sqlite::repositories::SourceRevisionRepo::new(conn)

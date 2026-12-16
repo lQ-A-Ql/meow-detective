@@ -115,7 +115,7 @@ pub(super) fn plan_with_content(
     root: &Path,
     request: RegisteredAccessRequest,
     selected: Option<&ReadOperationPlan>,
-    content: Option<super::PreparedContent>,
+    content: Option<crate::source_runtime::content::PreparedContent>,
     cancel: &AtomicBool,
 ) -> Result<TargetAccessPlan, TargetAccessError> {
     crate::structure_access::plan::check_cancel(cancel)?;
@@ -210,7 +210,7 @@ fn prepare(
     scope: SourceReadScope,
     request: &RegisteredAccessRequest,
     selected: Option<&ReadOperationPlan>,
-    content: Option<super::PreparedContent>,
+    content: Option<crate::source_runtime::content::PreparedContent>,
     cancel: &AtomicBool,
 ) -> Result<Option<PreparedReadPlan>, TargetAccessError> {
     let kind = DataSourceRepo::new(conn).source_kind(&domain::DataSourceId(

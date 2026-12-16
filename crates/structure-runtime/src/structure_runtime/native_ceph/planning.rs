@@ -6,9 +6,8 @@ use ceph_reconstruction::ceph_reconstruction::{
 };
 use domain::{structure::canonical_identity_digest, CaseId, DataSourceId};
 
-use source_reconstruction::derived_source_service::authorized::{
-    load_rbd_inputs, AuthorizedRbdInputs,
-};
+use source_reconstruction::derived_source_service::load_rbd_inputs;
+use source_reconstruction::derived_source_service::AuthorizedRbdInputs;
 
 use super::super::{native_discovery::NativeInputBinding, RuntimeError};
 use super::{NativeCephDiscovery, NativeCephSourceEvidence, NativeRbdPlan};

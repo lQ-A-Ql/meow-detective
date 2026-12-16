@@ -10,10 +10,9 @@ use domain::{
     },
     DataSourceKind,
 };
-use evidence_access::source_runtime::{
-    content::{ContentError, SourceContent},
-    open_factory_with_cancel,
-};
+use evidence_access::source_runtime::open_factory_with_cancel;
+use evidence_access::source_runtime::ContentError;
+use evidence_access::source_runtime::SourceContent;
 use evidence_core::SharedReaderFactory;
 use source_kernel::source_runtime::SourceInvalidated;
 
@@ -48,7 +47,7 @@ pub(super) fn capture(
         });
     }
     drop(reader);
-    let content = evidence_access::source_runtime::content::capture_factory(
+    let content = evidence_access::source_runtime::capture_source_content_factory(
         &locator.source_path,
         &kind,
         &factory,

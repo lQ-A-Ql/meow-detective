@@ -8,7 +8,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure_query::{
     ActivityPlan, RunPage, RunPageRequest, RunRequest, RunSummary, StructureActivity,
     StructureTarget,
@@ -21,22 +21,21 @@ use domain::{
     },
     DataSourcePlatform,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode,
-    import_precheck::prepare_import_source_config_with_kind,
-    native_catalog_service::{published_catalog_result, CatalogBuildResult},
-};
+use import_core::catalog::published_catalog_result;
+use import_core::catalog::CatalogBuildResult;
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::source_db::ActiveCase;
-use structure_runtime::{
-    structure_run_query_service::StructureRunQueryService,
-    structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
-    structure_runtime::native_catalog::catalog_namespace_target,
-};
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::runs::StructureRunQueryService;
+use structure_runtime::structure_runtime::catalog_namespace_target;
 
 struct Fixture {
     case: case::Fixture,

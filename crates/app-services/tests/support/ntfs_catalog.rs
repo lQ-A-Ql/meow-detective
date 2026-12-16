@@ -17,7 +17,7 @@ pub fn enumerate(
         provenance: domain::DataSourceProvenance::unknown(),
     };
     let image = image.to_owned();
-    import_core::catalog_build::enumerate_partition(
+    import_core::catalog::enumerate_partition(
         connection,
         &source,
         partition,

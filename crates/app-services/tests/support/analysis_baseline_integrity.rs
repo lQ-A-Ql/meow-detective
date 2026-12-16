@@ -5,12 +5,10 @@ use persistence_source::store::{
     ArtifactRecordStore, PersistMode, ScanDirection, SourceStore, TimelineRecordStore,
 };
 use persistence_sqlite::repositories::JobRepo;
-use structure_runtime::{
-    structure_import_service::{
-        submit_structure_processing, NativeProcessingSelection, StructureProcessingRequest,
-    },
-    structure_run_service::StructureRunExecution,
-};
+use structure_runtime::intake::submit_structure_processing;
+use structure_runtime::intake::NativeProcessingSelection;
+use structure_runtime::intake::StructureProcessingRequest;
+use structure_runtime::runs::StructureRunExecution;
 
 use crate::plugin_runtime::PluginCase;
 
@@ -42,10 +40,9 @@ pub fn confirmed_native_case() -> PluginCase {
         max_analysis_workers: Some(1),
     })
     .unwrap();
-    let capabilities =
-        app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
-            .with_plugins(analysis_plugins::plugin_loader::PluginLoadReport::default());
-    let state = structure_runtime::structure_run_control_service::execute_and_publish(
+    let capabilities = app_services::import::StructureRunCapabilityPort::ordinary()
+        .with_plugins(analysis_plugins::plugin_loader::PluginLoadReport::default());
+    let state = structure_runtime::runs::execute_and_publish(
         StructureRunExecution {
             connection: &mut connection,
             case_root: &fixture.active.case_root,

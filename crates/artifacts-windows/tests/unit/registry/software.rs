@@ -1,6 +1,7 @@
 use super::*;
 use crate::registry::tests::*;
-use testing::{builders::registry as registry_fixture, fixtures};
+use testing::builders as registry_fixture;
+use testing::fixtures;
 
 fn software_current_version_hive() -> Vec<u8> {
     let mut data = empty_hive("SOFTWARE");

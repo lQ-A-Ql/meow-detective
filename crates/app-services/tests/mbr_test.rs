@@ -1,4 +1,4 @@
-use evidence_core::volume::mbr;
+use evidence_core::volume as mbr;
 
 #[test]
 fn parse_partition_table() {

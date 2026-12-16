@@ -1,4 +1,4 @@
-use crate::digest_service::{identity, DigestServiceError};
+use crate::digest_service::{snapshot_files, DigestServiceError};
 use crate::file_service::FileServiceError;
 use domain::file_catalog::FileEntryRow;
 use domain::{CaseId, DataSourceId};
@@ -21,9 +21,8 @@ pub(super) fn apply_file_sha256(
             .map(|record| (record.file_id.clone(), record))
             .collect::<BTreeMap<_, _>>();
         let digest_ids = values.keys().map(String::as_str).collect::<Vec<_>>();
-        let identities =
-            identity::snapshot_files(case_conn, case_root, case_id, source_id, &digest_ids)
-                .map_err(identity_error)?;
+        let identities = snapshot_files(case_conn, case_root, case_id, source_id, &digest_ids)
+            .map_err(identity_error)?;
         for row in page {
             let Some(record) = values.get(&row.id) else {
                 continue;

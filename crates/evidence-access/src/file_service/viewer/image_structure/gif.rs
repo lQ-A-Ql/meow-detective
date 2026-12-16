@@ -1,9 +1,11 @@
 //! Bounded GIF structure inspection through native decoder events.
 
-use image_inspection::gif_codec::{
-    streaming_decoder::{Block, Decoded, OutputBuffer, StreamingDecoder},
-    DecodeOptions, DecodingError,
-};
+use image_inspection::gif_codec::Block;
+use image_inspection::gif_codec::DecodeOptions;
+use image_inspection::gif_codec::Decoded;
+use image_inspection::gif_codec::DecodingError;
+use image_inspection::gif_codec::OutputBuffer;
+use image_inspection::gif_codec::StreamingDecoder;
 
 use super::limits::{GIF_SUB_BLOCK_LIMIT, SEGMENT_LIMIT};
 use super::source::{ScanError, ScanReader};

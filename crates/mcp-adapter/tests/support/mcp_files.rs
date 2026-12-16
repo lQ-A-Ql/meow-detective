@@ -2,7 +2,7 @@ use persistence_sqlite::CaseReadAccess;
 use std::{collections::HashMap, sync::Arc};
 
 use analysis_core::registry_browser_service::RegistryBrowserRegistry;
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service;

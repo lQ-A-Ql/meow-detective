@@ -1,6 +1,6 @@
 use std::{io::Write, path::Path};
 
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -6,7 +6,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure::{
     canonical_identity, AcquisitionId, ActivityState, ByteRange, RunState,
     StructureBootstrapSourceKind, StructureGoal, StructureInputRef, StructureIntakeRef,
@@ -19,11 +19,13 @@ use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::{
-    structure_intake_service::{prepare_structure_intake, PrepareStructureIntake},
-    structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
-    structure_runtime::{target_control::prepare_attempt_selection, RuntimeError},
-};
+use structure_runtime::intake::prepare_structure_intake;
+use structure_runtime::intake::PrepareStructureIntake;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::structure_runtime::prepare_attempt_selection;
+use structure_runtime::structure_runtime::RuntimeError;
 
 use fixture::Fixture;
 

@@ -14,14 +14,6 @@ pub use export::{
     query_timeline_for_case_instrumented, query_timeline_instrumented, InstrumentedPage,
 };
 pub use facets::get_timeline_facets_for_case;
-pub use import_core::timeline_projection::{
-    materialize_file_activity, materialize_file_activity_unknown,
-    materialize_file_activity_unknown_with_cancel,
-    materialize_file_activity_unknown_with_cancel_and_identity,
-    materialize_file_activity_with_identity, materialize_file_activity_with_identity_and_policy,
-    materialize_file_activity_with_policy, TimelineProjectionError, TimelineProjectionStats,
-    TimelineWriteTimings,
-};
 pub use pagination::{
     query_timeline_aggregated, query_timeline_filtered_for_case, query_timeline_for_case,
 };

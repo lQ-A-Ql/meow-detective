@@ -1,10 +1,13 @@
-use app_services::{case_service, report, timeline_service};
+use app_services::analysis as timeline_service;
+use app_services::cases as case_service;
+use app_services::investigation as report;
 use domain::report::{
     ExportReportRequest, ReportFormat as ReportFormatDto, ReportScope as ReportScopeDto,
     ReportStatus as ReportStatusDto, SaveReportRequest,
 };
 use domain::{DataSourceId, DataSourcePlatform};
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::test_fixtures::write_chromium_history;
 use persistence_source::test_fixtures::ChromiumHistoryRow;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -52,8 +55,7 @@ fn import_source(
             max_analysis_workers: Some(1),
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             cancel: &Arc::new(AtomicBool::new(false)),
-            capabilities:
-                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
         },
     )
     .unwrap();
@@ -150,7 +152,7 @@ fn verify_reports(
     assert_eq!(document.sources.len(), 1);
     assert_eq!(Some(&document.sources[0].summary), source_summary.as_ref());
     let summary = &document.sources[0].summary;
-    let indexed = app_services::artifact_service::get_artifact_family_counts_for_case(
+    let indexed = app_services::analysis::get_artifact_family_counts_for_case(
         &*connection,
         &active.case_root,
         &active.meta.id,
@@ -234,7 +236,7 @@ fn create_logical_evidence(root: &Path) -> PathBuf {
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(
             directory.join("SOFTWARE"),
-            testing::builders::registry::synthetic_software_hive(),
+            testing::builders::synthetic_software_hive(),
         )
         .unwrap();
     }

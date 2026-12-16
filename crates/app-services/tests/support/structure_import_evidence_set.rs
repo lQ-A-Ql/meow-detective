@@ -6,7 +6,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{
         ActivityState, RunOwner, RunState, SnapshotAnalysisReceipt, SourceCaptureRef,
@@ -14,9 +14,8 @@ use domain::{
     },
     CaseId, DataSourceId, DataSourceKind, FileEntry,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode, native_catalog_service::CatalogNamespaceLocator,
-};
+use import_core::catalog::CatalogNamespaceLocator;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };
@@ -34,19 +33,19 @@ use persistence_sqlite::repositories::StructureRunRepo;
 use source_reconstruction::cluster_service::{
     plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
 };
-use structure_runtime::{
-    structure_import_service::{
-        publish_import_outcome, submit_structure_import, StructureImportRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-    structure_runtime::{
-        native_discovery::{
-            DerivedPublicationResult, NativeCatalogPublication, NativeObservationKind,
-            NativeObservationResult, NativeStoragePlan,
-        },
-        ActivityDefinition, CapabilityEntry, NativeActivityResult,
-    },
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::structure_runtime::ActivityDefinition;
+use structure_runtime::structure_runtime::CapabilityEntry;
+use structure_runtime::structure_runtime::DerivedPublicationResult;
+use structure_runtime::structure_runtime::NativeActivityResult;
+use structure_runtime::structure_runtime::NativeCatalogPublication;
+use structure_runtime::structure_runtime::NativeObservationKind;
+use structure_runtime::structure_runtime::NativeObservationResult;
+use structure_runtime::structure_runtime::NativeStoragePlan;
 
 fn init_tracing() {
     static INIT: std::sync::Once = std::sync::Once::new();
@@ -73,12 +72,9 @@ impl Fixture {
             .join("../../target/test-structure-evidence-set");
         std::fs::create_dir_all(&scratch).unwrap();
         let workspace = tempfile::tempdir_in(scratch).unwrap();
-        let active = app_services::case_service::create_case(
-            workspace.path(),
-            "Native evidence set import",
-            None,
-        )
-        .unwrap();
+        let active =
+            app_services::cases::create_case(workspace.path(), "Native evidence set import", None)
+                .unwrap();
         let connection =
             persistence_sqlite::CaseWriteSession::open_existing(&active.db_path()).unwrap();
         Self {
@@ -462,13 +458,14 @@ impl ImportedSet {
             .unwrap();
         let descriptor = match &derived.plan.plan {
             NativeStoragePlan::Md(_) => NativeStoragePlan::Md(
-                evidence_access::mdraid::read_mdraid_descriptor(Path::new(&path)).unwrap(),
+                evidence_access::storage_pools::read_mdraid_descriptor(Path::new(&path)).unwrap(),
             ),
             NativeStoragePlan::Lvm(_) => NativeStoragePlan::Lvm(
-                evidence_access::lvm::read_lvm_descriptor(Path::new(&path)).unwrap(),
+                evidence_access::storage_pools::read_lvm_descriptor(Path::new(&path)).unwrap(),
             ),
             NativeStoragePlan::Btrfs(_) => NativeStoragePlan::Btrfs(
-                evidence_access::btrfs_pool::read_descriptor(Path::new(&path)).unwrap(),
+                evidence_access::storage_pools::read_btrfs_pool_descriptor(Path::new(&path))
+                    .unwrap(),
             ),
         };
         assert_eq!(descriptor, derived.plan.plan);
@@ -552,7 +549,7 @@ impl ImportedSet {
         assert!(!file.deleted);
         let id = DataSourceId(capture.source.source_id.clone());
         assert_eq!(file.data_source_id, id);
-        let partitions = evidence_access::partition_query_service::PartitionQueryRepo::from_case(
+        let partitions = evidence_access::datasource_service::PartitionQueryRepo::from_case(
             &self.case.connection,
         )
         .find_by_data_source(&id.0)
@@ -632,7 +629,7 @@ impl ImportedSet {
                 .current(&self.case.case_id.0, &file.data_source_id.0)
                 .unwrap()
                 .0;
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(
             &self.case.connection,
             &self.case.root,
             &reference,
@@ -667,7 +664,7 @@ impl ImportedSet {
                 .current(&self.case.case_id.0, &file.data_source_id.0)
                 .unwrap()
                 .0;
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(
             &self.case.connection,
             &self.case.root,
             &reference,
@@ -731,13 +728,12 @@ fn physical_members(case: &Fixture, plan: &LinuxEvidenceSetImportPlan) -> Vec<So
                 domain::structure::DigestVerification::Missing
             );
             assert!(content.logical_sha256.is_none());
-            let (registered, _permit) =
-                evidence_access::source_runtime::content::load_registered_content(
-                    &case.connection,
-                    &case.root,
-                    &reference,
-                )
-                .unwrap();
+            let (registered, _permit) = evidence_access::source_runtime::load_registered_content(
+                &case.connection,
+                &case.root,
+                &reference,
+            )
+            .unwrap();
             assert_eq!(
                 content.metadata_identity.as_deref(),
                 Some(registered.metadata_identity().as_str())

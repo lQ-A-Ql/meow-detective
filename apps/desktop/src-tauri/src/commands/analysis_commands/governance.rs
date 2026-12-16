@@ -16,15 +16,17 @@ pub fn get_v3_governance_snapshot(
     let state = state.inner().clone();
     async move {
         let result = match request {
-            Ok(active) => run_bound_read(state, active, |connection, active| {
-                app_services::v3_governance_service::get_v3_governance_snapshot_for_case_read_only(
-                    connection,
-                    &active.case_root,
-                    &active.case_id,
-                )
-                .map_err(CommandError::from_typed_service_error)
-            })
-            .await,
+            Ok(active) => {
+                run_bound_read(state, active, |connection, active| {
+                    app_services::cases::get_v3_governance_snapshot_for_case_read_only(
+                        connection,
+                        &active.case_root,
+                        &active.case_id,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
             Err(error) => Err(error),
         };
         Response::new(transport::analysis::governance_snapshot(result))
@@ -40,15 +42,17 @@ pub fn get_case_overview_snapshot(
     let state = state.inner().clone();
     async move {
         let result = match request {
-            Ok(active) => run_bound_read(state, active, |connection, active| {
-                app_services::v3_governance_service::get_case_overview_snapshot_for_case_read_only(
-                    connection,
-                    &active.case_root,
-                    &active.case_id,
-                )
-                .map_err(CommandError::from_typed_service_error)
-            })
-            .await,
+            Ok(active) => {
+                run_bound_read(state, active, |connection, active| {
+                    app_services::cases::get_case_overview_snapshot_for_case_read_only(
+                        connection,
+                        &active.case_root,
+                        &active.case_id,
+                    )
+                    .map_err(CommandError::from_typed_service_error)
+                })
+                .await
+            }
             Err(error) => Err(error),
         };
         Response::new(transport::analysis::case_overview(result))

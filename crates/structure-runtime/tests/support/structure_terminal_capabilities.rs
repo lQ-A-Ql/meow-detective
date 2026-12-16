@@ -14,25 +14,23 @@ impl RunLifecyclePort for Capabilities {
 }
 
 impl RunTelemetryPort for Capabilities {
-    fn import_profiler(&self) -> Option<import_core::native_catalog_service::ImportProfiler> {
+    fn import_profiler(&self) -> Option<import_core::catalog::ImportProfiler> {
         None
     }
 
     fn processing_progress(
         &self,
-    ) -> Option<Arc<dyn import_core::native_processing_service::NativeProcessingProgress>> {
+    ) -> Option<Arc<dyn import_core::processing::NativeProcessingProgress>> {
         None
     }
 
-    fn import_events(
-        &self,
-    ) -> Option<Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>> {
+    fn import_events(&self) -> Option<Arc<dyn import_core::catalog::ImportEventSink + Send>> {
         None
     }
 }
 
 impl AnalysisExecutionPort for Capabilities {
-    fn timeline_policy(&self) -> import_core::native_processing_service::TimelineProjectionPolicy {
+    fn timeline_policy(&self) -> import_core::processing::TimelineProjectionPolicy {
         Default::default()
     }
 

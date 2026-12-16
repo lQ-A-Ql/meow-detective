@@ -2,6 +2,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::SearchError;
+use ::search::{
+    FileEntryTypeFilter, FileSearchHit, FileSearchOptions, FileSearchSortDirection,
+    FileSearchSortField,
+};
 use domain::{
     evidence_lineage::EvidenceRef,
     file_catalog::FileSortDirection,
@@ -12,10 +16,6 @@ use domain::{
     DataSourceId, FileEntryId,
 };
 use persistence_sqlite::CaseReadAccess;
-use search::{
-    FileEntryTypeFilter, FileSearchHit, FileSearchOptions, FileSearchSortDirection,
-    FileSearchSortField,
-};
 
 mod buffer;
 mod cursor;
@@ -139,6 +139,6 @@ pub(super) fn bounded_scan_end(offset: u64, limit: u32) -> usize {
         .min(MAX_OFFSET_WINDOW) as usize
 }
 
-fn index_error(error: search::indexer::tantivy_writer::IndexError) -> SearchError {
+fn index_error(error: ::search::indexer::IndexError) -> SearchError {
     SearchError::Index(error.to_string())
 }

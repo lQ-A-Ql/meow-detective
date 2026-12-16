@@ -16,7 +16,7 @@ pub enum StagingError {
     #[error("Staging merge cancelled")]
     Cancelled,
     #[error("{0}")]
-    Projection(#[from] evidence_access::catalog_projection::CatalogProjectionError),
+    Projection(#[from] evidence_access::datasource_service::CatalogProjectionError),
     #[error(transparent)]
     Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error("{0}")]

@@ -1,6 +1,5 @@
 //! Case-scoped evidence digest use case.
 use crate::file_service;
-use crate::hash_service::EvidenceHashError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::evidence_task::{DigestAlgorithm, DigestScope, EvidenceDigest};
 use domain::{CaseId, DataSourceId};
@@ -12,8 +11,14 @@ use persistence_sqlite::{CaseReadAccess, CaseReadView, CaseWriteSession};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 mod executor;
-pub mod identity;
-pub mod results;
+mod identity;
+mod results;
+
+pub use crate::hash_service::{
+    e01_segment_index, EvidenceHashError, EvidenceHashResult, HashService,
+};
+pub use identity::{snapshot as digest_identity_snapshot, snapshot_files, DigestIdentity};
+pub use results::list as list_digest_results;
 #[derive(Debug, thiserror::Error)]
 pub enum DigestServiceError {
     #[error("evidence changed during digest calculation")]

@@ -9,15 +9,15 @@ use persistence_sqlite::repositories::CephRbdLineageRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::DerivedSourceError;
-use crate::derived_source_service::{
-    catalog_manifest::{catalog_fingerprint_for_source, load_current_source_summary},
-    finalizer::{
-        complete_catalog_phase, defer_catalog_phase, fail_catalog_phase, refresh_catalog_claim,
-        ProcessingPhaseAttempt,
-    },
-    MaterializedRbdSource,
-};
+use crate::derived_source_service::catalog_manifest::catalog_fingerprint_for_source;
+use crate::derived_source_service::catalog_manifest::load_current_source_summary;
+use crate::derived_source_service::finalizer::complete_catalog_phase;
+use crate::derived_source_service::finalizer::defer_catalog_phase;
+use crate::derived_source_service::finalizer::fail_catalog_phase;
+use crate::derived_source_service::finalizer::refresh_catalog_claim;
+use crate::derived_source_service::MaterializedRbdSource;
 use ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint;
+use import_core::processing::ProcessingPhaseAttempt;
 
 pub(super) struct RbdPublicationAttempt<'a> {
     pub(super) attempt: &'a ProcessingPhaseAttempt,

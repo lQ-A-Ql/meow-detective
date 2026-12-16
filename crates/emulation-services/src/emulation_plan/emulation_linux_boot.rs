@@ -8,7 +8,7 @@ use evidence_core::FileSystemReader;
 
 use super::emulation::EvidenceContext;
 use super::emulation_linux::open_linux_volume_reader;
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 
 /// XFS log annotation for the boot path: a volume captured with pending
 /// log transactions blocks the RHEL/CentOS GRUB builds before the kernel is
@@ -164,9 +164,10 @@ fn annotate_boot_path_assessment(
 fn assess_gpt_disk_boot_path(
     context: &EvidenceContext,
 ) -> Result<Option<BootPathAssessment>, super::EmulationPlanError> {
-    use evidence_core::volume::gpt::{
-        classify_partition_type, read_gpt_partitions, GptPartitionType, BIOS_BOOT_PARTITION_GUID,
-    };
+    use evidence_core::volume::classify_partition_type;
+    use evidence_core::volume::read_gpt_partitions;
+    use evidence_core::volume::GptPartitionType;
+    use evidence_core::volume::BIOS_BOOT_PARTITION_GUID;
     let mut reader = context.reader()?;
     let length = reader.info().size;
     let Some(partitions) = read_gpt_partitions(reader.as_mut(), length)? else {
@@ -193,7 +194,7 @@ fn assess_gpt_disk_boot_path(
 
 fn esp_fallback_loader_present(
     reader: Box<dyn evidence_core::EvidenceReader>,
-    esp: &evidence_core::volume::gpt::GptPartition,
+    esp: &evidence_core::volume::GptPartition,
 ) -> Result<bool, super::EmulationPlanError> {
     let invalid_partition =
         || super::EmulationPlanError::Reader("invalid ESP partition range".into());

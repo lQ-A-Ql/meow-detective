@@ -4,10 +4,14 @@ use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunRepo;
 use serde_json::{json, Value};
 
-use super::{
-    active, activity_request, prepare, run, submission, Fixture, StructureRunQueryError,
-    StructureRunQueryService,
-};
+use super::active;
+use super::activity_request;
+use super::prepare;
+use super::run;
+use super::submission;
+use super::Fixture;
+use structure_runtime::runs::StructureRunQueryError;
+use structure_runtime::runs::StructureRunQueryService;
 
 fn completed() -> (Fixture, RunOwner, Vec<RunActivity>) {
     let mut fixture = Fixture::new();
@@ -110,7 +114,7 @@ fn reject(
             .payload,
     )
     .unwrap();
-    let owner = super::submit_structure_run(
+    let owner = structure_runtime::runs::submit_structure_run(
         &fixture.connection,
         &fixture.case_id,
         &submission,

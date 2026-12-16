@@ -1,7 +1,7 @@
 use crate::commands::command_support::get_case_connection;
-use crate::state::case_access::require_active_case;
+use crate::state::require_active_case;
 use crate::state::AppState;
-use app_services::case_service;
+use app_services::cases as case_service;
 use uuid::Uuid;
 
 #[test]

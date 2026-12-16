@@ -1,4 +1,5 @@
-use evidence_core::volume::{gpt, mbr};
+use evidence_core::volume as gpt;
+use evidence_core::volume as mbr;
 use std::io::{Read, Seek, SeekFrom};
 
 pub struct PartitionTables {

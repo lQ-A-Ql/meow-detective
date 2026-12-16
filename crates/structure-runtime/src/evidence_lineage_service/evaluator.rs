@@ -6,7 +6,7 @@ use crate::structure_runtime::{
     LayerAnalysisProfile,
 };
 use domain::evidence_lineage::{AssertionDefinition, AvailabilityCheck, UnavailableReason};
-use import_core::native_processing_service::NativeProcessingKind;
+use import_core::processing::NativeProcessingKind;
 
 pub(super) fn unavailable(check: AvailabilityCheck<'_>) -> Option<UnavailableReason> {
     match check {

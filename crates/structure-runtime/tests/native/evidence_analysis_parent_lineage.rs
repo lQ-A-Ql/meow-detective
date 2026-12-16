@@ -5,14 +5,17 @@ use crate::{
 mod member_claims;
 
 use domain::evidence_lineage::{EvidenceRef, ReceiptRef};
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use std::collections::BTreeSet;
-use structure_runtime::structure_runtime::{
-    native_catalog::register_native_catalog,
-    native_discovery::{native_source_seed, register_native_discovery},
-    native_processing::{register_selected_native_processing, NativeProcessingSelection},
-    run, source_scope_id, ExecutableRegistry, RuntimeStart,
-};
+use structure_runtime::structure_runtime::native_source_seed;
+use structure_runtime::structure_runtime::register_native_catalog;
+use structure_runtime::structure_runtime::register_native_discovery;
+use structure_runtime::structure_runtime::register_selected_native_processing;
+use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::NativeProcessingSelection;
+use structure_runtime::structure_runtime::RuntimeStart;
 
 #[test]
 fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
@@ -41,7 +44,7 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
     register_selected_native_processing(
         &mut registry,
         vec![],
-        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+        structure_runtime::structure_runtime::NativeProcessingSettings {
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             max_workers: None,
             projection_policy: Default::default(),
@@ -93,7 +96,7 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
         .iter()
         .find(|result| result.output["kind"] == "artifacts")
         .expect("native filesystem parser must publish real Artifacts");
-    let processing: import_core::native_processing_service::NativeProcessingResult =
+    let processing: import_core::processing::NativeProcessingResult =
         serde_json::from_value(result.output.clone()).unwrap();
     assert!(processing.is_complete());
     let native = persistence_source::runtime::open_source_read_only(

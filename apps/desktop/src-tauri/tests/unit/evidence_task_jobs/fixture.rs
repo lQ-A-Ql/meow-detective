@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use analysis_core::registry_browser_service;
-use app_services::{case_service, evidence_tasks};
+use app_services::cases as case_service;
+use app_services::tasks as evidence_tasks;
 use domain::{
     evidence_lineage::EvidenceRef,
     evidence_task::{EvidenceTaskRequest, RegistrySearchRequest},
@@ -11,11 +12,10 @@ use domain::{
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::CaseReadAccess;
 
-use crate::{
-    events::streams::EventStreams,
-    state::case_access::{require_active_case, ActiveCaseSnapshot},
-    state::AppState,
-};
+use crate::events::streams::EventStreams;
+use crate::state::require_active_case;
+use crate::state::ActiveCaseSnapshot;
+use crate::state::AppState;
 
 pub(crate) struct Fixture {
     pub app: tauri::App,

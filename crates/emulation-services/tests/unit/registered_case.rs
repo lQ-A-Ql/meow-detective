@@ -73,7 +73,7 @@ impl RegisteredCase {
         persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
-        let content = evidence_access::source_runtime::content::capture(
+        let content = evidence_access::source_runtime::capture_source_content(
             &source.source_path,
             &source.kind,
             &AtomicBool::new(false),
@@ -93,10 +93,8 @@ impl RegisteredCase {
                 true,
             )
             .unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
-            &control, &reference, &content,
-        )
-        .unwrap();
+        evidence_access::source_runtime::persist_registered_content(&control, &reference, &content)
+            .unwrap();
         seal(&control, &source.id.0, &digest);
         let connection = CaseReadSession::open(&root.path().join("app.db")).unwrap();
         Self {

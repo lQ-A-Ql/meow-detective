@@ -1,10 +1,9 @@
 use source_kernel::source_db::ActiveCase;
-use structure_runtime::structure_run_query_service::{
-    StructureRunQueryError, StructureRunQueryService,
-};
+use structure_runtime::runs::StructureRunQueryError;
+use structure_runtime::runs::StructureRunQueryService;
 use transport::CommandError;
 
-use crate::state::case_access::ActiveCaseSnapshot;
+use crate::state::ActiveCaseSnapshot;
 use crate::state::AppState;
 
 pub(super) async fn query<T: Send + 'static>(

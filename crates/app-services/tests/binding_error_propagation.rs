@@ -1,7 +1,6 @@
-use app_services::{
-    artifact_service::ArtifactServiceError, evidence::FileServiceError,
-    v3_governance_service::V3GovernanceError,
-};
+use app_services::analysis::ArtifactServiceError;
+use app_services::cases::V3GovernanceError;
+use app_services::evidence::FileServiceError;
 use source_kernel::source_runtime::BindingError;
 use transport::CommandError;
 

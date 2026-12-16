@@ -19,12 +19,9 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
         &domain::DataSourceKind::E01,
     );
     let temp = tempfile::TempDir::new().expect("temp root");
-    let active = app_services::case_service::create_case(
-        &temp.path().join("cases"),
-        "network",
-        Some("tester"),
-    )
-    .expect("case");
+    let active =
+        app_services::cases::create_case(&temp.path().join("cases"), "network", Some("tester"))
+            .expect("case");
     let source = active
         .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             evidence_access::datasource_service::attach_data_source(
@@ -41,7 +38,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
     let db_path = persistence_source::control::source_db_path(&active.case_root, &source.id);
     let _db = persistence_source::SourceWriteSession::open_at_path(&db_path, &source.id.0)
         .expect("source db");
-    evidence_access::partition_storage_service::replace_from_probe(
+    evidence_access::datasource_service::replace_partitions_from_probe(
         &persistence_source::runtime::open_source_read_write(&active.case_root, &source.id.0)
             .expect("source Fjall store"),
         &source.id,
@@ -77,7 +74,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
                 &source.id,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let rows = evidence_access::partition_query_service::PartitionQueryRepo::new(
+            let rows = evidence_access::datasource_service::PartitionQueryRepo::new(
                 &source_conn.connection,
             )
             .find_by_data_source(&source.id.0)?;

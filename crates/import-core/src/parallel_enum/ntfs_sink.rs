@@ -1,4 +1,5 @@
-use evidence_access::file_service::catalog_entry::{extension as extension_from_name, visibility};
+use evidence_access::file_service::extension as extension_from_name;
+use evidence_access::file_service::visibility;
 use fs_ntfs::mft_scanner::MftRecord;
 use persistence_source::staging::{MftFact, MftFactWriter, NtfsIndexFact, NtfsIndexWriter};
 use persistence_sqlite::DbResult;

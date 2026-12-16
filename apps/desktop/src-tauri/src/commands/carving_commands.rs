@@ -6,7 +6,7 @@ use tauri::{
 use transport::{proto::meow::carving::actions::v1 as wire, CommandError};
 
 use super::command_support::{run_bound_case_read_command, run_bound_case_write_command};
-use crate::state::case_access::require_case;
+use crate::state::require_case;
 
 #[tauri::command(async)]
 pub fn read_carved_artifact_range(
@@ -25,7 +25,7 @@ pub fn read_carved_artifact_range(
         let result = match input {
             Ok((active, request)) => {
                 run_bound_case_read_command(app_state, active, move |conn, active| {
-                    app_services::carving_service::read_carved_artifact_range(
+                    app_services::evidence::read_carved_artifact_range(
                         conn,
                         &active.case_root,
                         &active.meta.id,
@@ -58,7 +58,7 @@ pub fn export_carved_artifact(
         let result = match input {
             Ok((active, request)) => {
                 run_bound_case_write_command(state, active, move |conn, active| {
-                    app_services::carving_service::export_carved_artifact(
+                    app_services::evidence::export_carved_artifact(
                         conn,
                         &active.case_root,
                         &active.meta.id,
@@ -91,7 +91,7 @@ pub fn search_carved_artifacts(
         let result = match input {
             Ok((active, request)) => {
                 run_bound_case_read_command(app_state, active, move |conn, active| {
-                    app_services::carving_service::search_carved_artifacts(
+                    app_services::evidence::search_carved_artifacts(
                         conn,
                         &active.case_root,
                         &active.meta.id,

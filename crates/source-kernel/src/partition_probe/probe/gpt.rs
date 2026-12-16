@@ -5,7 +5,8 @@ use crate::partition_probe::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemProbe, ImageFilesystemSource,
     PartitionRecord, PartitionStatus, Result,
 };
-use evidence_core::volume::gpt::{GptPartition, GptTable};
+use evidence_core::volume::GptPartition;
+use evidence_core::volume::GptTable;
 use std::io::{Read, Seek};
 
 struct GptPartitionProbe {
@@ -23,7 +24,7 @@ where
 {
     let gpt_disk_guid = table
         .filter(|table| table.header.disk_guid != [0; 16])
-        .map(|table| evidence_core::volume::gpt::format_guid(&table.header.disk_guid));
+        .map(|table| evidence_core::volume::format_guid(&table.header.disk_guid));
     let partitions = table.map_or(&[][..], |table| table.partitions.as_slice());
     let mut candidates = Vec::new();
     let mut records = Vec::new();
@@ -62,8 +63,8 @@ where
         .saturating_sub(partition.start_lba)
         .saturating_add(1)
         .saturating_mul(SECTOR_SIZE);
-    let partition_type = evidence_core::volume::gpt::classify_partition_type(&partition.type_guid);
-    let type_name = evidence_core::volume::gpt::partition_type_name(partition_type);
+    let partition_type = evidence_core::volume::classify_partition_type(&partition.type_guid);
+    let type_name = evidence_core::volume::partition_type_name(partition_type);
     let fs_kind = read_boot_filesystem(reader, offset)?;
     let kind_label = fs_kind
         .map(kind_label)
@@ -85,11 +86,9 @@ where
             index: partition.index,
             name: display_name,
             kind_label,
-            type_guid: Some(evidence_core::volume::gpt::format_guid(
-                &partition.type_guid,
-            )),
+            type_guid: Some(evidence_core::volume::format_guid(&partition.type_guid)),
             gpt_partition_uuid: (partition.unique_guid != [0; 16])
-                .then(|| evidence_core::volume::gpt::format_guid(&partition.unique_guid)),
+                .then(|| evidence_core::volume::format_guid(&partition.unique_guid)),
             filesystem_uuid: fs_kind
                 .map(|kind| read_filesystem_uuid(reader, offset, Some(length), kind))
                 .transpose()?
@@ -157,7 +156,7 @@ fn gpt_partition_warning(
             partition.index,
             display_name,
             type_name,
-            evidence_core::volume::gpt::format_guid(&partition.type_guid)
+            evidence_core::volume::format_guid(&partition.type_guid)
         )),
         PartitionStatus::Supported | PartitionStatus::Expanded => None,
     }

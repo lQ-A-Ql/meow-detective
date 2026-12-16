@@ -1,5 +1,5 @@
-use app_services::case_service;
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
 use domain::file_catalog::FileRowsRequest;
 use domain::DataSourcePlatform;
 use domain::{
@@ -8,7 +8,8 @@ use domain::{
 };
 use evidence_access::digest_service;
 use evidence_access::file_service;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::control as source_db;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -162,7 +163,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
             assert!(matches!(
                 result,
                 Err(digest_service::DigestServiceError::Hash(
-                    evidence_access::hash_service::EvidenceHashError::Cancelled
+                    evidence_access::digest_service::EvidenceHashError::Cancelled
                 ))
             ));
             assert_eq!(
@@ -179,7 +180,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 &global,
             )
             .unwrap();
-            let results = digest_service::results::list(
+            let results = digest_service::list_digest_results(
                 connection,
                 &active.case_root,
                 &active.meta.id,
@@ -201,7 +202,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 file.id.clone(),
             )
             .unwrap();
-            assert!(digest_service::results::list(
+            assert!(digest_service::list_digest_results(
                 connection,
                 &active.case_root,
                 &active.meta.id,
@@ -225,7 +226,7 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 file.id.clone(),
             )
             .unwrap();
-            assert!(digest_service::results::list(
+            assert!(digest_service::list_digest_results(
                 connection,
                 &active.case_root,
                 &active.meta.id,

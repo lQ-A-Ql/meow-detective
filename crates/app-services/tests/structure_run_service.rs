@@ -3,7 +3,7 @@ mod structure_runtime_fixture;
 
 use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{RunState, StructureSubmission, TargetSelector, TargetStatus},
     CaseId,
@@ -12,9 +12,10 @@ use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StoredStructureReceipt;
 use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution, StructureRunServiceError,
-};
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::runs::StructureRunServiceError;
 use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 
 use structure_runtime_fixture::Fixture;

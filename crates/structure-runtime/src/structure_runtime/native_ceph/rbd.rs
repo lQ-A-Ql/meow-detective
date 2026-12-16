@@ -172,9 +172,9 @@ fn materialize(
     context: &ExecutionContext<'_>,
     plan: &NativeRbdPlan,
 ) -> Result<source_reconstruction::derived_source_service::MaterializedRbdSource, RuntimeError> {
-    use source_reconstruction::derived_source_service::authorized::{
-        load_rbd_inputs, materialize_rbd_source_from_inputs, AuthorizedRbdMaterialization,
-    };
+    use source_reconstruction::derived_source_service::load_rbd_inputs;
+    use source_reconstruction::derived_source_service::materialize_rbd_source_from_inputs;
+    use source_reconstruction::derived_source_service::AuthorizedRbdMaterialization;
     let case_id = domain::CaseId(context.request.case_id.clone());
     let ids = plan
         .inputs

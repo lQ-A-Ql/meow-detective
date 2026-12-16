@@ -8,7 +8,7 @@ use evidence_access::file_service::{
     open_candidate_block_reader_with_lvm_cache, open_host_evidence_reader,
     preview_partition_candidate_from_record,
 };
-use evidence_access::lvm::LvmPoolRequestCache;
+use evidence_access::storage_pools::LvmPoolRequestCache;
 
 use super::MountServiceError;
 
@@ -17,7 +17,7 @@ pub(crate) fn open_partition_filesystem(
     source_path: &Path,
     source_kind: &DataSourceKind,
     case_id: &str,
-    partition: &evidence_access::partition_query_service::PartitionRecord,
+    partition: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<Box<dyn FileSystemReader + Send>, MountServiceError> {
     let candidate = preview_partition_candidate_from_record(partition)
         .map_err(|error| MountServiceError::Reader(error.to_string()))?;

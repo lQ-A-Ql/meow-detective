@@ -13,7 +13,7 @@ pub fn add_evidence_citation(
     let decoded =
         crate::commands::protobuf::decode::<wire::AddCitationRequest>(&request).and_then(|input| {
             let target = super::codec::citation_target(input.target.as_ref())?;
-            let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
+            let expected = crate::state::require_case(&state, &input.case_id)?;
             Ok((input, target, expected))
         });
     let state = state.inner().clone();
@@ -21,7 +21,7 @@ pub fn add_evidence_citation(
         let result = match decoded {
             Ok((input, target, expected)) => {
                 super::access::write(state, expected, move |connection, case, root| {
-                    app_services::notebook_service::add_citation(
+                    app_services::investigation::add_citation(
                         connection,
                         root,
                         case,

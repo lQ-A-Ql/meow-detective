@@ -12,7 +12,7 @@ pub fn create_notebook_entry(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded =
         crate::commands::protobuf::decode::<wire::CreateEntryRequest>(&request).and_then(|input| {
-            let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
+            let expected = crate::state::require_case(&state, &input.case_id)?;
             Ok((input, expected))
         });
     let state = state.inner().clone();
@@ -21,19 +21,13 @@ pub fn create_notebook_entry(
 
 async fn create(
     state: AppState,
-    decoded: Result<
-        (
-            wire::CreateEntryRequest,
-            crate::state::case_access::ActiveCaseSnapshot,
-        ),
-        CommandError,
-    >,
+    decoded: Result<(wire::CreateEntryRequest, crate::state::ActiveCaseSnapshot), CommandError>,
 ) -> Result<domain::NotebookEntry, CommandError> {
     let (input, expected) = decoded?;
     let kind = super::codec::entry_type(input.entry_type)?;
     let status = super::codec::status(input.status)?;
     super::access::write(state, expected, move |connection, case, _| {
-        app_services::notebook_service::create_entry(
+        app_services::investigation::create_entry(
             connection,
             case,
             &input.author,

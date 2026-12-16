@@ -1,7 +1,7 @@
 //! Private, opt-in end-to-end source catalog/session regression.
 use super::{fixture, hive_entry_fixture};
 use analysis_core::registry_browser_service::*;
-use artifacts_windows::registry::browser::HiveSnapshot;
+use artifacts_windows::registry::HiveSnapshot;
 use domain::registry_browser::*;
 use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
 use evidence_core::FileSystemReader;

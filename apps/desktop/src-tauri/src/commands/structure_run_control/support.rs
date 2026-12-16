@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use source_kernel::source_db::ActiveCase;
-use structure_runtime::structure_run_control_service::StructureRunControlService;
+use structure_runtime::runs::StructureRunControlService;
 use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 use transport::CommandError;
 
-use crate::state::case_access::ActiveCaseSnapshot;
+use crate::state::ActiveCaseSnapshot;
 use crate::state::AppState;
 
 pub(super) fn capabilities(

@@ -1,4 +1,5 @@
-use evidence_core::{filesystem::FileSystemReader, image::raw_reader::RawImageReader};
+use evidence_core::filesystem::FileSystemReader;
+use evidence_core::RawImageReader;
 use fs_ntfs::NtfsReader;
 use std::io;
 #[path = "support/mft_metadata.rs"]

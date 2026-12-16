@@ -34,9 +34,8 @@ pub fn get(
     }
     persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
         .require_current(reference)?;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-        connection, root, reference,
-    )?;
+    let scope =
+        evidence_access::source_runtime::acquire_catalog_scope(connection, root, reference)?;
     let binding = source_kernel::source_runtime::binding_for_scope(&scope);
     let source_id = DataSourceId(reference.source_id.clone());
     let source = source_kernel::source_db::open_ready_source_read_only_by_id(
@@ -68,7 +67,7 @@ pub fn get(
         });
     };
     persistence_source::control::safe_existing_case_path(root, &path)?;
-    let index = search::SearchIndex::open(&path).map_err(super::index_error)?;
+    let index = ::search::SearchIndex::open(&path).map_err(super::index_error)?;
     let valid = checkpoint.as_ref().is_some_and(|stored| {
         stored.published
             && stored.directory_published

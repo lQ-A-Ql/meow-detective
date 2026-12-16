@@ -10,8 +10,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use analysis_core::analysis_service::AnalysisSourceReadRuntime;
 use domain::{structure::SourceCaptureRef, DataSourcePlatform};
-use import_core::import_analysis::ImportAnalysisMode;
-use import_core::native_processing_service::NativeProcessingProgress;
+use import_core::processing::ImportAnalysisMode;
+use import_core::processing::NativeProcessingProgress;
 
 use super::{ExecutableRegistry, RuntimeError};
 
@@ -41,7 +41,7 @@ pub fn register_selected_native_processing(
     }
     if selection
         .kinds()
-        .contains(&import_core::native_processing_service::NativeProcessingKind::Timeline)
+        .contains(&import_core::processing::NativeProcessingKind::Timeline)
         && settings.projection_policy.validate().is_err()
     {
         return Err(RuntimeError::InvalidRegistration);

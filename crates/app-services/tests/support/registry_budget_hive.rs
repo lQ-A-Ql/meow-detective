@@ -1,4 +1,4 @@
-use testing::builders::registry::cells;
+use testing::builders as cells;
 
 pub struct Hive {
     bytes: Vec<u8>,
@@ -8,14 +8,14 @@ pub struct Hive {
 impl Hive {
     pub fn new() -> Self {
         let mut bytes = vec![0; 8 * 1024 * 1024];
-        cells::initialize(&mut bytes, 32);
+        cells::initialize_registry_cells(&mut bytes, 32);
         Self { bytes, next: 32 }
     }
 
     fn cell(&mut self, payload: &[u8]) -> u32 {
         let offset = self.next;
         let length = (payload.len() + 4).next_multiple_of(8);
-        cells::allocate(&mut self.bytes, offset, length);
+        cells::allocate_registry_cell(&mut self.bytes, offset, length);
         let start = 4096 + offset as usize + 4;
         self.bytes[start..start + payload.len()].copy_from_slice(payload);
         self.next += length as u32;

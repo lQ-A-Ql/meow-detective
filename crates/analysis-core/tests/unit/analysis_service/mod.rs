@@ -26,7 +26,8 @@ use std::{
     rc::Rc,
 };
 use tempfile::TempDir;
-use testing::{builders::registry, fixtures};
+use testing::builders as registry;
+use testing::fixtures;
 
 mod cancellation;
 pub(super) mod runner_support;

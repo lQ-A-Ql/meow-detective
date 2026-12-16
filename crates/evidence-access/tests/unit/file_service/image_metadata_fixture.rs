@@ -48,7 +48,10 @@ pub(super) fn jpeg(exif: &[u8]) -> Vec<u8> {
 }
 
 pub(super) fn png(exif: Option<&[u8]>) -> Vec<u8> {
-    use image_inspection::png_codec::{chunk, BitDepth, ColorType, Encoder};
+    use image_inspection::png_codec as chunk;
+    use image_inspection::png_codec::BitDepth;
+    use image_inspection::png_codec::ColorType;
+    use image_inspection::png_codec::Encoder;
     let mut bytes = Vec::new();
     {
         let mut encoder = Encoder::new(&mut bytes, 2, 3);

@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use domain::{CaseId, DataSource};
-use evidence_access::mdraid::{mdraid_array_fingerprint, MdRaidPlanError};
+use evidence_access::storage_pools::mdraid_array_fingerprint;
+use evidence_access::storage_pools::MdRaidPlanError;
 
 use persistence_source::publication as structure_publication;
 use persistence_source::publication::CatalogProjection;
@@ -19,7 +20,7 @@ impl StructurePublicationValidator for MdRaidValidator {
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
         super::inputs::validate(&conn, source).map_err(map_error)?;
-        let plan = evidence_access::mdraid::read_mdraid_descriptor(&source.source_path)
+        let plan = evidence_access::storage_pools::read_mdraid_descriptor(&source.source_path)
             .map_err(map_error)?;
         if mdraid_array_fingerprint(&plan).map_err(map_error)? != fingerprint {
             return Err(StructurePublicationError::InvalidPublication);

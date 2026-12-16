@@ -193,7 +193,7 @@ fn cached_cephfs_file_reader_rejects_a_changed_parent_after_its_first_success() 
         .current(&fixture.case_id.0, &source.data_source.id.0)
         .unwrap()
         .0;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let scope = evidence_access::source_runtime::acquire_catalog_scope(
         &fixture.case_conn,
         fixture.root.path(),
         &reference,

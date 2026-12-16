@@ -3,7 +3,8 @@ mod build;
 mod registration;
 
 use domain::{structure::SourceRevisionRef, CaseId, DataSource};
-use evidence_access::btrfs_pool::{BtrfsPoolPlan, BtrfsSourceError};
+use evidence_access::storage_pools::BtrfsPoolPlan;
+use evidence_access::storage_pools::BtrfsSourceError;
 use persistence_source::publication;
 use persistence_source::publication::CatalogPhaseAttempt;
 use persistence_source::publication::CatalogProjection;
@@ -123,7 +124,7 @@ impl StructurePublicationValidator for Validator {
         source: &DataSource,
         fingerprint: &str,
     ) -> Result<(), StructurePublicationError> {
-        let plan = evidence_access::btrfs_pool::read_descriptor(&source.source_path)
+        let plan = evidence_access::storage_pools::read_btrfs_pool_descriptor(&source.source_path)
             .map_err(|error| StructurePublicationError::Validation(error.to_string()))?;
         if plan
             .fingerprint()
@@ -133,7 +134,7 @@ impl StructurePublicationValidator for Validator {
             return Err(StructurePublicationError::InvalidPublication);
         }
         let (reference, _) = SourceRevisionRepo::new(&conn).current(&case_id.0, &source.id.0)?;
-        evidence_access::btrfs_pool::validate_registered(&conn, &reference, &plan)
+        evidence_access::storage_pools::validate_registered_btrfs_pool(&conn, &reference, &plan)
             .map_err(|error| StructurePublicationError::Validation(error.to_string()))
     }
 }

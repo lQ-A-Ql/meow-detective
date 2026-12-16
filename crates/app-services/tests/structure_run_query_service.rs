@@ -16,9 +16,8 @@ use fixture::{request, Fixture, LARGE_START, PRIVATE_LOCATOR, PRIVATE_PASSWORD};
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunRepo;
 use std::collections::BTreeSet;
-use structure_runtime::structure_run_query_service::{
-    StructureRunQueryError as Error, StructureRunQueryService,
-};
+use structure_runtime::runs::StructureRunQueryError as Error;
+use structure_runtime::runs::StructureRunQueryService;
 use transport::structure_runs as codec;
 
 fn run_request() -> RunRequest {

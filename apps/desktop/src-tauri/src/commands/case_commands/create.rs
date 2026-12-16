@@ -4,7 +4,8 @@ use tauri::{
 };
 use transport::proto::meow::cases::v1 as wire;
 
-use crate::state::{case_lifecycle, AppState};
+use crate::state as case_lifecycle;
+use crate::state::AppState;
 
 #[tauri::command(async)]
 pub fn create_case(

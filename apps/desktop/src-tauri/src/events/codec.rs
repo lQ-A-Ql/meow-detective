@@ -1,5 +1,6 @@
 use domain::structure_query::{RunSignal, RunSignalScope};
-use import_core::application_events::{ApplicationEvent, JobChange};
+use import_core::pipeline::ApplicationEvent;
+use import_core::pipeline::JobChange;
 use transport::proto::meow::events::{lifecycle::v1 as life, v1::event_frame::Payload};
 
 pub(crate) fn application(event: &ApplicationEvent) -> Payload {

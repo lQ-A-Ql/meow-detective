@@ -7,7 +7,7 @@ use domain::{
     },
     DataSourceId, DataSourceKind, DataSourcePlatform,
 };
-use import_core::native_catalog_service::CatalogNamespaceLocator;
+use import_core::catalog::CatalogNamespaceLocator;
 use persistence_source::store::SourceGenerationManifest;
 use persistence_sqlite::repositories::CatalogPublicationRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -51,13 +51,9 @@ pub(super) fn query(
     let manifest = native
         .verified_catalog_manifest(&source_id.0, cancel)
         .map_err(super::errors::native)?;
-    let namespace = import_core::native_catalog_service::published_namespace_locator(
-        root,
-        &capture.source,
-        512,
-        1024 * 1024,
-    )
-    .map_err(super::errors::native)?;
+    let namespace =
+        import_core::catalog::published_namespace_locator(root, &capture.source, 512, 1024 * 1024)
+            .map_err(super::errors::native)?;
     Ok(NativeRbdPublication {
         capture,
         platform,
@@ -113,7 +109,7 @@ pub(super) fn validate_stored(
         .iter()
         .map(|input| DataSourceId(input.capture.source.source_id.clone()))
         .collect::<Vec<_>>();
-    let parents = source_reconstruction::derived_source_service::authorized::load_rbd_inputs(
+    let parents = source_reconstruction::derived_source_service::load_rbd_inputs(
         connection,
         root,
         &domain::CaseId(source.case_id.clone()),
@@ -126,17 +122,16 @@ pub(super) fn validate_stored(
         .iter()
         .find(|descriptor| descriptor.metadata.id == result.plan.image_id)
         .ok_or(RuntimeError::InvalidOutput)?;
-    let fingerprint =
-        source_reconstruction::derived_source_service::authorized::validate_rbd_registration(
-            connection,
-            root,
-            &id,
-            &result.plan.ceph_scope_id,
-            &parents,
-            descriptor,
-            &result.plan.policy,
-        )
-        .map_err(super::errors::derived)?;
+    let fingerprint = source_reconstruction::derived_source_service::validate_rbd_registration(
+        connection,
+        root,
+        &id,
+        &result.plan.ceph_scope_id,
+        &parents,
+        descriptor,
+        &result.plan.policy,
+    )
+    .map_err(super::errors::derived)?;
     if fingerprint != result.version.mapping_sha256 {
         return Err(RuntimeError::InvalidOutput);
     }

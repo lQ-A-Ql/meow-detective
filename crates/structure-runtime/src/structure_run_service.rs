@@ -59,11 +59,11 @@ pub enum StructureRunServiceError {
     #[error(transparent)]
     Bootstrap(#[from] crate::structure_intake_service::StructureIntakeServiceError),
     #[error(transparent)]
-    Catalog(#[from] import_core::native_catalog_service::NativeCatalogError),
+    Catalog(#[from] import_core::catalog::NativeCatalogError),
     #[error(transparent)]
-    ImportProfile(#[from] import_core::native_catalog_service::ImportProfileOutputError),
+    ImportProfile(#[from] import_core::catalog::ImportProfileOutputError),
     #[error(transparent)]
-    Notebook(#[from] import_core::step_recorder::StepRecorderError),
+    Notebook(#[from] import_core::pipeline::StepRecorderError),
     #[error(transparent)]
     BootstrapActivity(#[from] domain::structure::BootstrapActivityError),
     #[error(transparent)]

@@ -3,9 +3,7 @@ mod hive;
 #[path = "support/registry_logs.rs"]
 mod logs;
 
-use artifacts_windows::registry::{
-    browser::HiveSnapshot, log_replay::RecoveryState, RegistrySnapshot,
-};
+use artifacts_windows::registry::{HiveSnapshot, RecoveryState, RegistrySnapshot};
 use std::sync::Arc;
 
 fn string_hive(path: &[&str], name: &str, text: &str) -> (Vec<u8>, u32) {

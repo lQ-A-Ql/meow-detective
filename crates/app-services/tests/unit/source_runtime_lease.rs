@@ -234,7 +234,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     let temp = resource_test_root();
     let case = temp.path().to_string_lossy().into_owned();
     let cancel = Arc::new(AtomicBool::new(false));
-    let factory = evidence_access::source_runtime::factory::open_factory_for_case(
+    let factory = evidence_access::source_runtime::open_factory_for_case(
         &path,
         &DataSourceKind::E01,
         &cancel,

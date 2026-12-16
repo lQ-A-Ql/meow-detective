@@ -3,7 +3,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use import_core::native_catalog_service::ImportEventSink;
+use import_core::catalog::ImportEventSink;
 use persistence_sqlite::repositories::CaseRepo;
 
 pub struct CatalogWriter {

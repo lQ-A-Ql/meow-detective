@@ -1,4 +1,5 @@
 use containers_bolt::worker_wire as wire;
+use containers_bolt::ReadResponseResult;
 use prost::Message;
 
 #[test]
@@ -36,11 +37,11 @@ fn bolt_binary_report_preserves_uint64_binary_keys_and_value_presence() {
 #[test]
 fn bolt_binary_result_keeps_success_and_failure_exclusive() {
     for result in [
-        wire::read_response::Result::Complete(wire::VerifiedRead {
+        ReadResponseResult::Complete(wire::VerifiedRead {
             input_sha256: vec![7; 32],
             report: Some(wire::ReadReport::default()),
         }),
-        wire::read_response::Result::Failed(wire::ReadFailure {
+        ReadResponseResult::Failed(wire::ReadFailure {
             code: wire::ReadFailureCode::InputChanged as i32,
         }),
     ] {

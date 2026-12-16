@@ -41,14 +41,14 @@ fn write_large_binary_value(
     data_offset: u32,
 ) {
     let absolute = 0x1000 + data_offset as usize;
-    testing::builders::registry::cells::allocate(data, data_offset, value.len() + 4);
+    testing::builders::allocate_registry_cell(data, data_offset, value.len() + 4);
     data[absolute + 4..absolute + 4 + value.len()].copy_from_slice(value);
     write_vk(data, vk_offset, name, 3, value.len() as u32, data_offset);
 }
 
 fn build_hive(with_hashes: bool) -> Vec<u8> {
     let mut data = vec![0u8; 0x8000];
-    testing::builders::registry::cells::initialize(&mut data, 0x20);
+    testing::builders::initialize_registry_cells(&mut data, 0x20);
     write_nk(&mut data, 0x20, "ROOT", &[("SAM", 0x80)], &[]);
     write_nk(&mut data, 0x80, "SAM", &[("Domains", 0x100)], &[]);
     write_nk(&mut data, 0x100, "Domains", &[("Account", 0x180)], &[]);

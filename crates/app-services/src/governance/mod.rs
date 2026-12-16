@@ -1,8 +1,8 @@
 mod builder;
-pub mod error;
-pub mod fact_loader;
-pub mod runtime;
-pub mod scoring;
+pub(crate) mod error;
+pub(crate) mod fact_loader;
+pub(crate) mod runtime;
+pub(crate) mod scoring;
 
 pub use error::GovernanceError;
 

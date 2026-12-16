@@ -5,7 +5,7 @@ use tauri::{
 use transport::{proto::meow::graph::v1 as wire, CommandError};
 
 use super::command_support::run_bound_case_read_command;
-use crate::state::case_access::require_case;
+use crate::state::require_case;
 use crate::state::AppState;
 
 #[tauri::command(async)]
@@ -20,7 +20,7 @@ pub fn get_graph_snapshot(
         let result = match request {
             Ok(active) => {
                 run_bound_case_read_command(app_state, active, |conn, snapshot| {
-                    app_services::graph_service::get_graph_snapshot_for_case_read_only(
+                    app_services::graph::get_graph_snapshot_for_case_read_only(
                         conn,
                         &snapshot.case_root,
                         &snapshot.case_id,
@@ -53,7 +53,7 @@ pub fn query_graph(
         let result = match request {
             Ok((active, query)) => {
                 run_bound_case_read_command(app_state, active, move |conn, snapshot| {
-                    app_services::graph_service::query_graph_for_case_read_only(
+                    app_services::graph::query_graph_for_case_read_only(
                         conn,
                         &snapshot.case_root,
                         &snapshot.case_id,
@@ -93,7 +93,7 @@ pub fn list_graph_nodes(
         let result = match request {
             Ok((active, request)) => {
                 run_bound_case_read_command(app_state, active, move |conn, snapshot| {
-                    app_services::graph_service::list_graph_nodes_for_case(
+                    app_services::graph::list_graph_nodes_for_case(
                         conn,
                         &snapshot.case_root,
                         &snapshot.case_id,
@@ -127,7 +127,7 @@ pub fn get_node_neighborhood(
         let result = match request {
             Ok((active, request)) => {
                 run_bound_case_read_command(app_state, active, move |conn, snapshot| {
-                    app_services::graph_service::get_node_neighborhood_for_case_read_only(
+                    app_services::graph::get_node_neighborhood_for_case_read_only(
                         conn,
                         &snapshot.case_root,
                         &snapshot.case_id,
@@ -162,7 +162,7 @@ pub fn get_provenance_chain(
         let result = match request {
             Ok((active, request)) => {
                 run_bound_case_read_command(app_state, active, move |conn, snapshot| {
-                    app_services::graph_service::get_provenance_chain_for_case_read_only(
+                    app_services::graph::get_provenance_chain_for_case_read_only(
                         conn,
                         &snapshot.case_root,
                         &snapshot.case_id,

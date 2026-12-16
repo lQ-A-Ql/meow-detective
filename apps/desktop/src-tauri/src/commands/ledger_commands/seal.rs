@@ -11,13 +11,13 @@ pub fn seal_ledger_batch(
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded = crate::commands::protobuf::decode::<wire::SealRequest>(&request)
-        .and_then(|input| crate::state::case_access::require_case(state.inner(), &input.case_id));
+        .and_then(|input| crate::state::require_case(state.inner(), &input.case_id));
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
             let expected = decoded?;
             let database = expected.db_path();
             let _access = expected._access;
-            app_services::ledger_service::seal_next_batch_for_db(&database, &expected.case_id)
+            app_services::investigation::seal_next_batch_for_db(&database, &expected.case_id)
                 .map_err(CommandError::from_typed_service_error)
         })
         .await

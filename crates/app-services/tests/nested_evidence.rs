@@ -4,18 +4,17 @@ mod fixture;
 mod revision_binding;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
-use app_services::{
-    bitlocker_service::{
-        inspect_bitlocker_volume, BitLockerKeyStore, BitLockerKeyStoreError,
-        BitLockerRuntimeContext, BitLockerServiceError,
-    },
-    evidence::EvidenceService,
-    nested_evidence_service,
-};
+use app_services::bitlocker_service::inspect_bitlocker_volume;
+use app_services::bitlocker_service::BitLockerKeyStore;
+use app_services::bitlocker_service::BitLockerKeyStoreError;
+use app_services::bitlocker_service::BitLockerRuntimeContext;
+use app_services::bitlocker_service::BitLockerServiceError;
+use app_services::evidence as nested_evidence_service;
+use app_services::evidence::EvidenceService;
+use app_services::import::StructureRunCapabilityPort;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
-use import_core::import_precheck::ImportSourceConfig;
+use import_core::pipeline::ImportSourceConfig;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -48,7 +47,7 @@ impl BitLockerKeyStore for EmptyKeyStore {
 }
 
 fn vhd_bytes() -> Vec<u8> {
-    let mut bytes = testing::builders::ext4::minimal_ext4_image();
+    let mut bytes = testing::builders::minimal_ext4_image();
     let size = bytes.len() as u64;
     let mut footer = [0u8; 512];
     footer[..8].copy_from_slice(b"conectix");
@@ -67,12 +66,9 @@ fn setup() -> fixture::EvidenceCase {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/nested-evidence");
     std::fs::create_dir_all(&workspace).unwrap();
     let temp = tempfile::tempdir_in(workspace).unwrap();
-    let active = app_services::case_service::create_case(
-        &temp.path().join("cases"),
-        "nested-evidence",
-        None,
-    )
-    .unwrap();
+    let active =
+        app_services::cases::create_case(&temp.path().join("cases"), "nested-evidence", None)
+            .unwrap();
     let case = fixture::EvidenceCase { temp, active };
     let evidence = case.temp.path().join("nested-parent");
     std::fs::create_dir(&evidence).unwrap();
@@ -154,7 +150,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                     cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
-                    analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
                     capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )
@@ -197,13 +193,12 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 &source.id,
             )
             .unwrap();
-            let partition_index = evidence_access::partition_query_service::PartitionQueryRepo::new(
-                &ready.connection,
-            )
-            .find_by_data_source(&source.id.0)?
-            .first()
-            .expect("nested source partition")
-            .partition_index as u32;
+            let partition_index =
+                evidence_access::datasource_service::PartitionQueryRepo::new(&ready.connection)
+                    .find_by_data_source(&source.id.0)?
+                    .first()
+                    .expect("nested source partition")
+                    .partition_index as u32;
             let preview_runtime = Arc::new(PreviewRuntimeRegistry::default());
             let bitlocker_runtime = Arc::new(BitLockerUnlockRegistry::default());
             let key_store = EmptyKeyStore;
@@ -393,7 +388,7 @@ fn materialize(
 }
 
 fn parent_revision(conn: &(impl CaseReadAccess + ?Sized), case: &fixture::EvidenceCase) -> String {
-    evidence_access::digest_service::identity::snapshot(
+    evidence_access::digest_service::digest_identity_snapshot(
         conn,
         &case.active.case_root,
         &case.active.meta.id,

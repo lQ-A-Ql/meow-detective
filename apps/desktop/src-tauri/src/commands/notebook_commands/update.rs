@@ -13,7 +13,7 @@ pub fn update_notebook_entry(
     let decoded =
         crate::commands::protobuf::decode::<wire::UpdateEntryRequest>(&request).and_then(|input| {
             let status = input.status.map(super::codec::status).transpose()?;
-            let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
+            let expected = crate::state::require_case(&state, &input.case_id)?;
             Ok((input, status, expected))
         });
     let state = state.inner().clone();
@@ -21,7 +21,7 @@ pub fn update_notebook_entry(
         let result = match decoded {
             Ok((input, status, expected)) => {
                 super::access::write(state, expected, move |connection, case, _| {
-                    app_services::notebook_service::update_entry(
+                    app_services::investigation::update_entry(
                         connection,
                         case,
                         &input.entry_id,

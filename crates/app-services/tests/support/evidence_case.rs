@@ -32,12 +32,9 @@ impl EvidenceCase {
         std::fs::create_dir_all(&workspace).unwrap();
         let workspace = std::fs::canonicalize(workspace).unwrap();
         let temp = tempfile::tempdir_in(workspace).unwrap();
-        let active = app_services::case_service::create_case(
-            &temp.path().join("cases"),
-            "evidence-test",
-            None,
-        )
-        .unwrap();
+        let active =
+            app_services::cases::create_case(&temp.path().join("cases"), "evidence-test", None)
+                .unwrap();
         Self { temp, active }
     }
     pub fn source(
@@ -73,7 +70,7 @@ impl EvidenceCase {
             .insert_with_storage(&self.active.meta.id, &source, &storage)
             .unwrap();
         let content = matches!(source.kind, DataSourceKind::Raw | DataSourceKind::E01).then(|| {
-            evidence_access::source_runtime::content::capture(
+            evidence_access::source_runtime::capture_source_content(
                 path,
                 &source.kind,
                 &std::sync::atomic::AtomicBool::new(false),
@@ -107,7 +104,7 @@ impl EvidenceCase {
             .upsert_source_local_metadata(&self.active.meta.id, &source)
             .unwrap();
         if let Some(content) = &content {
-            evidence_access::source_runtime::content::persist_registered_content(
+            evidence_access::source_runtime::persist_registered_content(
                 &local, &reference, content,
             )
             .unwrap();

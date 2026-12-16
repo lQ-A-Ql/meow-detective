@@ -6,7 +6,7 @@ use transport::{proto::meow::search::v1 as wire, CommandError};
 
 use crate::commands::command_support::get_case_read_connection;
 use crate::events::event_bridge;
-use crate::state::case_access::snapshot_active_case;
+use crate::state::snapshot_active_case;
 use crate::state::AppState;
 
 /// Search files with explicit request parameters.
@@ -26,7 +26,7 @@ pub fn search_files_request(
                 return Ok(empty_search_result_page());
             };
             let connection = get_case_read_connection(&app_state)?;
-            let page = app_services::search_service::search_files_request_for_case(
+            let page = app_services::search::search_files_request_for_case(
                 connection.session(),
                 &active.case_root,
                 &active.meta.id,
@@ -35,7 +35,7 @@ pub fn search_files_request(
             )
             .map_err(CommandError::from_typed_service_error)?;
             drop(connection);
-            app_services::search_service::record_search_step(
+            app_services::search::record_search_step(
                 &active.case_root,
                 &active.meta.id,
                 &request,

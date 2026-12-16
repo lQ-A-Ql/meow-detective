@@ -1,7 +1,8 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::ResourceKind;
-use import_core::native_catalog_service::{validate_published_catalog_result, CatalogBuildResult};
+use import_core::catalog::validate_published_catalog_result;
+use import_core::catalog::CatalogBuildResult;
 
 use super::super::{NamespaceRunError, RuntimeError};
 

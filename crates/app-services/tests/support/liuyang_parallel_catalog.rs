@@ -4,12 +4,13 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{DataSourcePlatform, EntryType};
 use evidence_core::FileSystemReader;
-use import_core::{
-    import_analysis::ImportAnalysisMode, import_precheck, native_catalog_service::ImportProfiler,
-};
+use import_core::catalog::ImportProfiler;
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;

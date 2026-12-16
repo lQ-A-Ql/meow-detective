@@ -6,9 +6,10 @@ use domain::structure::StructureRequest;
 use evidence_access::{
     bitlocker_runtime::BitLockerUnlockRegistry, file_service::PreviewRuntimeRegistry,
 };
-use import_core::application_events::{
-    publish_application_event, ApplicationEvent, ApplicationEventSink, JobChange,
-};
+use import_core::pipeline::publish_application_event;
+use import_core::pipeline::ApplicationEvent;
+use import_core::pipeline::ApplicationEventSink;
+use import_core::pipeline::JobChange;
 use structure_runtime::{
     AnalysisExecutionPort, CapabilityEntry, ExecutableRegistry, RunLifecyclePort, RunTaskEvent,
     RunTaskPhase, RunTelemetryPort, RuntimeError, VolumeRegistrationPort,
@@ -16,15 +17,13 @@ use structure_runtime::{
 
 use crate::bitlocker_service::catalog::BitLockerReaderPort;
 
-pub use import_core::native_processing_service::NativeProcessingProgress;
-use import_core::native_processing_service::TimelineProjectionPolicy;
+use import_core::processing::TimelineProjectionPolicy;
 
 #[derive(Clone, Default)]
 struct RunTelemetryConfig {
-    processing_progress:
-        Option<Arc<dyn import_core::native_processing_service::NativeProcessingProgress>>,
-    import_events: Option<Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>>,
-    import_profiler: Option<import_core::native_catalog_service::ImportProfiler>,
+    processing_progress: Option<Arc<dyn import_core::processing::NativeProcessingProgress>>,
+    import_events: Option<Arc<dyn import_core::catalog::ImportEventSink + Send>>,
+    import_profiler: Option<import_core::catalog::ImportProfiler>,
 }
 
 #[derive(Clone, Default)]
@@ -71,7 +70,7 @@ impl StructureRunCapabilityPort {
 
     pub fn with_processing_progress(
         &self,
-        progress: Arc<dyn import_core::native_processing_service::NativeProcessingProgress>,
+        progress: Arc<dyn import_core::processing::NativeProcessingProgress>,
     ) -> Self {
         let mut configured = self.clone();
         configured.telemetry.processing_progress = Some(progress);
@@ -80,17 +79,14 @@ impl StructureRunCapabilityPort {
 
     pub fn with_import_events(
         &self,
-        events: Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>,
+        events: Arc<dyn import_core::catalog::ImportEventSink + Send>,
     ) -> Self {
         let mut configured = self.clone();
         configured.telemetry.import_events = Some(events);
         configured
     }
 
-    pub fn with_import_profiler(
-        &self,
-        profiler: import_core::native_catalog_service::ImportProfiler,
-    ) -> Self {
+    pub fn with_import_profiler(&self, profiler: import_core::catalog::ImportProfiler) -> Self {
         let mut configured = self.clone();
         configured.telemetry.import_profiler = Some(profiler);
         configured
@@ -182,19 +178,17 @@ impl AnalysisExecutionPort for StructureRunCapabilityPort {
 }
 
 impl RunTelemetryPort for StructureRunCapabilityPort {
-    fn import_profiler(&self) -> Option<import_core::native_catalog_service::ImportProfiler> {
+    fn import_profiler(&self) -> Option<import_core::catalog::ImportProfiler> {
         self.telemetry.import_profiler.clone()
     }
 
-    fn import_events(
-        &self,
-    ) -> Option<Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>> {
+    fn import_events(&self) -> Option<Arc<dyn import_core::catalog::ImportEventSink + Send>> {
         self.telemetry.import_events.clone()
     }
 
     fn processing_progress(
         &self,
-    ) -> Option<Arc<dyn import_core::native_processing_service::NativeProcessingProgress>> {
+    ) -> Option<Arc<dyn import_core::processing::NativeProcessingProgress>> {
         self.telemetry.processing_progress.clone()
     }
 }

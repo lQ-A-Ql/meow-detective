@@ -20,7 +20,7 @@ pub(super) fn run(config: &RunConfig) -> serde_json::Value {
                 serde_json::json!({"files": files.len(), "artifacts": 250, "sources": 1}),
                 || {
                     let snapshot =
-                        app_services::correlation::get_correlation_snapshot_read_only_for_case(
+                        app_services::analysis::get_correlation_snapshot_read_only_for_case(
                             connection,
                             &fixture.active.case_root,
                             &fixture.active.meta.id,

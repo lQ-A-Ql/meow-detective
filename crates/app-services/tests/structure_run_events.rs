@@ -8,18 +8,19 @@ use std::{
 
 use domain::structure::{ByteRange, RunState, StructureGoal, StructureSubmission, TargetSelector};
 use domain::structure_query::{RunSignal, RunSignalScope};
-use import_core::native_processing_service::NativeProcessingProgress;
+use import_core::processing::NativeProcessingProgress;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::{
-    structure_run_control_service::execute_and_publish,
-    structure_run_event_service::{
-        read_structure_run_event_page, structure_run_snapshot_signal, StructureRunEventError,
-    },
-    structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},
-    structure_runtime::{registered_source_seed, source_scope_id},
-};
+use structure_runtime::runs::execute_and_publish;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::read_structure_run_event_page;
+use structure_runtime::runs::structure_run_snapshot_signal;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunEventError;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::structure_runtime::registered_source_seed;
+use structure_runtime::structure_runtime::source_scope_id;
 
 #[derive(Default)]
 struct Recorded(Mutex<Vec<RunSignal>>);
@@ -60,9 +61,8 @@ fn actual_raw_run_emits_committed_activity_and_target_sequences_and_reconnects()
     .unwrap();
     let owner = &creation.run.registration.owner;
     let observed = Arc::new(Recorded::default());
-    let capabilities =
-        app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
-            .with_processing_progress(observed.clone());
+    let capabilities = app_services::import::StructureRunCapabilityPort::ordinary()
+        .with_processing_progress(observed.clone());
     let state = execute_and_publish(
         StructureRunExecution {
             connection: &mut fixture.connection,
@@ -163,11 +163,11 @@ fn actual_raw_run_emits_committed_activity_and_target_sequences_and_reconnects()
 fn control_start_and_queued_cancellation_observe_their_published_attempt() {
     use std::time::Duration;
 
-    use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+    use app_services::import::StructureRunCapabilityPort;
     use domain::structure_query::{CancelRunRequest, PlanRunRequest, RunRequest, RunScope};
     use source_kernel::source_db::ActiveCase;
     use source_kernel::task_runtime::TaskManager;
-    use structure_runtime::structure_run_control_service::StructureRunControlService;
+    use structure_runtime::runs::StructureRunControlService;
 
     for cancelled in [false, true] {
         let fixture = fixture::Fixture::new();
@@ -284,8 +284,7 @@ fn a_real_cancelled_run_retry_rejects_old_owner_and_does_not_publish_rollback_ev
             active_case_id: &fixture.case_id,
             owner,
             cancel: &Arc::new(AtomicBool::new(true)),
-            capabilities:
-                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
         })
         .unwrap(),
         RunState::Cancelled

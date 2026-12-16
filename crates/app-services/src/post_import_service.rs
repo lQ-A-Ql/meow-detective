@@ -3,7 +3,7 @@
 use domain::CaseId;
 use source_kernel::task_runtime::{TaskManager, TaskRegistrationError};
 use std::{path::Path, sync::Arc};
-use structure_runtime::structure_import_service::NativeProcessingSelection;
+use structure_runtime::intake::NativeProcessingSelection;
 
 mod cancellation;
 mod lifecycle;
@@ -16,7 +16,7 @@ mod submission;
 mod waiting;
 pub(crate) use lifecycle::ProcessingRunLifecycle;
 
-pub use import_core::application_events::ApplicationEventSink;
+pub use import_core::pipeline::ApplicationEventSink;
 pub use rebuild::rebuild_timeline;
 pub use search_recovery::enqueue_invalid as rebuild_invalid_search_indexes;
 
@@ -79,13 +79,13 @@ pub enum PostImportError {
     #[error(transparent)]
     Registration(#[from] TaskRegistrationError),
     #[error(transparent)]
-    Submission(#[from] structure_runtime::structure_import_service::StructureImportError),
+    Submission(#[from] structure_runtime::intake::StructureImportError),
     #[error(transparent)]
     RunStorage(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
     Control(#[from] persistence_sqlite::repositories::RunControlError),
     #[error(transparent)]
-    RunControl(#[from] structure_runtime::structure_run_control_service::StructureRunControlError),
+    RunControl(#[from] structure_runtime::runs::StructureRunControlError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]

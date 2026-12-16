@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use app_services::case_service;
+use app_services::cases as case_service;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::repositories::DataSourceRepo as SourceDataSourceRepo;

@@ -1,8 +1,8 @@
 use persistence_sqlite::repositories::StructureIntakeRepo;
-use structure_runtime::structure_import_service::{
-    submit_import_job, ImportJobRequest, StructureImportError,
-};
-use structure_runtime::structure_intake_service::StructureIntakeServiceError;
+use structure_runtime::intake::submit_import_job;
+use structure_runtime::intake::ImportJobRequest;
+use structure_runtime::intake::StructureImportError;
+use structure_runtime::intake::StructureIntakeServiceError;
 
 use super::*;
 

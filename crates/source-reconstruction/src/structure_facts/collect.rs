@@ -42,11 +42,9 @@ pub(super) fn collect_source(
         source_kernel::source_db::open_reconstruction_source_by_id(conn, root, case_id, &source.id)
             .map_err(|error| error.into_db_error())?;
     let scope = if state == "ready" {
-        Some(
-            evidence_access::source_runtime::content::acquire_catalog_scope(
-                conn, root, &reference,
-            )?,
-        )
+        Some(evidence_access::source_runtime::acquire_catalog_scope(
+            conn, root, &reference,
+        )?)
     } else {
         None
     };
@@ -206,7 +204,7 @@ fn candidate(path: &str) -> bool {
     let path = super::model::normalized_path(path);
     super::host::is_host_path(&path)
         || matches!(
-            crate::cluster_service::kubernetes_paths::classify_kubernetes_path(&path),
+            crate::cluster_service::classify_kubernetes_path(&path),
             Some(crate::cluster_service::KubernetesArtifactKind::AuditLog)
         )
         || path.contains("/etc/kubernetes/") && path.ends_with(".json")

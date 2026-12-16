@@ -25,11 +25,11 @@ pub enum ContentIndexError {
     #[error(transparent)]
     Digest(#[from] evidence_access::digest_service::DigestServiceError),
     #[error(transparent)]
-    Index(#[from] search::indexer::tantivy_writer::IndexError),
+    Index(#[from] ::search::indexer::IndexError),
     #[error(transparent)]
-    Projection(#[from] import_core::search_metadata_projection::MetadataProjectionInputChanged),
+    Projection(#[from] import_core::projections::MetadataProjectionInputChanged),
     #[error(transparent)]
-    Publication(#[from] import_core::import_analysis::ImportAnalysisError),
+    Publication(#[from] import_core::processing::ImportAnalysisError),
     #[error(transparent)]
     Search(#[from] crate::search_service::SearchError),
     #[error(transparent)]

@@ -8,7 +8,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure::{
     AcquisitionId, ActivityState, BootstrapActivityDefinition, ConflictReason, RunOwner, RunState,
     SourceRevisionContent, StructureBootstrapResult, StructureBootstrapSourceKind,
@@ -19,14 +19,15 @@ use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_intake_service::{
-    execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
-    StructureIntakeExecution,
-};
-use structure_runtime::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution, STRUCTURE_ENGINE_VERSION,
-    STRUCTURE_RUN_POLICY,
-};
+use structure_runtime::intake::execute_structure_intake;
+use structure_runtime::intake::prepare_structure_intake;
+use structure_runtime::intake::PrepareStructureIntake;
+use structure_runtime::intake::StructureIntakeExecution;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::runs::STRUCTURE_ENGINE_VERSION;
+use structure_runtime::runs::STRUCTURE_RUN_POLICY;
 
 use fixture::Fixture;
 
@@ -222,7 +223,7 @@ fn zero_length_raw_and_nonempty_raw_complete_in_the_same_run_with_actual_receipt
     let StructureBootstrapResult::Observed { receipt } = first.result else {
         unreachable!()
     };
-    let (content, _permit) = evidence_access::source_runtime::content::load_registered_content(
+    let (content, _permit) = evidence_access::source_runtime::load_registered_content(
         &run.fixture.connection,
         run.fixture.root.path(),
         &receipt.capture.source,
@@ -304,7 +305,7 @@ fn replaced_current_revision_preserves_observed_history_and_reports_input_confli
     let factory =
         evidence_access::source_runtime::open_factory(&run.paths[0], &domain::DataSourceKind::Raw)
             .unwrap();
-    let content = evidence_access::source_runtime::content::capture_factory(
+    let content = evidence_access::source_runtime::capture_source_content_factory(
         &run.paths[0],
         &domain::DataSourceKind::Raw,
         &factory,
@@ -329,10 +330,8 @@ fn replaced_current_revision_preserves_observed_history_and_reports_input_confli
         &domain::DataSourceId(reference.source_id.clone()),
     )
     .unwrap();
-    evidence_access::source_runtime::content::persist_registered_content(
-        &control, &reference, &content,
-    )
-    .unwrap();
+    evidence_access::source_runtime::persist_registered_content(&control, &reference, &content)
+        .unwrap();
     run.assert_partial_history(
         &next,
         &observed,

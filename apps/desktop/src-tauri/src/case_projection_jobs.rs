@@ -1,6 +1,5 @@
-use app_services::case_projection_service::{
-    recover_pending_case_projections, CaseProjectionRuntime,
-};
+use app_services::cases::recover_pending_case_projections;
+use app_services::cases::CaseProjectionRuntime;
 use std::{path::Path, sync::Arc};
 use tauri::AppHandle;
 use transport::CommandError;

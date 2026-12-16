@@ -1,7 +1,6 @@
-use evidence_access::{
-    datasource_service::{ImageCollectionPlan, LvmDiscoverySource},
-    mdraid,
-};
+use evidence_access::datasource_service::ImageCollectionPlan;
+use evidence_access::datasource_service::LvmDiscoverySource;
+use evidence_access::storage_pools as mdraid;
 use source_reconstruction::cluster_service;
 use std::{
     io::{Read, Seek, SeekFrom},

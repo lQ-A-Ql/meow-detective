@@ -1,5 +1,5 @@
 use crate::import_pipeline::context::ImportJobContext;
-use crate::import_pipeline::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use evidence_access::datasource_service;
 
 pub(super) fn partition_factory(

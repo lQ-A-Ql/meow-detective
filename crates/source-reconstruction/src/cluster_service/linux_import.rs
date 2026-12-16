@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use evidence_access::datasource_service;
-use import_core::import_precheck::{
-    prepare_import_source_config_with_kind, ImportSetMemberConfig, ImportSourceConfig,
-};
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::pipeline::ImportSetMemberConfig;
+use import_core::pipeline::ImportSourceConfig;
 
 use super::{ClusterServiceError, Result};
 

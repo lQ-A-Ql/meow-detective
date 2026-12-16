@@ -186,7 +186,7 @@ fn frozen(
     }
     let metadata_identity = if matches!(source.kind, DataSourceKind::Raw | DataSourceKind::E01) {
         Some(
-            evidence_access::source_runtime::snapshot::SourceSnapshot::capture_images(&[
+            evidence_access::source_runtime::SourceSnapshot::capture_images(&[
                 evidence_access::datasource_service::LvmDiscoverySource::new(
                     &source.source_path,
                     source.kind.clone(),
@@ -205,12 +205,12 @@ fn frozen(
         return Err(persistence_sqlite::DbError::SourceRevisionChanged.into());
     }
     let factory = if matches!(source.kind, DataSourceKind::Raw | DataSourceKind::E01) {
-        let (content, _permit) = evidence_access::source_runtime::content::load_registered_content(
+        let (content, _permit) = evidence_access::source_runtime::load_registered_content(
             &*ctx.conn,
             ctx.case_root,
             &capture.source,
         )?;
-        evidence_access::source_runtime::content::SnapshotFactory::wrap(factory, Arc::new(content))
+        evidence_access::source_runtime::SnapshotFactory::wrap(factory, Arc::new(content))
     } else {
         factory
     };

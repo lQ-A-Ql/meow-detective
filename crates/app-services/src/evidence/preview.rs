@@ -17,7 +17,7 @@ impl EvidenceService {
         handle_id: &str,
         max_bytes: Option<usize>,
     ) -> Result<BoundFilePreview<TextPreview>, file_service::FileServiceError> {
-        file_service::session_preview::text_preview_for_session(
+        file_service::text_preview_for_session(
             &self.preview,
             &self.bitlocker,
             connection,
@@ -36,7 +36,7 @@ impl EvidenceService {
         handle_id: &str,
     ) -> Result<BoundFilePreview<domain::evidence_io::ImagePreview>, file_service::FileServiceError>
     {
-        file_service::session_preview::image_preview_for_session(
+        file_service::image_preview_for_session(
             &self.preview,
             &self.bitlocker,
             connection,
@@ -53,7 +53,7 @@ impl EvidenceService {
         case_id: &CaseId,
         handle_id: &str,
     ) -> Result<BoundFilePreview<DocumentPreview>, file_service::FileServiceError> {
-        file_service::session_preview::document_preview_for_session(
+        file_service::document_preview_for_session(
             &self.preview,
             &self.bitlocker,
             connection,
@@ -70,7 +70,7 @@ impl EvidenceService {
         case_id: &CaseId,
         handle_id: &str,
     ) -> Result<BoundFilePreview<ImageAnalysisReport>, file_service::FileServiceError> {
-        file_service::session_preview::image_metadata_for_session(
+        file_service::image_metadata_for_session(
             &self.preview,
             &self.bitlocker,
             connection,
@@ -87,7 +87,7 @@ impl EvidenceService {
         case_id: &CaseId,
         handle_id: &str,
     ) -> Result<BoundFilePreview<StegReport>, file_service::FileServiceError> {
-        file_service::session_preview::image_steg_for_session(
+        file_service::image_steg_for_session(
             &self.preview,
             &self.bitlocker,
             connection,
@@ -118,7 +118,7 @@ impl EvidenceService {
         case_id: &CaseId,
         handle_id: &str,
     ) -> Result<BoundFilePreview<NtfsTechnicalFile>, file_service::FileServiceError> {
-        file_service::session_preview::ntfs_for_session(
+        file_service::ntfs_for_session(
             &self.preview,
             &self.bitlocker,
             connection,

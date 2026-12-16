@@ -1,4 +1,4 @@
-use search::{FileSearchOptions, FileSearchQuerySession, SearchIndex};
+use ::search::{FileSearchOptions, FileSearchQuerySession, SearchIndex};
 use source_kernel::resources::ResourcePermit;
 use std::{ops::Deref, path::PathBuf, sync::Arc};
 

@@ -1,5 +1,6 @@
 use domain::structure::{ActivityState, StructureGoalFailure, StructureGoalResult, TargetStatus};
-use import_core::native_processing_service::{NativeProcessingKind, NativeProcessingResult};
+use import_core::processing::NativeProcessingKind;
+use import_core::processing::NativeProcessingResult;
 
 use super::super::{
     native_processing::NATIVE_PROCESSING_ADAPTER, ActivityDefinition, RuntimeError,

@@ -17,10 +17,12 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
     let members = plan
         .members
         .iter()
-        .map(|member| evidence_access::mdraid::MdRaidDiscoveryMember {
-            source_path: &member.source_path,
-            source_kind: &member.source_kind,
-        })
+        .map(
+            |member| evidence_access::storage_pools::MdRaidDiscoveryMember {
+                source_path: &member.source_path,
+                source_kind: &member.source_kind,
+            },
+        )
         .collect::<Vec<_>>();
     let array = discover_linux_evidence_set_mdraid(&members)
         .expect("discover MD RAID")
@@ -142,8 +144,8 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
         .find_storage(&source.id)
         .expect("read storage")
         .expect("source storage");
-    let rss_mb = import_core::import_analysis::current_rss_mb();
-    let peak_rss_mb = import_core::import_analysis::peak_rss_mb();
+    let rss_mb = import_core::processing::current_rss_mb();
+    let peak_rss_mb = import_core::processing::peak_rss_mb();
     eprintln!(
         "MD RAID Btrfs: records={count} elapsed_ms={} state={} rss_mb={rss_mb} peak_rss_mb={peak_rss_mb}",
         elapsed.as_millis(),

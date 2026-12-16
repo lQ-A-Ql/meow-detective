@@ -3,9 +3,9 @@ use std::sync::Mutex;
 use domain::analysis_query::{AnalysisExtractionPhaseDto, AnalysisExtractionProgressDto};
 use domain::import::TimelineWork;
 use domain::DataSourcePlatform;
-use import_core::native_processing_service::{
-    execute_native_processing, NativeProcessingKind, NativeProcessingProgress,
-};
+use import_core::processing::execute_native_processing;
+use import_core::processing::NativeProcessingKind;
+use import_core::processing::NativeProcessingProgress;
 use persistence_source::repositories::TimelineRepo;
 
 use super::fixture::Fixture;

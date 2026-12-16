@@ -5,10 +5,9 @@ use domain::structure::{
 use domain::structure_query::{RunInputRequest, RunPageRequest, RunRequest};
 use persistence_sqlite::repositories::CaseRepo;
 use source_kernel::source_db::ActiveCase;
-use structure_runtime::{
-    structure_run_query_service::StructureRunQueryService,
-    structure_run_service::{submit_structure_run, StructureRunServiceError},
-};
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunQueryService;
+use structure_runtime::runs::StructureRunServiceError;
 
 use super::*;
 

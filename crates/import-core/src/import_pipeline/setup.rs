@@ -1,6 +1,6 @@
 //! Set up source storage and resources without changing their ownership scope.
-use super::error::CatalogBuildError;
 use super::{context::ImportJobContext, profile::measure_command};
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use chrono::Utc;
 use domain::import::benchmark::ImportBenchmarkPhase as Phase;
 use persistence_sqlite::repositories::DataSourceRepo;

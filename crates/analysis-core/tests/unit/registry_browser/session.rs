@@ -112,10 +112,8 @@ impl Fixture {
         .unwrap();
         drop(store);
         test_support::mark_source_projection_complete(&source_conn, "source");
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-            &conn, &root, &revision,
-        )
-        .unwrap();
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(&conn, &root, &revision)
+            .unwrap();
         let file_ref = EvidenceRef::file(
             scope.generation_ref().unwrap(),
             domain::FileEntryId("hive".into()),
@@ -187,10 +185,9 @@ impl Fixture {
             .current(&self.case.id.0, "source")
             .unwrap()
             .0;
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-            &self.conn, &self.root, &source,
-        )
-        .unwrap();
+        let scope =
+            evidence_access::source_runtime::acquire_catalog_scope(&self.conn, &self.root, &source)
+                .unwrap();
         let global = persistence_source::control::GlobalFileId::new(
             domain::DataSourceId("source".into()),
             domain::FileEntryId("hive".into()),
@@ -277,7 +274,7 @@ fn stale_catalog_reference_is_rejected_before_hive_bytes_are_read() {
         .unwrap();
     entry.archive = true;
     successor::replace_file(&fixture.source_conn, &entry);
-    let current = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let current = evidence_access::source_runtime::acquire_catalog_scope(
         &fixture.conn,
         &fixture.root,
         fixture.file_ref.source().unwrap(),
@@ -369,7 +366,7 @@ fn recovered_input_scope_binds_selected_companion_files() {
     );
     scope.validate_full().unwrap();
     let source = scope.source().clone();
-    let base = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let base = evidence_access::source_runtime::acquire_catalog_scope(
         &fixture.conn,
         &fixture.root,
         &source,

@@ -1,10 +1,10 @@
 use std::{fs::File, path::PathBuf, sync::atomic::AtomicBool};
 
 use domain::DataSourceKind;
-use evidence_access::{
-    datasource_service::{ImageCollectionPlan, LvmDiscoverySource},
-    mdraid::{discover_linux_evidence_set_mdraid, MdRaidDiscoveryMember},
-};
+use evidence_access::datasource_service::ImageCollectionPlan;
+use evidence_access::datasource_service::LvmDiscoverySource;
+use evidence_access::storage_pools::discover_linux_evidence_set_mdraid;
+use evidence_access::storage_pools::MdRaidDiscoveryMember;
 
 #[test]
 fn independently_complete_cloned_vgs_bind_only_their_own_physical_snapshots() {
@@ -39,7 +39,7 @@ fn independently_complete_cloned_vgs_bind_only_their_own_physical_snapshots() {
     let second = workspace.path().join("clone-b.raw");
     let cancel = AtomicBool::new(false);
     std::io::copy(
-        &mut evidence_access::mdraid::open_mdraid_reader(&arrays[0], &cancel).unwrap(),
+        &mut evidence_access::storage_pools::open_mdraid_reader(&arrays[0], &cancel).unwrap(),
         &mut File::create(&first).unwrap(),
     )
     .unwrap();
@@ -52,9 +52,10 @@ fn independently_complete_cloned_vgs_bind_only_their_own_physical_snapshots() {
         &cancel,
     )
     .unwrap();
-    let discoveries = evidence_access::lvm::mapping_discovery_count();
+    let discoveries = evidence_access::storage_pools::mapping_discovery_count();
     let volumes =
-        evidence_access::lvm::discover_volumes_from_collection(&collection, &cancel).unwrap();
+        evidence_access::storage_pools::discover_volumes_from_collection(&collection, &cancel)
+            .unwrap();
     assert_eq!(volumes.len(), 2);
     let candidate = collection.logical_volume_candidates()[0].clone();
     let identity = candidate.lvm_identity.as_ref().unwrap();
@@ -99,10 +100,13 @@ fn independently_complete_cloned_vgs_bind_only_their_own_physical_snapshots() {
     ));
     for volume in &volumes {
         for _ in 0..4 {
-            drop(evidence_access::lvm::open_lvm_volume_reader(volume, &cancel).unwrap());
+            drop(evidence_access::storage_pools::open_lvm_volume_reader(volume, &cancel).unwrap());
         }
     }
-    assert_eq!(evidence_access::lvm::mapping_discovery_count(), discoveries);
+    assert_eq!(
+        evidence_access::storage_pools::mapping_discovery_count(),
+        discoveries
+    );
     for volume in &volumes {
         assert_eq!(volume.sources.len(), 1);
         let own_path = std::fs::canonicalize(&volume.sources[0].source_path).unwrap();

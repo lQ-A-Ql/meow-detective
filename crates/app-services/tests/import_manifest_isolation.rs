@@ -5,7 +5,7 @@ mod support;
 
 use domain::structure::RunState;
 use persistence_sqlite::repositories::{JobRepo, StructureLifecycleRepo, StructureRunRepo};
-use structure_runtime::structure_run_control_service::recover_case_runs;
+use structure_runtime::runs::recover_case_runs;
 use support::Fixture;
 
 #[test]
@@ -97,7 +97,7 @@ fn own_failed_handoff_recovers_exact_original_payload_after_matching_crash_retry
         before.manifest_payload.as_bytes(),
     )
     .unwrap();
-    let recovered = structure_runtime::structure_import_service::recover_run_manifest(
+    let recovered = structure_runtime::intake::recover_run_manifest(
         &fixture.connection,
         &fixture.active.case_root,
         &owner.key,
@@ -105,7 +105,7 @@ fn own_failed_handoff_recovers_exact_original_payload_after_matching_crash_retry
     .unwrap();
     assert_eq!(
         recovered,
-        structure_runtime::structure_import_service::ManifestRecoveryState::Recovered
+        structure_runtime::intake::ManifestRecoveryState::Recovered
     );
     let after = fixture.handoff(&owner);
     assert_eq!(after.status, "written");
@@ -126,9 +126,9 @@ fn own_failed_handoff_recovers_exact_original_payload_after_matching_crash_retry
 
 #[test]
 fn bulk_manifest_recovery_reports_each_failure_and_still_recovers_later_handoffs() {
-    use structure_runtime::structure_import_service::{
-        recover_pending_manifests, ManifestRecoveryFailure, ManifestRecoveryState,
-    };
+    use structure_runtime::intake::recover_pending_manifests;
+    use structure_runtime::intake::ManifestRecoveryFailure;
+    use structure_runtime::intake::ManifestRecoveryState;
     let mut fixture = Fixture::new();
     let owner = fixture.failed_collection(true);
     let blocked = fixture.handoff(&owner);
@@ -198,9 +198,9 @@ fn bulk_manifest_recovery_reports_each_failure_and_still_recovers_later_handoffs
 #[test]
 fn malformed_handoffs_remain_failed_with_sanitized_diagnostics_and_never_write_outside_case() {
     use persistence_sqlite::test_fixtures::{corrupt_manifest_handoff, ManifestHandoffFault};
-    use structure_runtime::structure_import_service::{
-        recover_run_manifest, ManifestRecoveryFailure, StructureImportError,
-    };
+    use structure_runtime::intake::recover_run_manifest;
+    use structure_runtime::intake::ManifestRecoveryFailure;
+    use structure_runtime::intake::StructureImportError;
     for (fault, expected) in [
         (
             ManifestHandoffFault::InvalidDigest,
@@ -251,24 +251,24 @@ fn a_manifest_status_database_failure_is_returned_instead_of_a_local_report() {
     let mut fixture = Fixture::new();
     fixture.failed_collection(true);
     persistence_sqlite::test_fixtures::reject_manifest_status_write(&fixture.connection).unwrap();
-    let result = structure_runtime::structure_import_service::recover_pending_manifests(
+    let result = structure_runtime::intake::recover_pending_manifests(
         &fixture.connection,
         &fixture.active.case_root,
         &fixture.active.meta.id.0,
     );
     assert!(matches!(
         result,
-        Err(structure_runtime::structure_import_service::StructureImportError::Database(_))
+        Err(structure_runtime::intake::StructureImportError::Database(_))
     ));
 }
 
 #[test]
 fn retry_and_retry_replay_finish_single_image_while_another_handoff_stays_failed() {
-    use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+    use app_services::import::StructureRunCapabilityPort;
     use domain::structure_query::{CancelRunRequest, RetryRunRequest, RunScope};
     use source_kernel::task_runtime::TaskManager;
     use std::{sync::Arc, time::Duration};
-    use structure_runtime::structure_run_control_service::StructureRunControlService;
+    use structure_runtime::runs::StructureRunControlService;
     let mut fixture = Fixture::new();
     let single = fixture.submit_single("retry-single-b").unwrap();
     let failed = fixture.failed_collection(true);
@@ -447,7 +447,7 @@ fn application_import_replay_ignores_another_runs_failed_handoff() {
         platform: domain::DataSourcePlatform::Linux,
         profile: None,
         settings: ImportSettings {
-            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
         },

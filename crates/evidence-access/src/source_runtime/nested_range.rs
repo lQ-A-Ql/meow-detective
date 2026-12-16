@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::NestedEvidenceRepo;
 use persistence_sqlite::repositories::NestedRangeLocator;
 use source_kernel::source_runtime::SourceReadScope;
 
-use crate::digest_service::{identity, DigestTarget};
+use crate::digest_service::{digest_identity_snapshot, DigestTarget};
 use crate::file_service::{read_file_bytes_for_case, SourceReadContext, SourceReadSession};
 
 /// A fixed VHD stored as a file in a registered parent source.
@@ -84,7 +84,7 @@ impl NestedRangeFactory {
         let mut paths = Vec::new();
         for _ in 0..4 {
             let file_id = persistence_source::control::encode_source_scoped_id(&parent, &file.0);
-            let current = identity::snapshot(
+            let current = digest_identity_snapshot(
                 &transaction,
                 &self.case_root,
                 &self.case_id,

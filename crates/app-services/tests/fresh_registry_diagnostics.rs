@@ -1,9 +1,10 @@
 use analysis_core::{analysis_service, registry_browser_service};
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::registry_browser::{RegistryHiveOpenRequest, RegistryHiveView};
 use domain::DataSourcePlatform;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
 use persistence_source::repositories::AnalysisScanRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -55,8 +56,7 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
             max_analysis_workers: Some(2),
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             cancel: &Arc::new(AtomicBool::new(false)),
-            capabilities:
-                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
         },
     )
     .inspect_err(|_| logs.flush().unwrap())
@@ -127,7 +127,7 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
         .current(&active.meta.id.0, &source.0)
         .unwrap()
         .0;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let scope = evidence_access::source_runtime::acquire_catalog_scope(
         &*connection,
         &active.case_root,
         &revision,

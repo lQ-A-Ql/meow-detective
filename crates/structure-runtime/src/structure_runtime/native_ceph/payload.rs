@@ -4,7 +4,7 @@ use ceph_reconstruction::ceph_reconstruction::{
     CephFsPresenceAssessment, CephFsPresenceEvidence, InventoryCoverageReport, RbdReplicaPolicy,
 };
 use domain::structure::{SourceCaptureRef, StorageObjectVersion};
-use import_core::native_catalog_service::CatalogNamespaceLocator;
+use import_core::catalog::CatalogNamespaceLocator;
 use persistence_source::store::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::SnapshotAnalysisProof;

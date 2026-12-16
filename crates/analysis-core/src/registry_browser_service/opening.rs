@@ -5,7 +5,7 @@ use super::{
     session::Session,
     RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
 };
-use artifacts_windows::registry::browser::HiveSnapshot;
+use artifacts_windows::registry::HiveSnapshot;
 use domain::registry_browser::*;
 use persistence_source::repositories::FileRepo;
 use std::sync::Arc;
@@ -51,7 +51,7 @@ pub fn open_hive(
         evidence_access::file_service::open_file_handle_real(&mut context, &global.local_id.0)
             .map_err(|_| RegistryBrowserError::SourceUnavailable)?;
     if handle.size > MAX_HIVE_BYTES as u64 {
-        return Err(artifacts_windows::registry::browser::BrowserError::Limit.into());
+        return Err(artifacts_windows::registry::BrowserError::Limit.into());
     }
     // Reserve the full source and bitmap before reading any payload.
     state.reserve(
@@ -175,7 +175,7 @@ fn register_session(
     state: &mut super::registry::RegistryState,
     mut session: Session,
     descriptor: RegistryHiveDescriptor,
-    root: artifacts_windows::registry::browser::BrowserKey,
+    root: artifacts_windows::registry::BrowserKey,
     diagnostics: Vec<RegistryBrowserDiagnostic>,
 ) -> Result<RegistryHiveSession, RegistryBrowserError> {
     let file_ref = session.file_ref.clone();

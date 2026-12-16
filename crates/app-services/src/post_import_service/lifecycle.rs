@@ -9,7 +9,9 @@ use domain::{
     structure::{RunOwner, RunState, StructureInputRef, StructureSubmission},
     JobId,
 };
-use import_core::application_events::{publish_application_event, ApplicationEvent, JobChange};
+use import_core::pipeline::publish_application_event;
+use import_core::pipeline::ApplicationEvent;
+use import_core::pipeline::JobChange;
 use persistence_sqlite::repositories::RunRecord;
 use structure_runtime::structure_runtime::{RunTaskEvent, RunTaskPhase};
 

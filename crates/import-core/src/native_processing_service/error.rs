@@ -36,7 +36,7 @@ pub enum NativeProcessingError {
     #[error(transparent)]
     Evidence(#[from] evidence_access::file_service::FileServiceError),
     #[error(transparent)]
-    Index(#[from] search::indexer::tantivy_writer::IndexError),
+    Index(#[from] search::indexer::IndexError),
     #[error(transparent)]
     Resource(#[from] source_kernel::resources::ResourceError),
     #[error(transparent)]

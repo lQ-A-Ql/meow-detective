@@ -1,14 +1,13 @@
-use app_services::storage_recovery_service;
+use app_services::evidence as storage_recovery_service;
 use tauri::{
     ipc::{Request, Response},
     State,
 };
 use transport::{proto::meow::storage::recovery::v1 as wire, CommandError};
 
-use crate::{
-    commands::command_support::run_bound_case_write_command,
-    state::{case_access::require_case, AppState},
-};
+use crate::commands::command_support::run_bound_case_write_command;
+use crate::state::require_case;
+use crate::state::AppState;
 
 mod codec;
 

@@ -4,7 +4,8 @@ use domain::structure::{
 };
 use persistence_sqlite::repositories::RunRepoError;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_run_service::{submit_structure_run, StructureRunServiceError};
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunServiceError;
 
 use super::*;
 

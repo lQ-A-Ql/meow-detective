@@ -10,7 +10,7 @@ pub(crate) mod admission;
 mod publication;
 pub use publication::build_and_publish;
 
-pub use evidence_access::file_service::catalog_walk::FilesystemFactory;
+pub use evidence_access::file_service::FilesystemFactory;
 
 pub struct CatalogRequest<'a> {
     pub connection: &'a mut persistence_source::SourceWriteSession,
@@ -46,7 +46,7 @@ pub fn enumerate_block_catalog(
     let storage =
         persistence_source::runtime::open_source_for_build(request.connection, &request.source.id)
             .map_err(|error| DbError::System(error.to_string()))?;
-    evidence_access::partition_storage_service::replace_from_probe(
+    evidence_access::datasource_service::replace_partitions_from_probe(
         &storage,
         &request.source.id,
         &request.probe.partitions,

@@ -20,7 +20,7 @@ fn ledger_binary_adapter_preserves_real_chain_and_merkle_proof() {
             .log_simple(Some("case-1"), &action, Some("case-1"))
             .unwrap();
     }
-    let service = app_services::ledger_service::LedgerService::default();
+    let service = app_services::investigation::LedgerService::default();
     let snapshot = service
         .snapshot(&database, "case-1", "session", Default::default())
         .map_err(transport::CommandError::from_typed_service_error);
@@ -41,14 +41,14 @@ fn ledger_binary_adapter_preserves_real_chain_and_merkle_proof() {
         .unwrap()
         .entry_hash
         .clone();
-    let sealed = app_services::ledger_service::seal_next_batch(&mut connection, "case-1")
+    let sealed = app_services::investigation::seal_next_batch(&mut connection, "case-1")
         .map_err(transport::CommandError::from_typed_service_error);
     let response = wire::SealResponse::decode(super::seal_response(sealed).as_slice()).unwrap();
     let Some(wire::seal_response::Result::Value(sealed)) = response.result else {
         panic!("sealing the chain must return its batch");
     };
     let batch = sealed.value.unwrap();
-    let proof = app_services::ledger_service::get_proof(&connection, "case-1", &batch.id, 2)
+    let proof = app_services::investigation::get_proof(&connection, "case-1", &batch.id, 2)
         .map_err(transport::CommandError::from_typed_service_error);
     let response = wire::ProofResponse::decode(super::proof_response(proof).as_slice()).unwrap();
     let Some(wire::proof_response::Result::Value(proof)) = response.result else {
@@ -70,7 +70,7 @@ fn ledger_binary_adapter_preserves_real_chain_and_merkle_proof() {
             .collect(),
     };
     assert!(verify_merkle_proof(&merkle_proof, &proof.merkle_root));
-    let empty = app_services::ledger_service::seal_next_batch(&mut connection, "case-1")
+    let empty = app_services::investigation::seal_next_batch(&mut connection, "case-1")
         .map_err(transport::CommandError::from_typed_service_error);
     let response = wire::SealResponse::decode(super::seal_response(empty).as_slice()).unwrap();
     assert!(matches!(

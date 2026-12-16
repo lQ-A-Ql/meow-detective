@@ -1,8 +1,8 @@
 use super::{encode, index_error, manifest, projection, ContentIndexError, ContentIndexSummary};
+use ::search::SearchIndex;
 use domain::DataSourceId;
 use persistence_sqlite::repositories::ContentIndexCheckpoint;
 use persistence_sqlite::repositories::ContentIndexRepo;
-use search::SearchIndex;
 use std::{io::Write, path::Path};
 
 pub(super) enum Prepared {

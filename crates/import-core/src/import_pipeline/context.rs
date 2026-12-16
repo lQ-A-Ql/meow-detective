@@ -4,10 +4,10 @@ use persistence_source::SourceWriteSession;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::CaseWriteSession;
 
-use super::error::CatalogBuildError;
 use crate::import_pipeline::options::JobOutcomeCounts;
 use crate::import_pipeline::{emit, ImportJobOptions};
 use crate::import_precheck;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 
 pub fn source_import_operation_id(
     source_id: &domain::DataSourceId,

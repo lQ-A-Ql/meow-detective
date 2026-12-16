@@ -5,7 +5,7 @@ use tauri::{
 use transport::{proto::meow::infrastructure::v1 as wire, CommandError};
 
 use super::command_support::run_bound_case_read_command;
-use crate::state::case_access::require_case;
+use crate::state::require_case;
 use crate::state::AppState;
 
 #[tauri::command(async)]
@@ -20,7 +20,7 @@ pub fn get_infrastructure_graph(
         let result = match input {
             Ok(active) => {
                 run_bound_case_read_command(app_state, active, |connection, active| {
-                    app_services::infrastructure_graph_service::get_infrastructure_graph(
+                    app_services::graph::get_infrastructure_graph(
                         connection,
                         &active.case_root,
                         &active.meta.id,
@@ -51,7 +51,7 @@ pub fn get_storage_range_plan(
         let result = match input {
             Ok((active, request)) => {
                 run_bound_case_read_command(app_state, active, move |connection, active| {
-                    app_services::storage_range_service::get_storage_range_plan(
+                    app_services::evidence::get_storage_range_plan(
                         connection,
                         &active.case_root,
                         &active.meta.id,

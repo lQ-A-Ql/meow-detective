@@ -60,7 +60,7 @@ fn open(image: Vec<u8>) -> crate::Ext4Reader {
 
 #[test]
 fn maps_a_regular_file_to_its_physical_block() {
-    let fs = open(testing::builders::ext4::linux_root_ext4_image());
+    let fs = open(testing::builders::linux_root_ext4_image());
     let extents = fs.file_extent_map("etc/os-release").unwrap();
     assert_eq!(extents.len(), 1);
     assert_eq!(extents[0].logical_offset, 0);
@@ -77,14 +77,14 @@ fn maps_a_regular_file_to_its_physical_block() {
 
 #[test]
 fn refuses_directories_and_missing_files() {
-    let fs = open(testing::builders::ext4::linux_root_ext4_image());
+    let fs = open(testing::builders::linux_root_ext4_image());
     assert!(fs.file_extent_map("etc").is_err());
     assert!(fs.file_extent_map("etc/nope").is_err());
 }
 
 #[test]
 fn refuses_files_without_the_extents_flag() {
-    let mut image = testing::builders::ext4::linux_root_ext4_image();
+    let mut image = testing::builders::linux_root_ext4_image();
     // Clear EXT4_EXTENTS_FL on the shadow inode (inode 10, i_flags at 0x20).
     let inode = 2 * 4096 + 9 * 256;
     image[inode + 0x20..inode + 0x24].copy_from_slice(&0u32.to_le_bytes());
@@ -122,7 +122,7 @@ fn make_leaf_block(image: &mut [u8], depth: u16) {
 
 #[test]
 fn rejects_duplicate_extent_index_blocks() {
-    let mut image = testing::builders::ext4::linux_root_ext4_image();
+    let mut image = testing::builders::linux_root_ext4_image();
     make_depth1_shadow_tree(&mut image, 2);
     make_leaf_block(&mut image, 0);
     let fs = open(image);
@@ -133,7 +133,7 @@ fn rejects_duplicate_extent_index_blocks() {
 
 #[test]
 fn rejects_extent_tree_depth_mismatch() {
-    let mut image = testing::builders::ext4::linux_root_ext4_image();
+    let mut image = testing::builders::linux_root_ext4_image();
     make_depth1_shadow_tree(&mut image, 1);
     // The child claims depth 1 where the tree expects a leaf (depth 0).
     make_leaf_block(&mut image, 1);
@@ -145,7 +145,7 @@ fn rejects_extent_tree_depth_mismatch() {
 
 #[test]
 fn rejects_unordered_leaf_extents() {
-    let mut image = testing::builders::ext4::linux_root_ext4_image();
+    let mut image = testing::builders::linux_root_ext4_image();
     // Two leaf extents whose ee_block values run backwards (5 then 2).
     image[SHADOW_INODE + 0x2A..SHADOW_INODE + 0x2C].copy_from_slice(&2u16.to_le_bytes());
     image[SHADOW_INODE + 0x34..SHADOW_INODE + 0x38].copy_from_slice(&5u32.to_le_bytes());

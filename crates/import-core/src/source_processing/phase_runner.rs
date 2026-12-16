@@ -18,7 +18,7 @@ use persistence_sqlite::DbError;
 
 use super::{
     fingerprint::{phase_input_fingerprint, PROCESSING_PHASE_VERSION},
-    outcome::DerivedFinalizationPhaseOutcome,
+    DerivedFinalizationPhaseOutcome,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

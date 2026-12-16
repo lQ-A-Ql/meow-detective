@@ -11,7 +11,8 @@ use domain::{
     structure::{SourceCaptureRef, StructureSubmission},
     CaseId, JobId,
 };
-use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
+use import_core::pipeline::ImportSetMemberConfig;
+use import_core::pipeline::ImportSourceConfig;
 use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::{StructureRunExecution, StructureRunServiceError, ValidatedRun};
@@ -45,13 +46,13 @@ pub(super) fn build(
     let mut processing_inputs = Vec::new();
     let analysis_mode = match options.analysis_mode {
         domain::structure::StructureImportAnalysisMode::MetadataOnly => {
-            import_core::import_analysis::ImportAnalysisMode::MetadataOnly
+            import_core::processing::ImportAnalysisMode::MetadataOnly
         }
         domain::structure::StructureImportAnalysisMode::BudgetedContent => {
-            import_core::import_analysis::ImportAnalysisMode::BudgetedContent
+            import_core::processing::ImportAnalysisMode::BudgetedContent
         }
         domain::structure::StructureImportAnalysisMode::FullContent => {
-            import_core::import_analysis::ImportAnalysisMode::FullContent
+            import_core::processing::ImportAnalysisMode::FullContent
         }
     };
     let max_workers = options.max_analysis_workers.map(|workers| workers as usize);
@@ -124,7 +125,7 @@ fn register_analysis(
             &submission.analysis_profiles,
             vec![],
             NativeProcessingSettings {
-                analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+                analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
                 max_workers: Some(submission.resource_policy.cpu as usize),
                 projection_policy: execution.capabilities.timeline_policy(),
             },
@@ -150,7 +151,7 @@ fn register_analysis(
         inputs.push(NativeProcessingInput {
             capture: capture.clone(),
             platform,
-            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
             max_workers: Some(submission.resource_policy.cpu as usize),
         });
     }
@@ -160,7 +161,7 @@ fn register_analysis(
         &submission.analysis_profiles,
         inputs,
         NativeProcessingSettings {
-            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
             max_workers: Some(submission.resource_policy.cpu as usize),
             projection_policy: execution.capabilities.timeline_policy(),
         },

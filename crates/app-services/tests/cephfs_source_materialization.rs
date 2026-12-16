@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
-use app_services::case_service;
+use app_services::cases as case_service;
 use ceph_reconstruction::ceph_reconstruction::{
     materialize_cephfs_source, CephFsDescriptor, CephFsDescriptorState,
     CephFsFilesystemPresenceRecord, CephFsMapProvenance, CephFsPoolBinding, CephFsPoolProvenance,
@@ -99,7 +99,7 @@ fn fixture() -> Fixture {
             &image_path,
         )
         .unwrap();
-        let content = evidence_access::source_runtime::content::capture(
+        let content = evidence_access::source_runtime::capture_source_content(
             &image_path,
             &DataSourceKind::E01,
             &std::sync::atomic::AtomicBool::new(false),
@@ -150,10 +150,8 @@ fn fixture() -> Fixture {
             .expect("bind Ceph member revision");
         let control =
             persistence_source::SourceWriteSession::open_or_create(root.path(), &id).unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
-            &control, &reference, &content,
-        )
-        .unwrap();
+        evidence_access::source_runtime::persist_registered_content(&control, &reference, &content)
+            .unwrap();
         let store = persistence_source::runtime::require_source_store_for_write(&control).unwrap();
         persistence_source::store::replace_source_generation(
             &store,

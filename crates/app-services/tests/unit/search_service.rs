@@ -126,11 +126,11 @@ fn insert_entries(tmp: &TempDir, source_id: &str, documents: &[SearchFileDocumen
         .unwrap();
     let scope =
         source_kernel::source_runtime::acquire_published_scope(tmp.path(), &reference).unwrap();
-    import_core::search_metadata_projection::publish_generation(
+    import_core::projections::publish_generation(
         &connection,
         &scope,
         &index_dir,
-        &import_core::search_metadata_projection::input_revision(&connection).unwrap(),
+        &import_core::projections::input_revision(&connection).unwrap(),
         index.generation(),
         index.schema_version(),
     )

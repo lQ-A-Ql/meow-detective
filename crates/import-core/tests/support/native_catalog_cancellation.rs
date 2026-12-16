@@ -1,6 +1,6 @@
 use std::sync::atomic::AtomicU64;
 
-use import_core::native_catalog_service::ImportEventSink;
+use import_core::catalog::ImportEventSink;
 use persistence_source::store::SourceBuildLayout;
 use persistence_source::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE;
 use persistence_source::test_fixtures::SOURCE_GENERATION_SEAL_FILE;
@@ -79,12 +79,10 @@ fn cancel_catalog(fixture: &mut Fixture, stage: CancelAt) -> u64 {
     assert!(fixture.cancel.load(Ordering::Acquire));
     assert!(!fixture.connection.in_transaction());
     let operation = StorageControlRepo::new(&fixture.connection)
-        .find_operation(
-            &import_core::native_catalog_service::source_import_operation_id(
-                &fixture.source.id,
-                &fixture.job,
-            ),
-        )
+        .find_operation(&import_core::catalog::source_import_operation_id(
+            &fixture.source.id,
+            &fixture.job,
+        ))
         .unwrap()
         .unwrap();
     assert_eq!(operation.state, StorageOperationState::Cancelled);
@@ -221,12 +219,10 @@ fn published_catalog_rebuild_is_rejected_without_mutating_generation() {
         "ready"
     );
     assert!(StorageControlRepo::new(&fixture.connection)
-        .find_operation(
-            &import_core::native_catalog_service::source_import_operation_id(
-                &fixture.source.id,
-                &fixture.job,
-            )
-        )
+        .find_operation(&import_core::catalog::source_import_operation_id(
+            &fixture.source.id,
+            &fixture.job,
+        ))
         .unwrap()
         .is_none());
     assert_eq!(

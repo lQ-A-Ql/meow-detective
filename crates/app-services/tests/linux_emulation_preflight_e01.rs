@@ -11,13 +11,13 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::emulation::{
     EmulationBootRoute as EmulationBootRouteDto,
     EmulationInstallPlatform as EmulationInstallPlatformDto,
 };
 use domain::DataSourcePlatform;
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 
@@ -39,7 +39,7 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
         .join("../../.codex-tmp/linux-emulation-preflight");
     std::fs::create_dir_all(&workspace).unwrap();
     let temp = tempfile::tempdir_in(workspace).unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "linux-preflight",
         Some("tester"),
@@ -47,7 +47,7 @@ fn linux_preflight_detects_installs_and_derives_the_guest_profile() {
     .unwrap();
     let data_source_id = active
         .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
-            let config = import_core::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::pipeline::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 DataSourcePlatform::Linux,
             )

@@ -1,5 +1,7 @@
 use super::get_case_read_connection;
-use crate::state::case_access::{require_active_case, snapshot_active_case, ActiveCaseSnapshot};
+use crate::state::require_active_case;
+use crate::state::snapshot_active_case;
+use crate::state::ActiveCaseSnapshot;
 use crate::state::AppState;
 use persistence_sqlite::CaseReadSession;
 use transport::CommandError;

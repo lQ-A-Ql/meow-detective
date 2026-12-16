@@ -4,7 +4,7 @@ use domain::structure::StructureBootstrapSourceKind;
 use evidence_core::EvidenceReader;
 use source_kernel::resources::ResourceError;
 
-use evidence_access::source_runtime::snapshot::SourceSnapshot;
+use evidence_access::source_runtime::SourceSnapshot;
 
 use super::{capture::input_io, StructureIntakeServiceError};
 
@@ -34,7 +34,7 @@ pub(super) fn source_path(
                 let name = path.file_name().and_then(|value| value.to_str());
                 let base = path.file_stem().and_then(|value| value.to_str());
                 if name.zip(base).and_then(|(name, base)| {
-                    evidence_access::hash_service::e01_segment_index(name, base)
+                    evidence_access::digest_service::e01_segment_index(name, base)
                 }) != Some(1)
                 {
                     return Err(StructureIntakeServiceError::InvalidAuthorization);

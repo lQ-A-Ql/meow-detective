@@ -1,8 +1,7 @@
 use domain::{DataSourceId, FileEntryId};
-use evidence_access::{
-    file_service::{self, EnumerationStats},
-    partition_query_service::PartitionQueryRepo,
-};
+use evidence_access::datasource_service::PartitionQueryRepo;
+use evidence_access::file_service;
+use evidence_access::file_service::EnumerationStats;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;

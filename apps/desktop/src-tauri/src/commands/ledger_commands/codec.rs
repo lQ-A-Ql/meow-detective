@@ -17,7 +17,7 @@ fn batch(value: LedgerBatch) -> wire::Batch {
 }
 
 pub(super) fn snapshot_response(
-    result: Result<app_services::ledger_service::LedgerSnapshot, CommandError>,
+    result: Result<app_services::investigation::LedgerSnapshot, CommandError>,
 ) -> Vec<u8> {
     use wire::snapshot_response::Result;
     wire::SnapshotResponse {

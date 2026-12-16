@@ -154,7 +154,7 @@ fn media_guest_profile(
     controllers: super::emulation_linux_controller::LinuxControllerEvidence,
     media_count: usize,
 ) -> Result<super::emulation_linux::LinuxGuestProfile, EmulationPlanError> {
-    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(connection)
+    let partitions = evidence_access::datasource_service::PartitionQueryRepo::new(connection)
         .find_by_data_source(&source.id.0)?;
     let mut guest =
         super::emulation_linux::inspect_guest_profile(context, &partitions, controllers)?;
@@ -175,7 +175,7 @@ fn annotate_installs(
     if preflight.installs.is_empty() {
         blockers.insert("no-linux-install".into());
     }
-    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(source_conn);
+    let partitions = evidence_access::datasource_service::PartitionQueryRepo::new(source_conn);
     let mut controllers = super::emulation_linux_controller::LinuxControllerEvidence::default();
     for install in &mut preflight.installs {
         let record = partitions

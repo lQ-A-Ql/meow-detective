@@ -3,7 +3,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::evidence_lineage::{EvidenceRef, ReceiptRef};
 use domain::structure::{SnapshotAnalysisReceipt, SourceCaptureRef};
-use structure_runtime::structure_runtime::native_catalog::NativeNamespaceResult;
+use structure_runtime::structure_runtime::NativeNamespaceResult;
 
 pub fn assert_file_sources(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),

@@ -99,8 +99,8 @@ pub(super) fn collection_error(
     }
 }
 
-pub(super) fn md_error(error: evidence_access::mdraid::MdRaidPlanError) -> RuntimeError {
-    use evidence_access::mdraid::MdRaidPlanError;
+pub(super) fn md_error(error: evidence_access::storage_pools::MdRaidPlanError) -> RuntimeError {
+    use evidence_access::storage_pools::MdRaidPlanError;
     match error {
         MdRaidPlanError::Io(error) => super::super::proof_state::classify(error),
         MdRaidPlanError::Database(error) => {
@@ -120,8 +120,8 @@ pub(super) fn md_error(error: evidence_access::mdraid::MdRaidPlanError) -> Runti
     }
 }
 
-pub(super) fn lvm_error(error: evidence_access::lvm::LvmPlanError) -> RuntimeError {
-    use evidence_access::lvm::LvmPlanError;
+pub(super) fn lvm_error(error: evidence_access::storage_pools::LvmPlanError) -> RuntimeError {
+    use evidence_access::storage_pools::LvmPlanError;
     match error {
         LvmPlanError::Io(error) => super::super::proof_state::classify(error),
         LvmPlanError::Database(error) => {
@@ -133,8 +133,8 @@ pub(super) fn lvm_error(error: evidence_access::lvm::LvmPlanError) -> RuntimeErr
     }
 }
 
-pub(super) fn btrfs_error(error: evidence_access::btrfs_pool::BtrfsSourceError) -> RuntimeError {
-    use evidence_access::btrfs_pool::BtrfsSourceError;
+pub(super) fn btrfs_error(error: evidence_access::storage_pools::BtrfsSourceError) -> RuntimeError {
+    use evidence_access::storage_pools::BtrfsSourceError;
     match error {
         BtrfsSourceError::Pool(fs_btrfs::BtrfsPoolError::Incomplete) => {
             RuntimeError::missing(domain::structure::EvidenceRequirement::ReferencedContent)

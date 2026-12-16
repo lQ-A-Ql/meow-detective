@@ -11,19 +11,19 @@ const SPARSE_BLOCK_SIZE: usize = 4096;
 #[test]
 fn android_sparse_images_reach_the_matching_filesystem_reader() {
     assert_sparse_file_read(
-        testing::builders::ext4::minimal_ext4_image(),
+        testing::builders::minimal_ext4_image(),
         datasource_service::ImageFilesystemKind::Ext4,
         "test.txt",
         b"Hello World",
     );
     assert_sparse_file_read(
-        testing::builders::f2fs::minimal_f2fs_image(),
+        testing::builders::minimal_f2fs_image(),
         datasource_service::ImageFilesystemKind::F2fs,
         "hello.txt",
         b"Hello F2FS",
     );
     assert_sparse_file_read(
-        testing::builders::erofs::minimal_erofs_image(),
+        testing::builders::minimal_erofs_image(),
         datasource_service::ImageFilesystemKind::Erofs,
         "hello.txt",
         b"Hello EROFS!",
@@ -32,7 +32,7 @@ fn android_sparse_images_reach_the_matching_filesystem_reader() {
 
 #[test]
 fn sparse_factory_uses_logical_size_without_expansion() {
-    let sparse = write_sparse_image(&testing::builders::ext4::minimal_ext4_image());
+    let sparse = write_sparse_image(&testing::builders::minimal_ext4_image());
     let logical_size = AndroidSparseReader::open(sparse.path())
         .expect("open sparse image")
         .logical_size();

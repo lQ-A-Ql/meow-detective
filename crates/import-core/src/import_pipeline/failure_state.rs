@@ -1,4 +1,4 @@
-use super::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::LinuxImportSetRepo;

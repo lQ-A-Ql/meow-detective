@@ -1,4 +1,4 @@
-use crate::import_pipeline::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use evidence_core::{EvidenceReader, RawImageReader};
 use image_e01::E01Reader;
 

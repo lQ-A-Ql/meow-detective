@@ -16,7 +16,7 @@ fn stale_bitlocker_revision_is_rejected_before_volume_resolution() {
     case.active
         .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = case.source(connection, "source", &image, DataSourceKind::Raw);
-            let content = evidence_access::source_runtime::content::capture(
+            let content = evidence_access::source_runtime::capture_source_content(
                 &image,
                 &DataSourceKind::Raw,
                 &std::sync::atomic::AtomicBool::new(false),
@@ -34,7 +34,7 @@ fn stale_bitlocker_revision_is_rejected_before_volume_resolution() {
                 ),
                 true,
             )?;
-            evidence_access::source_runtime::content::persist_registered_content(
+            evidence_access::source_runtime::persist_registered_content(
                 &source,
                 &replacement,
                 &content,

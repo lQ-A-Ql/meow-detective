@@ -9,7 +9,7 @@ pub enum AnalysisServiceError {
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     #[error("source scope error: {0}")]
-    Scope(#[from] evidence_access::source_runtime::content::ContentError),
+    Scope(#[from] evidence_access::source_runtime::ContentError),
     #[error("read error: {0}")]
     Read(String),
     #[error("artifact extraction error: {0}")]

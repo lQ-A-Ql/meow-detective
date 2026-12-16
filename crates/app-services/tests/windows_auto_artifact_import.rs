@@ -1,8 +1,8 @@
-use app_services::{case_service, structure_run_capabilities};
+use app_services::cases as case_service;
+use app_services::import as structure_run_capabilities;
 use domain::{DataSourceId, DataSourcePlatform};
-use import_core::{
-    import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_from_path,
-};
+use import_core::pipeline::prepare_import_source_config_from_path;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::repositories::ArtifactRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;

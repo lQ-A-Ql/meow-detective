@@ -13,24 +13,20 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{DigestVerification, RunState, StructureSubmission},
     DataSourceKind, DataSourcePlatform,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
-};
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_import_service::{
-    submit_structure_import, StructureImportRequest,
-};
-use structure_runtime::{
-    structure_run_control_service::execute_and_publish,
-    structure_run_service::StructureRunExecution,
-};
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_and_publish;
+use structure_runtime::runs::StructureRunExecution;
 
 use fixture::Fixture;
 
@@ -185,18 +181,17 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
         .as_deref()
         .expect("metadata-only physical import retains its snapshot identity");
     assert!(metadata_identity.starts_with("metadata-v2:"));
-    let (stored_content, _permit) =
-        evidence_access::source_runtime::content::load_registered_content(
-            &fixture.connection,
-            fixture.root.path(),
-            &revision,
-        )
-        .unwrap();
+    let (stored_content, _permit) = evidence_access::source_runtime::load_registered_content(
+        &fixture.connection,
+        fixture.root.path(),
+        &revision,
+    )
+    .unwrap();
     assert_eq!(stored_content.metadata_identity(), metadata_identity);
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     acceptance::assert_public_bootstrap(&fixture, &owner, &stored, &capture);
-    let result = import_core::native_catalog_service::published_catalog_result(
+    let result = import_core::catalog::published_catalog_result(
         &fixture.connection,
         fixture.root.path(),
         &capture,
@@ -243,7 +238,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     assert!(activities.entries.iter().all(|value| {
         value.registration.activity.state == domain::structure::ActivityState::Succeeded
     }));
-    let visible = app_services::job_service::get_job_from_db(&fixture.connection, &job).unwrap();
+    let visible = app_services::tasks::get_job_from_db(&fixture.connection, &job).unwrap();
     assert_eq!(visible.status, domain::job_query::JobStatus::Completed);
     let associated = visible.structure_run.unwrap();
     assert_eq!(associated.run_id, owner.key.run_id);
@@ -277,7 +272,7 @@ fn verify_all_iso_file_bytes(
         .current(&fixture.case_id.0, &source.0)
         .unwrap()
         .0;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let scope = evidence_access::source_runtime::acquire_catalog_scope(
         &fixture.connection,
         fixture.root.path(),
         &reference,
@@ -370,7 +365,8 @@ fn import_job_replay_preserves_the_run_and_rejects_changed_analysis_settings() {
 
 #[test]
 fn replay_import_job_reuses_the_existing_job_and_run() {
-    use structure_runtime::structure_import_service::{submit_import_job, ImportJobRequest};
+    use structure_runtime::intake::submit_import_job;
+    use structure_runtime::intake::ImportJobRequest;
     let mut fixture = Fixture::new();
     let config = prepare_import_source_config_with_kind(
         iso_path().to_str().unwrap(),

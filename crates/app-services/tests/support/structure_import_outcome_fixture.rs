@@ -7,14 +7,13 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{RunOwner, RunState, StructureSubmission},
     DataSourceKind, DataSourcePlatform, JobId,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
-};
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::analysis_results::{read_analysis_result_with_scope, AnalysisResultScope};
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::JobSummaryRow;
@@ -25,10 +24,10 @@ use persistence_sqlite::repositories::StructureRunRepo;
 use source_reconstruction::cluster_service::{
     plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
 };
-use structure_runtime::{
-    structure_import_service::{submit_structure_import, StructureImportRequest},
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 pub struct Fixture {
     pub runtime: runtime::Fixture,
@@ -102,7 +101,7 @@ impl Fixture {
     fn submit(
         mut runtime: runtime::Fixture,
         input_root: PathBuf,
-        sources: Vec<import_core::import_precheck::ImportSourceConfig>,
+        sources: Vec<import_core::pipeline::ImportSourceConfig>,
         plan: Option<LinuxEvidenceSetImportPlan>,
         analysis_mode: ImportAnalysisMode,
     ) -> Self {
@@ -138,8 +137,7 @@ impl Fixture {
     pub fn execute(
         &mut self,
         cancelled: bool,
-    ) -> Result<RunState, Box<structure_runtime::structure_run_service::StructureRunServiceError>>
-    {
+    ) -> Result<RunState, Box<structure_runtime::runs::StructureRunServiceError>> {
         execute_structure_run(StructureRunExecution {
             connection: &mut self.runtime.connection,
             case_root: self.runtime.root.path(),

@@ -4,10 +4,10 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use evidence_access::mdraid::{
-    discover_linux_evidence_set_mdraid, write_mdraid_descriptor, MdRaidDiscoveryMember,
-    PreparedMdRaidFilesystem,
-};
+use evidence_access::storage_pools::discover_linux_evidence_set_mdraid;
+use evidence_access::storage_pools::write_mdraid_descriptor;
+use evidence_access::storage_pools::MdRaidDiscoveryMember;
+use evidence_access::storage_pools::PreparedMdRaidFilesystem;
 
 #[test]
 fn prepared_native_md_filesystems_share_readers_with_only_64_mib_available() {

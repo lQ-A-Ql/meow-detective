@@ -74,13 +74,9 @@ pub(super) fn query(
     let manifest = native
         .verified_catalog_manifest(&id.0, cancel)
         .map_err(|error| RuntimeError::Io(std::io::Error::other(error)))?;
-    let namespace = import_core::native_catalog_service::published_namespace_locator(
-        root,
-        &capture.source,
-        512,
-        1024 * 1024,
-    )
-    .map_err(super::errors::catalog_error)?;
+    let namespace =
+        import_core::catalog::published_namespace_locator(root, &capture.source, 512, 1024 * 1024)
+            .map_err(super::errors::catalog_error)?;
     let platform = DataSourcePlatform::from_storage_str(Some(&storage.platform))
         .map_err(|_| RuntimeError::InvalidOutput)?
         .as_storage_str()
@@ -105,10 +101,8 @@ fn imported(
     cancel: &AtomicBool,
     source_kind: DataSourceKind,
 ) -> Result<PublishedCatalogResult, RuntimeError> {
-    let result = import_core::native_catalog_service::published_catalog_result(
-        connection, root, capture, cancel,
-    )
-    .map_err(super::errors::catalog_error)?;
+    let result = import_core::catalog::published_catalog_result(connection, root, capture, cancel)
+        .map_err(super::errors::catalog_error)?;
     Ok(PublishedCatalogResult {
         capture: result.capture,
         source_kind,

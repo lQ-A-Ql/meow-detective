@@ -70,11 +70,10 @@ impl NestedAuthorization {
             revision: self.file_revision.clone(),
             length: self.length,
         };
-        let factory =
-            evidence_access::source_runtime::nested_range::NestedRangeFactory::for_source(
-                connection, root, &case, &id,
-            )
-            .map_err(input_io)?;
+        let factory = evidence_access::source_runtime::NestedRangeFactory::for_source(
+            connection, root, &case, &id,
+        )
+        .map_err(input_io)?;
         if NestedEvidenceRepo::new(connection).find_range(&id)? != Some(expected) {
             return Err(super::capture::input_changed());
         }

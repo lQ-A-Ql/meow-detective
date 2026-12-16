@@ -1,5 +1,6 @@
 use domain::DataSource;
-use evidence_access::lvm::{LvmPlanError, LvmVolumePlan};
+use evidence_access::storage_pools::LvmPlanError;
+use evidence_access::storage_pools::LvmVolumePlan;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 

@@ -5,7 +5,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::structure::{
     ByteRangeSet, ReadDemand, ReadIntent, ReadPriority, ReadVerification, SourceRevisionRef,
     StructureAttemptRef,
@@ -235,7 +235,7 @@ fn exercise(profile: &str, members: usize) {
         .current(&case.meta.id.0, &source.id.0)
         .unwrap()
         .0;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let scope = evidence_access::source_runtime::acquire_catalog_scope(
         &*connection,
         &case.case_root,
         &reference,
@@ -394,8 +394,8 @@ fn exercise(profile: &str, members: usize) {
         let mut unsupported = collection.btrfs_pools()[0].clone();
         unsupported.identity.profiles = vec!["unknown-profile".into()];
         assert!(matches!(
-            evidence_access::btrfs_pool::open_filesystem(&unsupported, &cancel),
-            Err(evidence_access::btrfs_pool::BtrfsSourceError::Identity)
+            evidence_access::storage_pools::open_btrfs_pool_filesystem(&unsupported, &cancel),
+            Err(evidence_access::storage_pools::BtrfsSourceError::Identity)
         ));
         let plan = &collection.btrfs_pools()[0];
         let inputs = SourceRevisionRepo::new(&*connection)

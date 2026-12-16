@@ -12,7 +12,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant, SystemTime};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use ceph_reconstruction::ceph_reconstruction::{
     discover_rbd_images_from_source_dbs, open_rbd_head_image, RadosReplicaSource,
     SourceDbRadosObjectProvider,
@@ -27,7 +27,7 @@ use domain::{
     CaseId, CaseMeta, DataSource, DataSourceId, EntryType, FileEntryId,
 };
 use evidence_access::datasource_service::{self, ImageFilesystemKind, PartitionStatus};
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::control::{self as source_db, GlobalFileId};
 use persistence_source::repositories::latest_state_set_sha256;
 use persistence_source::repositories::ArtifactRepo;
@@ -55,10 +55,11 @@ use source_reconstruction::cluster_service::{
     plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
 };
 use source_reconstruction::derived_source_service::verify_derived_source_catalog;
-use structure_runtime::structure_import_service::{
-    publish_import_outcome, submit_structure_import, StructureImportRequest,
-};
-use structure_runtime::structure_run_service::{execute_structure_run, StructureRunExecution};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 use tempfile::TempDir;
 
 const PVE_CLUSTER_ROOT_ENV: &str = "FORENSICS_PVE_CLUSTER_ROOT";
@@ -215,7 +216,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         .expect("create cluster import job");
     let total_started = Instant::now();
     let cancel_token = Arc::new(AtomicBool::new(false));
-    let scheduler_before = import_core::native_catalog_service::global_import_activity().snapshot();
+    let scheduler_before = import_core::catalog::global_import_activity().snapshot();
     let submission_started = Instant::now();
     let run = submit_structure_import(StructureImportRequest {
         connection: &mut case_conn,
@@ -245,14 +246,14 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
         capabilities: &StructureRunCapabilityPort::ordinary(),
     });
     let execution_elapsed = execution_started.elapsed();
-    let scheduler_after = import_core::native_catalog_service::global_import_activity().snapshot();
+    let scheduler_after = import_core::catalog::global_import_activity().snapshot();
     eprintln!(
         "PVE scheduler: activeBefore={} activeAfter={} peakSources={} rssMb={} peakRssMb={}",
         scheduler_before.active_sources,
         scheduler_after.active_sources,
         scheduler_after.peak_active_sources,
-        import_core::import_analysis::current_rss_mb(),
-        import_core::import_analysis::peak_rss_mb()
+        import_core::processing::current_rss_mb(),
+        import_core::processing::peak_rss_mb()
     );
     eprintln!(
         "PVE cluster timing: submissionMs={} executionMs={} totalMs={}",
@@ -1244,7 +1245,7 @@ fn assert_derived_rbd_sources(
     assert_eq!(total_file_size, PVE_RBD_TOTAL_FILE_SIZE);
 
     let mut partition_rows =
-        evidence_access::partition_query_service::PartitionQueryRepo::new(&source_conn)
+        evidence_access::datasource_service::PartitionQueryRepo::new(&source_conn)
             .source_records(&source.id.0)
             .expect("read derived RBD partitions")
             .into_iter()
@@ -1386,7 +1387,7 @@ fn assert_derived_rbd_automatic_processing(
     assert!(artifact_count > 0, "automatic artifact projection is empty");
     assert!(timeline_count > 0, "automatic timeline projection is empty");
 
-    let search_page = app_services::search_service::search_files_for_case(
+    let search_page = app_services::search::search_files_for_case(
         case_conn,
         case_root,
         case_id,
@@ -1797,7 +1798,7 @@ fn find_file_by_linux_suffix(
         .trim_start_matches('/')
         .replace('\\', "/")
         .to_ascii_lowercase();
-    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(source_conn)
+    let partitions = evidence_access::datasource_service::PartitionQueryRepo::new(source_conn)
         .source_records(&data_source_id.0)
         .expect("read Linux source partition identities");
     let catalog = FileRepo::new(source_conn);

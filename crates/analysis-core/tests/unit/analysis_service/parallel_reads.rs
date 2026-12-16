@@ -25,7 +25,7 @@ impl Fixture {
             .current(&self.case.0, &self.source.0)
             .unwrap()
             .0;
-        evidence_access::source_runtime::content::acquire_catalog_scope(
+        evidence_access::source_runtime::acquire_catalog_scope(
             &self.conn,
             self.root.path(),
             &reference,

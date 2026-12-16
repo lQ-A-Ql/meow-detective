@@ -3,7 +3,7 @@ use std::{io, sync::Arc};
 use domain::structure::{
     canonical_identity_digest, ByteRange, NativeAlgorithmRef, OperationInput, ReadOperationNode,
 };
-use fs_lvm::mdraid::read_plan::MdReadOperation;
+use fs_lvm::mdraid::MdReadOperation;
 
 use super::{invalid, limit, recoverable, Executor};
 use crate::structure_access::NativeBlockMapping;
@@ -91,8 +91,7 @@ impl Executor<'_> {
             })
             .collect::<Vec<_>>();
         let mut output = vec![0; selected.length() as usize];
-        let result =
-            fs_lvm::mdraid::recovery::recover_range_with_selection(&recovery, &inputs, &mut output);
+        let result = fs_lvm::mdraid::recover_range_with_selection(&recovery, &inputs, &mut output);
         drop(inputs);
         self.used_bytes -= work as usize;
         self.select_recovery(result?, &recovery.helpers, &selected_inputs)?;

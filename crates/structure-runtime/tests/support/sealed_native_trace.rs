@@ -13,9 +13,9 @@ use domain::structure::{
 use persistence_sqlite::repositories::DataSourceRepo;
 use sha2::{Digest, Sha256};
 use source_kernel::source_runtime::VerificationBatch;
-use structure_runtime::structure_runtime::native_read_trace::{
-    NativeTraceFactory, NativeTraceOutcome, NativeTraceReader,
-};
+use structure_runtime::structure_runtime::NativeTraceFactory;
+use structure_runtime::structure_runtime::NativeTraceOutcome;
+use structure_runtime::structure_runtime::NativeTraceReader;
 
 pub fn policy() -> StructureResourcePolicy {
     StructureResourcePolicy {

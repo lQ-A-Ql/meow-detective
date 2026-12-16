@@ -9,7 +9,8 @@ use evidence_access::file_service::{
     open_preview_session_for_case, read_preview_session_bytes_for_case, FileServiceError,
     PreviewRuntimeRegistry, PreviewRuntimeStats,
 };
-use import_core::import_analysis::{current_rss_mb, peak_rss_mb};
+use import_core::processing::current_rss_mb;
+use import_core::processing::peak_rss_mb;
 use persistence_source::control::GlobalFileId;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;

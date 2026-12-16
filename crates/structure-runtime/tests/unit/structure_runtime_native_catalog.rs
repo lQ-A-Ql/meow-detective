@@ -229,7 +229,7 @@ fn catalog_publication_uses_the_same_real_job_for_two_independent_sources() {
         assert_eq!(result.publication.attempt_id, fixture.job_id.0);
         assert_eq!(
             result.publication.operation_id,
-            import_core::native_catalog_service::source_import_operation_id(
+            import_core::catalog::source_import_operation_id(
                 &domain::DataSourceId(input.capture.source.source_id.clone()),
                 &fixture.job_id,
             )
@@ -460,7 +460,7 @@ fn published_catalog_snapshot_scope_reports_busy_and_reuses_generation_after_rel
     fixture.admit(&owner, &activity);
     let resources = RunResources::new(&request.resource_policy).unwrap();
     let _scope = resources.enter();
-    let published = import_core::native_catalog_service::published_catalog_result(
+    let published = import_core::catalog::published_catalog_result(
         &fixture.connection,
         fixture.root.path(),
         &input.capture,
@@ -1178,7 +1178,7 @@ fn published_derived_namespaces_automatically_retain_all_original_members_and_re
 #[test]
 fn actual_linux_artifact_runtime_records_retain_automatic_file_and_receipt_lineage() {
     use domain::evidence_lineage::{EvidenceRef, ReceiptRef};
-    use import_core::import_analysis::ImportAnalysisMode;
+    use import_core::processing::ImportAnalysisMode;
     use persistence_source::{runtime::open_source_read_only, store::ScanDirection};
     use structure_runtime::structure_runtime::{
         native_catalog::{published_source_seed, register_published_catalog},

@@ -21,7 +21,7 @@ impl BrowserCase {
             .join("../../target/registry-tests");
         std::fs::create_dir_all(&scratch).unwrap();
         let temp = tempfile::tempdir_in(scratch).unwrap();
-        let active = app_services::case_service::create_case(
+        let active = app_services::cases::create_case(
             &temp.path().join("cases"),
             "registry-browser-test",
             None,
@@ -68,7 +68,7 @@ impl BrowserCase {
             .unwrap();
         let physical =
             matches!(source.kind, DataSourceKind::Raw | DataSourceKind::E01).then(|| {
-                evidence_access::source_runtime::content::capture(
+                evidence_access::source_runtime::capture_source_content(
                     path,
                     &source.kind,
                     &std::sync::atomic::AtomicBool::new(false),
@@ -96,7 +96,7 @@ impl BrowserCase {
             .upsert_source_local_metadata(&CaseId(self.active.meta.id.0.clone()), &source)
             .unwrap();
         if let Some(content) = &physical {
-            evidence_access::source_runtime::content::persist_registered_content(
+            evidence_access::source_runtime::persist_registered_content(
                 &source_conn,
                 &reference,
                 content,
@@ -124,7 +124,7 @@ impl BrowserCase {
         file_id: &str,
     ) -> domain::evidence_lineage::EvidenceRef {
         let revision = self.source_revision(conn, source);
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(
             conn,
             &self.active.case_root,
             &revision,

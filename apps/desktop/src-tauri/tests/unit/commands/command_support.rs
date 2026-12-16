@@ -1,6 +1,8 @@
 use super::*;
-use crate::state::case_access::{require_active_case, require_case, snapshot_active_case};
-use app_services::case_service;
+use crate::state::require_active_case;
+use crate::state::require_case;
+use crate::state::snapshot_active_case;
+use app_services::cases as case_service;
 use uuid::Uuid;
 
 #[test]

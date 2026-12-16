@@ -4,7 +4,8 @@ use domain::structure::{
     canonical_identity, CapabilityIntegrity, CapabilityKind, CapabilityRef, CoverageContext,
     NamespaceCoverage, SourceCaptureRef, TargetCoverage, TargetSelector, VersionBoundary,
 };
-use import_core::native_catalog_service::{CatalogBuildResult, CatalogNamespaceLocator};
+use import_core::catalog::CatalogBuildResult;
+use import_core::catalog::CatalogNamespaceLocator;
 use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::{

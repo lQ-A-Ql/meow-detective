@@ -1,7 +1,8 @@
 use super::{
     registry::touch, RegistryBrowserContext, RegistryBrowserError, RegistryBrowserRegistry,
 };
-use artifacts_windows::registry::browser::{BrowserKey, HiveSnapshot};
+use artifacts_windows::registry::BrowserKey;
+use artifacts_windows::registry::HiveSnapshot;
 use domain::registry_browser::{RegistryBrowserSource, RegistryHiveCloseRequest};
 use std::{collections::HashMap, time::Instant};
 

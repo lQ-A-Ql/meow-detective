@@ -4,7 +4,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{
         canonical_identity, CapabilityKind, RunState, StructureBootstrapResult, StructureGoal,
@@ -24,10 +24,10 @@ use persistence_sqlite::repositories::StorageControlRepo;
 use persistence_sqlite::repositories::StorageOperationState;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_runtime::{
-    native_discovery::{NativeObservationKind, NativeObservationResult, STORAGE_MEMBER_ROLE},
-    CapabilityEntry,
-};
+use structure_runtime::structure_runtime::CapabilityEntry;
+use structure_runtime::structure_runtime::NativeObservationKind;
+use structure_runtime::structure_runtime::NativeObservationResult;
+use structure_runtime::structure_runtime::STORAGE_MEMBER_ROLE;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -90,8 +90,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
     let plan = ImageCollectionPlan::prepare(&sources, &cancel).unwrap();
     assert_eq!(plan.logical_volume_candidates().len(), 1);
 
-    let case =
-        app_services::case_service::create_case(root.path(), "LVM source isolation", None).unwrap();
+    let case = app_services::cases::create_case(root.path(), "LVM source isolation", None).unwrap();
     let mut connection = case.write_session().unwrap();
     let unrelated = datasource_service::attach_data_source(
         &*connection,
@@ -109,7 +108,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
     let job = JobRepo::new(&*connection)
         .create(&case.meta.id.0, "Source isolation")
         .unwrap();
-    let config = import_core::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::pipeline::prepare_import_source_config_from_path(
         &primary.to_string_lossy(),
         DataSourcePlatform::Linux,
     )
@@ -125,7 +124,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
             cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
-            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
             capabilities: &StructureRunCapabilityPort::ordinary(),
         },
     )
@@ -155,10 +154,7 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
     assert_eq!(storage.import_state, "failed");
     assert_eq!(
         storage.last_error,
-        Some(
-            import_core::native_catalog_service::NativeCatalogError::TargetFailure(failure)
-                .to_string()
-        )
+        Some(import_core::catalog::NativeCatalogError::TargetFailure(failure).to_string())
     );
     assert_eq!(
         DataSourceRepo::new(&*connection)
@@ -168,9 +164,9 @@ fn ordinary_import_does_not_consume_a_case_registered_supplementary_pv() {
         unrelated_storage
     );
     let operation = StorageControlRepo::new(&*connection)
-        .find_operation(
-            &import_core::native_catalog_service::source_import_operation_id(&source.id, &job),
-        )
+        .find_operation(&import_core::catalog::source_import_operation_id(
+            &source.id, &job,
+        ))
         .unwrap()
         .unwrap();
     assert_eq!(operation.state, StorageOperationState::Failed);

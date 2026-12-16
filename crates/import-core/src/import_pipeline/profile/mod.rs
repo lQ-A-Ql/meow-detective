@@ -28,8 +28,8 @@ pub(crate) fn measure_optional<T, E>(
 pub(crate) fn measure_command<T>(
     profiler: Option<&ImportProfiler>,
     phase: domain::import::benchmark::ImportBenchmarkPhase,
-    operation: impl FnOnce() -> Result<T, super::error::CatalogBuildError>,
-) -> Result<T, super::error::CatalogBuildError> {
+    operation: impl FnOnce() -> Result<T, crate::native_catalog_service::NativeCatalogError>,
+) -> Result<T, crate::native_catalog_service::NativeCatalogError> {
     let started = std::time::Instant::now();
     let result = operation();
     if let Some(profiler) = profiler {

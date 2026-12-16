@@ -9,10 +9,9 @@ use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunCreation;
 use persistence_sqlite::repositories::StructureLifecycleRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_import_service::{
-    submit_structure_processing_in_transaction, NativeProcessingSelection,
-    StructureProcessingRequest,
-};
+use structure_runtime::intake::submit_structure_processing_in_transaction;
+use structure_runtime::intake::NativeProcessingSelection;
+use structure_runtime::intake::StructureProcessingRequest;
 
 use super::AnalysisError;
 

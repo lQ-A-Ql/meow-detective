@@ -8,7 +8,7 @@ pub fn verify(
     root: &Path,
     case: &CaseId,
     source: &DataSourceId,
-    prepared: Arc<evidence_access::lvm::PreparedLvmFilesystem>,
+    prepared: Arc<evidence_access::storage_pools::PreparedLvmFilesystem>,
     expected: &[u8],
 ) {
     std::thread::scope(|scope| {
@@ -25,7 +25,7 @@ pub fn verify(
                 )
                 .unwrap();
                 let partition =
-                    evidence_access::partition_query_service::PartitionQueryRepo::new(&control)
+                    evidence_access::datasource_service::PartitionQueryRepo::new(&control)
                         .find_by_data_source(&source.0)
                         .unwrap();
                 let filesystem = partition
@@ -45,7 +45,7 @@ pub fn verify(
                         .current(&case.0, &source.0)
                         .unwrap()
                         .0;
-                let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+                let scope = evidence_access::source_runtime::acquire_catalog_scope(
                     &case_connection,
                     root,
                     &reference,

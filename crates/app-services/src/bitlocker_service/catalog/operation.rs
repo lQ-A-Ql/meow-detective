@@ -1,14 +1,18 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use domain::structure::{CapabilityKind, StructureStage};
-use import_core::bitlocker_catalog_service::BitLockerCatalogSelection;
-use structure_runtime::structure_runtime::{
-    native_unlocked_catalog::{
-        UNLOCKED_CATALOG_ADAPTER, UNLOCKED_CATALOG_ROLE, UNLOCKED_CATALOG_VERSION,
-    },
-    ActivityDefinition, ActivityOutput, BindingContext, BindingDecision, ExecutableDescriptor,
-    ExecutionContext, RuntimeError, StructureOperation,
-};
+use import_core::catalog::BitLockerCatalogSelection;
+use structure_runtime::structure_runtime::ActivityDefinition;
+use structure_runtime::structure_runtime::ActivityOutput;
+use structure_runtime::structure_runtime::BindingContext;
+use structure_runtime::structure_runtime::BindingDecision;
+use structure_runtime::structure_runtime::ExecutableDescriptor;
+use structure_runtime::structure_runtime::ExecutionContext;
+use structure_runtime::structure_runtime::RuntimeError;
+use structure_runtime::structure_runtime::StructureOperation;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_ADAPTER;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_ROLE;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_VERSION;
 
 pub(super) struct BitLockerCatalogOperation {
     pub selections: Arc<BTreeMap<String, BitLockerCatalogSelection>>,

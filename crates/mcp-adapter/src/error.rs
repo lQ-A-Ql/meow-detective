@@ -21,7 +21,7 @@ pub enum McpHostServiceError {
     #[error("读取分析数据失败")]
     Analysis(#[source] analysis_core::analysis_service::AnalysisServiceError),
     #[error("读取报告摘要失败")]
-    Report(#[from] app_services::report::ReportError),
+    Report(#[from] app_services::investigation::ReportError),
     #[error("registry browser request failed: {0}")]
     Registry(#[from] analysis_core::registry_browser_service::RegistryBrowserError),
     #[error("读取数据源 {data_source_id} 失败：{source}")]
@@ -33,19 +33,19 @@ pub enum McpHostServiceError {
     #[error("当前数据源平台不支持该工具：{0}")]
     UnsupportedPlatform(String),
     #[error("读取时间线失败")]
-    Timeline(#[source] app_services::timeline_service::TimelineServiceError),
+    Timeline(#[source] app_services::analysis::TimelineServiceError),
     #[error("读取时间线事件 {event_id} 失败：{source}")]
     TimelineRead {
         event_id: String,
         #[source]
-        source: app_services::timeline_service::TimelineServiceError,
+        source: app_services::analysis::TimelineServiceError,
     },
     #[error("读取全局索引失败")]
-    Search(#[source] app_services::search_service::SearchError),
+    Search(#[source] app_services::search::SearchError),
     #[error("读取内容索引状态失败")]
-    ContentIndex(#[source] app_services::content_index_service::ContentIndexError),
+    ContentIndex(#[source] app_services::search::ContentIndexError),
     #[error("读取证据任务失败")]
-    EvidenceTask(#[source] Box<app_services::evidence_tasks::EvidenceTaskError>),
+    EvidenceTask(#[source] Box<app_services::tasks::EvidenceTaskError>),
     #[error("读取案件概览失败")]
     Overview,
     #[error("读取关联分析失败")]

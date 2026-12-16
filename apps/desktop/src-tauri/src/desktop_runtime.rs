@@ -7,9 +7,7 @@ pub(crate) fn run_app(app: tauri::App, logs: infrastructure::logging::LogRuntime
         if matches!(event, tauri::RunEvent::Exit) {
             app.state::<EventStreams>().close();
             let state = app.state::<AppState>();
-            let active = crate::state::case_lifecycle::transition::active_case_identity(&state)
-                .ok()
-                .flatten();
+            let active = crate::state::active_case_identity(&state).ok().flatten();
             if let Some(active) = active {
                 let case_id = active.case_id;
                 let case_root = active.case_root;
@@ -20,13 +18,11 @@ pub(crate) fn run_app(app: tauri::App, logs: infrastructure::logging::LogRuntime
                 if let Ok(mut connection) =
                     source_kernel::source_db::open_existing_case_db(&db_path)
                 {
-                    if let Err(error) =
-                        structure_runtime::structure_run_control_service::recover_case_runs(
-                            &mut connection,
-                            &case_root,
-                            &case_id,
-                        )
-                    {
+                    if let Err(error) = structure_runtime::runs::recover_case_runs(
+                        &mut connection,
+                        &case_root,
+                        &case_id,
+                    ) {
                         tracing::warn!(%error, %case_id, "Exit run recovery failed");
                     }
                 }

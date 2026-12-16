@@ -1,12 +1,15 @@
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
-use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{structure::RunState, DataSourcePlatform};
-use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::catalog::ImportEventSink;
+use import_core::catalog::ImportProfiler;
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::StepFilters;
 use std::{
@@ -16,10 +19,10 @@ use std::{
         Arc,
     },
 };
-use structure_runtime::{
-    structure_import_service::{submit_structure_import, StructureImportRequest},
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 struct CancelAtFinalization {
     token: Arc<AtomicBool>,

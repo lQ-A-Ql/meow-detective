@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use evidence_core::filesystem::archive::ArchiveFsReader;
+use evidence_core::ArchiveFsReader;
 use evidence_mount::MountFileHandle;
 
 use crate::tests::mount_service::registered_case::RegisteredCase;
@@ -14,7 +14,7 @@ fn handle(fixture: &RegisteredCase, size: usize) -> FilesystemRangeHandle {
     let filesystem: SharedFilesystem = Arc::new(Mutex::new(Box::new(
         ArchiveFsReader::open(&fixture.source.source_path, "registered-source").unwrap(),
     )));
-    let scope = evidence_access::source_runtime::media::catalog_scope(
+    let scope = evidence_access::source_runtime::media_catalog_scope(
         &fixture.connection,
         fixture.root.path(),
         &fixture.reference,

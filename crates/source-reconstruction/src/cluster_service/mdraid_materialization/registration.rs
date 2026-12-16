@@ -5,10 +5,11 @@ use domain::{
     CaseId, DataSource, DataSourceHashStatus, DataSourceId, DataSourceKind, DataSourceProvenance,
     DataSourceProvenanceStatus,
 };
-use evidence_access::mdraid::{
-    mdraid_array_fingerprint, open_mdraid_reader, write_mdraid_descriptor, MdRaidArrayPlan,
-    MdRaidPlanError,
-};
+use evidence_access::storage_pools::mdraid_array_fingerprint;
+use evidence_access::storage_pools::open_mdraid_reader;
+use evidence_access::storage_pools::write_mdraid_descriptor;
+use evidence_access::storage_pools::MdRaidArrayPlan;
+use evidence_access::storage_pools::MdRaidPlanError;
 use persistence_sqlite::repositories::DataSourceRepo;
 
 pub(super) fn source_id(
@@ -16,7 +17,7 @@ pub(super) fn source_id(
     fingerprint: &str,
     inputs: &[domain::structure::SourceRevisionRef],
 ) -> DataSourceId {
-    DataSourceId(evidence_access::mdraid::registered_source_id(
+    DataSourceId(evidence_access::storage_pools::mdraid_registered_source_id(
         &plan.array_uuid,
         fingerprint,
         inputs,
@@ -45,7 +46,8 @@ pub(super) fn register_mdraid_array(
         if repo.case_id(&id)? != *case_id || existing.kind != DataSourceKind::MdRaid {
             return Err(MdRaidPlanError::InvalidPublication);
         }
-        let persisted = evidence_access::mdraid::read_mdraid_descriptor(&existing.source_path)?;
+        let persisted =
+            evidence_access::storage_pools::read_mdraid_descriptor(&existing.source_path)?;
         if persisted != *plan {
             return Err(MdRaidPlanError::InvalidPublication);
         }

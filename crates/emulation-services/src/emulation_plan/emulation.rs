@@ -9,7 +9,7 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 
 use super::EmulationPlanError;
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use source_kernel::source_db::{self, ReadySourceError};
 
 /// Read-only pre-flight: locates the operating system installations and
@@ -275,7 +275,7 @@ pub(crate) struct EvidenceContext {
     pub(crate) kind: domain::DataSourceKind,
     pub(crate) case_id: String,
     pub(super) scope: source_kernel::source_runtime::SourceReadScope,
-    pub(crate) lvm: std::cell::RefCell<evidence_access::lvm::LvmPoolRequestCache>,
+    pub(crate) lvm: std::cell::RefCell<evidence_access::storage_pools::LvmPoolRequestCache>,
     pub(crate) filesystems:
         std::cell::RefCell<lru::LruCache<u32, std::rc::Rc<dyn FileSystemReader>>>,
 }

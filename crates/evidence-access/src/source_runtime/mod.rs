@@ -4,19 +4,35 @@
 //! `source-kernel::source_runtime`; this module owns the reader factory and the
 //! per-source runtime identities built on top of it.
 
-pub mod collection_input;
+pub(crate) mod collection_input;
 pub(crate) mod composite_resources;
-pub mod content;
-pub mod factory;
-pub mod identity;
-pub mod media;
-pub mod nested_range;
-pub mod partition;
-pub mod snapshot;
+pub(crate) mod content;
+pub(crate) mod factory;
+pub(crate) mod identity;
+pub(crate) mod media;
+pub(crate) mod nested_range;
+pub(crate) mod partition;
+pub(crate) mod snapshot;
 
-pub use factory::{open_factory, open_factory_for_case, open_factory_with_cancel};
+pub use collection_input::{
+    CollectionInput, MappedCollectionInput, MappedReads, NativeCollectionMapping,
+};
+pub use content::{
+    acquire_catalog_scope, capture as capture_source_content,
+    capture_factory as capture_source_content_factory, load_registered_content,
+    persist_registered_content, ContentError, SnapshotFactory, SourceContent,
+};
+pub use factory::{
+    open_factory, open_factory_for_case, open_factory_with_cancel, open_reader_for_case,
+};
 pub use identity::{SourceIdentity, SourceRuntime};
+pub use media::{
+    catalog_scope as media_catalog_scope, media_source_scope,
+    open_for_scope as open_media_for_scope, SourceMediaError,
+};
+pub use nested_range::NestedRangeFactory;
 pub use partition::PartitionReadPlan;
+pub use snapshot::SourceSnapshot;
 pub(crate) use source_kernel::source_runtime as lease;
 pub(crate) use source_kernel::source_runtime as resources;
 pub(crate) use source_kernel::source_runtime::invalidate_case;

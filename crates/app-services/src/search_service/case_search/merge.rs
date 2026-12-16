@@ -1,5 +1,5 @@
+use ::search::FileSearchSortDirection;
 use persistence_source::instrumentation;
-use search::FileSearchSortDirection;
 use std::{cmp::Ordering, collections::BinaryHeap};
 
 use super::search_rank_order;

@@ -4,7 +4,7 @@ use std::{
 };
 
 use domain::structure::StructureRequest;
-use import_core::native_processing_service::NativeProcessingProgress;
+use import_core::processing::NativeProcessingProgress;
 
 use super::{frontier::CapabilityEntry, ExecutableRegistry, RuntimeError};
 
@@ -30,18 +30,16 @@ pub trait RunLifecyclePort: Send + Sync {
 
 /// Optional telemetry, profiler, and progress sinks injected into import and processing phases.
 pub trait RunTelemetryPort: Send + Sync {
-    fn import_profiler(&self) -> Option<import_core::native_catalog_service::ImportProfiler>;
+    fn import_profiler(&self) -> Option<import_core::catalog::ImportProfiler>;
 
     fn processing_progress(&self) -> Option<Arc<dyn NativeProcessingProgress>>;
 
-    fn import_events(
-        &self,
-    ) -> Option<Arc<dyn import_core::native_catalog_service::ImportEventSink + Send>>;
+    fn import_events(&self) -> Option<Arc<dyn import_core::catalog::ImportEventSink + Send>>;
 }
 
 /// Execution-policy and read-runtime configuration for analysis and timeline phases.
 pub trait AnalysisExecutionPort: Send + Sync {
-    fn timeline_policy(&self) -> import_core::native_processing_service::TimelineProjectionPolicy;
+    fn timeline_policy(&self) -> import_core::processing::TimelineProjectionPolicy;
 
     fn analysis_runtime(&self) -> analysis_core::analysis_service::AnalysisSourceReadRuntime;
 }

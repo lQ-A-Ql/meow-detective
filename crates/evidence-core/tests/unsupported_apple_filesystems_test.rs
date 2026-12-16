@@ -1,7 +1,7 @@
-use evidence_core::volume::gpt::{
+use evidence_core::volume::{classify_mbr_partition_type, MbrPartitionStatus};
+use evidence_core::volume::{
     classify_partition_type, format_guid, partition_type_name, GptPartitionType,
 };
-use evidence_core::volume::mbr::{classify_mbr_partition_type, MbrPartitionStatus};
 
 #[test]
 fn apple_mbr_partition_types_remain_unsupported_metadata() {

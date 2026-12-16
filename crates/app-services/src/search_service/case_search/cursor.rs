@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use ::search::FileSearchAfterKey;
 use domain::{
     file_catalog::FileSortDirection,
     file_search::{SearchFileHit, SearchFileResultPage, SearchFilesRequest},
@@ -7,7 +8,6 @@ use domain::{
 };
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
 use persistence_sqlite::CaseReadAccess;
-use search::FileSearchAfterKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

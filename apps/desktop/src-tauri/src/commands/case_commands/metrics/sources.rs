@@ -1,4 +1,4 @@
-use crate::state::case_access::require_case;
+use crate::state::require_case;
 use crate::{
     commands::command_support::{get_case_connection, run_bound_case_read_command},
     state::AppState,
@@ -21,7 +21,7 @@ pub fn get_case_metrics(
         let result = match input {
             Ok(active) => {
                 run_bound_case_read_command(state, active, |conn, active| {
-                    app_services::case_service::get_case_metrics_for_case(
+                    app_services::cases::get_case_metrics_for_case(
                         conn,
                         &active.case_root,
                         &active.meta.id,

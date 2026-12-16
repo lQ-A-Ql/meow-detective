@@ -48,7 +48,7 @@ fn retiring_platform_keeps_resident_namespace_result_and_source_inventory() {
             &request.analysis_profiles,
             vec![],
             NativeProcessingSettings {
-                analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+                analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
                 max_workers: Some(1),
                 projection_policy: Default::default(),
             },

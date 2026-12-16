@@ -1,4 +1,5 @@
-use app_services::storage_recovery_service::{RecoveryDisposition, StorageRecoveryReport};
+use app_services::evidence::RecoveryDisposition;
+use app_services::evidence::StorageRecoveryReport;
 use prost::Message;
 use transport::{proto::meow::storage::recovery::v1 as wire, CommandError};
 

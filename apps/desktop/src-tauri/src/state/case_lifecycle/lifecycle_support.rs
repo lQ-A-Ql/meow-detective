@@ -1,6 +1,6 @@
 use std::{path::Path, path::PathBuf};
 
-use app_services::case_service;
+use app_services::cases as case_service;
 use transport::CommandError;
 
 use super::recent_store::remember_recent_case;

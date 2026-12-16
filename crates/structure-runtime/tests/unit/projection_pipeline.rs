@@ -132,7 +132,7 @@ fn build_scenario(
     persistence_source::repositories::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&case_id, &data_source)
         .unwrap();
-    let captured = evidence_access::source_runtime::content::capture(
+    let captured = evidence_access::source_runtime::capture_source_content(
         &raw_path,
         &DataSourceKind::Raw,
         &AtomicBool::new(false),
@@ -148,10 +148,8 @@ fn build_scenario(
         )
         .unwrap();
     let source = revisions.current("case-a", "source-a").unwrap().0;
-    evidence_access::source_runtime::content::persist_registered_content(
-        &control, &source, &captured,
-    )
-    .unwrap();
+    evidence_access::source_runtime::persist_registered_content(&control, &source, &captured)
+        .unwrap();
 
     let owner = RunOwner {
         key: RunKey {

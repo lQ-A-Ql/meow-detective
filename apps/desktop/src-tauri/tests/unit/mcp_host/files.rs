@@ -1,6 +1,7 @@
 use super::{call, request, server};
 use crate::state::AppState;
-use app_services::{case_service, evidence::EvidenceService};
+use app_services::cases as case_service;
+use app_services::evidence::EvidenceService;
 use domain::error::ServiceErrorCategory;
 use domain::mcp::HostPolicy;
 use domain::{
@@ -355,7 +356,7 @@ fn open_evidence_handle(
     file_id: &str,
 ) -> (EvidenceService, domain::CaseId, String) {
     let (case_root, case_meta) = {
-        let active = crate::state::case_access::require_active_case(state).unwrap();
+        let active = crate::state::require_active_case(state).unwrap();
         (active.case_root, active.meta)
     };
     let connection = persistence_sqlite::CaseReadSession::open(&case_root.join("app.db")).unwrap();
@@ -526,9 +527,7 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
     .unwrap();
     assert_eq!(result.file_ref.as_ref(), Some(&file_ref));
     assert_eq!(result.bytes_written, 14);
-    let case_root = crate::state::case_access::require_active_case(&state)
-        .unwrap()
-        .case_root;
+    let case_root = crate::state::require_active_case(&state).unwrap().case_root;
     let destination = case_root.join("exports/mcp/mcp-http-files/nested/proof.txt");
     assert_eq!(std::fs::read(&destination).unwrap(), b"MCP byte proof");
     assert_eq!(
@@ -566,7 +565,7 @@ async fn http_extract_uses_source_relative_paths_and_rejects_escape_and_overwrit
     std::fs::create_dir_all(&protected_root).unwrap();
     std::fs::write(protected_root.join("proof.txt"), b"PROTECTED EVIDENCE").unwrap();
     {
-        let active = crate::state::case_access::require_active_case(&state).unwrap();
+        let active = crate::state::require_active_case(&state).unwrap();
         let connection = state.get_connection().unwrap();
         let protected_source = DataSource {
             id: DataSourceId("protected-evidence".into()),

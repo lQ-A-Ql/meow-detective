@@ -2,7 +2,10 @@ use domain::structure::{
     canonical_identity_digest, ByteRange, NativeAlgorithmRef, NativeMappingRef, OperationInput,
     ReadOperation,
 };
-use fs_lvm::mdraid::read_plan::{MdHelperRole, MdReadLeaf, MdReadOperation, MdReadStep};
+use fs_lvm::mdraid::MdHelperRole;
+use fs_lvm::mdraid::MdReadLeaf;
+use fs_lvm::mdraid::MdReadOperation;
+use fs_lvm::mdraid::MdReadStep;
 
 use super::{lvm, BlockMappingNode, Projection, RegisteredMappingError};
 use crate::structure_access::RegisteredMdMapping;
@@ -100,8 +103,8 @@ fn step_operation(
                 })
                 .collect::<Result<Vec<_>, RegisteredMappingError>>()?;
             let id = match recovery.algorithm {
-                fs_lvm::mdraid::read_plan::MdRecoveryAlgorithm::Xor => "md-xor",
-                fs_lvm::mdraid::read_plan::MdRecoveryAlgorithm::Raid6Pq => "md-raid6-pq",
+                fs_lvm::mdraid::MdRecoveryAlgorithm::Xor => "md-xor",
+                fs_lvm::mdraid::MdRecoveryAlgorithm::Raid6Pq => "md-raid6-pq",
             };
             ReadOperation::NativeRecovery {
                 mapping: mapping.clone(),

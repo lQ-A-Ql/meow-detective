@@ -54,7 +54,7 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
         .clone();
 
     let temp = tempfile::TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "linux-direct",
         Some("tester"),
@@ -79,7 +79,7 @@ fn linux_shadow_bypass_with_direct_partition_registration() {
         let _source_conn =
             persistence_source::SourceWriteSession::open_at_path(&source_db, &ds.id.0)
                 .expect("create the source database");
-        evidence_access::partition_storage_service::replace_from_probe(
+        evidence_access::datasource_service::replace_partitions_from_probe(
             &persistence_source::runtime::open_source_read_write(&active.case_root, &ds.id.0)
                 .expect("open source Fjall store"),
             &ds.id,

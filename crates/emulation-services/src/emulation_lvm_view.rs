@@ -5,7 +5,7 @@ use std::{
 };
 
 use evidence_access::datasource_service::normalize_lvm_uuid_for_match as normalize;
-use evidence_access::lvm::LvmVolumePlan;
+use evidence_access::storage_pools::LvmVolumePlan;
 use evidence_core::EvidenceReader;
 use evidence_emulation::{CowDisk, CowDiskView, EmulationError};
 use fs_lvm::{
@@ -19,7 +19,8 @@ pub fn open_registered_lvm_cow_view(
     descriptor: &std::path::Path,
     media: &BTreeMap<String, Arc<CowDisk>>,
 ) -> Result<Arc<CowDisk>, EmulationError> {
-    let plan = evidence_access::lvm::read_lvm_descriptor(descriptor).map_err(mapping_error)?;
+    let plan =
+        evidence_access::storage_pools::read_lvm_descriptor(descriptor).map_err(mapping_error)?;
     open_lvm_cow_view(&plan, media)
 }
 

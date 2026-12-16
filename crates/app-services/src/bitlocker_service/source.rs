@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind};
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use persistence_source::SourceReadSession;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -14,7 +14,7 @@ use super::BitLockerServiceError;
 
 pub struct BitLockerSource {
     pub(super) source: DataSource,
-    pub(super) partition: evidence_access::partition_query_service::PartitionRecord,
+    pub(super) partition: evidence_access::datasource_service::StoredPartitionRecord,
     pub(super) case_id: CaseId,
     pub(super) scope: SourceReadScope,
     _source_conn: SourceReadSession,
@@ -77,7 +77,7 @@ pub fn open_source_read_only(
             data_source_id: data_source_id.0.clone(),
             partition_index,
         })?;
-    if !evidence_access::partition_capabilities::is_bitlocker_partition(&partition) {
+    if !evidence_access::datasource_service::is_bitlocker_partition(&partition) {
         return Err(BitLockerServiceError::NotBitLocker { partition_index });
     }
     let factory = open_source_factory(case_conn, case_root, case_id, &source)?;
@@ -154,11 +154,10 @@ fn open_source_factory(
 ) -> Result<evidence_core::SharedReaderFactory, BitLockerServiceError> {
     match &source.kind {
         DataSourceKind::NestedRange => {
-            let factory =
-                evidence_access::source_runtime::nested_range::NestedRangeFactory::for_source(
-                    case_conn, case_root, case_id, &source.id,
-                )
-                .map_err(BitLockerServiceError::EvidenceOpen)?;
+            let factory = evidence_access::source_runtime::NestedRangeFactory::for_source(
+                case_conn, case_root, case_id, &source.id,
+            )
+            .map_err(BitLockerServiceError::EvidenceOpen)?;
             Ok(Arc::new(factory))
         }
         DataSourceKind::E01 | DataSourceKind::Raw | DataSourceKind::LocalDisk => {

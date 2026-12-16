@@ -1,6 +1,8 @@
 use super::{catalog, phase::CatalogAttempt, publication::map_publication_error};
 use domain::{CaseId, DataSource};
-use evidence_access::mdraid::{open_mdraid_reader, MdRaidArrayPlan, MdRaidPlanError};
+use evidence_access::storage_pools::open_mdraid_reader;
+use evidence_access::storage_pools::MdRaidArrayPlan;
+use evidence_access::storage_pools::MdRaidPlanError;
 use persistence_source::publication::CatalogProjection;
 use persistence_source::publication::StructureBuildRequest;
 use persistence_source::publication::StructurePublicationValidator;
@@ -31,19 +33,15 @@ pub(super) fn build_and_publish(request: CatalogBuild<'_>) -> Result<(), MdRaidP
         projection: CatalogProjection::Partition,
         cancel: request.cancel,
     };
-    import_core::catalog_build::build_and_publish(
-        &mut publication,
-        map_publication_error,
-        |connection| {
-            catalog::enumerate_mdraid_catalog(
-                request.case_root,
-                request.source,
-                connection,
-                request.cancel,
-                request.deadline_unix_ms,
-            )?;
-            drop(open_mdraid_reader(request.plan, request.cancel)?);
-            Ok(())
-        },
-    )
+    import_core::catalog::build_and_publish(&mut publication, map_publication_error, |connection| {
+        catalog::enumerate_mdraid_catalog(
+            request.case_root,
+            request.source,
+            connection,
+            request.cancel,
+            request.deadline_unix_ms,
+        )?;
+        drop(open_mdraid_reader(request.plan, request.cancel)?);
+        Ok(())
+    })
 }

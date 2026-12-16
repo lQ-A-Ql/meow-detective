@@ -9,9 +9,9 @@ mod preparation;
 use std::{path::Path, sync::Arc};
 
 use domain::bitlocker::BitLockerCatalogImport;
-use structure_runtime::structure_runtime::{
-    native_unlocked_catalog::UNLOCKED_CATALOG_ROLE, CapabilityEntry, ExecutableRegistry,
-};
+use structure_runtime::structure_runtime::CapabilityEntry;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_ROLE;
 
 use super::{
     audit::{self, BitLockerAudit},
@@ -52,7 +52,7 @@ pub fn unlocked_bitlocker_catalog_seed(
     scope_id: &str,
 ) -> Result<CapabilityEntry, BitLockerServiceError> {
     prepared.identity.validate()?;
-    let mut seed = structure_runtime::structure_runtime::native_catalog::published_source_seed(
+    let mut seed = structure_runtime::structure_runtime::published_source_seed(
         connection,
         &prepared.identity.capture,
         scope_id,
@@ -67,13 +67,13 @@ pub fn unlocked_bitlocker_catalog_response(
     prepared: PreparedBitLockerCatalog,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<BitLockerCatalogImport, BitLockerServiceError> {
-    let result = import_core::bitlocker_catalog_service::published_bitlocker_catalog(
+    let result = import_core::catalog::published_bitlocker_catalog(
         connection,
         case_root,
         &prepared.identity,
         cancel,
     )?
-    .ok_or(import_core::bitlocker_catalog_service::BitLockerCatalogError::Publication)?;
+    .ok_or(import_core::catalog::BitLockerCatalogError::Publication)?;
     let imported = prepared.previous_receipt.as_ref() != Some(&result.publication.batch_receipt);
     let identity = &prepared.identity;
     audit::record(

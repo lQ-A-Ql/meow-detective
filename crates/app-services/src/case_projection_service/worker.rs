@@ -1,7 +1,7 @@
 use super::scheduler::{emit, CaseProjectionRuntime, CaseProjectionScheduleError, Requests};
 use super::{CaseProjectionBuildReport, CaseProjectionError, CaseProjectionJobOutcome};
 use crate::post_import_service::CAPABILITY_TASK_GROUP_PREFIX;
-use import_core::application_events::JobChange;
+use import_core::pipeline::JobChange;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::CaseWriteSession;
 use std::{

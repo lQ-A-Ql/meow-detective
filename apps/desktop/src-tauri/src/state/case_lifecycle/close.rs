@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use std::time::Duration;
 use tauri::AppHandle;
 use transport::CommandError;
@@ -47,7 +47,7 @@ pub(super) fn drain_active_case_jobs(
     Ok(())
 }
 
-fn log_degraded_close(drain: &app_services::case_service::DrainResult, timeout: Duration) {
+fn log_degraded_close(drain: &app_services::cases::DrainResult, timeout: Duration) {
     if drain.fully_drained {
         return;
     }

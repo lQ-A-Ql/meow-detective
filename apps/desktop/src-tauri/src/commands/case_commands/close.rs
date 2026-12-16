@@ -4,7 +4,8 @@ use tauri::{
 };
 use transport::proto::meow::cases::v1 as wire;
 
-use crate::state::{case_lifecycle, AppState};
+use crate::state as case_lifecycle;
+use crate::state::AppState;
 
 #[tauri::command(async)]
 pub fn close_case(
@@ -12,10 +13,8 @@ pub fn close_case(
     app: AppHandle,
     request: Request<'_>,
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
-    let input =
-        super::super::protobuf::decode::<wire::CloseCaseRequest>(&request).and_then(|input| {
-            case_lifecycle::transition::require_case_identity(state.inner(), &input.case_id)
-        });
+    let input = super::super::protobuf::decode::<wire::CloseCaseRequest>(&request)
+        .and_then(|input| case_lifecycle::require_case_identity(state.inner(), &input.case_id));
     let state = state.inner().clone();
     async move {
         let result = match input {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::state::case_access::require_active_case;
+use crate::state::require_active_case;
 
 #[tokio::test]
 async fn transition_cancels_the_task_before_waiting_for_its_case_access() {
@@ -7,7 +7,7 @@ async fn transition_cancels_the_task_before_waiting_for_its_case_access() {
         .join("../../../.codex-tmp/case-lifecycle-admission");
     std::fs::create_dir_all(&parent).unwrap();
     let workspace = tempfile::tempdir_in(parent).unwrap();
-    let active = app_services::case_service::create_case(workspace.path(), "drain", None).unwrap();
+    let active = app_services::cases::create_case(workspace.path(), "drain", None).unwrap();
     let state = AppState::default();
     state.set_test_case(Some(active));
     let snapshot = require_active_case(&state).unwrap();
@@ -58,7 +58,7 @@ async fn cancelled_admission_restores_the_original_case_task_admission() {
         .join("../../../.codex-tmp/case-lifecycle-admission");
     std::fs::create_dir_all(&parent).unwrap();
     let workspace = tempfile::tempdir_in(parent).unwrap();
-    let active = app_services::case_service::create_case(workspace.path(), "cancel", None).unwrap();
+    let active = app_services::cases::create_case(workspace.path(), "cancel", None).unwrap();
     let state = AppState::default();
     state.set_test_case(Some(active));
     let snapshot = require_active_case(&state).unwrap();
@@ -107,7 +107,7 @@ async fn opening_the_current_root_preserves_running_work_and_session() {
         .join("../../../.codex-tmp/case-lifecycle-admission");
     std::fs::create_dir_all(&parent).unwrap();
     let workspace = tempfile::tempdir_in(parent).unwrap();
-    let active = app_services::case_service::create_case(workspace.path(), "same", None).unwrap();
+    let active = app_services::cases::create_case(workspace.path(), "same", None).unwrap();
     let root = active.case_root.clone();
     let state = AppState::default();
     state.set_test_case(Some(active));
@@ -149,7 +149,7 @@ async fn lifecycle_release_reactivates_admission_before_unlocking_readers() {
         .join("../../../.codex-tmp/case-lifecycle-admission");
     std::fs::create_dir_all(&parent).unwrap();
     let workspace = tempfile::tempdir_in(parent).unwrap();
-    let active = app_services::case_service::create_case(workspace.path(), "order", None).unwrap();
+    let active = app_services::cases::create_case(workspace.path(), "order", None).unwrap();
     let state = AppState::default();
     state.set_test_case(Some(active));
     let identity = active_case_identity(&state).unwrap().unwrap();
@@ -192,7 +192,7 @@ async fn lifecycle_release_ignores_a_poisoned_case_mutex() {
         .join("../../../.codex-tmp/case-lifecycle-admission");
     std::fs::create_dir_all(&parent).unwrap();
     let workspace = tempfile::tempdir_in(parent).unwrap();
-    let active = app_services::case_service::create_case(workspace.path(), "poison", None).unwrap();
+    let active = app_services::cases::create_case(workspace.path(), "poison", None).unwrap();
     let state = AppState::default();
     state.set_test_case(Some(active));
     let identity = active_case_identity(&state).unwrap().unwrap();

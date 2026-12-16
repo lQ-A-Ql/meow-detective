@@ -6,12 +6,17 @@ use domain::{
     structure::{ActivityState, StructureBootstrapSourceKind},
     DataSourceId, DataSourceKind, DataSourcePlatform,
 };
-use structure_runtime::structure_runtime::{
-    native_catalog::{register_native_catalog, NativeCatalogInput},
-    native_ceph::{register_native_ceph, NativeCephResult},
-    native_discovery::{native_source_seed, register_native_discovery},
-    registered_registry, run, source_scope_id, NativeActivityResult, RuntimeStart,
-};
+use structure_runtime::structure_runtime::native_source_seed;
+use structure_runtime::structure_runtime::register_native_catalog;
+use structure_runtime::structure_runtime::register_native_ceph;
+use structure_runtime::structure_runtime::register_native_discovery;
+use structure_runtime::structure_runtime::registered_registry;
+use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::NativeActivityResult;
+use structure_runtime::structure_runtime::NativeCatalogInput;
+use structure_runtime::structure_runtime::NativeCephResult;
+use structure_runtime::structure_runtime::RuntimeStart;
 
 #[test]
 #[ignore = "requires FORENSICS_CEPH_INPUTS_JSON with explicit real RAW/E01 source paths"]
@@ -86,8 +91,7 @@ fn incomplete_real_rbd_inventory_retains_metadata_and_reports_the_missing_target
         "the supplied incomplete evidence must contain actual RBD header metadata"
     );
     for plan in plans {
-        let target =
-            structure_runtime::structure_runtime::native_ceph::rbd_plan_target(plan).unwrap();
+        let target = structure_runtime::structure_runtime::rbd_plan_target(plan).unwrap();
         let result = report
             .target_results
             .iter()
@@ -195,7 +199,7 @@ fn register_import_set(
         last_error: None,
     })
     .unwrap();
-    input.import_config.import_set = Some(import_core::import_precheck::ImportSetMemberConfig {
+    input.import_config.import_set = Some(import_core::pipeline::ImportSetMemberConfig {
         import_set_id: id,
         member_index: 0,
         member_count: 1,
@@ -220,7 +224,7 @@ fn reconstruct_from_environment(
     let mut inputs = paths
         .iter()
         .map(|path| {
-            let config = import_core::import_precheck::prepare_import_source_config(
+            let config = import_core::pipeline::prepare_import_source_config(
                 path.to_str().unwrap(),
                 DataSourcePlatform::Linux,
                 None,

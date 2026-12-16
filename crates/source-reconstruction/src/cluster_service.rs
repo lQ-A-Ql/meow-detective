@@ -30,23 +30,30 @@ mod resource_projection;
 mod summary;
 mod topology_projection;
 
-pub mod kubernetes_paths;
+mod kubernetes_paths;
 
 pub use ::analysis_core::linux_evidence_facts::{
     collect_linux_evidence_facts, persist_linux_evidence_facts,
 };
 pub use domain::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
-pub use kubernetes_paths::KubernetesArtifactKind;
+pub use kubernetes_paths::{
+    classify_kubernetes_path, discover_kubernetes_artifacts, KubernetesArtifactInventory,
+    KubernetesArtifactKind, KubernetesArtifactObservation,
+};
 pub use topology_projection::{observe_source_topology, SourceTopologyFacts};
 
-pub use ::ceph_reconstruction::cluster_scope::ceph_scope_report::{
-    read_ceph_scope_coverage_report, write_ceph_scope_coverage_report, CephScopeReportError,
-};
-pub use ::evidence_access::mdraid::{
-    discover_linux_evidence_set_mdraid, mdraid_descriptor_path, open_mdraid_reader,
-    open_persisted_mdraid_reader, write_mdraid_descriptor, MdRaidArrayPlan, MdRaidMemberOrigin,
-    MdRaidMemberPlan, MdRaidPlanError,
-};
+pub use ::ceph_reconstruction::cluster_scope::read_ceph_scope_coverage_report;
+pub use ::ceph_reconstruction::cluster_scope::write_ceph_scope_coverage_report;
+pub use ::ceph_reconstruction::cluster_scope::CephScopeReportError;
+pub use ::evidence_access::storage_pools::discover_linux_evidence_set_mdraid;
+pub use ::evidence_access::storage_pools::mdraid_descriptor_path;
+pub use ::evidence_access::storage_pools::open_mdraid_reader;
+pub use ::evidence_access::storage_pools::open_persisted_mdraid_reader;
+pub use ::evidence_access::storage_pools::write_mdraid_descriptor;
+pub use ::evidence_access::storage_pools::MdRaidArrayPlan;
+pub use ::evidence_access::storage_pools::MdRaidMemberOrigin;
+pub use ::evidence_access::storage_pools::MdRaidMemberPlan;
+pub use ::evidence_access::storage_pools::MdRaidPlanError;
 pub use audit_parser::{
     parse_kubernetes_audit_log, KubernetesAuditEvent, KubernetesAuditIndicator,
     KubernetesAuditParseResult,
@@ -56,7 +63,7 @@ pub use capability::{require_ceph_scope, require_kubernetes_scope, require_os_sc
 pub use etcd_bolt::{parse_etcd_bolt_metadata, EtcdBoltEntry, EtcdBoltSummary};
 pub use etcd_wal::{parse_etcd_wal, EtcdWalRecord, EtcdWalSummary};
 pub use events::get_linux_evidence_events;
-pub use evidence_access::lvm::LvmPlanError;
+pub use evidence_access::storage_pools::LvmPlanError;
 pub use kubeconfig_parser::{
     parse_kubeconfig, KubeconfigCluster, KubeconfigContext, KubeconfigSummary, KubeconfigUser,
 };
@@ -103,7 +110,7 @@ pub use summary::{get_linux_evidence_set_summary, list_linux_evidence_sets};
 #[derive(Debug, Error)]
 pub enum ClusterServiceError {
     #[error(transparent)]
-    ImportConfig(#[from] import_core::import_precheck::ImportSourceConfigError),
+    ImportConfig(#[from] import_core::pipeline::ImportSourceConfigError),
     #[error("collection storage plan failed: {0}")]
     CollectionPlan(#[from] datasource_service::CollectionPlanError),
     #[error("Kubernetes artifact parsing failed: {0}")]
@@ -131,7 +138,7 @@ pub enum ClusterServiceError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
     #[error("investigation step recording failed: {0}")]
-    Step(#[from] import_core::step_recorder::StepRecorderError),
+    Step(#[from] import_core::pipeline::StepRecorderError),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
     #[error("CephFS presence assessment failed: {0}")]

@@ -79,10 +79,9 @@ pub(super) fn query(
             )
         }
         _ => {
-            let published = import_core::native_catalog_service::published_catalog_result(
-                connection, root, capture, cancel,
-            )
-            .map_err(super::errors::native)?;
+            let published =
+                import_core::catalog::published_catalog_result(connection, root, capture, cancel)
+                    .map_err(super::errors::native)?;
             (
                 PublishedCatalogPublication::Imported(published.publication.clone()),
                 published.publication.manifest,
@@ -109,7 +108,7 @@ fn namespace(
     root: &Path,
     capture: &SourceCaptureRef,
     kind: &DataSourceKind,
-) -> Result<Option<import_core::native_catalog_service::CatalogNamespaceLocator>, RuntimeError> {
+) -> Result<Option<import_core::catalog::CatalogNamespaceLocator>, RuntimeError> {
     if *kind != DataSourceKind::CephFs {
         return Ok(None);
     }
@@ -123,13 +122,8 @@ fn namespace(
     )
     .map_err(super::errors::cephfs)?;
     Ok(Some(
-        import_core::native_catalog_service::published_namespace_locator(
-            root,
-            &capture.source,
-            512,
-            1024 * 1024,
-        )
-        .map_err(super::errors::native)?,
+        import_core::catalog::published_namespace_locator(root, &capture.source, 512, 1024 * 1024)
+            .map_err(super::errors::native)?,
     ))
 }
 

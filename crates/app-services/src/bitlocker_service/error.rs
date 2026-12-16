@@ -37,7 +37,7 @@ pub enum BitLockerServiceError {
     #[error("BitLocker catalog root state is inconsistent: {0}")]
     CatalogState(String),
     #[error(transparent)]
-    CatalogUpdate(#[from] import_core::bitlocker_catalog_service::BitLockerCatalogError),
+    CatalogUpdate(#[from] import_core::catalog::BitLockerCatalogError),
     #[error(transparent)]
     StructureActivity(#[from] structure_runtime::structure_runtime::RuntimeError),
     #[error("BitLocker preview reads did not drain before the lock timeout")]

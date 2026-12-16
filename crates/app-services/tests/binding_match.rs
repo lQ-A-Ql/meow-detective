@@ -16,8 +16,7 @@ fn case() -> fixture::EvidenceCase {
     std::fs::create_dir_all(&workspace).unwrap();
     let temp = tempfile::tempdir_in(workspace).unwrap();
     let active =
-        app_services::case_service::create_case(&temp.path().join("cases"), "binding-test", None)
-            .unwrap();
+        app_services::cases::create_case(&temp.path().join("cases"), "binding-test", None).unwrap();
     fixture::EvidenceCase { temp, active }
 }
 

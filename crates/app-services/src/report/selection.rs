@@ -4,7 +4,8 @@ use domain::{
     evidence_lineage::{ReceiptKind, ReceiptRef},
     structure::SnapshotAnalysisReceipt,
 };
-use import_core::native_processing_service::{NativeProcessingKind, NativeProcessingResult};
+use import_core::processing::NativeProcessingKind;
+use import_core::processing::NativeProcessingResult;
 use persistence_source::analysis_results::{read_analysis_result, AnalysisResultRef};
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::SourceCapabilityRepo;

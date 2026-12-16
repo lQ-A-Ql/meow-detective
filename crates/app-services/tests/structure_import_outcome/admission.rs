@@ -1,25 +1,22 @@
 use super::fixture;
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure::{RunOwner, RunState};
 use persistence_sqlite::repositories::RunControlScope;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use std::sync::{atomic::AtomicBool, Arc};
-use structure_runtime::{
-    structure_run_control_service::{execute_and_publish, StructureRunControlError},
-    structure_run_service::StructureRunExecution,
-};
+use structure_runtime::runs::execute_and_publish;
+use structure_runtime::runs::StructureRunControlError;
+use structure_runtime::runs::StructureRunExecution;
 
 #[test]
 fn import_admission_timeout_publishes_an_interrupted_job_and_allows_actual_retry() {
     let mut fixture = fixture::Fixture::directory(false);
     let cancel = Arc::new(AtomicBool::new(false));
-    let occupied = import_core::import_group_gate::acquire_import_group_slot(
-        &fixture.runtime.case_id.0,
-        &cancel,
-    )
-    .unwrap();
+    let occupied =
+        import_core::pipeline::acquire_import_group_slot(&fixture.runtime.case_id.0, &cancel)
+            .unwrap();
     let capabilities = StructureRunCapabilityPort::ordinary();
     let execute = |fixture: &mut fixture::Fixture, owner| {
         execute_and_publish(

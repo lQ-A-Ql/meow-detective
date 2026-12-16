@@ -3,19 +3,23 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure::{
     ByteRange, RunState, StructureGoal, StructureGoalFailure, StructureSubmission, TargetSelector,
     TargetStatus,
 };
 use domain::structure_query::{RunEventPayload, RunPageRequest};
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
-};
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 
-use super::{active_case, query, Fixture, StructureRunQueryService, INPUT};
+use super::active_case;
+use super::query;
+use super::Fixture;
+use super::INPUT;
+use structure_runtime::runs::StructureRunQueryService;
 
 #[test]
 fn actual_mixed_range_and_analysis_query_keeps_the_verified_range_and_named_analysis_gap() {

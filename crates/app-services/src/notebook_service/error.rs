@@ -25,10 +25,10 @@ pub enum NotebookError {
     Other(String),
 }
 
-impl From<import_core::step_recorder::StepRecorderError> for NotebookError {
-    fn from(error: import_core::step_recorder::StepRecorderError) -> Self {
+impl From<import_core::pipeline::StepRecorderError> for NotebookError {
+    fn from(error: import_core::pipeline::StepRecorderError) -> Self {
         match error {
-            import_core::step_recorder::StepRecorderError::Db(error) => Self::Db(error),
+            import_core::pipeline::StepRecorderError::Db(error) => Self::Db(error),
         }
     }
 }

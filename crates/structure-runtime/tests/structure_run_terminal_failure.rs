@@ -17,11 +17,11 @@ use persistence_sqlite::{
     repositories::{JobRepo, RunEvent, RunPageRequest, StructureRunRepo},
     test_fixtures as storage,
 };
-use structure_runtime::{
-    structure_run_control_service::execute_and_publish,
-    structure_run_service::{submit_structure_run, StructureRunExecution},
-    structure_runtime::{registered_source_seed, source_scope_id},
-};
+use structure_runtime::runs::execute_and_publish;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::structure_runtime::registered_source_seed;
+use structure_runtime::structure_runtime::source_scope_id;
 
 use fixture::Fixture;
 

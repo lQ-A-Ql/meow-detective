@@ -4,7 +4,8 @@ use tauri::{
 };
 use transport::proto::meow::cases::v1 as wire;
 
-use crate::state::{case_lifecycle, AppState};
+use crate::state as case_lifecycle;
+use crate::state::AppState;
 
 #[tauri::command(async)]
 pub fn delete_data_source(
@@ -14,7 +15,7 @@ pub fn delete_data_source(
     let input = super::super::super::protobuf::decode::<wire::DeleteDataSourceRequest>(&request)
         .and_then(|input| {
             Ok((
-                case_lifecycle::transition::require_case_identity(state.inner(), &input.case_id)?,
+                case_lifecycle::require_case_identity(state.inner(), &input.case_id)?,
                 transport::cases::source_id(input.data_source_id)?,
             ))
         });

@@ -46,7 +46,7 @@ fn notebook_binary_adapter_preserves_service_entry_and_explicit_empty_update() {
         &InvokeBody::Raw(request.encode_to_vec()),
     )
     .unwrap();
-    let entry = app_services::notebook_service::create_entry(
+    let entry = app_services::investigation::create_entry(
         &connection,
         "case-1",
         &input.author,
@@ -81,7 +81,7 @@ fn notebook_binary_adapter_preserves_service_entry_and_explicit_empty_update() {
         &InvokeBody::Raw(update.encode_to_vec()),
     )
     .unwrap();
-    let updated = app_services::notebook_service::update_entry(
+    let updated = app_services::investigation::update_entry(
         &connection,
         "case-1",
         &update.entry_id,
@@ -96,7 +96,7 @@ fn notebook_binary_adapter_preserves_service_entry_and_explicit_empty_update() {
     assert!(updated.tags.is_empty());
     assert_eq!(updated.status, entry.status);
 
-    let citation = app_services::notebook_service::add_citation(
+    let citation = app_services::investigation::add_citation(
         &mut connection,
         std::path::Path::new("."),
         "case-1",
@@ -143,7 +143,7 @@ fn notebook_steps_preserve_database_presence_and_full_duration() {
             .unwrap();
     }
     let mut reader = persistence_sqlite::CaseReadSession::open(&path).unwrap();
-    let steps = app_services::notebook_service::list_steps(
+    let steps = app_services::investigation::list_steps(
         &mut reader,
         "case-1",
         &StepFilters::default(),

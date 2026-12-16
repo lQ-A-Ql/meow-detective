@@ -20,7 +20,7 @@ use domain::emulation::{
     EmulationFsRepairResult as EmulationFsRepairResultDto,
     EmulationFsVolumeState as EmulationFsVolumeStateDto,
 };
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use evidence_emulation::CowDisk;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -70,7 +70,7 @@ struct XfsVolume {
 }
 
 struct PlannedVolume {
-    record: evidence_access::partition_query_service::PartitionRecord,
+    record: evidence_access::datasource_service::StoredPartitionRecord,
     volume: XfsVolume,
     plan: Option<fs_xfs::XfsLogClearPlan>,
     log_bytes: u64,
@@ -122,7 +122,7 @@ impl VolumeMapping {
 
 fn open_lv(
     disk: &Arc<CowDisk>,
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<(fs_lvm::LvReader, LvmCowMapping), EmulationBypassError> {
     let pv_offsets: Vec<u64> = record
         .lvm_pv_offsets_json
@@ -159,7 +159,7 @@ fn open_lv(
 /// repairs already applied in this session.
 fn open_xfs_volume(
     disk: &Arc<CowDisk>,
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<XfsVolume, EmulationBypassError> {
     if record.lvm_lv_name.is_some() {
         let (lv, mapping) = open_lv(disk, record)?;
@@ -330,7 +330,7 @@ fn validate_volume_plan(
 
 fn plan_one_volume(
     disk: &Arc<CowDisk>,
-    record: evidence_access::partition_query_service::PartitionRecord,
+    record: evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<VolumeAssessment, EmulationBypassError> {
     let partition_index = record.partition_index;
     let volume = match open_xfs_volume(disk, &record) {

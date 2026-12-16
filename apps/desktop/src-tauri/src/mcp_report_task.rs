@@ -41,8 +41,8 @@ pub(crate) fn start_existing(
             {
                 return Ok(());
             }
-            let result = app_services::report::export_report_for_case(
-                app_services::report::ReportExportContext {
+            let result = app_services::investigation::export_report_for_case(
+                app_services::investigation::ReportExportContext {
                     connection: &mut connection,
                     case: &case,
                     case_root: &root,

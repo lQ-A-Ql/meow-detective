@@ -1,13 +1,12 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{RunOwner, RunState, SourceCaptureRef, StructureSubmission},
     DataSourceId, DataSourceKind, DataSourcePlatform, JobId,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
-};
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::analysis_results::{read_analysis_result, AnalysisResult};
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -18,13 +17,13 @@ use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
-use structure_runtime::{
-    structure_import_service::{
-        publish_import_outcome, submit_structure_import, StructureImportRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-    structure_runtime::{native_topology::NATIVE_TOPOLOGY_ADAPTER, ActivityDefinition},
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::structure_runtime::ActivityDefinition;
+use structure_runtime::structure_runtime::NATIVE_TOPOLOGY_ADAPTER;
 
 use crate::fixture::Fixture;
 
@@ -216,7 +215,7 @@ pub fn topology_outputs(
 }
 
 pub fn assert_catalog_bytes(fixture: &Fixture, capture: &SourceCaptureRef) {
-    let result = import_core::native_catalog_service::published_catalog_result(
+    let result = import_core::catalog::published_catalog_result(
         &fixture.connection,
         fixture.root.path(),
         capture,
@@ -237,7 +236,7 @@ pub fn assert_catalog_bytes(fixture: &Fixture, capture: &SourceCaptureRef) {
         }
     }
     assert_eq!(entries.len(), FILES.len());
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let scope = evidence_access::source_runtime::acquire_catalog_scope(
         &fixture.connection,
         fixture.root.path(),
         &capture.source,

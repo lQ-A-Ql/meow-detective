@@ -23,12 +23,16 @@ use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StructureIntakeRepo;
 use persistence_sqlite::repositories::StructureIntakeState;
-use structure_runtime::structure_intake_service::{
-    execute_structure_intake, freeze_structure_intake, load_structure_intake_definition,
-    prepare_structure_intake, scan_structure_intake, CapturedStructureIntake,
-    PrepareStructureIntake, StructureIntakeExecution, StructureIntakeScan,
-    StructureIntakeServiceError,
-};
+use structure_runtime::intake::execute_structure_intake;
+use structure_runtime::intake::freeze_structure_intake;
+use structure_runtime::intake::load_structure_intake_definition;
+use structure_runtime::intake::prepare_structure_intake;
+use structure_runtime::intake::scan_structure_intake;
+use structure_runtime::intake::CapturedStructureIntake;
+use structure_runtime::intake::PrepareStructureIntake;
+use structure_runtime::intake::StructureIntakeExecution;
+use structure_runtime::intake::StructureIntakeScan;
+use structure_runtime::intake::StructureIntakeServiceError;
 
 static CAPTURE_GATE: Mutex<()> = Mutex::new(());
 
@@ -99,7 +103,7 @@ fn authorization_reports_busy_without_registering_or_reading_the_input() {
         StructureIntakeServiceError::Resource(source_kernel::resources::ResourceError::Busy)
     ));
     let response = transport::CommandError::from_typed_service_error(
-        structure_runtime::structure_import_service::StructureImportError::from(error),
+        structure_runtime::intake::StructureImportError::from(error),
     );
     assert_eq!(response.code, "RESOURCE_BUSY");
     assert_eq!(response.category, "io");
@@ -489,7 +493,7 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
     assert_eq!(backing_paths, snapshot_paths);
     assert_eq!(binding.logical_size, bytes.len() as u64);
     assert_eq!(binding.metadata_identity, metadata_identity);
-    let content: evidence_access::source_runtime::content::SourceContent =
+    let content: evidence_access::source_runtime::SourceContent =
         serde_json::from_slice(&manifest).unwrap();
     assert_eq!(content.logical_size, bytes.len() as u64);
     assert_eq!(content.metadata_identity(), metadata_identity);

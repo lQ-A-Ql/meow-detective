@@ -1,9 +1,8 @@
 use std::{fs::File, path::PathBuf, sync::atomic::AtomicBool};
 
-use app_services::{
-    case_service,
-    storage_range_service::{get_storage_range_plan, StorageRangeServiceError},
-};
+use app_services::cases as case_service;
+use app_services::evidence::get_storage_range_plan;
+use app_services::evidence::StorageRangeServiceError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{
     storage_range::StorageRangeRequest,
@@ -159,10 +158,12 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
     let kind = DataSourceKind::Raw;
     let members = paths
         .iter()
-        .map(|path| evidence_access::mdraid::MdRaidDiscoveryMember {
-            source_path: path,
-            source_kind: &kind,
-        })
+        .map(
+            |path| evidence_access::storage_pools::MdRaidDiscoveryMember {
+                source_path: path,
+                source_kind: &kind,
+            },
+        )
         .collect::<Vec<_>>();
     let arrays = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
     assert_eq!(arrays.len(), 1);
@@ -201,10 +202,8 @@ fn native_case() -> (ActiveCase, DataSourceId, tempfile::TempDir) {
             .unwrap();
         let control =
             persistence_source::SourceWriteSession::open_or_create(&case.case_root, &id).unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
-            &control, &reference, content,
-        )
-        .unwrap();
+        evidence_access::source_runtime::persist_registered_content(&control, &reference, content)
+            .unwrap();
         inputs.push(reference);
     }
     let source = cluster_service::materialize_mdraid_array(

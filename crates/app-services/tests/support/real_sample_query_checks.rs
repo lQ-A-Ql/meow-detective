@@ -1,13 +1,10 @@
-use app_services::artifact_service::{
-    get_artifact_families_for_case as family_names,
-    get_artifact_family_counts_for_case as family_counts,
-    get_artifact_rows_page_with_cursor_for_case as artifact_page,
-};
-use app_services::search_service;
-use app_services::timeline_service::{
-    get_timeline_facets_for_case as query_facets,
-    query_timeline_filtered_for_case as timeline_page, TimelineQuery,
-};
+use app_services::analysis::get_artifact_families_for_case as family_names;
+use app_services::analysis::get_artifact_family_counts_for_case as family_counts;
+use app_services::analysis::get_artifact_rows_page_with_cursor_for_case as artifact_page;
+use app_services::analysis::get_timeline_facets_for_case as query_facets;
+use app_services::analysis::query_timeline_filtered_for_case as timeline_page;
+use app_services::analysis::TimelineQuery;
+use app_services::search as search_service;
 use chrono::{TimeZone, Utc};
 use domain::evidence_io::FileRangeRequest;
 use domain::file_catalog::FileRowsRequest;

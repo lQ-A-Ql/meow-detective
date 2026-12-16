@@ -9,7 +9,8 @@ mod submission;
 use std::path::Path;
 
 use domain::{CaseId, JobId};
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
+use import_core::pipeline::ImportSourceConfig;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::RunCreation;
 use source_kernel::resources::ResourceError;
 use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
@@ -62,7 +63,7 @@ pub enum StructureImportError {
     #[error(transparent)]
     Intake(#[from] crate::structure_intake_service::StructureIntakeServiceError),
     #[error(transparent)]
-    Catalog(#[from] import_core::native_catalog_service::NativeCatalogError),
+    Catalog(#[from] import_core::catalog::NativeCatalogError),
     #[error(transparent)]
     Submission(Box<crate::structure_run_service::StructureRunServiceError>),
     #[error(transparent)]

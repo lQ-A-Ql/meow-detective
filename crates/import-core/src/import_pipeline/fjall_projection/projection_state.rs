@@ -1,4 +1,4 @@
-use crate::import_pipeline::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use persistence_source::store as meta;
 
 pub(super) fn publish_projection_marker(

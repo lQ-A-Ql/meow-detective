@@ -24,7 +24,7 @@ impl ImportCase {
         let evidence = directory.path().join("evidence");
         std::fs::create_dir(&evidence).unwrap();
         std::fs::write(evidence.join("note.txt"), b"evidence").unwrap();
-        let active = app_services::case_service::create_case(
+        let active = app_services::cases::create_case(
             &directory.path().join("cases"),
             "import-capability",
             None,
@@ -79,7 +79,7 @@ fn replay_uses_original_job_after_source_is_moved() {
     assert!(matches!(
         service.submit(&case.active, changed),
         Err(ImportError::Import(
-            structure_runtime::structure_import_service::StructureImportError::InputSettings
+            structure_runtime::intake::StructureImportError::InputSettings
         ))
     ));
     assert_eq!(JobRepo::new(&connection).list_recent(10).unwrap().len(), 1);

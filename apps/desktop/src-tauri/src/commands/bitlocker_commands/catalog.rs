@@ -43,8 +43,8 @@ async fn import(
             &runtime,
             keys.as_ref(),
         );
-        app_services::structure_unlocked_import_service::schedule_unlocked_catalog(
-            app_services::structure_unlocked_import_service::UnlockedCatalogImport {
+        app_services::import::schedule_unlocked_catalog(
+            app_services::import::UnlockedCatalogImport {
                 connection,
                 root: &active.case_root,
                 source_revision: &input.source_revision,
@@ -58,7 +58,7 @@ async fn import(
     })
     .await?;
     tauri::async_runtime::spawn_blocking(move || {
-        app_services::structure_unlocked_import_service::finish_unlocked_catalog(scheduled, &tasks)
+        app_services::import::finish_unlocked_catalog(scheduled, &tasks)
             .map_err(CommandError::from_typed_service_error)
     })
     .await

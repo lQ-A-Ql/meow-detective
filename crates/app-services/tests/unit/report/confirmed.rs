@@ -3,14 +3,12 @@ use super::*;
 use domain::{evidence_lineage::ReceiptRef, structure::RunState, DataSourceId};
 use persistence_sqlite::repositories::SourceCapabilityRepo;
 use persistence_sqlite::repositories::StructureReceiptRepo;
-use structure_runtime::{
-    structure_import_service::{
-        submit_structure_processing, NativeProcessingSelection, StructureProcessingRequest,
-    },
-    structure_run_service::{
-        execute_structure_run, StructureRunExecution, StructureRunServiceError,
-    },
-};
+use structure_runtime::intake::submit_structure_processing;
+use structure_runtime::intake::NativeProcessingSelection;
+use structure_runtime::intake::StructureProcessingRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::runs::StructureRunServiceError;
 
 #[cfg(windows)]
 #[path = "../../plugin_fixture_util.rs"]
@@ -171,7 +169,7 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
         before.sources[0].analysis_receipt.id(),
     )
     .unwrap();
-    let initial: import_core::native_processing_service::NativeProcessingResult =
+    let initial: import_core::processing::NativeProcessingResult =
         serde_json::from_value(initial_result.output).unwrap();
     let (revision, content) =
         persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
@@ -228,11 +226,11 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
         receipt_id,
     )
     .unwrap();
-    let result: import_core::native_processing_service::NativeProcessingResult =
+    let result: import_core::processing::NativeProcessingResult =
         serde_json::from_value(stored.output).unwrap();
     assert_eq!(
         result.kind,
-        import_core::native_processing_service::NativeProcessingKind::Plugins
+        import_core::processing::NativeProcessingKind::Plugins
     );
     assert_eq!(result.counts.scanned_inputs, 1);
     assert_eq!(

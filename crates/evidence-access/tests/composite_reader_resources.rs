@@ -6,11 +6,12 @@ use std::{
 };
 
 use domain::{structure::ResourceKind, DataSourceKind};
-use evidence_access::{
-    datasource_service::{ImageCollectionPlan, LvmDiscoverySource},
-    lvm::{discover_volumes_from_collection, LvmVolumePlan},
-    mdraid::{discover_mdraid_from_collection, MdRaidArrayPlan},
-};
+use evidence_access::datasource_service::ImageCollectionPlan;
+use evidence_access::datasource_service::LvmDiscoverySource;
+use evidence_access::storage_pools::discover_mdraid_from_collection;
+use evidence_access::storage_pools::discover_volumes_from_collection;
+use evidence_access::storage_pools::LvmVolumePlan;
+use evidence_access::storage_pools::MdRaidArrayPlan;
 use evidence_core::{EvidenceReader, SharedReaderFactory};
 use sha2::{Digest, Sha256};
 use source_kernel::resources::global_pool;
@@ -25,10 +26,10 @@ enum Plan {
 impl Plan {
     fn open(&self, cancel: &AtomicBool) -> std::io::Result<Box<dyn EvidenceReader>> {
         match self {
-            Self::Md(plan) => evidence_access::mdraid::open_mdraid_reader(plan, cancel)
+            Self::Md(plan) => evidence_access::storage_pools::open_mdraid_reader(plan, cancel)
                 .map(|reader| Box::new(reader) as Box<dyn EvidenceReader>)
                 .map_err(std::io::Error::other),
-            Self::Lvm(plan) => evidence_access::lvm::open_lvm_volume_reader(plan, cancel)
+            Self::Lvm(plan) => evidence_access::storage_pools::open_lvm_volume_reader(plan, cancel)
                 .map_err(std::io::Error::other),
         }
     }
@@ -36,11 +37,11 @@ impl Plan {
     fn descriptor(&self, root: &Path) -> (PathBuf, DataSourceKind) {
         match self {
             Self::Md(plan) => (
-                evidence_access::mdraid::write_mdraid_descriptor(root, plan).unwrap(),
+                evidence_access::storage_pools::write_mdraid_descriptor(root, plan).unwrap(),
                 DataSourceKind::MdRaid,
             ),
             Self::Lvm(plan) => (
-                evidence_access::lvm::write_lvm_descriptor(root, plan).unwrap(),
+                evidence_access::storage_pools::write_lvm_descriptor(root, plan).unwrap(),
                 DataSourceKind::LvmLogicalVolume,
             ),
         }
@@ -206,7 +207,7 @@ fn read_complete(
     drop(reader);
     assert_eq!(pool.snapshot().0.readers, 0);
     assert_eq!(pool.snapshot().0.handles, 0);
-    evidence_access::lvm::clear_mapping_cache();
+    evidence_access::storage_pools::clear_mapping_cache();
     assert_eq!(pool.snapshot().0, Resources::default());
     drop(routing);
     drop(workspace);
@@ -258,7 +259,7 @@ fn prepared_lvm_factories_reuse_metadata_with_exactly_two_reader_handles() {
         .collection
         .logical_volume_factory(&candidate)
         .unwrap();
-    evidence_access::lvm::clear_mapping_cache();
+    evidence_access::storage_pools::clear_mapping_cache();
     read_complete(
         factory,
         2,

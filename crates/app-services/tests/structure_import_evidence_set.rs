@@ -13,13 +13,12 @@ use domain::{
     structure::{CapabilityKind, MdMetadataVersion, NativeVersion},
     DataSourceKind,
 };
-use evidence_access::{
-    mdraid::MdRaidMemberOrigin, source_runtime::collection_input::CollectionInput,
-};
+use evidence_access::source_runtime::CollectionInput;
+use evidence_access::storage_pools::MdRaidMemberOrigin;
 use sha2::{Digest, Sha256};
-use structure_runtime::structure_runtime::native_discovery::{
-    DerivedPublicationResult, NativeObservationKind, NativeStoragePlan,
-};
+use structure_runtime::structure_runtime::DerivedPublicationResult;
+use structure_runtime::structure_runtime::NativeObservationKind;
+use structure_runtime::structure_runtime::NativeStoragePlan;
 
 use support::ImportedSet;
 
@@ -165,7 +164,8 @@ fn unified_evidence_set_imports_cross_pv_lvm_md_ext4_with_native_oracles() {
         "md-readback.raw",
         Some("md-readback.raw.gz"),
     );
-    let mut reader = evidence_access::mdraid::open_mdraid_reader(plan, &imported.cancel).unwrap();
+    let mut reader =
+        evidence_access::storage_pools::open_mdraid_reader(plan, &imported.cancel).unwrap();
     reader
         .seek(SeekFrom::Start(
             geometry["md_boundary_range"]["start"].as_u64().unwrap(),
@@ -218,7 +218,7 @@ fn unified_evidence_set_rediscovers_lvm_from_published_md_blocks_with_native_ora
         .all(|member| matches!(member.origin, MdRaidMemberOrigin::Direct { .. })));
     assert_eq!(
         md.version.native_versions,
-        vec![evidence_access::mdraid::mdraid_native_version(
+        vec![evidence_access::storage_pools::mdraid_native_version(
             &md_plan.members[0].superblock
         )]
     );
@@ -333,10 +333,11 @@ fn assert_md_device(
         .find(|source| source.id.0 == derived.capture.source.source_id)
         .unwrap();
     assert_eq!(
-        evidence_access::mdraid::read_mdraid_descriptor(&source.source_path).unwrap(),
+        evidence_access::storage_pools::read_mdraid_descriptor(&source.source_path).unwrap(),
         *plan
     );
-    let mut reader = evidence_access::mdraid::open_mdraid_reader(plan, &imported.cancel).unwrap();
+    let mut reader =
+        evidence_access::storage_pools::open_mdraid_reader(plan, &imported.cancel).unwrap();
     assert_eq!(reader.logical_size(), derived.logical_size);
     let mut expected = readback
         .map(|name| flate2::read::GzDecoder::new(File::open(imported.fixture.join(name)).unwrap()));

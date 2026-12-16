@@ -1,4 +1,5 @@
-use crate::state::{case_access::ActiveCaseSnapshot, AppState};
+use crate::state::ActiveCaseSnapshot;
+use crate::state::AppState;
 use transport::CommandError;
 
 pub(crate) fn recover_pending(
@@ -7,7 +8,7 @@ pub(crate) fn recover_pending(
 ) -> Result<(), CommandError> {
     let connection = source_kernel::source_db::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
-    let pending = app_services::mcp_task_service::pending_dispatches(&connection, &active.case_id)
+    let pending = app_services::tasks::pending_dispatches(&connection, &active.case_id)
         .map_err(CommandError::from_typed_service_error)?;
     for (id, kind, payload) in pending {
         if state.task_manager().is_running(&id) {
@@ -15,7 +16,7 @@ pub(crate) fn recover_pending(
         }
         match kind.as_str() {
             "contentIndex" => {
-                let plan = app_services::evidence_tasks::plan_relaunch(
+                let plan = app_services::tasks::plan_relaunch(
                     &connection,
                     &active.case_root,
                     &active.meta.id,

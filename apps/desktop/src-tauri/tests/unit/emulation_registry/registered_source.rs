@@ -18,12 +18,9 @@ impl RegisteredSource {
             .join("../../../.codex-tmp/emulation-provenance");
         std::fs::create_dir_all(&directory).unwrap();
         let root = tempfile::tempdir_in(directory).unwrap();
-        let active = app_services::case_service::create_case(
-            &root.path().join("cases"),
-            "Emulation binding",
-            None,
-        )
-        .unwrap();
+        let active =
+            app_services::cases::create_case(&root.path().join("cases"), "Emulation binding", None)
+                .unwrap();
         let path = root.path().join("source.raw");
         std::fs::write(&path, bytes).unwrap();
         let source = DataSource {
@@ -47,7 +44,7 @@ impl RegisteredSource {
         persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&active.meta.id, &source)
             .unwrap();
-        let content = evidence_access::source_runtime::content::capture(
+        let content = evidence_access::source_runtime::capture_source_content(
             &source.source_path,
             &source.kind,
             &AtomicBool::new(false),
@@ -67,10 +64,8 @@ impl RegisteredSource {
                 true,
             )
             .unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
-            &control, &reference, &content,
-        )
-        .unwrap();
+        evidence_access::source_runtime::persist_registered_content(&control, &reference, &content)
+            .unwrap();
         let store = control.open_store_for_write().unwrap().unwrap();
         let runtime =
             persistence_source::runtime::open_source_for_build(&control, &source.id).unwrap();

@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::{Artifact, ArtifactId, DataSource, DataSourceId, EntryType, FileEntry, FileEntryId};
 use persistence_source::repositories::ArtifactRepo;
 use persistence_source::repositories::FileRepo;

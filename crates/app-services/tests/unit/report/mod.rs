@@ -4,7 +4,8 @@ use domain::report::{
     ReportFormat as ReportFormatDto, ReportScope as ReportScopeDto,
     ReportStatus as ReportStatusDto, SaveReportRequest,
 };
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::test_fixtures as fixtures;
@@ -30,7 +31,7 @@ fn imported_case_with_sources(
         std::fs::create_dir_all(&evidence).unwrap();
         std::fs::write(
             evidence.join("SOFTWARE"),
-            testing::builders::registry::synthetic_software_hive(),
+            testing::builders::synthetic_software_hive(),
         )
         .unwrap();
     })

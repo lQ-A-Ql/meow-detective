@@ -1,8 +1,9 @@
 //! WebP source ranges and metadata through native container/header readers.
 
-use image_inspection::webp_codec::inspection::{
-    read_chunk_header, read_container_header, read_dimensions, WebPRiffChunk,
-};
+use image_inspection::webp_codec::read_chunk_header;
+use image_inspection::webp_codec::read_container_header;
+use image_inspection::webp_codec::read_dimensions;
+use image_inspection::webp_codec::WebPRiffChunk;
 use std::io::Cursor;
 
 use super::exif;

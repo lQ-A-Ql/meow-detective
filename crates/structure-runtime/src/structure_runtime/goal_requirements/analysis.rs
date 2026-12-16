@@ -2,7 +2,7 @@ use domain::{
     structure::{StructureGoal, StructureGoalFailure, StructureGoalResult, TargetStatus},
     DataSourcePlatform,
 };
-use import_core::native_processing_service::NativeProcessingKind;
+use import_core::processing::NativeProcessingKind;
 
 use super::super::{
     native_processing::{NativeProcessingSelection, NATIVE_PROCESSING_ADAPTER},

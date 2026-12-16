@@ -6,7 +6,7 @@
 
 mod batch_sink;
 mod coordinator;
-pub mod error;
+mod error;
 mod ntfs;
 mod ntfs_entry;
 mod ntfs_plan;

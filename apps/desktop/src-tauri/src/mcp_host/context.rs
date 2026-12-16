@@ -22,7 +22,7 @@ pub(super) async fn bind_case(
     next: Next,
 ) -> Response {
     let case = {
-        let active = crate::state::case_access::require_active_case(&state);
+        let active = crate::state::require_active_case(&state);
         let Ok(active) = active else {
             tracing::info!(
                 action = "mcp.http.reject",

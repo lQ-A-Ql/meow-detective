@@ -3,10 +3,10 @@ mod fixture;
 #[path = "support/fjall_projection.rs"]
 mod fjall_projection;
 
-use app_services::search_service::{
-    clear_source_file_search_cache, search_files_for_case, search_files_for_case_cursor,
-    SearchError,
-};
+use app_services::search::clear_source_file_search_cache;
+use app_services::search::search_files_for_case;
+use app_services::search::search_files_for_case_cursor;
+use app_services::search::SearchError;
 use domain::{
     file_catalog::FileSortDirection,
     file_search::{SearchEntryType, SearchFileResultPage, SearchFilesRequest, SearchSortKey},
@@ -162,12 +162,8 @@ fn real_source_indexes_reuse_sessions_merge_pages_and_expire_generations() {
         Err(SearchError::Resources(_))
     ));
     let mut connection = case.active.write_session().unwrap();
-    app_services::case_service::delete_data_source_in(
-        &mut connection,
-        &case.active.case_root,
-        "s64",
-    )
-    .unwrap();
+    app_services::cases::delete_data_source_in(&mut connection, &case.active.case_root, "s64")
+        .unwrap();
     drop(connection);
     let mut stale = request(1);
     stale.cursor = many.next_cursor;

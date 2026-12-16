@@ -1,6 +1,6 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::evidence_lineage::{LineageDirection, LineageReadRequest};
 use domain::{
     evidence_lineage::{EvidenceRef, LineageEntry, ReceiptRef},
@@ -10,10 +10,9 @@ use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::StoredStructureReceipt;
 use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::{
-    evidence_lineage_service::EvidenceLineageService,
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::evidence_lineage_service::EvidenceLineageService;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 use super::{active_case, query, submit, Fixture};
 

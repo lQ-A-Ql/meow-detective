@@ -2,7 +2,7 @@ use domain::{
     structure::{AcquisitionId, SourceRevisionContent},
     DataSource, DataSourceKind,
 };
-use evidence_access::source_runtime::snapshot::SourceSnapshot;
+use evidence_access::source_runtime::SourceSnapshot;
 
 use crate::import_pipeline::context::ImportJobContext;
 

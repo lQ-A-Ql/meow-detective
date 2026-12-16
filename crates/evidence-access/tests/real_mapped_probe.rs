@@ -32,8 +32,7 @@ fn retained_derived_probe_preserves_registered_verification_identity() {
         .unwrap()
         .unwrap();
     let receipt = verified.receipt();
-    let evidence_access::source_runtime::collection_input::CollectionInput::MappedVersion(input) =
-        frozen.identity()
+    let evidence_access::source_runtime::CollectionInput::MappedVersion(input) = frozen.identity()
     else {
         panic!("registered derived source requires mapped identity")
     };

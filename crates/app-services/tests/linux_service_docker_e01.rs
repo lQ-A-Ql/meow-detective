@@ -1,10 +1,10 @@
 //! Opt-in service/Docker acceptance and Release timing against real Linux E01 evidence.
 use analysis_core::analysis_service::{self, AnalysisSourceReadRuntime};
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{CaseId, DataSourceId};
 use evidence_access::file_service;
-use import_core::import_analysis::ImportAnalysisMode;
-use import_core::native_catalog_service::ImportProfiler;
+use import_core::catalog::ImportProfiler;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use serde_json::{json, Value};
@@ -45,12 +45,10 @@ fn linux_e01_service_docker_acceptance_and_performance() {
     let original = std::fs::metadata(&fixture).unwrap();
     let reused_case = std::env::var_os("FORENSICS_LINUX_SERVICE_CASE_ROOT");
     let active = match reused_case.as_ref() {
-        Some(root) => app_services::case_service::open_case(Path::new(root)).unwrap(),
-        None => {
-            app_services::case_service::create_case(&output, "linux-services-docker", None).unwrap()
-        }
+        Some(root) => app_services::cases::open_case(Path::new(root)).unwrap(),
+        None => app_services::cases::create_case(&output, "linux-services-docker", None).unwrap(),
     };
-    let config = import_core::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::pipeline::prepare_import_source_config_from_path(
         fixture.to_str().unwrap(),
         domain::DataSourcePlatform::Linux,
     )

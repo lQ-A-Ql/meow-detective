@@ -1,7 +1,8 @@
 use std::io;
 
 use domain::structure::{ByteRange, NativeAlgorithmRef, ReadOperationNode};
-use fs_lvm::mdraid::read_plan::{MdReadLeaf, MdReadOperation};
+use fs_lvm::mdraid::MdReadLeaf;
+use fs_lvm::mdraid::MdReadOperation;
 
 use super::NativeBranch;
 use crate::structure_access::{NativeBlockMapping, RegisteredBlockMapping};

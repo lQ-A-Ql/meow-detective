@@ -1,7 +1,6 @@
-use app_services::{
-    case_service,
-    timeline_service::{query_timeline_filtered_for_case, TimelineQuery},
-};
+use app_services::analysis::query_timeline_filtered_for_case;
+use app_services::analysis::TimelineQuery;
+use app_services::cases as case_service;
 use chrono::{TimeZone, Utc};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::store::{PersistMode, TimelineRecord};
@@ -180,7 +179,9 @@ fn timeline_cursor_rejects_old_versions_and_missing_active_positions() {
         );
         assert!(matches!(
             result,
-            Err(app_services::timeline_service::TimelineServiceError::InvalidInput(_))
+            Err(app_services::analysis::TimelineServiceError::InvalidInput(
+                _
+            ))
         ));
     }
 }

@@ -34,11 +34,7 @@ pub fn version_block_view_id(
         )?),
         DataSourceKind::MdRaid => Ok(canonical_identity(
             "registered-md-view-v1",
-            &(
-                source,
-                &version.id,
-                fs_lvm::mdraid::read_plan::MD_READ_PLAN_VERSION,
-            ),
+            &(source, &version.id, fs_lvm::mdraid::MD_READ_PLAN_VERSION),
         )?),
         DataSourceKind::CephRbd => Ok(canonical_identity(
             "registered-rbd-view-v1",

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use domain::{DataSourceId, DataSourceKind, DataSourcePlatform};
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::EvidenceReader;
 use persistence_sqlite::repositories::DataSourceRepo;
 
@@ -20,7 +20,7 @@ pub(super) struct RecoverySource {
 
 #[derive(Debug, Clone)]
 pub(super) struct RecoveryTarget {
-    pub partition: evidence_access::partition_query_service::PartitionRecord,
+    pub partition: evidence_access::datasource_service::StoredPartitionRecord,
     pub candidate: ImageFilesystemCandidate,
     pub filesystem_type: &'static str,
 }
@@ -98,7 +98,7 @@ pub(super) fn open_target_reader(
         &target.candidate,
     )
     .map_err(DeletedRecoveryError::Io)?;
-    if !evidence_access::partition_capabilities::is_bitlocker_partition(&target.partition) {
+    if !evidence_access::datasource_service::is_bitlocker_partition(&target.partition) {
         return Ok((reader, offset));
     }
     let runtime = context
@@ -141,7 +141,7 @@ fn map_bitlocker_runtime_error(
 }
 
 fn recovery_filesystem(
-    partition: &evidence_access::partition_query_service::PartitionRecord,
+    partition: &evidence_access::datasource_service::StoredPartitionRecord,
     platform: DataSourcePlatform,
 ) -> Option<(&'static str, ImageFilesystemKind)> {
     let label = partition
@@ -163,7 +163,7 @@ fn recovery_filesystem(
 }
 
 fn candidate_from_partition(
-    partition: &evidence_access::partition_query_service::PartitionRecord,
+    partition: &evidence_access::datasource_service::StoredPartitionRecord,
     kind: ImageFilesystemKind,
 ) -> Result<ImageFilesystemCandidate, DeletedRecoveryError> {
     let lvm_identity = lvm_identity(partition)?;
@@ -183,7 +183,7 @@ fn candidate_from_partition(
 }
 
 fn lvm_identity(
-    partition: &evidence_access::partition_query_service::PartitionRecord,
+    partition: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<Option<LvmLogicalVolumeIdentity>, DeletedRecoveryError> {
     let Some(offsets_json) = partition.lvm_pv_offsets_json.as_deref() else {
         return Ok(None);

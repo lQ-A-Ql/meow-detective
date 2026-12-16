@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 use transport::CommandError;

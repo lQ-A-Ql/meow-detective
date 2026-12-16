@@ -131,7 +131,7 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
     assert!(outputs.iter().any(|(kind, output)| {
         kind == "catalog" && output["capture"]["source"]["sourceId"] == source
     }));
-    structure_runtime::structure_import_service::publish_import_outcome(
+    structure_runtime::intake::publish_import_outcome(
         &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.owner,

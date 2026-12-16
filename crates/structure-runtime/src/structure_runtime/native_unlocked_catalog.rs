@@ -3,10 +3,10 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::{CapabilityKind, SourceCaptureRef, TargetSelector};
-use import_core::bitlocker_catalog_service::{
-    validate_bitlocker_catalog, BitLockerCatalogError, BitLockerCatalogResult,
-    BitLockerCatalogSelection,
-};
+use import_core::catalog::validate_bitlocker_catalog;
+use import_core::catalog::BitLockerCatalogError;
+use import_core::catalog::BitLockerCatalogResult;
+use import_core::catalog::BitLockerCatalogSelection;
 use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::SnapshotAnalysisProof;
 
@@ -109,12 +109,12 @@ pub fn catalog_error(error: BitLockerCatalogError) -> RuntimeError {
             RuntimeError::conflicted(ConflictReason::InputChanged)
         }
         BitLockerCatalogError::Database(error)
-        | BitLockerCatalogError::Enumeration(
-            import_core::native_catalog_service::ParallelEnumError::Staging(error),
-        ) => super::native_catalog::catalog_database_error(error),
-        BitLockerCatalogError::Enumeration(
-            import_core::native_catalog_service::ParallelEnumError::Io(error),
-        ) => super::proof_state::classify(error),
+        | BitLockerCatalogError::Enumeration(import_core::catalog::ParallelEnumError::Staging(
+            error,
+        )) => super::native_catalog::catalog_database_error(error),
+        BitLockerCatalogError::Enumeration(import_core::catalog::ParallelEnumError::Io(error)) => {
+            super::proof_state::classify(error)
+        }
         BitLockerCatalogError::Io(error) => super::proof_state::classify(error),
         BitLockerCatalogError::Publication | BitLockerCatalogError::Encoding(_) => {
             RuntimeError::InvalidOutput

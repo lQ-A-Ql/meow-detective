@@ -1,4 +1,5 @@
-use crate::state::{case_access::require_case, AppState};
+use crate::state::require_case;
+use crate::state::AppState;
 use std::time::Duration;
 
 #[tokio::test]
@@ -7,8 +8,7 @@ async fn notebook_access_pins_queued_work_and_reads_through_query_only() {
         .join("../../../target/test-workspaces/notebook");
     std::fs::create_dir_all(&root).unwrap();
     let directory = tempfile::tempdir_in(root).unwrap();
-    let active =
-        app_services::case_service::create_case(directory.path(), "Notebook A", None).unwrap();
+    let active = app_services::cases::create_case(directory.path(), "Notebook A", None).unwrap();
     let case_id = active.meta.id.0.clone();
     let state = AppState::default();
     state.set_test_case(Some(active));
@@ -16,7 +16,7 @@ async fn notebook_access_pins_queued_work_and_reads_through_query_only() {
     assert!(require_case(&state, "different-case").is_err());
     let expected = require_case(&state, &case_id).unwrap();
     let queued = super::write(state.clone(), expected, |connection, case, _| {
-        app_services::notebook_service::create_entry(
+        app_services::investigation::create_entry(
             connection,
             case,
             "examiner",
@@ -40,7 +40,7 @@ async fn notebook_access_pins_queued_work_and_reads_through_query_only() {
     let read_only = super::read(state.clone(), expected, |connection, case, _| {
         let query_only = persistence_sqlite::test_fixtures::reader_query_only(connection)
             .map_err(transport::CommandError::from_typed_service_error)?;
-        let entries = app_services::notebook_service::list_entries(
+        let entries = app_services::investigation::list_entries(
             connection,
             case,
             &persistence_sqlite::repositories::NotebookEntryFilters::default(),

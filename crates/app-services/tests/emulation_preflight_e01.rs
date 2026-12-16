@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{DataSourceId, DataSourcePlatform};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 
@@ -29,7 +29,7 @@ fn sample_path() -> PathBuf {
 fn import_image(active: &source_kernel::source_db::ActiveCase, image: &Path) -> DataSourceId {
     active
         .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
-            let config = import_core::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::pipeline::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 DataSourcePlatform::Windows,
             )
@@ -61,7 +61,7 @@ fn import_image(active: &source_kernel::source_db::ActiveCase, image: &Path) -> 
 #[ignore = "requires a real Windows E01 image"]
 fn preflight_reads_the_import_catalog_of_a_real_image() {
     let temp = tempfile::TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "emulation-preflight",
         Some("tester"),
@@ -267,7 +267,7 @@ fn osdata_removal_and_utilman_bypass_run_on_real_system_files() {
 #[ignore = "requires a real Windows E01 image"]
 fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
     let temp = tempfile::TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "emulation-bypass",
         Some("tester"),
@@ -423,14 +423,11 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
             fs.read_file_range("Windows/System32/config/SYSTEM", 0, size)
         })
         .expect("SYSTEM hive must be readable");
-    let boot_key = artifacts_windows::registry::sam_structs::extract_boot_key(&system_hive)
+    let boot_key = artifacts_windows::registry::extract_boot_key(&system_hive)
         .expect("boot key from SYSTEM hive");
-    let info = artifacts_windows::registry::lookup::extract_sam_fields(
-        &overlay_hive,
-        "SAM",
-        Some(boot_key),
-    )
-    .expect("edited SAM hive must stay parseable");
+    let info =
+        artifacts_windows::registry::extract_sam_fields(&overlay_hive, "SAM", Some(boot_key))
+            .expect("edited SAM hive must stay parseable");
     let edited = info
         .users
         .iter()
@@ -477,7 +474,7 @@ fn sam_bypass_writes_only_the_overlay_and_decrypts_to_empty() {
 #[ignore = "requires a real Windows E01 image"]
 fn osdata_cleanup_removes_the_entry_through_the_overlay() {
     let temp = tempfile::TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "emulation-osdata",
         Some("tester"),

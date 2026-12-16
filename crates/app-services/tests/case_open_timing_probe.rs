@@ -11,9 +11,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::DataSourcePlatform;
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 
 #[path = "support/unified_import_fixture.rs"]
@@ -43,7 +43,7 @@ fn case_open_stage_timing_probe() {
     let case_root = temp.path().join("cases/probe");
     {
         std::fs::create_dir_all(temp.path().join("cases")).unwrap();
-        let active = app_services::case_service::create_case(
+        let active = app_services::cases::create_case(
             temp.path().join("cases").as_path(),
             "probe",
             Some("tester"),
@@ -52,7 +52,7 @@ fn case_open_stage_timing_probe() {
         let image = sample_path();
         active
             .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
-                let config = import_core::import_precheck::prepare_import_source_config_from_path(
+                let config = import_core::pipeline::prepare_import_source_config_from_path(
                     &image.to_string_lossy(),
                     DataSourcePlatform::Windows,
                 )
@@ -86,7 +86,7 @@ fn case_open_stage_timing_probe() {
 
     for attempt in 1..=3 {
         let started = Instant::now();
-        let active = app_services::case_service::open_case(&case_root).expect("open probe case");
+        let active = app_services::cases::open_case(&case_root).expect("open probe case");
         eprintln!("open #{attempt}: total={:?}", started.elapsed());
         drop(active);
     }

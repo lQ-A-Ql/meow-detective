@@ -1,9 +1,14 @@
-use app_services::timeline_service::{
-    get_timeline_event_by_id_for_case, get_timeline_facets_for_case,
-    materialize_file_activity_unknown, query_timeline, query_timeline_aggregated,
-    query_timeline_filtered_for_case, query_timeline_filtered_instrumented,
-    query_timeline_for_case, query_timeline_instrumented, TimelineQuery, TimelineServiceError,
-};
+use app_services::analysis::get_timeline_event_by_id_for_case;
+use app_services::analysis::get_timeline_facets_for_case;
+use app_services::analysis::materialize_file_activity_unknown;
+use app_services::analysis::query_timeline;
+use app_services::analysis::query_timeline_aggregated;
+use app_services::analysis::query_timeline_filtered_for_case;
+use app_services::analysis::query_timeline_filtered_instrumented;
+use app_services::analysis::query_timeline_for_case;
+use app_services::analysis::query_timeline_instrumented;
+use app_services::analysis::TimelineQuery;
+use app_services::analysis::TimelineServiceError;
 use chrono::{TimeZone, Utc};
 use domain::import::PerformanceReport;
 use domain::{
@@ -336,8 +341,7 @@ fn timeline_source_database_query_wraps_event_and_source_object_ids() {
 fn timeline_facets_aggregate_ready_source_databases_with_epoch_filters() {
     let temp = tempfile::TempDir::new().unwrap();
     let active =
-        app_services::case_service::create_case(temp.path(), "timeline-facets", Some("tester"))
-            .unwrap();
+        app_services::cases::create_case(temp.path(), "timeline-facets", Some("tester")).unwrap();
     active
         .with_write(|case_conn| {
             let source_a =
@@ -420,12 +424,9 @@ fn timeline_facets_aggregate_ready_source_databases_with_epoch_filters() {
 #[test]
 fn timeline_facets_limit_buckets_to_short_epoch_ranges() {
     let temp = tempfile::TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
-        temp.path(),
-        "timeline-short-facets",
-        Some("tester"),
-    )
-    .unwrap();
+    let active =
+        app_services::cases::create_case(temp.path(), "timeline-short-facets", Some("tester"))
+            .unwrap();
     active
         .with_write(|case_conn| {
             let source =
@@ -501,8 +502,7 @@ fn timeline_source_database_query_rejects_a_file_reference_before_opening_storag
 fn timeline_case_pagination_is_stable_across_source_identity_ties() {
     let temp = tempfile::TempDir::new().unwrap();
     let active =
-        app_services::case_service::create_case(temp.path(), "timeline-order", Some("tester"))
-            .unwrap();
+        app_services::cases::create_case(temp.path(), "timeline-order", Some("tester")).unwrap();
     active
         .with_write(|case_conn| {
             let source_b =
@@ -537,8 +537,7 @@ fn timeline_case_pagination_is_stable_across_source_identity_ties() {
 fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
     let temp = tempfile::TempDir::new().unwrap();
     let active =
-        app_services::case_service::create_case(temp.path(), "timeline-cursor", Some("tester"))
-            .unwrap();
+        app_services::cases::create_case(temp.path(), "timeline-cursor", Some("tester")).unwrap();
     active
         .with_write(|case_conn| {
             let source_a =
@@ -730,12 +729,9 @@ fn timeline_cursor_keeps_snapshot_order_and_rejects_later_source_writes() {
 #[test]
 fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
     let temp = tempfile::TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
-        temp.path(),
-        "timeline-stale-cursor",
-        Some("tester"),
-    )
-    .unwrap();
+    let active =
+        app_services::cases::create_case(temp.path(), "timeline-stale-cursor", Some("tester"))
+            .unwrap();
     active
         .with_write(|case_conn| {
             let source =
@@ -826,7 +822,7 @@ fn timeline_cursor_rejects_offset_and_deleted_unconsumed_rows() {
 #[test]
 fn timeline_cursor_rejects_equal_count_replacement() {
     let temp = tempfile::TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         temp.path(),
         "timeline-equal-count-replacement",
         Some("tester"),
@@ -923,8 +919,7 @@ fn timeline_cursor_rejects_equal_count_replacement() {
 fn timeline_case_deep_page_refills_sources_in_bounded_batches() {
     let temp = tempfile::TempDir::new().unwrap();
     let active =
-        app_services::case_service::create_case(temp.path(), "timeline-deep", Some("tester"))
-            .unwrap();
+        app_services::cases::create_case(temp.path(), "timeline-deep", Some("tester")).unwrap();
     active
         .with_write(|case_conn| {
             let first =

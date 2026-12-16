@@ -343,15 +343,16 @@ fn actual_native_parser_registration_sets_match_the_manifest_in_both_directions(
 
 #[test]
 fn real_runtime_registry_factories_publish_exactly_the_recorded_operation_sets() {
-    use import_core::import_analysis::ImportAnalysisMode;
-    use structure_runtime::structure_runtime::{
-        native_catalog::register_native_catalog,
-        native_ceph::register_native_ceph,
-        native_discovery::register_native_discovery,
-        native_processing::{register_selected_native_processing, NativeProcessingSelection},
-        native_topology::register_native_topology,
-        register_layer_analysis, registered_registry, ExecutableRegistry,
-    };
+    use import_core::processing::ImportAnalysisMode;
+    use structure_runtime::structure_runtime::register_layer_analysis;
+    use structure_runtime::structure_runtime::register_native_catalog;
+    use structure_runtime::structure_runtime::register_native_ceph;
+    use structure_runtime::structure_runtime::register_native_discovery;
+    use structure_runtime::structure_runtime::register_native_topology;
+    use structure_runtime::structure_runtime::register_selected_native_processing;
+    use structure_runtime::structure_runtime::registered_registry;
+    use structure_runtime::structure_runtime::ExecutableRegistry;
+    use structure_runtime::structure_runtime::NativeProcessingSelection;
     let manifest = load();
     let registry = &manifest.production_registry;
     let runtime_sets = ids(registry
@@ -395,7 +396,7 @@ fn real_runtime_registry_factories_publish_exactly_the_recorded_operation_sets()
             "runtime.native-processing" => register_selected_native_processing(
                 &mut actual,
                 vec![],
-                structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+                structure_runtime::structure_runtime::NativeProcessingSettings {
                     analysis_mode: ImportAnalysisMode::MetadataOnly,
                     max_workers: None,
                     projection_policy: Default::default(),

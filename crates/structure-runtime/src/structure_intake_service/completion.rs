@@ -24,16 +24,15 @@ pub(super) fn complete(
         .map_err(super::capture::input_io)?;
     locator.validate_metadata_snapshot()?;
     let (capture, lease) = bind_revision(execution, locator, &captured)?;
-    evidence_access::source_runtime::content::persist_registered_content(
+    evidence_access::source_runtime::persist_registered_content(
         control,
         &capture.source,
         &captured.content,
     )?;
     let physical =
         persistence_source::repositories::read_physical_content(control, &capture.source)?;
-    if serde_json::from_slice::<evidence_access::source_runtime::content::SourceContent>(
-        &physical.manifest,
-    )? != captured.content
+    if serde_json::from_slice::<evidence_access::source_runtime::SourceContent>(&physical.manifest)?
+        != captured.content
         || physical
             .binding
             .backing_paths

@@ -3,22 +3,22 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{RunOwner, RunState, SourceCaptureRef},
     DataSourceId, DataSourceKind, DataSourcePlatform, JobId,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
-};
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::{
     JobRepo, ManifestHandoff, RunCreation, StructureLifecycleRepo, StructureRunRepo,
 };
-use structure_runtime::{
-    structure_import_service::{submit_import_job, ImportJobRequest, StructureImportError},
-    structure_run_control_service::execute_and_publish,
-    structure_run_service::StructureRunExecution,
-};
+use structure_runtime::intake::submit_import_job;
+use structure_runtime::intake::ImportJobRequest;
+use structure_runtime::intake::StructureImportError;
+use structure_runtime::runs::execute_and_publish;
+use structure_runtime::runs::StructureRunExecution;
 
 pub struct Fixture {
     pub connection: persistence_sqlite::CaseWriteSession,
@@ -184,7 +184,7 @@ impl Fixture {
                 .current(&self.active.meta.id.0, &source.0)
                 .unwrap();
         let capture = SourceCaptureRef::new(revision.clone(), content.acquisition_id).unwrap();
-        let result = import_core::native_catalog_service::published_catalog_result(
+        let result = import_core::catalog::published_catalog_result(
             &self.connection,
             &self.active.case_root,
             &capture,
@@ -212,7 +212,7 @@ impl Fixture {
             .filter(|entry| entry.is_file())
             .collect::<Vec<_>>();
         assert_eq!(files.len(), 4);
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(
             &self.connection,
             &self.active.case_root,
             &revision,

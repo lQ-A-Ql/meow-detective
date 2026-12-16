@@ -1,7 +1,8 @@
-use evidence_core::{filesystem::FileSystemReader, image::raw_reader::RawImageReader};
+use evidence_core::filesystem::FileSystemReader;
+use evidence_core::RawImageReader;
 use fs_ext4::Ext4Reader;
 use std::io::Read;
-use testing::builders::ext4::minimal_ext4_image;
+use testing::builders::minimal_ext4_image;
 
 const BLOCK: usize = 4096;
 

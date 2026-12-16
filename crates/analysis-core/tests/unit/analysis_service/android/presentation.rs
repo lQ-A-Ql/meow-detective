@@ -117,7 +117,7 @@ impl Fixture {
                 true,
             )
             .unwrap();
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(
             &self.case,
             self.root.path(),
             &reference,

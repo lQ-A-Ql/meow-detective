@@ -208,7 +208,7 @@ impl<'a> EmulationService<'a> {
                 })
                 .transpose()?;
             let scope =
-                evidence_access::source_runtime::media::catalog_scope(snapshot, root, &reference)?;
+                evidence_access::source_runtime::media_catalog_scope(snapshot, root, &reference)?;
             if plan
                 .as_ref()
                 .is_some_and(|plan| plan.dependencies != scope.dependencies())

@@ -276,12 +276,9 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
                 _ => None,
             })
             .unwrap();
-        let input: evidence_access::source_runtime::collection_input::CollectionInput =
+        let input: evidence_access::source_runtime::CollectionInput =
             serde_json::from_value(observation.probe["collectionInput"].clone()).unwrap();
-        let evidence_access::source_runtime::collection_input::CollectionInput::MappedVersion(
-            mapped,
-        ) = &input
-        else {
+        let evidence_access::source_runtime::CollectionInput::MappedVersion(mapped) = &input else {
             panic!("derived native input must retain its mapped version")
         };
         assert_eq!(mapped.version, result.version);
@@ -290,9 +287,9 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
         assert_eq!(identity_json["identityKind"], "mapped_version_v1");
         assert!(identity_json.get("logicalSha256").is_none());
         assert_eq!(
-            serde_json::from_value::<
-                evidence_access::source_runtime::collection_input::CollectionInput,
-            >(identity_json.clone())
+            serde_json::from_value::<evidence_access::source_runtime::CollectionInput>(
+                identity_json.clone()
+            )
             .unwrap(),
             input
         );
@@ -305,23 +302,25 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
         ] {
             let mut malformed = identity_json.clone();
             malformed.as_object_mut().unwrap().remove(field);
-            assert!(serde_json::from_value::<
-                evidence_access::source_runtime::collection_input::CollectionInput,
-            >(malformed)
-            .is_err());
+            assert!(
+                serde_json::from_value::<evidence_access::source_runtime::CollectionInput>(
+                    malformed
+                )
+                .is_err()
+            );
         }
         let mut malformed = identity_json.clone();
         malformed["identityKind"] = "unrecognized".into();
-        assert!(serde_json::from_value::<
-            evidence_access::source_runtime::collection_input::CollectionInput,
-        >(malformed)
-        .is_err());
+        assert!(
+            serde_json::from_value::<evidence_access::source_runtime::CollectionInput>(malformed)
+                .is_err()
+        );
         let mut malformed = identity_json;
         malformed["version"]["mappingSha256"] = "a".repeat(64).into();
-        assert!(serde_json::from_value::<
-            evidence_access::source_runtime::collection_input::CollectionInput,
-        >(malformed)
-        .is_err());
+        assert!(
+            serde_json::from_value::<evidence_access::source_runtime::CollectionInput>(malformed)
+                .is_err()
+        );
         let receipt: domain::structure::VerificationReceipt =
             serde_json::from_value(observation.probe["mappedReadReceipt"].clone()).unwrap();
         assert_eq!(receipt.source_revision, result.capture.source);
@@ -635,9 +634,9 @@ fn mapped_fixture(
     name: &str,
 ) -> (
     catalog_fixture::Fixture,
-    evidence_access::source_runtime::collection_input::MappedCollectionInput,
+    evidence_access::source_runtime::MappedCollectionInput,
 ) {
-    use evidence_access::source_runtime::collection_input::CollectionInput;
+    use evidence_access::source_runtime::CollectionInput;
 
     let mut fixture = catalog_fixture::Fixture::new();
     let captures = fixture::images(&mut fixture, profile, prefix, 2);
@@ -672,7 +671,7 @@ fn replace_physical_parent(
 ) -> domain::structure::SourceRevisionRef {
     use std::io::{Read, Seek, SeekFrom, Write};
 
-    use evidence_access::source_runtime::content;
+    use evidence_access::source_runtime as content;
     use persistence_sqlite::repositories::DataSourceRepo;
 
     let sources = DataSourceRepo::new(&fixture.connection);
@@ -695,7 +694,7 @@ fn replace_physical_parent(
     file.write_all(&[byte[0] ^ 0x80]).unwrap();
     file.sync_all().unwrap();
     drop(file);
-    let actual = content::capture(&path, &kind, &fixture.cancel).unwrap();
+    let actual = content::capture_source_content(&path, &kind, &fixture.cancel).unwrap();
     assert_ne!(Some(actual.metadata_identity()), previous.metadata_identity);
     let replacement = revisions
         .bind(
@@ -1233,10 +1232,10 @@ fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
 
 #[test]
 fn mapped_inputs_reject_a_new_physical_parent_revision() {
-    use evidence_access::{
-        datasource_service::{CollectionPlanError, FrozenCollectionSource},
-        source_runtime::{collection_input::CollectionInput, content::ContentError},
-    };
+    use evidence_access::datasource_service::CollectionPlanError;
+    use evidence_access::datasource_service::FrozenCollectionSource;
+    use evidence_access::source_runtime::CollectionInput;
+    use evidence_access::source_runtime::ContentError;
     use persistence_sqlite::repositories::StorageObjectRepo;
     use persistence_sqlite::DbError;
 
@@ -1296,15 +1295,13 @@ fn mapped_inputs_reject_a_new_physical_parent_revision() {
     }
 }
 
-fn change_native_descriptor(
-    mapped: &evidence_access::source_runtime::collection_input::MappedCollectionInput,
-) {
-    use evidence_access::source_runtime::collection_input::NativeCollectionMapping;
+fn change_native_descriptor(mapped: &evidence_access::source_runtime::MappedCollectionInput) {
+    use evidence_access::source_runtime::NativeCollectionMapping;
 
     let mut mapping = mapped.mapping.clone();
     let bytes = match &mut mapping {
         NativeCollectionMapping::Md(plan) => {
-            let evidence_access::mdraid::MdRaidMemberOrigin::Direct { byte_offset, .. } =
+            let evidence_access::storage_pools::MdRaidMemberOrigin::Direct { byte_offset, .. } =
                 &mut plan.members[0].origin
             else {
                 panic!("real direct MD fixture member");
@@ -1324,10 +1321,10 @@ fn change_native_descriptor(
 
 #[test]
 fn mapped_inputs_reject_changed_native_descriptors() {
-    use evidence_access::{
-        datasource_service::{CollectionPlanError, FrozenCollectionSource},
-        source_runtime::{collection_input::CollectionInput, content::ContentError},
-    };
+    use evidence_access::datasource_service::CollectionPlanError;
+    use evidence_access::datasource_service::FrozenCollectionSource;
+    use evidence_access::source_runtime::CollectionInput;
+    use evidence_access::source_runtime::ContentError;
 
     let _budget = NATIVE_BUDGET.lock().unwrap();
     for (profile, prefix, name) in [
@@ -1376,16 +1373,16 @@ fn mapped_inputs_reject_changed_native_descriptors() {
 fn assert_native_descriptor_error(error: &std::io::Error, kind: &domain::DataSourceKind) {
     match kind {
         domain::DataSourceKind::MdRaid => assert!(matches!(
-            error
-                .get_ref()
-                .and_then(|error| error.downcast_ref::<evidence_access::mdraid::MdRaidPlanError>()),
-            Some(evidence_access::mdraid::MdRaidPlanError::InvalidContentIdentity)
+            error.get_ref().and_then(
+                |error| error.downcast_ref::<evidence_access::storage_pools::MdRaidPlanError>()
+            ),
+            Some(evidence_access::storage_pools::MdRaidPlanError::InvalidContentIdentity)
         )),
         domain::DataSourceKind::LvmLogicalVolume => assert!(matches!(
-            error
-                .get_ref()
-                .and_then(|error| error.downcast_ref::<evidence_access::lvm::LvmPlanError>()),
-            Some(evidence_access::lvm::LvmPlanError::InvalidContentIdentity)
+            error.get_ref().and_then(
+                |error| error.downcast_ref::<evidence_access::storage_pools::LvmPlanError>()
+            ),
+            Some(evidence_access::storage_pools::LvmPlanError::InvalidContentIdentity)
         )),
         _ => panic!("real mapped MD/LVM fixture"),
     }

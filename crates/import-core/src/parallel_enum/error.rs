@@ -34,8 +34,8 @@ impl From<&str> for ParallelEnumError {
 impl ParallelEnumError {
     pub(crate) fn resource_or_control_error(
         &self,
-    ) -> Option<crate::import_pipeline::error::CatalogBuildError> {
-        use crate::import_pipeline::error::CatalogBuildError;
+    ) -> Option<crate::native_catalog_service::NativeCatalogError> {
+        use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
         use domain::error::{ErrorCategory, ServiceErrorCategory};
         if let Some(error) = source_kernel::resources::ResourceError::find(self) {
             return Some(CatalogBuildError::Resource(*error));

@@ -17,12 +17,11 @@ use domain::{
     },
     CaseId, DataSourceKind, DataSourcePlatform,
 };
-use import_core::{
-    import_precheck::prepare_import_source_config_with_kind,
-    native_catalog_service::{
-        build_native_catalog, CatalogBuildResult, CatalogInputPolicy, NativeCatalogRequest,
-    },
-};
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::CatalogBuildResult;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::NativeCatalogRequest;
+use import_core::pipeline::prepare_import_source_config_with_kind;
 use persistence_source::repositories::SourceMetaRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -30,11 +29,14 @@ use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StructureIntakeRepo;
 use persistence_sqlite::repositories::StructureIntakeState;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
-use structure_runtime::structure_intake_service::{
-    begin_structure_intake_observation, complete_structure_intake_observation,
-    execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
-    StructureIntakeExecution, StructureIntakeObservation, StructureIntakeServiceError,
-};
+use structure_runtime::intake::begin_structure_intake_observation;
+use structure_runtime::intake::complete_structure_intake_observation;
+use structure_runtime::intake::execute_structure_intake;
+use structure_runtime::intake::prepare_structure_intake;
+use structure_runtime::intake::PrepareStructureIntake;
+use structure_runtime::intake::StructureIntakeExecution;
+use structure_runtime::intake::StructureIntakeObservation;
+use structure_runtime::intake::StructureIntakeServiceError;
 
 #[path = "structure_intake_native_observations/nested.rs"]
 mod nested;
@@ -178,7 +180,7 @@ impl Fixture {
             DataSourcePlatform::Linux
         };
         let mut config = if source.kind == DataSourceKind::NestedRange {
-            import_core::import_precheck::ImportSourceConfig::for_nested_range(source, platform)
+            import_core::pipeline::ImportSourceConfig::for_nested_range(source, platform)
         } else {
             prepare_import_source_config_with_kind(
                 source.source_path.to_str().unwrap(),
@@ -201,9 +203,7 @@ impl Fixture {
         let validate = |connection: &persistence_sqlite::CaseWriteTx<'_>| {
             observed
                 .validate_publication(connection.read(), &cancel)
-                .map_err(|_| {
-                    import_core::native_catalog_service::CatalogPublicationError::SourceChanged
-                })
+                .map_err(|_| import_core::catalog::CatalogPublicationError::SourceChanged)
         };
         build_native_catalog(NativeCatalogRequest {
             connection: &mut self.connection,
@@ -363,7 +363,7 @@ fn logical_archive_intake_observes_extracted_metadata_without_claiming_a_contain
 #[test]
 fn android_sparse_intake_reuses_native_sparse_and_ext4_readers_with_recorded_metadata() {
     let mut fixture = Fixture::new();
-    let logical = testing::builders::ext4::minimal_ext4_image();
+    let logical = testing::builders::minimal_ext4_image();
     let path = fixture.root.path().join("system.sparse");
     write_sparse(&path, &logical);
     let definition = fixture.prepare(

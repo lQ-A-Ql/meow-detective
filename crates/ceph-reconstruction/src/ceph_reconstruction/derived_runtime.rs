@@ -229,14 +229,11 @@ fn load_proven_rbd_policy(
     case_root: &Path,
     ceph_scope_id: &domain::CephScopeId,
 ) -> Result<RbdReplicaPolicy, DerivedRbdReaderError> {
-    let report = crate::cluster_scope::ceph_scope_report::read_ceph_scope_coverage_report(
-        case_root,
-        &ceph_scope_id.0,
-    )
-    .map_err(|error| DerivedRbdReaderError::Provider(error.to_string()))?
-    .ok_or_else(|| DerivedRbdReaderError::CoverageNotProven {
-        state: "missing".to_string(),
-    })?;
+    let report = crate::cluster_scope::read_ceph_scope_coverage_report(case_root, &ceph_scope_id.0)
+        .map_err(|error| DerivedRbdReaderError::Provider(error.to_string()))?
+        .ok_or_else(|| DerivedRbdReaderError::CoverageNotProven {
+            state: "missing".to_string(),
+        })?;
     if !report.is_complete() {
         return Err(DerivedRbdReaderError::CoverageNotProven {
             state: report.state.as_str().to_string(),

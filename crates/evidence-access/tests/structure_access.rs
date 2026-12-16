@@ -12,14 +12,15 @@ use domain::{
     },
     DataSourceKind,
 };
-use evidence_access::{
-    datasource_service::{CollectionPlanError, ImageCollectionPlan, LvmDiscoverySource},
-    mdraid::discover_mdraid_from_collection,
-    structure_access::{
-        open_verified_view, plan_target_access, AccessTarget, TargetAccessError,
-        TargetAccessRequest,
-    },
-};
+use evidence_access::datasource_service::CollectionPlanError;
+use evidence_access::datasource_service::ImageCollectionPlan;
+use evidence_access::datasource_service::LvmDiscoverySource;
+use evidence_access::storage_pools::discover_mdraid_from_collection;
+use evidence_access::structure_access::open_verified_view;
+use evidence_access::structure_access::plan_target_access;
+use evidence_access::structure_access::AccessTarget;
+use evidence_access::structure_access::TargetAccessError;
+use evidence_access::structure_access::TargetAccessRequest;
 use evidence_core::EvidenceReader;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -439,7 +440,7 @@ fn collection_truncation_rejects_changed_metadata_before_reading() {
 
 #[test]
 fn access_error_conversion_keeps_native_md_and_io_variants() {
-    use evidence_access::mdraid::MdRaidPlanError;
+    use evidence_access::storage_pools::MdRaidPlanError;
     assert!(matches!(
         MdRaidPlanError::from(TargetAccessError::MdRaid(
             MdRaidPlanError::SourceContentChanged

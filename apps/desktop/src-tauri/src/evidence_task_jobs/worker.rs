@@ -1,7 +1,8 @@
-use app_services::evidence_tasks::{self, EvidenceTaskError};
+use app_services::tasks as evidence_tasks;
+use app_services::tasks::EvidenceTaskError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::evidence_task::{EvidenceTaskRequest, EvidenceTaskResult, TaskInputIdentity};
-use import_core::native_catalog_service::global_import_activity;
+use import_core::catalog::global_import_activity;
 use persistence_sqlite::CaseReadAccess;
 use std::{
     path::PathBuf,
@@ -14,7 +15,7 @@ use std::{
 use tauri::AppHandle;
 
 pub(super) struct TaskContext {
-    pub _access: crate::state::case_database::CaseAccess,
+    pub _access: crate::state::CaseAccess,
     pub root: PathBuf,
     pub db_path: PathBuf,
     pub case: domain::CaseId,
@@ -23,12 +24,9 @@ pub(super) struct TaskContext {
     pub registry: Arc<analysis_core::registry_browser_service::RegistryBrowserRegistry>,
     pub bitlocker: Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
     pub preview: Arc<app_services::evidence::PreviewRuntimeRegistry>,
-    pub capabilities: Arc<app_services::structure_run_capabilities::StructureRunCapabilityPort>,
+    pub capabilities: Arc<app_services::import::StructureRunCapabilityPort>,
 }
-pub(super) fn run(
-    ctx: Arc<TaskContext>,
-    cancel: Arc<AtomicBool>,
-) -> crate::state::task_manager::TaskResult {
+pub(super) fn run(ctx: Arc<TaskContext>, cancel: Arc<AtomicBool>) -> crate::state::TaskResult {
     let mut conn = source_kernel::source_db::open_existing_case_db(&ctx.db_path)
         .map_err(|error| error.to_string())?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -147,7 +145,7 @@ fn dispatch(
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<EvidenceTaskResult, EvidenceTaskError> {
     match &ctx.plan.request {
-        EvidenceTaskRequest::CarvePng(request) => app_services::evidence_tasks::execute_carving(
+        EvidenceTaskRequest::CarvePng(request) => app_services::tasks::execute_carving(
             conn,
             &ctx.root,
             &ctx.case,
@@ -157,7 +155,7 @@ fn dispatch(
             progress,
         )
         .map(EvidenceTaskResult::CarvePng),
-        EvidenceTaskRequest::CarveZip(request) => app_services::evidence_tasks::execute_carving(
+        EvidenceTaskRequest::CarveZip(request) => app_services::tasks::execute_carving(
             conn,
             &ctx.root,
             &ctx.case,
@@ -167,7 +165,7 @@ fn dispatch(
             progress,
         )
         .map(EvidenceTaskResult::CarveZip),
-        EvidenceTaskRequest::Digest(request) => app_services::evidence_tasks::execute_digest(
+        EvidenceTaskRequest::Digest(request) => app_services::tasks::execute_digest(
             conn,
             &ctx.root,
             &ctx.case,
@@ -178,7 +176,7 @@ fn dispatch(
         )
         .map(EvidenceTaskResult::Digest),
         EvidenceTaskRequest::NestedImport(request) => execute_nested(ctx, conn, cancel, request),
-        EvidenceTaskRequest::ContentIndex(_) => app_services::content_index_service::build(
+        EvidenceTaskRequest::ContentIndex(_) => app_services::search::build(
             conn,
             &ctx.root,
             &ctx.case,
@@ -241,7 +239,7 @@ fn execute_nested(
             "Nested input is not source bound",
         ));
     };
-    let prepared = app_services::nested_evidence_service::register_fixed_vhd_range(
+    let prepared = app_services::evidence::register_fixed_vhd_range(
         conn,
         &ctx.root,
         &ctx.case,
@@ -263,8 +261,7 @@ fn execute_nested(
         .map_err(|error| {
             EvidenceTaskError::InvalidInput(format!("Derived source platform is invalid: {error}"))
         })?;
-    let mut config =
-        import_core::import_precheck::ImportSourceConfig::for_nested_range(&source, platform);
+    let mut config = import_core::pipeline::ImportSourceConfig::for_nested_range(&source, platform);
     config.prepared_probe = prepared_probe;
     let job = domain::JobId(ctx.plan.task.task_id.clone());
     let events = Arc::new(crate::commands::import::events::TauriImportEventSink::new(
@@ -278,8 +275,8 @@ fn execute_nested(
                 .with_processing_progress(events.clone())
                 .with_application_events(events),
         );
-    let run = structure_runtime::structure_import_service::submit_structure_import_for_task(
-        structure_runtime::structure_import_service::StructureImportRequest {
+    let run = structure_runtime::intake::submit_structure_import_for_task(
+        structure_runtime::intake::StructureImportRequest {
             connection: &mut *conn,
             case_root: &ctx.root,
             case_id: &ctx.case,
@@ -289,13 +286,13 @@ fn execute_nested(
             evidence_set: None,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
-            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
         },
         &job.0,
     )
-    .map_err(structure_runtime::structure_run_control_service::StructureRunControlError::from)?;
-    let state = structure_runtime::structure_run_control_service::execute_and_publish(
-        structure_runtime::structure_run_service::StructureRunExecution {
+    .map_err(structure_runtime::runs::StructureRunControlError::from)?;
+    let state = structure_runtime::runs::execute_and_publish(
+        structure_runtime::runs::StructureRunExecution {
             connection: &mut *conn,
             case_root: &ctx.root,
             active_case_id: &ctx.case,

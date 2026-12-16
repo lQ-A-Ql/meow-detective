@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure::{
     ActivityState, ConflictReason, RunOwner, RunState, SourceCaptureRef, SourceRevisionRef,
     StructureSubmission, TargetFailure, TargetStatus,
@@ -28,9 +28,9 @@ use persistence_sqlite::test_fixtures::clear_coordinator_observer;
 use persistence_sqlite::test_fixtures::RevisionRaceHook;
 use persistence_sqlite::test_fixtures::RevisionRacePoint as RacePoint;
 use persistence_sqlite::CaseWriteAccess;
-use structure_runtime::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
-};
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 
 use fixture::Fixture;

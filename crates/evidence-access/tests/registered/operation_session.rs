@@ -44,10 +44,10 @@ fn cached_lvm_planning_rejects_database_only_parent_revision_changes() {
     let fixture = Fixture::new();
     let array = crate::registered_md::lvm_pv_array(&fixture);
     let cancel = AtomicBool::new(false);
-    let mut plans = evidence_access::lvm::discover_volumes_from_registered_sources(
+    let mut plans = evidence_access::storage_pools::discover_volumes_from_registered_sources(
         &fixture.conn,
         fixture.root.path(),
-        &[evidence_access::lvm::RegisteredPvInput {
+        &[evidence_access::storage_pools::RegisteredPvInput {
             source: array.source.clone(),
             offset: 0,
         }],
@@ -58,17 +58,23 @@ fn cached_lvm_planning_rejects_database_only_parent_revision_changes() {
     let plan = plans.pop().unwrap();
     assert!(matches!(
         plan.sources[0].content,
-        evidence_access::source_runtime::collection_input::CollectionInput::MappedVersion(_)
+        evidence_access::source_runtime::CollectionInput::MappedVersion(_)
     ));
     let range = domain::structure::ByteRange::new(0, NATIVE_READ_PAGE_BYTES).unwrap();
-    evidence_access::lvm::plan_lvm_range(&plan, range, &cancel).unwrap();
-    let discoveries = evidence_access::lvm::mapping_discovery_count();
-    evidence_access::lvm::plan_lvm_range(&plan, range, &cancel).unwrap();
-    assert_eq!(evidence_access::lvm::mapping_discovery_count(), discoveries);
+    evidence_access::storage_pools::plan_lvm_range(&plan, range, &cancel).unwrap();
+    let discoveries = evidence_access::storage_pools::mapping_discovery_count();
+    evidence_access::storage_pools::plan_lvm_range(&plan, range, &cancel).unwrap();
+    assert_eq!(
+        evidence_access::storage_pools::mapping_discovery_count(),
+        discoveries
+    );
     fixture.revise(&array.source);
     plan.source_snapshot.validate().unwrap();
-    assert!(evidence_access::lvm::plan_lvm_range(&plan, range, &cancel).is_err());
-    assert_eq!(evidence_access::lvm::mapping_discovery_count(), discoveries);
+    assert!(evidence_access::storage_pools::plan_lvm_range(&plan, range, &cancel).is_err());
+    assert_eq!(
+        evidence_access::storage_pools::mapping_discovery_count(),
+        discoveries
+    );
 }
 
 #[test]

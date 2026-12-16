@@ -8,10 +8,9 @@ use tauri::{
 };
 use transport::{proto::meow::mount::v1 as wire, CommandError};
 
-use crate::state::{
-    case_access::{require_active_case, ActiveCaseSnapshot},
-    AppState,
-};
+use crate::state::require_active_case;
+use crate::state::ActiveCaseSnapshot;
+use crate::state::AppState;
 
 mod physical;
 pub use physical::mount_physical_image;

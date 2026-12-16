@@ -3,7 +3,7 @@ mod fixture;
 
 use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure::{
     AcquisitionId, ByteRange, ConflictReason, RunState, SourceRevisionContent, StructureInputRef,
     StructureIntakeRef, StructureSubmission, TargetFailure, TargetSelector, TargetStatus,
@@ -13,9 +13,9 @@ use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StructureIntakeRecord;
 use persistence_sqlite::repositories::StructureIntakeRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution,
-};
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 
 use fixture::Fixture;
@@ -173,7 +173,7 @@ fn a_replaced_revision_is_conflicted_while_replay_and_an_independent_target_rema
     .unwrap();
     let path = fixture.root.path().join("replaced.raw");
     std::fs::write(&path, b"replacement input").unwrap();
-    let observed = evidence_access::source_runtime::content::capture(
+    let observed = evidence_access::source_runtime::capture_source_content(
         &path,
         &domain::DataSourceKind::Raw,
         &AtomicBool::new(false),

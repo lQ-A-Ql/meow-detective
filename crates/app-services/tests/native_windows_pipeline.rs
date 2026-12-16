@@ -48,7 +48,7 @@ impl NativeSource {
             &input,
         )
         .unwrap();
-        let active = app_services::case_service::create_case(
+        let active = app_services::cases::create_case(
             &directory.path().join("cases"),
             "native-windows",
             None,
@@ -60,7 +60,7 @@ impl NativeSource {
         let job = persistence_sqlite::repositories::JobRepo::new(&connection)
             .create(&active.meta.id.0, "Native Windows catalog")
             .unwrap();
-        let config = import_core::import_precheck::prepare_import_source_config_from_path(
+        let config = import_core::pipeline::prepare_import_source_config_from_path(
             evidence.to_str().unwrap(),
             DataSourcePlatform::Windows,
         )
@@ -75,10 +75,8 @@ impl NativeSource {
                 cancel: &Arc::new(AtomicBool::new(false)),
                 max_import_workers: Some(1),
                 max_analysis_workers: Some(1),
-                analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
-                capabilities:
-                    &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(
-                    ),
+                analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
+                capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
             },
         )
         .unwrap();

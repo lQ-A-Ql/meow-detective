@@ -2,7 +2,7 @@
 use super::batch_pipeline::{MftBatch, OrderedMftWindow};
 use super::mft_scan::{MftScan, MFT_READ_CHUNK_RECORDS};
 use crate::import_pipeline::profile::{Counters, PhaseRecorder};
-use crate::parallel_enum::error::ParallelEnumError;
+use crate::parallel_enum::ParallelEnumError;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkState as State};
 use evidence_core::EvidenceReaderFactory;
 use rayon::prelude::*;

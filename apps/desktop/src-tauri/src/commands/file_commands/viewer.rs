@@ -57,7 +57,7 @@ fn close_for_state(state: &AppState, handle_id: &str) -> Result<bool, CommandErr
     if handle_id.trim().is_empty() {
         return Err(transport::viewer::invalid_request("handleId is required"));
     }
-    let active = crate::state::case_access::require_active_case(state)?;
+    let active = crate::state::require_active_case(state)?;
     EvidenceService::new(
         state.preview_runtime().clone(),
         state.bitlocker_runtime().clone(),
@@ -92,7 +92,7 @@ pub(super) fn read_file_range_for_state(
     state: &AppState,
     request: &FileRangeRequest,
 ) -> Result<BoundFileRange, CommandError> {
-    let active = crate::state::case_access::require_active_case(state)?;
+    let active = crate::state::require_active_case(state)?;
     EvidenceService::new(
         state.preview_runtime().clone(),
         state.bitlocker_runtime().clone(),

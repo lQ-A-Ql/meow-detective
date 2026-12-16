@@ -8,7 +8,9 @@ use domain::{
     },
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use evidence_access::mdraid::{self, MdRaidArrayPlan, MdRaidDiscoveryMember};
+use evidence_access::storage_pools as mdraid;
+use evidence_access::storage_pools::MdRaidArrayPlan;
+use evidence_access::storage_pools::MdRaidDiscoveryMember;
 use persistence_source::runtime::partition_projection_marker;
 use persistence_source::store;
 use persistence_sqlite::repositories::CatalogPublicationRepo;
@@ -152,7 +154,7 @@ fn register_array(
 ) -> RegisteredArray {
     let fingerprint = mdraid::mdraid_array_fingerprint(plan).unwrap();
     let source = DataSource {
-        id: DataSourceId(mdraid::registered_source_id(
+        id: DataSourceId(mdraid::mdraid_registered_source_id(
             &plan.array_uuid,
             &fingerprint,
             &parents,

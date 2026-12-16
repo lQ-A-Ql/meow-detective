@@ -3,7 +3,8 @@ use std::{path::Path, sync::Arc};
 use domain::{structure::SourceCaptureRef, CaseId};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_core::EvidenceReader;
-use import_core::bitlocker_catalog_service::{BitLockerCatalogError, BitLockerCatalogIdentity};
+use import_core::catalog::BitLockerCatalogError;
+use import_core::catalog::BitLockerCatalogIdentity;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use volume_bitlocker::{MetadataFingerprint, VolumeIdentity};
 

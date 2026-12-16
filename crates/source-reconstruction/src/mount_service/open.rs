@@ -5,7 +5,7 @@ use domain::{CaseId, DataSourceId};
 use evidence_mount::{MountPlan, MountReadPolicy, MountSession};
 use persistence_sqlite::repositories::DataSourceRepo;
 
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use source_kernel::source_db::{open_ready_source_read_only_by_id, ReadySourceError};
 use source_kernel::source_runtime::SourceReadScope;
 

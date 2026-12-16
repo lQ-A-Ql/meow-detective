@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::{
     structure::{AcquisitionId, SourceRevisionContent},
     DataSource, DataSourceId, DataSourceKind,
@@ -39,10 +39,12 @@ fn exercise(name: &str, filesystem: &str) {
     let kind = DataSourceKind::Raw;
     let members = paths
         .iter()
-        .map(|path| evidence_access::mdraid::MdRaidDiscoveryMember {
-            source_path: path,
-            source_kind: &kind,
-        })
+        .map(
+            |path| evidence_access::storage_pools::MdRaidDiscoveryMember {
+                source_path: path,
+                source_kind: &kind,
+            },
+        )
         .collect::<Vec<_>>();
     let arrays = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
     assert_eq!(arrays.len(), 1);
@@ -98,10 +100,8 @@ fn exercise(name: &str, filesystem: &str) {
             .unwrap();
         let control =
             persistence_source::SourceWriteSession::open_or_create(&case.case_root, &id).unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
-            &control, &reference, content,
-        )
-        .unwrap();
+        evidence_access::source_runtime::persist_registered_content(&control, &reference, content)
+            .unwrap();
         inputs.push(reference);
     }
     let mut foreign = inputs.clone();
@@ -163,7 +163,7 @@ fn exercise(name: &str, filesystem: &str) {
         .current(&case.meta.id.0, &source.id.0)
         .unwrap()
         .0;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let scope = evidence_access::source_runtime::acquire_catalog_scope(
         &*connection,
         &case.case_root,
         &reference,

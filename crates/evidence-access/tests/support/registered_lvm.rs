@@ -8,10 +8,10 @@ use domain::{
     },
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use evidence_access::{
-    datasource_service::{ImageCollectionPlan, LvmDiscoverySource},
-    lvm::{self, LvmVolumePlan},
-};
+use evidence_access::datasource_service::ImageCollectionPlan;
+use evidence_access::datasource_service::LvmDiscoverySource;
+use evidence_access::storage_pools as lvm;
+use evidence_access::storage_pools::LvmVolumePlan;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRecord;
@@ -61,7 +61,7 @@ pub fn volume(fixture: &Fixture) -> RegisteredVolume {
     drop(native);
     let fingerprint = lvm::lvm_volume_fingerprint(&plan).unwrap();
     let source = DataSource {
-        id: DataSourceId(lvm::registered_source_id(
+        id: DataSourceId(lvm::lvm_registered_source_id(
             &plan.vg_uuid,
             &plan.lv_uuid,
             &fingerprint,

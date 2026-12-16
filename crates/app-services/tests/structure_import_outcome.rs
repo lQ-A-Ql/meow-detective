@@ -19,7 +19,7 @@ use persistence_sqlite::repositories::StorageControlRepo;
 use persistence_sqlite::repositories::StorageOperationState;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_import_service::publish_import_outcome;
+use structure_runtime::intake::publish_import_outcome;
 
 use fixture::Fixture;
 
@@ -165,7 +165,7 @@ fn a_real_failed_input_keeps_its_reason_while_the_independent_published_member_s
             kind == "catalog" && output["capture"]["source"]["sourceId"] == ready_source.source_id
         })
         .unwrap();
-    let catalog: import_core::native_catalog_service::CatalogBuildResult =
+    let catalog: import_core::catalog::CatalogBuildResult =
         serde_json::from_value(catalog.1.clone()).unwrap();
     let publication = StorageControlRepo::new(&fixture.runtime.connection)
         .find_operation(&catalog.publication.operation_id)
@@ -281,7 +281,7 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
     );
     let saved = fixture.saved_outputs();
     assert!(!saved.is_empty());
-    structure_runtime::structure_run_control_service::recover_case_runs(
+    structure_runtime::runs::recover_case_runs(
         &mut fixture.runtime.connection,
         fixture.runtime.root.path(),
         &fixture.runtime.case_id.0,
@@ -306,7 +306,7 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
         "published"
     );
     assert_eq!(
-        structure_runtime::structure_run_control_service::recover_case_runs(
+        structure_runtime::runs::recover_case_runs(
             &mut fixture.runtime.connection,
             fixture.runtime.root.path(),
             &fixture.runtime.case_id.0,

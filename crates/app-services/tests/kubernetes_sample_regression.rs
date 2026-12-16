@@ -1,18 +1,17 @@
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure::RunState;
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use source_reconstruction::cluster_service;
 use std::{
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
 };
-use structure_runtime::{
-    structure_import_service::{
-        publish_import_outcome, submit_structure_import, StructureImportRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 #[path = "support/kubernetes_acceptance.rs"]
 mod kubernetes_acceptance;
@@ -34,7 +33,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
     });
     assert_eq!(plan.members.len(), 4);
     let active = timed_stage("create_case", || {
-        app_services::case_service::create_case(&output, "k8s", Some("regression")).unwrap()
+        app_services::cases::create_case(&output, "k8s", Some("regression")).unwrap()
     });
     let mut conn = active.write_session().unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -120,13 +119,12 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
                 domain::structure::DigestVerification::Missing
             );
             assert!(content.logical_sha256.is_none());
-            let (registered, _permit) =
-                evidence_access::source_runtime::content::load_registered_content(
-                    &*conn,
-                    &active.case_root,
-                    &reference,
-                )
-                .unwrap();
+            let (registered, _permit) = evidence_access::source_runtime::load_registered_content(
+                &*conn,
+                &active.case_root,
+                &reference,
+            )
+            .unwrap();
             assert_eq!(&registered, expected);
         }
         shared.validate_snapshot().unwrap();

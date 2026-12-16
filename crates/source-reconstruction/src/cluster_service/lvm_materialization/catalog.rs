@@ -1,10 +1,12 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::DataSource;
-use evidence_access::lvm;
-use import_core::catalog_build::{self, CatalogRequest, FilesystemFactory};
+use evidence_access::storage_pools as lvm;
+use import_core::catalog as catalog_build;
+use import_core::catalog::CatalogRequest;
+use import_core::catalog::FilesystemFactory;
 
-use super::LvmPlanError;
+use evidence_access::storage_pools::LvmPlanError;
 
 pub(super) fn enumerate_lvm_catalog(
     source: &DataSource,

@@ -11,13 +11,12 @@ use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::task_runtime::{TaskPriority, TaskScope};
-use structure_runtime::structure_run_control_service::{
-    schedule_owned_run, OwnedRunSchedule, RunTaskDispatch,
-};
+use structure_runtime::runs::schedule_owned_run;
+use structure_runtime::runs::OwnedRunSchedule;
+use structure_runtime::runs::RunTaskDispatch;
 
-use structure_runtime::structure_import_service::{
-    submit_structure_processing_in_transaction, StructureProcessingRequest,
-};
+use structure_runtime::intake::submit_structure_processing_in_transaction;
+use structure_runtime::intake::StructureProcessingRequest;
 
 use super::{lifecycle, queue, ExecutableCapability, PostImportError, PostImportRuntime};
 

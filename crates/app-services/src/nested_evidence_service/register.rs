@@ -7,7 +7,7 @@ use domain::{
     structure::SourceRevisionRef, CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId,
     NestedEvidenceLineage,
 };
-use evidence_access::source_runtime::nested_range::NestedRangeFactory;
+use evidence_access::source_runtime::NestedRangeFactory;
 use evidence_core::EvidenceReaderFactory;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;

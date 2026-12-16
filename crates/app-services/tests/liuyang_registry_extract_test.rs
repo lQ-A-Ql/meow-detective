@@ -72,7 +72,7 @@ fn liuyang_registry_extractors_surface_families() {
     eprintln!("Liu Yang NTFS offset: {offset}");
 
     let tmp = TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &tmp.path().join("cases"),
         "liuyang-registry-direct",
         Some("tester"),

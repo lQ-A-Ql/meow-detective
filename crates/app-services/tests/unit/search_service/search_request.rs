@@ -150,11 +150,11 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
     writer.commit().unwrap();
     let scope =
         source_kernel::source_runtime::acquire_published_scope(&case_root, &reference).unwrap();
-    import_core::search_metadata_projection::publish_generation(
+    import_core::projections::publish_generation(
         &source_conn,
         &scope,
         &index_dir,
-        &import_core::search_metadata_projection::input_revision(&source_conn).unwrap(),
+        &import_core::projections::input_revision(&source_conn).unwrap(),
         index.generation(),
         index.schema_version(),
     )

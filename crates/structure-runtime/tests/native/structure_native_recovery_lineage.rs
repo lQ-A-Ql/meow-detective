@@ -13,9 +13,8 @@ use domain::{
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRepo;
-use structure_runtime::structure_runtime::native_read_trace::{
-    NativeTraceOutcome, NativeTraceReader,
-};
+use structure_runtime::structure_runtime::NativeTraceOutcome;
+use structure_runtime::structure_runtime::NativeTraceReader;
 
 fn oracle() -> Vec<u8> {
     std::fs::read(

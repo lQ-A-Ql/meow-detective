@@ -1,4 +1,5 @@
-use app_services::{case_service, timeline_service};
+use app_services::analysis as timeline_service;
+use app_services::cases as case_service;
 use chrono::{TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::repositories::TimelineRepo;

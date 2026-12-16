@@ -5,8 +5,11 @@ use super::{
     registry::{RegistryState, MAX_HIVE_BYTES, METADATA_BUDGET},
     RegistryBrowserError,
 };
-use artifacts_windows::registry::log_replay::{prepare_log_replay, HiveLog, LogSlot};
-use artifacts_windows::registry::{reader::HiveView, RegistrySnapshot};
+use artifacts_windows::registry::prepare_log_replay;
+use artifacts_windows::registry::HiveLog;
+use artifacts_windows::registry::HiveView;
+use artifacts_windows::registry::LogSlot;
+use artifacts_windows::registry::RegistrySnapshot;
 use domain::registry_browser::{RegistryLogSlot, RegistryRecovery};
 use domain::FileEntry;
 use evidence_access::file_service::SourceReadContext;

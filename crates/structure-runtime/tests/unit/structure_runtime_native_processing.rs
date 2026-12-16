@@ -5,7 +5,7 @@ use domain::structure::{
     CapabilityIntegrity, CapabilityKind, CapabilityRef, ResourceKind, TargetFailure,
     VersionSelection,
 };
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use structure_runtime::structure_runtime::{BindingDecision, RuntimeError};
 
 use fixture::Fixture;
@@ -28,7 +28,7 @@ fn search_mode_and_worker_budget_are_bound_into_the_activity_identity() {
     assert_eq!(second.parameters["settings"]["analysisMode"], "fullContent");
     assert_eq!(
         first.work.policy_version,
-        import_core::native_processing_service::NativeProcessingKind::Search.producer_policy()
+        import_core::processing::NativeProcessingKind::Search.producer_policy()
     );
     assert!(!metadata
         .descriptors()
@@ -78,7 +78,7 @@ fn unified_processing_orders_generation_writers_before_search_and_timeline() {
 
 #[test]
 fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
-    use import_core::native_processing_service::TimelineProjectionPolicy;
+    use import_core::processing::TimelineProjectionPolicy;
     use structure_runtime::structure_runtime::{
         native_processing::{register_selected_native_processing, NativeProcessingSelection},
         ExecutableRegistry,
@@ -123,7 +123,7 @@ fn timeline_policy_is_bound_and_checked_before_actual_native_projection() {
     assert_ne!(activity.key().unwrap(), other_activity.key().unwrap());
     assert_eq!(
         activity.work.policy_version,
-        import_core::native_processing_service::NativeProcessingKind::Timeline.producer_policy()
+        import_core::processing::NativeProcessingKind::Timeline.producer_policy()
     );
     assert_eq!(
         activity.parameters["settings"]["projectionPolicy"]["workspaceKiB"],
@@ -417,9 +417,9 @@ fn no_windows_artifact_candidates_produce_a_complete_actual_processing_result() 
 #[test]
 fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_processing_is_incomplete()
 {
-    use import_core::native_processing_service::{
-        execute_native_processing, NativeProcessingKind, NativeProcessingRequest,
-    };
+    use import_core::processing::execute_native_processing;
+    use import_core::processing::NativeProcessingKind;
+    use import_core::processing::NativeProcessingRequest;
     use std::collections::BTreeSet;
     use structure_runtime::structure_runtime::{
         native_catalog::{published_source_seed, register_published_catalog},
@@ -461,7 +461,7 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
     .unwrap();
     assert!(!parser.is_complete());
     assert!(parser.counts.failed_inputs > 0);
-    let locator = import_core::native_catalog_service::published_namespace_locator(
+    let locator = import_core::catalog::published_namespace_locator(
         fixture.root.path(),
         &capture.source,
         512,

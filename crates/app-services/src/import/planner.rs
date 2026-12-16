@@ -1,5 +1,5 @@
 use domain::DataSourceKind;
-use import_core::import_precheck::ImportSourceConfig;
+use import_core::pipeline::ImportSourceConfig;
 use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
 
 use super::{ImportError, ImportRequest, ImportSourceKind};
@@ -22,7 +22,7 @@ pub(super) fn plan(request: &ImportRequest) -> Result<ImportPlan, ImportError> {
     }
     let kind =
         (request.source_kind == ImportSourceKind::LocalDisk).then_some(DataSourceKind::LocalDisk);
-    let source = import_core::import_precheck::prepare_import_source_config_with_kind(
+    let source = import_core::pipeline::prepare_import_source_config_with_kind(
         &request.source_path,
         request.platform,
         request.profile.clone(),

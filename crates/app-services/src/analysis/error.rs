@@ -15,9 +15,9 @@ pub enum AnalysisError {
     #[error(transparent)]
     Run(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
-    Import(#[from] structure_runtime::structure_import_service::StructureImportError),
+    Import(#[from] structure_runtime::intake::StructureImportError),
     #[error(transparent)]
-    Control(#[from] structure_runtime::structure_run_control_service::StructureRunControlError),
+    Control(#[from] structure_runtime::runs::StructureRunControlError),
     #[error(transparent)]
     Identity(#[from] domain::structure::CanonicalIdentityError),
     #[error(transparent)]

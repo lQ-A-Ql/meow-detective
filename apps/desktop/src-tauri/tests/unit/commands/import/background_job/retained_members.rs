@@ -40,7 +40,7 @@ fn real_pve_remove_failed_rbd_output() {
         .map(|entry| entry.id.0.clone())
         .collect::<HashSet<_>>();
     assert_eq!(preserved.len(), PVE_MEMBER_COUNT + PVE_HOST_COUNT);
-    app_services::case_service::delete_data_source_in(&mut connection, &case_root, &source.id.0)
+    app_services::cases::delete_data_source_in(&mut connection, &case_root, &source.id.0)
         .expect("remove failed RBD output through source lifecycle");
     let remaining = DataSourceRepo::new(&connection)
         .find_by_case(&cases[0].id)

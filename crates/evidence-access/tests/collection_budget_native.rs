@@ -55,6 +55,6 @@ fn native_shared_collection_plan_releases_after_reader_and_source_retirement() {
     let mut byte = [0];
     std::io::Read::read_exact(&mut reader, &mut byte).unwrap();
     drop(reader);
-    evidence_access::lvm::clear_mapping_cache();
+    evidence_access::storage_pools::clear_mapping_cache();
     assert_eq!(global_pool().snapshot().0, Resources::default());
 }

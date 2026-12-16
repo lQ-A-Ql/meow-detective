@@ -5,7 +5,9 @@ use domain::{
     },
     CaseId, DataSource, DataSourceId, DataSourceKind,
 };
-use evidence_access::btrfs_pool::{self, BtrfsPoolPlan, BtrfsSourceError};
+use evidence_access::storage_pools as btrfs_pool;
+use evidence_access::storage_pools::BtrfsPoolPlan;
+use evidence_access::storage_pools::BtrfsSourceError;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRecord;
@@ -20,8 +22,8 @@ pub(super) fn register(
     plan: &BtrfsPoolPlan,
     inputs: &[SourceRevisionRef],
 ) -> Result<DataSource, BtrfsSourceError> {
-    btrfs_pool::validate_inputs(conn, &case_id.0, plan, inputs)?;
-    drop(btrfs_pool::open_filesystem(
+    btrfs_pool::validate_btrfs_pool_inputs(conn, &case_id.0, plan, inputs)?;
+    drop(btrfs_pool::open_btrfs_pool_filesystem(
         plan,
         &std::sync::atomic::AtomicBool::new(false),
     )?);
@@ -39,13 +41,13 @@ pub(super) fn register(
         .find(|source| source.id == id);
     if let Some(existing) = existing {
         if existing.kind != DataSourceKind::BtrfsPool
-            || btrfs_pool::read_descriptor(&existing.source_path)? != *plan
+            || btrfs_pool::read_btrfs_pool_descriptor(&existing.source_path)? != *plan
         {
             return Err(BtrfsSourceError::Identity);
         }
         return Ok(existing);
     }
-    let descriptor = btrfs_pool::write_descriptor(root, plan)?;
+    let descriptor = btrfs_pool::write_btrfs_pool_descriptor(root, plan)?;
     let source = DataSource {
         id,
         name: format!("Btrfs {}", plan.identity.devices[0].fsid),
@@ -98,8 +100,8 @@ fn bind_version(
         acquisitions,
         source.id.0.clone(),
         source.id.0.clone(),
-        btrfs_pool::ADAPTER_VERSION.into(),
-        btrfs_pool::POLICY_VERSION.into(),
+        btrfs_pool::BTRFS_POOL_ADAPTER_VERSION.into(),
+        btrfs_pool::BTRFS_POOL_POLICY_VERSION.into(),
         fingerprint.into(),
         inputs.to_vec(),
         vec![NativeVersion::Btrfs {

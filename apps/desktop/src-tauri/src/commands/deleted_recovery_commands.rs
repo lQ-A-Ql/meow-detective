@@ -8,7 +8,7 @@ use transport::{
     deleted_recovery as codec, proto::meow::recovery::deleted::v1 as wire, CommandError,
 };
 
-use crate::state::case_access::require_case;
+use crate::state::require_case;
 use crate::{
     commands::command_support::{run_bound_case_read_command, run_bound_case_write_command},
     state::AppState,

@@ -1,4 +1,4 @@
-use app_services::capability_service;
+use app_services::cases as capability_service;
 use domain::capability::{
     CapabilityKind as CapabilityKindDto, CapabilityState as CapabilityStateDto,
 };
@@ -21,8 +21,7 @@ fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-capabilities");
     std::fs::create_dir_all(&parent).unwrap();
     let root = tempfile::tempdir_in(parent).unwrap();
-    let case =
-        app_services::case_service::create_case(root.path(), "Capability service", None).unwrap();
+    let case = app_services::cases::create_case(root.path(), "Capability service", None).unwrap();
     let source = DataSourceId("capability-source".into());
     let data_source = DataSource {
         id: source.clone(),

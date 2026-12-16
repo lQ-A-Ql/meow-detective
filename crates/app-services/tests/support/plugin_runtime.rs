@@ -5,16 +5,16 @@ use std::{
 };
 
 use analysis_plugins::plugin_loader::load_plugins_from_dirs_reporting;
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     analysis_query::requests::PluginRunRequest,
     structure::{RunKey, RunReference, SourceCaptureRef},
     DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
 };
-use import_core::native_catalog_service::{
-    build_native_catalog, CatalogInputPolicy, NativeCatalogRequest,
-};
-use import_core::native_processing_service::NativeProcessingResult;
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::NativeCatalogRequest;
+use import_core::processing::NativeProcessingResult;
 use persistence_source::analysis_results::AnalysisResult;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -59,7 +59,7 @@ impl PluginCase {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, bytes).unwrap();
         }
-        let active = app_services::case_service::create_case(
+        let active = app_services::cases::create_case(
             &workspace.path().join("cases"),
             "Plugin Runtime",
             None,
@@ -69,7 +69,7 @@ impl PluginCase {
         let job = JobRepo::new(&*connection)
             .create(&active.meta.id.0, "Plugin input catalog")
             .unwrap();
-        let config = import_core::import_precheck::prepare_import_source_config_from_path(
+        let config = import_core::pipeline::prepare_import_source_config_from_path(
             evidence_root.to_str().unwrap(),
             DataSourcePlatform::Windows,
         )

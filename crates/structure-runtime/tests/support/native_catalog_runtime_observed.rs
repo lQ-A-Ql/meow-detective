@@ -1,10 +1,10 @@
 use super::runtime_api as structure_runtime;
 use domain::{structure::AcquisitionId, DataSourceKind, DataSourcePlatform};
-use import_core::{
-    import_precheck::prepare_import_source_config_with_kind,
-    native_catalog_service::{build_native_catalog, CatalogInputPolicy, NativeCatalogRequest},
-};
-use structure_runtime::structure_runtime::native_catalog::NativeCatalogInput;
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::NativeCatalogRequest;
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use structure_runtime::structure_runtime::NativeCatalogInput;
 
 use super::catalog_fixture::Fixture;
 

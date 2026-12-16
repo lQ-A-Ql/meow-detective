@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, DataSourceProvenanceStatus,
 };
@@ -311,7 +311,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
         }],
     };
     let descriptor = write_mdraid_descriptor(temporary.path(), &plan).unwrap();
-    let fingerprint = evidence_access::mdraid::mdraid_array_fingerprint(&plan).unwrap();
+    let fingerprint = evidence_access::storage_pools::mdraid_array_fingerprint(&plan).unwrap();
     let source_id = DataSourceId(format!(
         "mdraid-07070707070707070707070707070707-{fingerprint}"
     ));

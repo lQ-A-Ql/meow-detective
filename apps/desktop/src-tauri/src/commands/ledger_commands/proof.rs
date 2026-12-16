@@ -12,7 +12,7 @@ pub fn get_ledger_proof(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded =
         crate::commands::protobuf::decode::<wire::ProofRequest>(&request).and_then(|input| {
-            let expected = crate::state::case_access::require_case(state.inner(), &input.case_id)?;
+            let expected = crate::state::require_case(state.inner(), &input.case_id)?;
             Ok((input, expected))
         });
     async move {
@@ -20,7 +20,7 @@ pub fn get_ledger_proof(
             Ok((request, expected)) => tauri::async_runtime::spawn_blocking(move || {
                 let database = expected.db_path();
                 let _access = expected._access;
-                app_services::ledger_service::get_proof_for_db(
+                app_services::investigation::get_proof_for_db(
                     &database,
                     &expected.case_id,
                     &request.batch_id,

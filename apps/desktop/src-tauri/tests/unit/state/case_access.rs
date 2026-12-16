@@ -1,7 +1,7 @@
 use super::*;
 
 fn active_case(parent: &std::path::Path, name: &str) -> source_kernel::source_db::ActiveCase {
-    app_services::case_service::create_case(parent, name, None).unwrap()
+    app_services::cases::create_case(parent, name, None).unwrap()
 }
 
 #[test]
@@ -30,9 +30,7 @@ fn active_case_operation_uses_the_captured_session_and_rejects_a_reopened_case()
         .unwrap();
     assert_eq!(session, expected.session_id);
     state.set_test_case(None);
-    state.set_test_case(Some(
-        app_services::case_service::open_case(&case_root).unwrap(),
-    ));
+    state.set_test_case(Some(app_services::cases::open_case(&case_root).unwrap()));
     let called = std::cell::Cell::new(false);
     let error = state
         .with_active_case(&expected, |_| {

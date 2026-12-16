@@ -102,8 +102,7 @@ fn usb_storage_history_survives_extraction_and_summary() {
     assert!(!artifacts.is_empty(), "USB storage history must be found");
     let temp = tempfile::TempDir::new().unwrap();
     let case =
-        app_services::case_service::create_case(&temp.path().join("cases"), "usb-history", None)
-            .unwrap();
+        app_services::cases::create_case(&temp.path().join("cases"), "usb-history", None).unwrap();
     case.with_write(|conn| -> persistence_sqlite::DbResult<_> {
         DataSourceRepo::new(conn).insert_with_storage(
             &case.meta.id,

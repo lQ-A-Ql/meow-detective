@@ -1,7 +1,9 @@
-use crate::state::case_lifecycle::recent_store::{
-    read_recent_cases, recent_cases_path, remember_recent_case, save_recent_cases, RecentCase,
-};
-use app_services::case_service;
+use crate::state::read_recent_cases;
+use crate::state::recent_cases_path;
+use crate::state::remember_recent_case;
+use crate::state::save_recent_cases;
+use crate::state::RecentCase;
+use app_services::cases as case_service;
 use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 

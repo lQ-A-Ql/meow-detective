@@ -18,7 +18,7 @@ mod input;
 mod platforms;
 mod plugin_identity;
 mod provenance;
-pub mod report_summary;
+mod report_summary;
 mod request;
 mod system_info;
 mod system_info_candidates;
@@ -54,6 +54,7 @@ pub use platforms::{
     resolve_data_source_platform, select_evidence_scan_categories, validate_analysis_categories,
     validate_data_source_analysis_categories,
 };
+pub use report_summary::{summary_key, ReportSummaryAccumulator};
 pub use request::AnalysisRequest;
 pub use system_info::extract_system_info_for_case;
 mod system_info_boot;

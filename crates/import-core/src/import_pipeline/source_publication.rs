@@ -1,18 +1,16 @@
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use super::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use domain::{
     structure::{AcquisitionId, SourceRevisionContent, SourceRevisionRef},
     CaseId, DataSourceId, JobId,
 };
-use evidence_access::{
-    source_runtime::SourceRuntime,
-    structure_observation::{
-        prepare_source_observations, ObservationPublication, PreparedSourceObservations,
-        StructureObservationError,
-    },
-};
+use evidence_access::source_runtime::SourceRuntime;
+use evidence_access::structure_access::prepare_source_observations;
+use evidence_access::structure_access::ObservationPublication;
+use evidence_access::structure_access::PreparedSourceObservations;
+use evidence_access::structure_access::StructureObservationError;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageControlRepo;
 use persistence_sqlite::repositories::StorageOperationState;

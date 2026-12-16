@@ -9,7 +9,8 @@ use domain::{
     },
     DataSourceKind,
 };
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
+use import_core::pipeline::ImportSourceConfig;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 

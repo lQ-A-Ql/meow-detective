@@ -1,4 +1,4 @@
-use artifacts_windows::registry::browser::BrowserError;
+use artifacts_windows::registry::BrowserError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use thiserror::Error;
 

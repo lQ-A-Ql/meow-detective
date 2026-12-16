@@ -1,6 +1,9 @@
-use app_services::evidence_tasks::EvidenceTaskPlan;
-use app_services::mcp_task_service::{submit_content_index, submit_report_export, McpTaskError};
-pub use app_services::mcp_task_service::{ReportTaskAdmission, TaskSubmission};
+use app_services::tasks::submit_content_index;
+use app_services::tasks::submit_report_export;
+use app_services::tasks::EvidenceTaskPlan;
+use app_services::tasks::McpTaskError;
+pub use app_services::tasks::ReportTaskAdmission;
+pub use app_services::tasks::TaskSubmission;
 use domain::report::ReportFormat;
 use transport::CommandError;
 

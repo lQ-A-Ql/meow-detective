@@ -3,7 +3,9 @@ use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 use domain::structure::{
     ActivitySubject, CapabilityRef, NativeObservation, SourceCaptureRef, StorageObjectVersion,
 };
-use evidence_access::{btrfs_pool::BtrfsPoolPlan, lvm::LvmVolumePlan, mdraid::MdRaidArrayPlan};
+use evidence_access::storage_pools::BtrfsPoolPlan;
+use evidence_access::storage_pools::LvmVolumePlan;
+use evidence_access::storage_pools::MdRaidArrayPlan;
 use persistence_sqlite::repositories::CatalogPublication;
 use serde::{Deserialize, Serialize};
 
@@ -32,9 +34,9 @@ pub enum NativeStoragePlan {
 impl NativeStoragePlan {
     pub fn fingerprint(&self) -> Result<String, RuntimeError> {
         match self {
-            Self::Md(plan) => evidence_access::mdraid::mdraid_array_fingerprint(plan)
+            Self::Md(plan) => evidence_access::storage_pools::mdraid_array_fingerprint(plan)
                 .map_err(super::validation::md_error),
-            Self::Lvm(plan) => evidence_access::lvm::lvm_volume_fingerprint(plan)
+            Self::Lvm(plan) => evidence_access::storage_pools::lvm_volume_fingerprint(plan)
                 .map_err(super::validation::native_error),
             Self::Btrfs(plan) => plan.fingerprint().map_err(super::validation::native_error),
         }
@@ -103,7 +105,7 @@ pub struct DerivedPublicationResult {
     pub publication: NativeCatalogPublication,
     pub manifest: persistence_source::store::SourceGenerationManifest,
     pub plan: NativePlanReference,
-    pub namespace: Option<import_core::native_catalog_service::CatalogNamespaceLocator>,
+    pub namespace: Option<import_core::catalog::CatalogNamespaceLocator>,
 }
 
 impl NativeObservationResult {

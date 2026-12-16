@@ -1,5 +1,7 @@
-use app_services::settings_service::{self, AppSettings, SettingsError};
-use import_core::import_analysis::ImportAnalysisMode;
+use app_services::cases as settings_service;
+use app_services::cases::AppSettings;
+use app_services::cases::SettingsError;
+use import_core::processing::ImportAnalysisMode;
 
 fn workspace() -> tempfile::TempDir {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

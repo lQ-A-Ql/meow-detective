@@ -25,7 +25,7 @@ fn extract_native(path: &str, bytes: &[u8]) -> (FileEntryId, VecSink) {
     fixture.write(path, bytes);
     fixture.import(domain::DataSourcePlatform::Windows);
     let result = fixture
-        .run(import_core::native_processing_service::NativeProcessingKind::Artifacts)
+        .run(import_core::processing::NativeProcessingKind::Artifacts)
         .unwrap();
     assert_eq!(result.counts.retryable_failures, 0);
     let connection = fixture.source_connection();

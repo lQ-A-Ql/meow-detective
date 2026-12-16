@@ -11,7 +11,7 @@ use tauri::{
 };
 use transport::{proto::meow::bitlocker::v1 as wire, CommandError};
 
-use crate::state::case_access::require_active_case;
+use crate::state::require_active_case;
 use crate::state::{AppState, TaskScope};
 
 mod dictionary_worker;

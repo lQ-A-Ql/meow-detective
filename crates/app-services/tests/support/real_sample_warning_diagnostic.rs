@@ -124,7 +124,7 @@ pub(super) fn run() {
                 persistence_sqlite::repositories::SourceRevisionRepo::new(
                     connection,
                 ).current(&active.meta.id.0, &source.id.0)?.0;
-            let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+            let scope = evidence_access::source_runtime::acquire_catalog_scope(
                 connection, &active.case_root, &reference,
             )?;
             let mut reader = SourceReadContext::new_bound(

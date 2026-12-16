@@ -11,10 +11,9 @@ use persistence_sqlite::repositories::RunControlScope;
 use persistence_sqlite::repositories::StructureLifecycleRepo;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::{
-    structure_run_control_service::{cancel_source_runs, recover_case_runs},
-    structure_run_service::submit_structure_run,
-};
+use structure_runtime::runs::cancel_source_runs;
+use structure_runtime::runs::recover_case_runs;
+use structure_runtime::runs::submit_structure_run;
 
 #[test]
 fn recovery_visits_all_pending_runs_across_multiple_pages_and_is_idempotent() {

@@ -3,7 +3,7 @@ mod file_search_case;
 #[path = "support/fjall_projection.rs"]
 mod fjall_projection;
 
-use app_services::search_service::publication;
+use app_services::search as publication;
 use domain::{evidence_lineage::GenerationRef, DataSourceId};
 use persistence_source::runtime::SearchProjectionMarker;
 use persistence_source::runtime::SEARCH_PROJECTION_MARKER_SCHEMA_VERSION;

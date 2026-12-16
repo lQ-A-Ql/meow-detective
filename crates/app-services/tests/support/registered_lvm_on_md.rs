@@ -8,13 +8,13 @@ use domain::{
     CaseId, DataSourceId,
 };
 use evidence_access::file_service;
-use evidence_access::{
-    lvm::{discover_volumes_from_registered_sources, RegisteredPvInput},
-    structure_access::{
-        expand_registered_read_operations, plan_registered_block_mapping,
-        plan_registered_read_operations, NativeBlockMapping, NATIVE_OPERATION_PAGE_BYTES,
-    },
-};
+use evidence_access::storage_pools::discover_volumes_from_registered_sources;
+use evidence_access::storage_pools::RegisteredPvInput;
+use evidence_access::structure_access::expand_registered_read_operations;
+use evidence_access::structure_access::plan_registered_block_mapping;
+use evidence_access::structure_access::plan_registered_read_operations;
+use evidence_access::structure_access::NativeBlockMapping;
+use evidence_access::structure_access::NATIVE_OPERATION_PAGE_BYTES;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
@@ -170,7 +170,7 @@ pub fn verify_registered_lvm_on_md(
     let control =
         persistence_source::SourceReadSession::open_registered(connection, root, &source.id)
             .unwrap();
-    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(&control)
+    let partitions = evidence_access::datasource_service::PartitionQueryRepo::new(&control)
         .find_by_data_source(&source.id.0)
         .unwrap();
     let [partition] = partitions.as_slice() else {

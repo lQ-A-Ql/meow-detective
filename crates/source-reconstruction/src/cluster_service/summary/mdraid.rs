@@ -22,7 +22,8 @@ pub(super) fn load_persisted_arrays(
         })
         .map(|source| {
             let payload = std::fs::read(&source.source_path)?;
-            let plan: evidence_access::mdraid::MdRaidArrayPlan = serde_json::from_slice(&payload)?;
+            let plan: evidence_access::storage_pools::MdRaidArrayPlan =
+                serde_json::from_slice(&payload)?;
             Ok(LinuxMdRaidArrayDto {
                 array_uuid: hex::encode(plan.array_uuid),
                 name: plan.name,

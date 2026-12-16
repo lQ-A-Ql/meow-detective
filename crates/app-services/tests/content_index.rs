@@ -1,6 +1,7 @@
 #[path = "support/evidence_case.rs"]
 mod fixture;
-use app_services::{content_index_service, search_service};
+use app_services::search as content_index_service;
+use app_services::search as search_service;
 use domain::file_search::SearchFilesRequest;
 use domain::{Artifact, ArtifactId, EntryType, FileEntryId};
 use persistence_source::repositories::ArtifactRepo;
@@ -118,7 +119,7 @@ fn setup() -> fixture::EvidenceCase {
                 &reference,
             )
             .unwrap();
-            import_core::search_metadata_projection::publish_generation(
+            import_core::projections::publish_generation(
                 &source,
                 &scope,
                 &persistence_source::control::registered_source_index_dir(
@@ -127,7 +128,7 @@ fn setup() -> fixture::EvidenceCase {
                     &domain::DataSourceId("source".into()),
                 )
                 .unwrap(),
-                &import_core::search_metadata_projection::input_revision(&source).unwrap(),
+                &import_core::projections::input_revision(&source).unwrap(),
                 index.generation(),
                 index.schema_version(),
             )
@@ -177,9 +178,9 @@ fn input(
     connection: &mut persistence_sqlite::CaseWriteSession,
     root: &std::path::Path,
     case: &domain::CaseId,
-) -> app_services::evidence_tasks::PreparedTaskInput {
+) -> app_services::tasks::PreparedTaskInput {
     let source_revision = reference(connection, case);
-    app_services::evidence_tasks::plan(
+    app_services::tasks::plan(
         connection,
         root,
         case,
@@ -241,7 +242,7 @@ fn complete_generation_reports_every_skip_reason_and_truthful_field_matches() {
             assert_eq!(artifact.len(), 1);
             assert_eq!(artifact[0].matched_sources, ["artifactField"]);
             assert_eq!(search(conn, &case, "\"phrase beyond\"").len(), 1);
-            let coverage = content_index_service::coverage::get(
+            let coverage = content_index_service::content_index_coverage(
                 conn,
                 &case.active.case_root,
                 &case.active.meta.id,
@@ -330,7 +331,7 @@ fn changed_input_marks_published_coverage_stale_and_rebuilds_without_old_text() 
                 .replace("distinctive", "replacement");
             std::fs::write(path, changed).unwrap();
             assert!(
-                content_index_service::coverage::get(
+                content_index_service::content_index_coverage(
                     conn,
                     &case.active.case_root,
                     &case.active.meta.id,
@@ -392,9 +393,9 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
                         .contains(".content-")
                 })
                 .unwrap();
-            import_core::import_analysis::replace_index_generation(&next, &current).unwrap();
+            import_core::processing::replace_index_generation(&next, &current).unwrap();
             assert!(
-                content_index_service::coverage::get(
+                content_index_service::content_index_coverage(
                     conn,
                     &case.active.case_root,
                     &case.active.meta.id,
@@ -417,7 +418,7 @@ fn directory_switch_without_completion_never_skips_the_remaining_files() {
             .unwrap();
             assert_eq!(search(conn, &case, "distinctive").len(), 1);
             assert!(
-                !content_index_service::coverage::get(
+                !content_index_service::content_index_coverage(
                     conn,
                     &case.active.case_root,
                     &case.active.meta.id,
@@ -491,7 +492,7 @@ fn committed_directory_recovers_after_process_exit_without_reading_evidence_agai
 fn content_index_publication_process_worker() {
     let root =
         std::path::PathBuf::from(std::env::var_os("FORENSICS_CONTENT_INDEX_PROCESS_ROOT").unwrap());
-    let active = app_services::case_service::open_case(&root).unwrap();
+    let active = app_services::cases::open_case(&root).unwrap();
     let mut connection = active.write_session().unwrap();
     persistence_sqlite::test_fixtures::exit_before_content_publication(&connection, 73).unwrap();
     let prepared_input = input(&mut connection, &root, &active.meta.id);

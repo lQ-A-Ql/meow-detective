@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use app_services::case_service;
+use app_services::cases as case_service;
 use tauri::AppHandle;
 use transport::CommandError;
 
@@ -41,14 +41,14 @@ pub(crate) async fn execute(
     recover_interrupted_jobs(&app_state);
     crate::case_projection_jobs::recover_pending(&app_state.task_manager, &app, &meta.id.0, &root)?;
     crate::post_import_scheduler::enqueue_case_pending(&app_state, Some(&app), &meta.id.0, &root)?;
-    app_services::post_import_service::rebuild_invalid_search_indexes(
+    app_services::import::rebuild_invalid_search_indexes(
         &crate::post_import_scheduler::runtime(&app_state, Some(&app)),
         &root,
         &meta.id,
     )
     .map_err(CommandError::from_typed_service_error)?;
     drop(_lifecycle);
-    let snapshot = crate::state::case_access::require_active_case(&app_state)?;
+    let snapshot = crate::state::require_active_case(&app_state)?;
     if snapshot.case_id != meta.id.0 {
         return Err(CommandError::conflict("案件已经切换"));
     }

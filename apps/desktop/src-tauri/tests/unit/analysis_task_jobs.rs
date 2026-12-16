@@ -18,7 +18,7 @@ fn fixture(name: &str) -> Fixture {
         .join("../../../.codex-tmp/analysis-task-jobs");
     std::fs::create_dir_all(&directory).unwrap();
     let temp = tempfile::tempdir_in(directory).unwrap();
-    let active = app_services::case_service::create_case(temp.path(), name, None).unwrap();
+    let active = app_services::cases::create_case(temp.path(), name, None).unwrap();
     let db_path = active.db_path();
     let connection = source_kernel::source_db::open_existing_case_db(&db_path).unwrap();
     let job_id = JobRepo::new(&connection)

@@ -4,8 +4,9 @@ use domain::{
     structure::{SourceCaptureRef, StructureResourcePolicy},
     DataSourcePlatform,
 };
-use import_core::import_analysis::ImportAnalysisMode;
-use import_core::native_processing_service::{NativeProcessingKind, TimelineProjectionPolicy};
+use import_core::processing::ImportAnalysisMode;
+use import_core::processing::NativeProcessingKind;
+use import_core::processing::TimelineProjectionPolicy;
 use serde::{Deserialize, Serialize};
 
 use super::{super::RuntimeError, binding::ProcessingOperation, NativeProcessingInput};
@@ -80,7 +81,7 @@ impl ProcessingOperation {
 }
 
 mod projection_policy {
-    use super::TimelineProjectionPolicy;
+    use import_core::processing::TimelineProjectionPolicy;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     #[derive(Serialize, Deserialize)]

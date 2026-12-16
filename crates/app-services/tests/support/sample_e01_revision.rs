@@ -5,7 +5,7 @@ pub fn register(
     source_id: &domain::DataSourceId,
     path: &std::path::Path,
 ) -> domain::structure::SourceRevisionRef {
-    let content = evidence_access::source_runtime::content::capture(
+    let content = evidence_access::source_runtime::capture_source_content(
         path,
         &domain::DataSourceKind::E01,
         &std::sync::atomic::AtomicBool::new(false),
@@ -23,7 +23,7 @@ pub fn register(
             true,
         )
         .unwrap();
-    evidence_access::source_runtime::content::persist_registered_content(
+    evidence_access::source_runtime::persist_registered_content(
         source_connection,
         &revision,
         &content,

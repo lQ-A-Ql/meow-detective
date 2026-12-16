@@ -16,7 +16,7 @@ use domain::emulation::{
     EmulationBypassResult as EmulationBypassResultDto,
 };
 use domain::{CaseId, DataSourceId};
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use evidence_emulation::CowDisk;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadView;
@@ -75,8 +75,8 @@ pub fn list_bypass_accounts(
 ) -> Result<Vec<EmulationBypassAccountDto>, EmulationBypassError> {
     let context = open_partition_filesystem(context, partition_index)?;
     let sam = read_whole_file(&context.fs, SAM_HIVE_PATH)?;
-    let accounts = artifacts_windows::registry::sam_edit::list_accounts(&sam)
-        .map_err(EmulationBypassError::Edit)?;
+    let accounts =
+        artifacts_windows::registry::list_accounts(&sam).map_err(EmulationBypassError::Edit)?;
     Ok(accounts
         .into_iter()
         .map(|account| EmulationBypassAccountDto {
@@ -103,13 +103,13 @@ pub fn apply_bypass(
     // being written over the previous one.
     let overlay_fs = open_partition_filesystem_over_overlay(disk, &context)?;
     let mut sam = read_whole_file(&overlay_fs, SAM_HIVE_PATH)?;
-    let hbootkey = artifacts_windows::registry::sam_edit::derive_hbootkey_from_hives(&system, &sam)
+    let hbootkey = artifacts_windows::registry::derive_hbootkey_from_hives(&system, &sam)
         .ok_or_else(|| {
             EmulationBypassError::Edit(
                 "could not derive the SAM hashed boot key from the hives".to_string(),
             )
         })?;
-    let username = artifacts_windows::registry::sam_edit::list_accounts(&sam)
+    let username = artifacts_windows::registry::list_accounts(&sam)
         .map_err(EmulationBypassError::Edit)?
         .into_iter()
         .find(|account| account.rid == rid)
@@ -119,15 +119,14 @@ pub fn apply_bypass(
         })?;
     let edit_action = match action {
         EmulationBypassActionDto::ClearPassword => {
-            artifacts_windows::registry::sam_edit::SamBypassAction::ClearPassword
+            artifacts_windows::registry::SamBypassAction::ClearPassword
         }
         EmulationBypassActionDto::EnableAndClearPassword => {
-            artifacts_windows::registry::sam_edit::SamBypassAction::EnableAndClearPassword
+            artifacts_windows::registry::SamBypassAction::EnableAndClearPassword
         }
     };
-    let outcome =
-        artifacts_windows::registry::sam_edit::apply_bypass(&mut sam, rid, edit_action, &hbootkey)
-            .map_err(EmulationBypassError::Edit)?;
+    let outcome = artifacts_windows::registry::apply_bypass(&mut sam, rid, edit_action, &hbootkey)
+        .map_err(EmulationBypassError::Edit)?;
     write_hive_through_overlay(disk, &context, &sam)?;
     verify_overlay_write(disk, &context, &sam)?;
     verify_bypass_applied(disk, &context, rid, edit_action, &hbootkey)?;
@@ -310,13 +309,13 @@ fn verify_bypass_applied(
     disk: &Arc<CowDisk>,
     context: &PartitionFilesystem,
     rid: u32,
-    action: artifacts_windows::registry::sam_edit::SamBypassAction,
+    action: artifacts_windows::registry::SamBypassAction,
     hashed_boot_key: &[u8; 32],
 ) -> Result<(), EmulationBypassError> {
     let fs = open_partition_filesystem_over_overlay(disk, context)?;
     let sam = read_whole_file(&fs, SAM_HIVE_PATH)?;
-    let accounts = artifacts_windows::registry::sam_edit::list_accounts(&sam)
-        .map_err(EmulationBypassError::Edit)?;
+    let accounts =
+        artifacts_windows::registry::list_accounts(&sam).map_err(EmulationBypassError::Edit)?;
     let account = accounts
         .iter()
         .find(|candidate| candidate.rid == rid)
@@ -327,19 +326,15 @@ fn verify_bypass_applied(
         })?;
     if matches!(
         action,
-        artifacts_windows::registry::sam_edit::SamBypassAction::EnableAndClearPassword
+        artifacts_windows::registry::SamBypassAction::EnableAndClearPassword
     ) && account.disabled
     {
         return Err(EmulationBypassError::OverlayWrite(
             "the account is still disabled in the edited hive".to_string(),
         ));
     }
-    let blank = artifacts_windows::registry::sam_edit::account_password_is_blank(
-        &sam,
-        rid,
-        hashed_boot_key,
-    )
-    .map_err(EmulationBypassError::Edit)?;
+    let blank = artifacts_windows::registry::account_password_is_blank(&sam, rid, hashed_boot_key)
+        .map_err(EmulationBypassError::Edit)?;
     if !blank {
         return Err(EmulationBypassError::OverlayWrite(
             "the edited hive still stores a non-empty NT hash".to_string(),

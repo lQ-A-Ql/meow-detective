@@ -12,7 +12,7 @@ pub fn list_investigation_steps(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded =
         crate::commands::protobuf::decode::<wire::ListStepsRequest>(&request).and_then(|input| {
-            let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
+            let expected = crate::state::require_case(&state, &input.case_id)?;
             let filters = domain::notebook::StepFilters {
                 step_kind: input.step_kind,
                 success: input.success,
@@ -26,7 +26,7 @@ pub fn list_investigation_steps(
         let result = match decoded {
             Ok((filters, cursor, expected)) => tauri::async_runtime::spawn_blocking(move || {
                 state.with_case_read_session(&expected, |session| {
-                    app_services::notebook_service::list_steps(
+                    app_services::investigation::list_steps(
                         session,
                         &expected.case_id,
                         &filters,

@@ -5,7 +5,7 @@ use domain::{
     structure::{SourceCaptureRef, SourceRevisionContent, SourceRevisionRef},
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use evidence_access::source_runtime::collection_input::CollectionInput;
+use evidence_access::source_runtime::CollectionInput;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 
@@ -26,13 +26,15 @@ impl NativeDerived {
         let kind = DataSourceKind::Raw;
         let members = paths
             .iter()
-            .map(|path| evidence_access::mdraid::MdRaidDiscoveryMember {
-                source_path: path,
-                source_kind: &kind,
-            })
+            .map(
+                |path| evidence_access::storage_pools::MdRaidDiscoveryMember {
+                    source_path: path,
+                    source_kind: &kind,
+                },
+            )
             .collect::<Vec<_>>();
         let mut arrays =
-            evidence_access::mdraid::discover_linux_evidence_set_mdraid(&members).unwrap();
+            evidence_access::storage_pools::discover_linux_evidence_set_mdraid(&members).unwrap();
         assert_eq!(arrays.len(), 1);
         let array = arrays.pop().unwrap();
         let parents = register_inputs(&case, &array.source_content);
@@ -71,7 +73,8 @@ impl NativeDerived {
         )
         .unwrap();
         let mut volumes =
-            evidence_access::lvm::discover_volumes_from_collection(&collection, &cancel).unwrap();
+            evidence_access::storage_pools::discover_volumes_from_collection(&collection, &cancel)
+                .unwrap();
         assert_eq!(volumes.len(), 1);
         let plan = volumes.pop().unwrap();
         let parents = register_inputs(
@@ -166,7 +169,7 @@ pub(super) fn register_inputs(
             persistence_source::repositories::DataSourceRepo::new(&control)
                 .upsert_source_local_metadata(&case.case_id, &source)
                 .unwrap();
-            evidence_access::source_runtime::content::persist_registered_content(
+            evidence_access::source_runtime::persist_registered_content(
                 &control, &reference, content,
             )
             .unwrap();

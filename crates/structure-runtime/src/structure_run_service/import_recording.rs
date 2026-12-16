@@ -3,10 +3,9 @@ use std::time::Instant;
 use domain::error::ServiceErrorCategory;
 use domain::import::benchmark::ImportBenchmarkState;
 use domain::structure::{RunState, StructureSubmission};
-use import_core::{
-    native_catalog_service::source_import_operation_id,
-    step_recorder::{record_step, CaseStepInput},
-};
+use import_core::catalog::source_import_operation_id;
+use import_core::pipeline::record_step;
+use import_core::pipeline::CaseStepInput;
 use persistence_sqlite::repositories::StorageControlRepo;
 use persistence_sqlite::repositories::StorageOperationState;
 

@@ -1,7 +1,7 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::{structure::SourceCaptureRef, DataSourceKind};
-use import_core::native_catalog_service::CatalogNamespaceLocator;
+use import_core::catalog::CatalogNamespaceLocator;
 use persistence_source::store::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::SnapshotAnalysisProof;
@@ -30,7 +30,7 @@ pub struct PublishedCatalogResult {
     deny_unknown_fields
 )]
 pub enum PublishedCatalogPublication {
-    Imported(import_core::native_catalog_service::CatalogPublication),
+    Imported(import_core::catalog::CatalogPublication),
     Derived(NativeCatalogPublication),
 }
 

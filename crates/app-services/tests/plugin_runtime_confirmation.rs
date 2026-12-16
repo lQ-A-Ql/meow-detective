@@ -27,7 +27,8 @@ use domain::{
     structure::{AcquisitionId, RunKey, RunState},
     DataSourcePlatform,
 };
-use import_core::native_processing_service::{NativeProcessingProgress, NativeProcessingResult};
+use import_core::processing::NativeProcessingProgress;
+use import_core::processing::NativeProcessingResult;
 use persistence_source::repositories::ArtifactRepo;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::RunControlScope;
@@ -168,7 +169,7 @@ fn actual_fixture_plugin_is_confirmed_with_partial_coverage_and_request_replay()
         receipt.policy_version,
         format!(
             "{}:{}",
-            import_core::native_processing_service::NativeProcessingKind::Plugins.producer_policy(),
+            import_core::processing::NativeProcessingKind::Plugins.producer_policy(),
             result.manifest.plugin_policy.unwrap(),
         )
     );

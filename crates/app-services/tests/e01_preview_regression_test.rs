@@ -7,7 +7,7 @@
 //!   $env:FORENSICS_LIUYANG_E01_FIXTURE='<path-to-private-liuyang-sample.E01>'
 //!   cargo test -p app-services --test e01_preview_regression_test -- --ignored --nocapture
 
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::evidence_io::FileRangeRequest;
 use evidence_access::datasource_service;
 use evidence_access::file_service;
@@ -81,7 +81,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::source_db::Acti
             let partition_storage =
                 persistence_source::runtime::open_source_read_write(&active.case_root, &ds.id.0)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            evidence_access::partition_storage_service::replace_from_probe(
+            evidence_access::datasource_service::replace_partitions_from_probe(
                 &partition_storage,
                 &ds.id,
                 &probe.partitions,

@@ -3,14 +3,16 @@ use super as source_identity;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::{structure::ByteRange, DataSourceKind};
-use evidence_access::{
-    datasource_service::{ImageCollectionPlan, LvmDiscoverySource},
-    lvm::{
-        discover_volumes_from_collection, mapping_discovery_count, open_lvm_volume_reader,
-        plan_lvm_range, LvmPlanError, LvmRangePlanError,
-    },
-    source_runtime::{collection_input::CollectionInput, snapshot::SourceSnapshot},
-};
+use evidence_access::datasource_service::ImageCollectionPlan;
+use evidence_access::datasource_service::LvmDiscoverySource;
+use evidence_access::source_runtime::CollectionInput;
+use evidence_access::source_runtime::SourceSnapshot;
+use evidence_access::storage_pools::discover_volumes_from_collection;
+use evidence_access::storage_pools::mapping_discovery_count;
+use evidence_access::storage_pools::open_lvm_volume_reader;
+use evidence_access::storage_pools::plan_lvm_range;
+use evidence_access::storage_pools::LvmPlanError;
+use evidence_access::storage_pools::LvmRangePlanError;
 
 #[test]
 fn cold_native_lvm_mapping_rejects_flat_vmdk_snapshot_with_omitted_extent() {

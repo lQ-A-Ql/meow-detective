@@ -1,7 +1,8 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::DataSourcePlatform;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use source_kernel::source_db::ActiveCase;
 
@@ -17,7 +18,7 @@ pub fn imported_case() -> (tempfile::TempDir, ActiveCase) {
     std::fs::create_dir_all(&registry).unwrap();
     std::fs::write(
         registry.join("SOFTWARE"),
-        testing::builders::registry::synthetic_software_hive(),
+        testing::builders::synthetic_software_hive(),
     )
     .unwrap();
     std::fs::write(evidence.join("report.mfx"), b"plugin report input").unwrap();

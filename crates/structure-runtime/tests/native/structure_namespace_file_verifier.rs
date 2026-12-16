@@ -5,9 +5,8 @@ use evidence_access::structure_access::{
     RegisteredFileSession, RegisteredFileSessionError, TargetAccessError,
 };
 use std::sync::atomic::AtomicBool;
-use structure_runtime::structure_runtime::namespace_file_verifier::{
-    NamespaceFileVerificationError, NamespaceFileVerifier,
-};
+use structure_runtime::structure_runtime::NamespaceFileVerificationError;
+use structure_runtime::structure_runtime::NamespaceFileVerifier;
 
 use fixture::Fixture;
 

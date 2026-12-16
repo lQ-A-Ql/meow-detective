@@ -1,5 +1,5 @@
 use analysis_core::analysis_service::AnalysisSourceReadRuntime;
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::mcp::{HostPolicy, ToolAccess};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use mcp_adapter::{
@@ -220,7 +220,7 @@ fn unregistered_task_call_cannot_create_a_job() {
     let temporary = workspace();
     let case = case_service::create_case(temporary.path(), "MCP Task Admission", None).unwrap();
     let connection = case.write_session().unwrap();
-    assert!(app_services::job_service::get_jobs_from_db(&*connection)
+    assert!(app_services::tasks::get_jobs_from_db(&*connection)
         .unwrap()
         .is_empty());
     let context = || McpHostQueryContext {
@@ -237,7 +237,7 @@ fn unregistered_task_call_cannot_create_a_job() {
         result,
         Err(McpHostServiceError::NotFoundDetail(_))
     ));
-    assert!(app_services::job_service::get_jobs_from_db(&*connection)
+    assert!(app_services::tasks::get_jobs_from_db(&*connection)
         .unwrap()
         .is_empty());
     assert!(execute_tool(context(), "forensics.get_current_case", &json!({})).is_ok());

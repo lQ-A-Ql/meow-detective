@@ -6,7 +6,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::structure::{
     NamespaceFilter, NamespaceOrdering, NamespaceQuery, ReadPriority, StructureAttemptRef,
     StructureResourcePolicy,
@@ -18,10 +18,10 @@ use source_kernel::source_runtime::FileNamespaceSnapshot;
 use source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID;
 use source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION;
 use source_reconstruction::cluster_service;
-use structure_runtime::structure_runtime::{
-    namespace_file_verifier::NamespaceFileVerifier, NamespaceRun, NamespaceRunMode,
-    NamespaceRunRequest,
-};
+use structure_runtime::structure_runtime::NamespaceFileVerifier;
+use structure_runtime::structure_runtime::NamespaceRun;
+use structure_runtime::structure_runtime::NamespaceRunMode;
+use structure_runtime::structure_runtime::NamespaceRunRequest;
 #[path = "../../structure-runtime/tests/support/namespace_processing.rs"]
 mod namespace_processing;
 use namespace_processing::validate_namespace_for_processing;

@@ -2,11 +2,11 @@ mod budget;
 mod cache;
 mod entry;
 
+use ::search::{FileSearchOptions, SearchIndex};
 use cache::{lock_error, SearchCache};
 pub(super) use entry::CachedSession;
 use entry::{CachedIndex, IndexKey, QueryKey};
 use persistence_source::instrumentation;
-use search::{FileSearchOptions, SearchIndex};
 use std::{
     collections::HashSet,
     path::Path,
@@ -144,6 +144,6 @@ pub(super) fn retain_ready_sources(
     })
 }
 
-fn index_error(error: search::indexer::tantivy_writer::IndexError) -> SearchError {
+fn index_error(error: ::search::indexer::IndexError) -> SearchError {
     SearchError::Index(error.to_string())
 }

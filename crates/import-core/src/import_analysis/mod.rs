@@ -1,7 +1,7 @@
 //! Native search indexing and content selection policy.
 
 mod budget;
-pub mod error;
+mod error;
 mod options;
 mod search_phase;
 pub(crate) mod search_policy;

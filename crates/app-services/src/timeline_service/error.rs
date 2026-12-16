@@ -147,9 +147,9 @@ impl From<persistence_source::runtime::StorageRuntimeError> for TimelineServiceE
     }
 }
 
-impl From<import_core::timeline_projection::TimelineProjectionError> for TimelineServiceError {
-    fn from(error: import_core::timeline_projection::TimelineProjectionError) -> Self {
-        use import_core::timeline_projection::TimelineProjectionError;
+impl From<import_core::projections::TimelineProjectionError> for TimelineServiceError {
+    fn from(error: import_core::projections::TimelineProjectionError) -> Self {
+        use import_core::projections::TimelineProjectionError;
         match error {
             TimelineProjectionError::Cancelled => Self::Cancelled,
             TimelineProjectionError::InvalidInput(message) => Self::InvalidInput(message),

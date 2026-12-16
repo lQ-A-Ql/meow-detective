@@ -13,13 +13,14 @@ use domain::{
     },
     CaseId, JobId,
 };
-use import_core::{
-    import_precheck::ImportSourceConfig,
-    native_catalog_service::{
-        build_native_catalog, published_catalog_result, CatalogBuildResult, CatalogInputPolicy,
-        CatalogPublicationError, NativeCatalogError, NativeCatalogRequest,
-    },
-};
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::published_catalog_result;
+use import_core::catalog::CatalogBuildResult;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::CatalogPublicationError;
+use import_core::catalog::NativeCatalogError;
+use import_core::catalog::NativeCatalogRequest;
+use import_core::pipeline::ImportSourceConfig;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunRepoError;
@@ -215,7 +216,7 @@ fn build_catalog(
         max_workers: Some(import_workers(submission)),
         event_sink: events
             .as_deref()
-            .map(|events| events as &dyn import_core::native_catalog_service::ImportEventSink),
+            .map(|events| events as &dyn import_core::catalog::ImportEventSink),
         profiler: profiler.as_ref(),
         validate_publication: Some(&validate),
     });

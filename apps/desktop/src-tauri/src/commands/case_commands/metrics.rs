@@ -18,7 +18,7 @@ pub fn get_nested_evidence_lineage(
         .and_then(transport::evidence_tasks::lineage_source)
         .and_then(|source| {
             Ok((
-                crate::state::case_access::require_case(state.inner(), &source.case_id)?,
+                crate::state::require_case(state.inner(), &source.case_id)?,
                 source,
             ))
         });
@@ -30,7 +30,7 @@ pub fn get_nested_evidence_lineage(
                     state,
                     expected,
                     move |connection, active| {
-                        app_services::nested_evidence_service::list_for_parent(
+                        app_services::evidence::list_for_parent(
                             connection,
                             &active.case_root,
                             &active.meta.id,
@@ -56,10 +56,7 @@ pub fn materialize_nested_evidence(
     let input = crate::commands::protobuf::decode::<wire::MaterializeNestedRequest>(&request)
         .and_then(transport::evidence_tasks::materialize_request)
         .and_then(|(case, request)| {
-            Ok((
-                crate::state::case_access::require_case(state.inner(), &case)?,
-                request,
-            ))
+            Ok((crate::state::require_case(state.inner(), &case)?, request))
         });
     let state = state.inner().clone();
     async move {

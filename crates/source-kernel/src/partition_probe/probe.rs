@@ -9,7 +9,8 @@ use super::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemProbe, ImageFilesystemSource,
     PartitionRecord, PartitionStatus, Result, UnsupportedImageKind, UnsupportedImageVolume,
 };
-use evidence_core::volume::mbr::{MbrPartitionStatus, PartitionEntry};
+use evidence_core::volume::MbrPartitionStatus;
+use evidence_core::volume::PartitionEntry;
 use std::io::{Read, Seek};
 
 /// Build an honest partition display name from on-disk metadata.
@@ -309,7 +310,7 @@ where
     R: Read + Seek,
 {
     let offset = entry.lba_start as u64 * SECTOR_SIZE;
-    let class = evidence_core::volume::mbr::classify_mbr_partition_type(entry.partition_type);
+    let class = evidence_core::volume::classify_mbr_partition_type(entry.partition_type);
     let fs_kind = read_boot_filesystem(reader, offset)?;
     let kind_label = fs_kind
         .map(kind_label)

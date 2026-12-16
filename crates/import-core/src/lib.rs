@@ -4,23 +4,28 @@
 //! publication for evidence sources. It sits above `analysis-core` and
 //! `evidence-access` and must never depend on `app-services` or Tauri.
 
-pub mod application_events;
-pub mod bitlocker_catalog_service;
-pub mod catalog_build;
-pub mod import_analysis;
-pub mod import_group_gate;
+pub mod catalog;
+pub mod pipeline;
+pub mod processing;
+pub mod projections;
+
+pub(crate) mod application_events;
+pub(crate) mod bitlocker_catalog_service;
+pub(crate) mod catalog_build;
+pub(crate) mod import_analysis;
+pub(crate) mod import_group_gate;
 mod import_pipeline;
-pub mod import_precheck;
+pub(crate) mod import_precheck;
 mod import_scheduler;
-pub mod native_catalog_service;
-pub mod native_processing_service;
+pub(crate) mod native_catalog_service;
+pub(crate) mod native_processing_service;
 mod parallel_enum;
 pub(crate) mod resume;
-pub mod search_metadata_projection;
-pub mod source_processing;
+pub(crate) mod search_metadata_projection;
+pub(crate) mod source_processing;
 mod staging;
-pub mod step_recorder;
-pub mod timeline_projection;
+pub(crate) mod step_recorder;
+pub(crate) mod timeline_projection;
 
 #[cfg(test)]
 #[path = "../tests/unit/mod.rs"]

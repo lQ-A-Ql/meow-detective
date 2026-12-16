@@ -23,7 +23,7 @@ use source_kernel::source_runtime::GoalId;
 use source_kernel::source_runtime::LeafConsumer;
 use source_kernel::source_runtime::LeafReadIdentity;
 use source_kernel::source_runtime::LeafReadKey;
-use structure_runtime::structure_runtime::run_resources::RunResources;
+use structure_runtime::structure_runtime::RunResources;
 
 static GATE: Mutex<()> = Mutex::new(());
 

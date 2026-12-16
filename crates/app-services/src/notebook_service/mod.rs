@@ -4,7 +4,7 @@
 mod citation_operations;
 mod citation_targets;
 mod entry_operations;
-pub mod error;
+mod error;
 mod investigation_step_operations;
 mod paging;
 pub use paging::NotebookPage;

@@ -3,15 +3,18 @@
 //! Fixture sources register through the case DB and use the sealed-generation
 //! layout. Published projection state controls every read.
 
-use app_services::{
-    case_service,
-    timeline_service::{
-        acquire_rebuild_guard, count_timeline_events_for_case, get_timeline_event_by_id_for_case,
-        get_timeline_facets_for_case, get_timeline_projection_status, query_timeline_aggregated,
-        query_timeline_filtered_for_case, rebuild_timeline_projection, TimelineProjectionPolicy,
-        TimelineQuery, TimelineServiceError,
-    },
-};
+use app_services::analysis::acquire_rebuild_guard;
+use app_services::analysis::count_timeline_events_for_case;
+use app_services::analysis::get_timeline_event_by_id_for_case;
+use app_services::analysis::get_timeline_facets_for_case;
+use app_services::analysis::get_timeline_projection_status;
+use app_services::analysis::query_timeline_aggregated;
+use app_services::analysis::query_timeline_filtered_for_case;
+use app_services::analysis::rebuild_timeline_projection;
+use app_services::analysis::TimelineProjectionPolicy;
+use app_services::analysis::TimelineQuery;
+use app_services::analysis::TimelineServiceError;
+use app_services::cases as case_service;
 use chrono::{TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::store::PersistMode;

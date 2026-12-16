@@ -295,7 +295,7 @@ fn summarize_partitions(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source_id: &str,
 ) -> DerivedSourceResult<PartitionSummary> {
-    let records = evidence_access::partition_query_service::PartitionQueryRepo::new(connection)
+    let records = evidence_access::datasource_service::PartitionQueryRepo::new(connection)
         .source_records(data_source_id)?;
     Ok(summarize_partition_records(records))
 }
@@ -303,7 +303,7 @@ fn summarize_partitions(
 fn source_partition_records(
     source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     source_id: &str,
-) -> DerivedSourceResult<Vec<evidence_access::partition_query_service::PartitionRecord>> {
+) -> DerivedSourceResult<Vec<evidence_access::datasource_service::StoredPartitionRecord>> {
     let snapshot = source.snapshot();
     let mut cursor = None;
     let mut records = Vec::new();
@@ -328,7 +328,7 @@ fn source_partition_records(
 }
 
 fn summarize_partition_records(
-    records: Vec<evidence_access::partition_query_service::PartitionRecord>,
+    records: Vec<evidence_access::datasource_service::StoredPartitionRecord>,
 ) -> PartitionSummary {
     let mut hasher = Sha256::new();
     if let Some(guid) = records

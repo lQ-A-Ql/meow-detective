@@ -1,6 +1,6 @@
 //! Read, verify, and seal the local forensic ledger.
 
-pub mod error;
+mod error;
 mod model;
 mod operations;
 mod snapshot;

@@ -11,7 +11,7 @@ fn staging_preserves_unix_inode_type_and_permissions() {
     node.path = "etc/systemd/system/multi-user.target.wants/worker.service".into();
     node.is_dir = false;
     node.unix_mode = Some(0o120777);
-    let entry = evidence_access::file_service::catalog_entry::child(
+    let entry = evidence_access::file_service::child(
         &DataSourceId("source".into()),
         &FileEntryId("parent".into()),
         &FileEntryId("service-link".into()),

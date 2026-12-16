@@ -1,11 +1,11 @@
 use std::time::Duration;
 
-use app_services::case_service;
+use app_services::cases as case_service;
 use uuid::Uuid;
 
-use crate::state::case_lifecycle::transition::{
-    active_case_identity, begin_active_case_transition, clear_active_case_if_matches,
-};
+use crate::state::active_case_identity;
+use crate::state::begin_active_case_transition;
+use crate::state::clear_active_case_if_matches;
 use crate::state::AppState;
 
 #[test]
@@ -103,7 +103,7 @@ fn test_parent(label: &str) -> std::path::PathBuf {
 
 #[tokio::test]
 async fn reopening_the_active_root_preserves_the_session_and_running_background_work() {
-    use crate::state::case_lifecycle::open::current_case_summary;
+    use crate::state::current_case_summary;
     use source_kernel::task_runtime::TaskScope;
     use std::sync::{atomic::AtomicBool, mpsc, Arc};
 

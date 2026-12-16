@@ -29,7 +29,7 @@ pub(super) fn analyze(
     context.check_active()?;
     let source_id = DataSourceId(source.source_id.clone());
     let control = open_linux_control(context, &source_id)?;
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let scope = evidence_access::source_runtime::acquire_catalog_scope(
         &context.connection,
         context.case_root,
         source,

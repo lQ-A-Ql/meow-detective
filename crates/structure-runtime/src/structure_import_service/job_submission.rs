@@ -1,6 +1,7 @@
 use super::{StructureImportError, StructureImportRequest, StructureImportResult};
 use domain::{CaseId, JobId};
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
+use import_core::pipeline::ImportSourceConfig;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunCreation;
 use persistence_sqlite::repositories::StructureLifecycleRepo;

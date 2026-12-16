@@ -1,6 +1,6 @@
 use std::{path::PathBuf, time::Duration};
 
-use app_services::case_service;
+use app_services::cases as case_service;
 use tauri::AppHandle;
 use transport::CommandError;
 

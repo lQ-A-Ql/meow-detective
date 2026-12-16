@@ -169,16 +169,18 @@ fn mapping_category(error: &RegisteredMappingError) -> ErrorCategory {
         RegisteredMappingError::Database(error) => database_category(error),
         RegisteredMappingError::Lvm(error) => error.category(),
         RegisteredMappingError::Md(error) => error.category(),
-        RegisteredMappingError::Mapping(evidence_access::lvm::LvmRangePlanError::Plan(error)) => {
-            error.category()
-        }
+        RegisteredMappingError::Mapping(
+            evidence_access::storage_pools::LvmRangePlanError::Plan(error),
+        ) => error.category(),
         RegisteredMappingError::Access(error) => access_category(error),
         RegisteredMappingError::Io(error) => io_category(error),
         RegisteredMappingError::Cycle
         | RegisteredMappingError::MissingVersion
         | RegisteredMappingError::Changed
         | RegisteredMappingError::MissingInput
-        | RegisteredMappingError::Mapping(evidence_access::lvm::LvmRangePlanError::Mapping(_))
+        | RegisteredMappingError::Mapping(
+            evidence_access::storage_pools::LvmRangePlanError::Mapping(_),
+        )
         | RegisteredMappingError::MdRange(_)
         | RegisteredMappingError::Identity(_)
         | RegisteredMappingError::Operation(_)

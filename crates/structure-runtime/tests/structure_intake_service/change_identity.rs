@@ -34,7 +34,8 @@ fn same_size_rewrite_after_scan_cannot_bind_a_source_revision_or_publish_a_recei
 
 #[test]
 fn completed_capture_keeps_its_history_and_rejects_reopened_native_readers_after_rewrite() {
-    use evidence_access::source_runtime::content::{load_registered_content, SnapshotFactory};
+    use evidence_access::source_runtime::load_registered_content;
+    use evidence_access::source_runtime::SnapshotFactory;
 
     let mut fixture = Fixture::new();
     let path = fixture.raw("frozen-native-identity", b"original bytes");

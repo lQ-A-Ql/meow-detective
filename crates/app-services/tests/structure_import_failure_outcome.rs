@@ -9,7 +9,7 @@ use std::{
     },
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{
@@ -20,11 +20,10 @@ use domain::{
     },
     DataSourceId, DataSourceKind, DataSourcePlatform, JobId,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode,
-    import_precheck::prepare_import_source_config_with_kind,
-    native_catalog_service::{source_import_operation_id, ImportEventSink},
-};
+use import_core::catalog::source_import_operation_id;
+use import_core::catalog::ImportEventSink;
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunCreation;
@@ -33,12 +32,11 @@ use persistence_sqlite::repositories::StorageControlRepo;
 use persistence_sqlite::repositories::StorageOperationState;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::{
-    structure_import_service::{
-        publish_import_outcome, submit_structure_import, StructureImportRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 use fixture::Fixture;
 
@@ -360,7 +358,7 @@ fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
     assert_eq!(
         storage.last_error.as_deref(),
         Some(
-            import_core::native_catalog_service::NativeCatalogError::TargetFailure(failure.clone())
+            import_core::catalog::NativeCatalogError::TargetFailure(failure.clone())
                 .to_string()
                 .as_str()
         )

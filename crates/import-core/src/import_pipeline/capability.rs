@@ -5,7 +5,7 @@ use persistence_sqlite::repositories::SourceCapabilityRepo;
 use persistence_sqlite::repositories::SourceCapabilityRow;
 use persistence_sqlite::CaseWriteAccess;
 
-use super::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 
 pub(crate) const READY: &str = "ready";
 

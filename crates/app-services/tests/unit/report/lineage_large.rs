@@ -130,7 +130,7 @@ fn mixed_empty_report_sources_preserve_source_order_and_complete_all_roots() {
                 std::fs::create_dir_all(path.join("Windows/System32/config")).unwrap();
                 std::fs::write(
                     path.join("Windows/System32/config/SOFTWARE"),
-                    testing::builders::registry::synthetic_software_hive(),
+                    testing::builders::synthetic_software_hive(),
                 )
                 .unwrap();
             } else {

@@ -216,7 +216,7 @@ fn private_liuyang_memory_image_completes_the_production_unlock_service() {
         .expect("expected Liu Yang BitLocker partition");
 
     let temp = TempDir::new().expect("temporary isolated case root");
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "bitlocker-memory-service",
         Some("private opt-in service regression"),
@@ -407,7 +407,7 @@ fn private_liuyang_memory_unlock_reconstructs_the_expected_recovery_password() {
         .expect("expected Liu Yang BitLocker partition");
 
     let temp = TempDir::new().expect("temporary isolated case root");
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "bitlocker-memory-recovery-password",
         Some("private opt-in recovery-password regression"),

@@ -1,4 +1,6 @@
-use app_services::{artifact_service, case_service, timeline_service};
+use app_services::analysis as artifact_service;
+use app_services::analysis as timeline_service;
+use app_services::cases as case_service;
 use chrono::{Duration, TimeZone, Utc};
 use domain::error::ErrorCategory;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};

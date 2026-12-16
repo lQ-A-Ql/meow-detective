@@ -73,24 +73,28 @@ pub(super) fn mapping_error(error: RegisteredMappingError) -> RuntimeError {
         RegisteredMappingError::Database(error) => {
             super::super::native_catalog::catalog_database_error(error)
         }
-        RegisteredMappingError::Lvm(evidence_access::lvm::LvmPlanError::Io(error))
-        | RegisteredMappingError::Mapping(evidence_access::lvm::LvmRangePlanError::Plan(
-            evidence_access::lvm::LvmPlanError::Io(error),
-        ))
-        | RegisteredMappingError::Md(evidence_access::mdraid::MdRaidPlanError::Io(error)) => {
+        RegisteredMappingError::Lvm(evidence_access::storage_pools::LvmPlanError::Io(error))
+        | RegisteredMappingError::Mapping(
+            evidence_access::storage_pools::LvmRangePlanError::Plan(
+                evidence_access::storage_pools::LvmPlanError::Io(error),
+            ),
+        )
+        | RegisteredMappingError::Md(evidence_access::storage_pools::MdRaidPlanError::Io(error)) => {
             super::super::proof_state::classify(error)
         }
         RegisteredMappingError::Lvm(
-            evidence_access::lvm::LvmPlanError::SourceContentChanged
-            | evidence_access::lvm::LvmPlanError::InvalidContentIdentity,
+            evidence_access::storage_pools::LvmPlanError::SourceContentChanged
+            | evidence_access::storage_pools::LvmPlanError::InvalidContentIdentity,
         )
-        | RegisteredMappingError::Mapping(evidence_access::lvm::LvmRangePlanError::Plan(
-            evidence_access::lvm::LvmPlanError::SourceContentChanged
-            | evidence_access::lvm::LvmPlanError::InvalidContentIdentity,
-        ))
+        | RegisteredMappingError::Mapping(
+            evidence_access::storage_pools::LvmRangePlanError::Plan(
+                evidence_access::storage_pools::LvmPlanError::SourceContentChanged
+                | evidence_access::storage_pools::LvmPlanError::InvalidContentIdentity,
+            ),
+        )
         | RegisteredMappingError::Md(
-            evidence_access::mdraid::MdRaidPlanError::SourceContentChanged
-            | evidence_access::mdraid::MdRaidPlanError::InvalidContentIdentity,
+            evidence_access::storage_pools::MdRaidPlanError::SourceContentChanged
+            | evidence_access::storage_pools::MdRaidPlanError::InvalidContentIdentity,
         ) => super::derived::conflict(ConflictReason::InputChanged),
         RegisteredMappingError::Io(error) => super::super::proof_state::classify(error),
         RegisteredMappingError::Overflow => RuntimeError::Capacity,

@@ -166,7 +166,7 @@ fn set_class(data: &mut [u8], offset: u32, class_name: &str) {
         .flat_map(u16::to_le_bytes)
         .collect::<Vec<_>>();
     let class_offset = 0x9000 + offset;
-    testing::builders::registry::cells::allocate(data, class_offset, 4 + encoded.len());
+    testing::builders::allocate_registry_cell(data, class_offset, 4 + encoded.len());
     let at = BASE + class_offset as usize + 4;
     data[at..at + encoded.len()].copy_from_slice(&encoded);
     write_u32(data, absolute + 0x34, class_offset);
@@ -179,7 +179,7 @@ fn write_dword(data: &mut [u8], offset: u32, name: &str, value: u32) {
 
 fn boot_key_hive(current: Option<u32>, class_name: &str) -> Vec<u8> {
     let mut data = vec![0u8; 0x10000];
-    testing::builders::registry::cells::initialize(&mut data, 0x20);
+    testing::builders::initialize_registry_cells(&mut data, 0x20);
     write_node(
         &mut data,
         0x20,

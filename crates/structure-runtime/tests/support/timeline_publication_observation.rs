@@ -4,7 +4,7 @@ use domain::{
     analysis_query::AnalysisExtractionProgressDto, import::TimelineWork, structure::RunOwner,
     structure_query::RunSignal,
 };
-use import_core::native_processing_service::NativeProcessingProgress;
+use import_core::processing::NativeProcessingProgress;
 
 pub struct TimelinePublicationObservation {
     database: PathBuf,

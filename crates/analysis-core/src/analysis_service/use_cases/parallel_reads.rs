@@ -41,7 +41,7 @@ pub(super) struct ParallelArtifactReads {
     cancel: Arc<AtomicBool>,
     metrics: Arc<Metrics>,
     independent: bool,
-    prepared_lvm: Option<Arc<evidence_access::lvm::PreparedLvmFilesystem>>,
+    prepared_lvm: Option<Arc<evidence_access::storage_pools::PreparedLvmFilesystem>>,
     prepared_rbd: Option<Arc<ceph_reconstruction::ceph_reconstruction::DerivedRbdRuntime>>,
     sessions: Arc<Mutex<Vec<SourceReadSession>>>,
 }
@@ -62,9 +62,12 @@ impl ParallelArtifactReads {
         let prepared_lvm = (kind == DataSourceKind::LvmLogicalVolume)
             .then(|| -> Result<_, AnalysisServiceError> {
                 let path = sources.source_path(&source)?;
-                evidence_access::lvm::PreparedLvmFilesystem::open(Path::new(&path), &cancel)
-                    .map(Arc::new)
-                    .map_err(|error| AnalysisServiceError::Other(error.to_string()))
+                evidence_access::storage_pools::PreparedLvmFilesystem::open(
+                    Path::new(&path),
+                    &cancel,
+                )
+                .map(Arc::new)
+                .map_err(|error| AnalysisServiceError::Other(error.to_string()))
             })
             .transpose()?;
         let prepared_rbd = (kind == DataSourceKind::CephRbd)

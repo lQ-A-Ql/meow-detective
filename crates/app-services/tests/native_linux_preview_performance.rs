@@ -7,7 +7,8 @@ use std::{
 
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
-use import_core::import_analysis::{current_rss_mb, peak_rss_mb};
+use import_core::processing::current_rss_mb;
+use import_core::processing::peak_rss_mb;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

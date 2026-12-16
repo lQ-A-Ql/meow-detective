@@ -1,9 +1,9 @@
 use persistence_sqlite::repositories::{
     JobRepo, ManifestHandoff, RunRecord, StructureLifecycleRepo, StructureRunRepo,
 };
-use structure_runtime::structure_import_service::{
-    recover_pending_manifests, ManifestRecoveryFailure, ManifestRecoveryState,
-};
+use structure_runtime::intake::recover_pending_manifests;
+use structure_runtime::intake::ManifestRecoveryFailure;
+use structure_runtime::intake::ManifestRecoveryState;
 
 use super::support::Fixture;
 

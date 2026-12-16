@@ -10,7 +10,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use super::{RbdReplicaPolicy, ReplicaIdentity};
-use crate::cluster_scope::scope_storage;
+use crate::cluster_scope::artifact_path;
 
 const EVIDENCE_FILE: &str = "osdmap-evidence.json";
 const EVIDENCE_KIND: &str = "ceph_osdmap_poolmap";
@@ -374,7 +374,7 @@ fn validate_cluster_id(cluster_id: &str) -> Result<(), OsdMapEvidenceError> {
 }
 
 pub(crate) fn evidence_path(case_root: &Path, scope_id: &str, file_name: &str) -> PathBuf {
-    scope_storage::artifact_path(case_root, scope_id, "ceph-evidence", file_name)
+    artifact_path(case_root, scope_id, "ceph-evidence", file_name)
 }
 
 fn read_evidence_payload(path: &Path) -> Result<Option<Vec<u8>>, OsdMapEvidenceError> {

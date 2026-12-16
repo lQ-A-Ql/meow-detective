@@ -1,7 +1,10 @@
-use app_services::{
-    artifact_service, correlation, graph_service, report::ReportError, search_service,
-    timeline_service, v3_governance_service,
-};
+use app_services::analysis as artifact_service;
+use app_services::analysis as correlation;
+use app_services::analysis as timeline_service;
+use app_services::cases as v3_governance_service;
+use app_services::graph as graph_service;
+use app_services::investigation::ReportError;
+use app_services::search as search_service;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
@@ -28,7 +31,7 @@ mod timeline_projection;
 #[test]
 fn case_aggregators_ignore_sources_until_import_is_ready() {
     let temp = tempfile::TempDir::new().expect("create case parent");
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         temp.path(),
         "ready-source-aggregation",
         Some("stage2-review"),
@@ -94,7 +97,7 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
             .map_err(service_error)?;
             assert_eq!(correlation.lead_count, 0);
 
-            let metrics = app_services::case_service::get_case_metrics_for_case(
+            let metrics = app_services::cases::get_case_metrics_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -120,7 +123,7 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
             .map_err(service_error)?;
             assert!(recent.is_empty());
 
-            let search = app_services::search_service::search_files_for_case(
+            let search = app_services::search::search_files_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -147,7 +150,7 @@ fn case_aggregators_ignore_sources_until_import_is_ready() {
 #[test]
 fn ready_source_router_rejects_unsupported_platform_before_database_open() {
     let temp = tempfile::TempDir::new().expect("create case parent");
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         temp.path(),
         "unsupported-ready-source",
         Some("stage2-review"),
@@ -174,12 +177,9 @@ fn ready_source_router_rejects_unsupported_platform_before_database_open() {
 #[test]
 fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows() {
     let temp = tempfile::TempDir::new().expect("create case parent");
-    let active = app_services::case_service::create_case(
-        temp.path(),
-        "scoped-readiness",
-        Some("stage2-review"),
-    )
-    .expect("create case");
+    let active =
+        app_services::cases::create_case(temp.path(), "scoped-readiness", Some("stage2-review"))
+            .expect("create case");
 
     active
         .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
@@ -332,7 +332,7 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
 #[test]
 fn ready_source_errors_keep_public_service_categories() {
     let temp = tempfile::TempDir::new().expect("create case parent");
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         temp.path(),
         "ready-source-error-categories",
         Some("stage2-review"),
@@ -398,7 +398,7 @@ fn ready_source_errors_keep_public_service_categories() {
 #[test]
 fn case_overview_aggregates_ready_source_facts_without_v2_or_graph_payloads() {
     let temp = tempfile::TempDir::new().expect("create case parent");
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         temp.path(),
         "case-overview-aggregation",
         Some("overview-test"),
@@ -486,7 +486,7 @@ fn case_overview_aggregates_ready_source_facts_without_v2_or_graph_payloads() {
 #[test]
 fn case_metrics_and_search_coverage_use_published_fjall_counts() {
     let temp = tempfile::TempDir::new().expect("create case parent");
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         temp.path(),
         "fjall-timeline-metrics",
         Some("timeline-count-test"),
@@ -540,7 +540,7 @@ fn case_metrics_and_search_coverage_use_published_fjall_counts() {
             drop(fjall);
             publish_source(&source_conn, &source_id);
 
-            let metrics = app_services::case_service::get_case_metrics_for_case(
+            let metrics = app_services::cases::get_case_metrics_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -548,7 +548,7 @@ fn case_metrics_and_search_coverage_use_published_fjall_counts() {
             .map_err(service_error)?;
             assert_eq!(metrics.timeline_event_count, 2);
 
-            let search = app_services::search_service::search_files_for_case(
+            let search = app_services::search::search_files_for_case(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,

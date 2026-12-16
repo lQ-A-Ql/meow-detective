@@ -8,7 +8,7 @@ mod image;
 mod image_metadata;
 mod image_open;
 mod image_steg;
-pub mod image_structure;
+pub(crate) mod image_structure;
 mod io;
 mod media;
 mod model;

@@ -1,7 +1,9 @@
 use analysis_core::analysis_service;
-use app_services::{case_service, structure_run_capabilities};
+use app_services::cases as case_service;
+use app_services::import as structure_run_capabilities;
 use domain::{DataSourceId, DataSourcePlatform};
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::instrumentation;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -346,15 +348,15 @@ fn unanalyzed_source() -> (
                 None,
             )
             .unwrap();
-            import_core::native_catalog_service::build_native_catalog(
-                import_core::native_catalog_service::NativeCatalogRequest {
+            import_core::catalog::build_native_catalog(
+                import_core::catalog::NativeCatalogRequest {
                     connection,
                     case_id: &active.meta.id,
                     case_root: &active.case_root,
                     source: &source,
                     job_id: &job,
                     import_config: config,
-                    input_policy: import_core::native_catalog_service::CatalogInputPolicy::Observe(
+                    input_policy: import_core::catalog::CatalogInputPolicy::Observe(
                         domain::structure::AcquisitionId(source.id.0.clone()),
                     ),
                     cancel: &cancel,

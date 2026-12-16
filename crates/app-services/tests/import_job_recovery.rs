@@ -1,10 +1,11 @@
-use app_services::case_service;
-use import_core::import_analysis::ImportAnalysisMode;
+use app_services::cases as case_service;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::StructureLifecycleRepo;
 use std::{path::PathBuf, process::Command};
-use structure_runtime::structure_import_service::{submit_import_job, ImportJobRequest};
+use structure_runtime::intake::submit_import_job;
+use structure_runtime::intake::ImportJobRequest;
 
 fn plan(
     root: &std::path::Path,

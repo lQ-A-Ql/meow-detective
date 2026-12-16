@@ -1,10 +1,10 @@
 use super::context::ImportJobContext;
-use super::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use domain::structure::{
     AcquisitionId, ByteRange, ReadIntent, ReadPriority, ReadVerification, SourceRevisionContent,
     SourceRevisionRef, StructureAttemptRef,
 };
-use evidence_access::source_runtime::collection_input::CollectionInput;
+use evidence_access::source_runtime::CollectionInput;
 use evidence_access::structure_access::{
     open_verified_view, plan_target_access, AccessTarget, TargetAccessRequest,
 };
@@ -19,7 +19,7 @@ pub(crate) fn persist_collection_content(
     if let Some(plan) = &ctx.import_config.collection_plan {
         match plan.source_input(&source.source_path, &source.kind)? {
             CollectionInput::PhysicalManifest(content) => {
-                evidence_access::source_runtime::content::persist_registered_content(
+                evidence_access::source_runtime::persist_registered_content(
                     ctx.source_connection()?,
                     revision,
                     content,

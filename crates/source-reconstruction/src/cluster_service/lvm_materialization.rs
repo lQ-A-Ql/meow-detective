@@ -2,9 +2,10 @@ use persistence_sqlite::CaseReadAccess;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::{CaseId, DataSource, DataSourceId};
-use evidence_access::lvm::{
-    lvm_volume_fingerprint, open_lvm_volume_reader, LvmPlanError, LvmVolumePlan,
-};
+use evidence_access::storage_pools::lvm_volume_fingerprint;
+use evidence_access::storage_pools::open_lvm_volume_reader;
+use evidence_access::storage_pools::LvmPlanError;
+use evidence_access::storage_pools::LvmVolumePlan;
 use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::ProcessingPhase;
@@ -109,7 +110,7 @@ fn materialize_lvm_source_catalog_guarded(
     if source.kind != domain::DataSourceKind::LvmLogicalVolume {
         return Err(LvmPlanError::InvalidPublication);
     }
-    let plan = evidence_access::lvm::read_lvm_descriptor(&source.source_path)?;
+    let plan = evidence_access::storage_pools::read_lvm_descriptor(&source.source_path)?;
     let fingerprint = lvm_volume_fingerprint(&plan)?;
     let registered_inputs = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
         .inputs(&case_id.0, &source.id.0)?;

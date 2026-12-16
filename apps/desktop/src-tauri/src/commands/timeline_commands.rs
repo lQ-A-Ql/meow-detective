@@ -12,7 +12,7 @@ use transport::{
 };
 
 use super::{command_support::run_bound_case_read_command, protobuf::decode_body};
-use crate::state::case_access::require_case;
+use crate::state::require_case;
 use crate::{events::event_bridge, state::AppState};
 
 #[tauri::command(async)]
@@ -34,20 +34,20 @@ pub fn get_timeline_events(
             Ok((active, request)) => {
                 run_bound_case_read_command(state, active, move |connection, active| {
                     let result =
-                    app_services::timeline_service::query_timeline_filtered_for_case_instrumented(
-                        connection,
-                        &active.case_root,
-                        &active.meta.id,
-                        app_services::timeline_service::TimelineQuery {
-                            offset: request.offset,
-                            limit: request.limit,
-                            time_start: request.time_start.as_deref(),
-                            time_end: request.time_end.as_deref(),
-                            event_type: request.event_type.as_deref(),
-                            cursor: request.cursor.as_deref(),
-                        },
-                    )
-                    .map_err(CommandError::from_typed_service_error)?;
+                        app_services::analysis::query_timeline_filtered_for_case_instrumented(
+                            connection,
+                            &active.case_root,
+                            &active.meta.id,
+                            app_services::analysis::TimelineQuery {
+                                offset: request.offset,
+                                limit: request.limit,
+                                time_start: request.time_start.as_deref(),
+                                time_end: request.time_end.as_deref(),
+                                event_type: request.event_type.as_deref(),
+                                cursor: request.cursor.as_deref(),
+                            },
+                        )
+                        .map_err(CommandError::from_typed_service_error)?;
                     event_bridge::emit_performance_report_ready(&app, &result.performance_report);
                     Ok(result.page)
                 })
@@ -76,7 +76,7 @@ pub fn get_timeline_facets(
         let result = match decoded {
             Ok((active, request)) => {
                 run_bound_case_read_command(state, active, move |connection, active| {
-                    app_services::timeline_service::get_timeline_facets_for_case(
+                    app_services::analysis::get_timeline_facets_for_case(
                         connection,
                         &active.case_root,
                         &active.meta.id,
@@ -108,7 +108,7 @@ pub fn get_timeline_event_by_id(
         let result = match decoded {
             Ok((active, event_ref)) => {
                 run_bound_case_read_command(state, active, move |connection, active| {
-                    app_services::timeline_service::get_timeline_event_by_id_for_case(
+                    app_services::analysis::get_timeline_event_by_id_for_case(
                         connection,
                         &active.case_root,
                         &active.meta.id,
@@ -138,7 +138,7 @@ pub fn get_timeline_projection_status(
         let result = match decoded {
             Ok(active) => {
                 run_bound_case_read_command(state, active, |connection, active| {
-                    app_services::timeline_service::get_timeline_projection_status(
+                    app_services::analysis::get_timeline_projection_status(
                         connection,
                         &active.case_root,
                         &active.meta.id,

@@ -1,13 +1,13 @@
 use app_services::bitlocker_service::BitLockerKeyStore;
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use source_kernel::source_db::ActiveCase;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use structure_runtime::evidence_lineage_service::EvidenceLineageService;
-use structure_runtime::structure_run_control_service::StructureRunControlService;
-use structure_runtime::structure_run_query_service::StructureRunQueryService;
+use structure_runtime::runs::StructureRunControlService;
+use structure_runtime::runs::StructureRunQueryService;
 use tauri::AppHandle;
 use tokio::sync::RwLock;
 use transport::CommandError;
@@ -51,7 +51,7 @@ pub struct AppState {
     pub(super) structure_run_controls: Arc<StructureRunControlService>,
     pub(super) structure_run_capabilities: Arc<StructureRunCapabilityPort>,
     pub(super) evidence_lineage: Arc<EvidenceLineageService>,
-    pub(super) ledger: Arc<app_services::ledger_service::LedgerService>,
+    pub(super) ledger: Arc<app_services::investigation::LedgerService>,
     /// Verified BitLocker cipher state. Credentials are never stored here.
     pub(super) bitlocker_runtime: Arc<BitLockerUnlockRegistry>,
     /// OS-protected persistence for verified FVEK/tweak packages.
@@ -111,7 +111,7 @@ impl AppState {
             )),
             structure_run_capabilities,
             evidence_lineage: Arc::new(EvidenceLineageService::new()),
-            ledger: Arc::new(app_services::ledger_service::LedgerService::default()),
+            ledger: Arc::new(app_services::investigation::LedgerService::default()),
             bitlocker_runtime,
             bitlocker_key_store: crate::bitlocker_key_store::platform_bitlocker_key_store(),
             bitlocker_dictionary_attacks: Arc::new(BitLockerDictionaryAttackRegistry::default()),

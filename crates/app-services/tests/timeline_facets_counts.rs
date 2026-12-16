@@ -1,4 +1,4 @@
-use app_services::timeline_service::get_timeline_facets_for_case;
+use app_services::analysis::get_timeline_facets_for_case;
 use chrono::{DateTime, TimeZone, Utc};
 use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
@@ -164,8 +164,7 @@ fn prepare_case(
     records: &[TimelineRecord],
     mode: WriteMode,
 ) -> ActiveCase {
-    let active =
-        app_services::case_service::create_case(temp.path(), name, Some("tester")).unwrap();
+    let active = app_services::cases::create_case(temp.path(), name, Some("tester")).unwrap();
     active
         .with_write(|case_conn| {
             drop(register_ready_source(
@@ -597,12 +596,9 @@ fn large_full_window_histogram_uses_rollups_and_matches_record_oracle() {
 fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
     let temporary = tempfile::tempdir().unwrap();
     let records = comparison_records();
-    let active = app_services::case_service::create_case(
-        temporary.path(),
-        "unprepared-facets",
-        Some("tester"),
-    )
-    .unwrap();
+    let active =
+        app_services::cases::create_case(temporary.path(), "unprepared-facets", Some("tester"))
+            .unwrap();
     active
         .with_write(|connection| {
             drop(register_ready_source(
@@ -634,11 +630,9 @@ fn case_facets_reject_a_nonempty_source_with_unprepared_counts() {
     assert!(
         matches!(
             &result,
-            Err(
-                app_services::timeline_service::TimelineServiceError::Storage(
-                    persistence_source::store::StorageError::TimelineIndexCorrupt
-                )
-            )
+            Err(app_services::analysis::TimelineServiceError::Storage(
+                persistence_source::store::StorageError::TimelineIndexCorrupt
+            ))
         ),
         "unexpected facet result: {result:?}"
     );
@@ -937,10 +931,8 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
     .expect("corrupt index must return an error, without a histogram panic");
     assert!(matches!(
         result,
-        Err(
-            app_services::timeline_service::TimelineServiceError::Storage(
-                persistence_source::store::StorageError::TimelineIndexCorrupt
-            )
-        )
+        Err(app_services::analysis::TimelineServiceError::Storage(
+            persistence_source::store::StorageError::TimelineIndexCorrupt
+        ))
     ));
 }

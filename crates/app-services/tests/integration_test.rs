@@ -1,4 +1,5 @@
-use app_services::{case_service, timeline_service};
+use app_services::analysis as timeline_service;
+use app_services::cases as case_service;
 use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
@@ -97,8 +98,8 @@ fn full_case_lifecycle() {
                 data_source_id: None,
                 analysis_receipts: Vec::new(),
             };
-            let report_file = app_services::report::export_report_for_case(
-                app_services::report::ReportExportContext {
+            let report_file = app_services::investigation::export_report_for_case(
+                app_services::investigation::ReportExportContext {
                     connection: conn,
                     case: &active.meta,
                     case_root: &active.case_root,

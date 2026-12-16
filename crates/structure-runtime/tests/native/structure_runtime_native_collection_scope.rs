@@ -14,13 +14,17 @@ use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
 use persistence_sqlite::repositories::LinuxImportSetRecord;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_runtime::{
-    native_discovery::{
-        native_source_seed, register_native_discovery, NativeInputBinding, NativeObservationKind,
-        NativeStoragePlan,
-    },
-    run, source_scope_id, ActivityDefinition, NativeActivityResult, RuntimeReport, RuntimeStart,
-};
+use structure_runtime::structure_runtime::native_source_seed;
+use structure_runtime::structure_runtime::register_native_discovery;
+use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::ActivityDefinition;
+use structure_runtime::structure_runtime::NativeActivityResult;
+use structure_runtime::structure_runtime::NativeInputBinding;
+use structure_runtime::structure_runtime::NativeObservationKind;
+use structure_runtime::structure_runtime::NativeStoragePlan;
+use structure_runtime::structure_runtime::RuntimeReport;
+use structure_runtime::structure_runtime::RuntimeStart;
 
 static NATIVE_BUDGET: Mutex<()> = Mutex::new(());
 static TEST_LOGGING: Once = Once::new();

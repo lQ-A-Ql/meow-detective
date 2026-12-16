@@ -8,13 +8,11 @@ use transport::{
     analysis::requests, proto::meow::analysis::v1 as wire, structure_runs, CommandError,
 };
 
-use crate::{
-    commands::{import::events::TauriImportEventSink, protobuf},
-    state::{
-        case_access::{require_case, ActiveCaseSnapshot},
-        AppState,
-    },
-};
+use crate::commands::import::events::TauriImportEventSink;
+use crate::commands::protobuf;
+use crate::state::require_case;
+use crate::state::ActiveCaseSnapshot;
+use crate::state::AppState;
 
 #[tauri::command(async)]
 pub fn run_plugin_extraction(

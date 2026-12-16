@@ -1,7 +1,7 @@
 //! Complete native catalog indexes and report enumeration progress.
 use crate::import_pipeline::context::ImportJobContext;
-use crate::import_pipeline::error::CatalogBuildError;
 use crate::import_pipeline::profile::emit_timed_phase_profile;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use evidence_access::file_service;
 
 pub(super) fn finish_catalog(

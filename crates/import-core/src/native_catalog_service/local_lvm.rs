@@ -4,10 +4,9 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-use evidence_access::{
-    datasource_service::{ImageFilesystemCandidate, LvmLogicalVolumeIdentity},
-    lvm::LvmPoolRequestCache,
-};
+use evidence_access::datasource_service::ImageFilesystemCandidate;
+use evidence_access::datasource_service::LvmLogicalVolumeIdentity;
+use evidence_access::storage_pools::LvmPoolRequestCache;
 use evidence_core::{
     EvidenceReader, EvidenceReaderFactory, ReaderCapabilities, SharedReaderFactory,
 };

@@ -1,19 +1,23 @@
 use std::sync::Arc;
 
 use domain::{structure::StructureAttemptRef, CaseId, DataSourceId};
-use import_core::bitlocker_catalog_service::{
-    build_unlocked_catalog, BitLockerCatalogError, BitLockerCatalogRequest,
-    BitLockerCatalogSelection,
-};
+use import_core::catalog::build_unlocked_catalog;
+use import_core::catalog::BitLockerCatalogError;
+use import_core::catalog::BitLockerCatalogRequest;
+use import_core::catalog::BitLockerCatalogSelection;
 use source_kernel::source_runtime::SnapshotAnalysisSession;
 use source_kernel::source_runtime::SourcePublicationLease;
-use structure_runtime::structure_runtime::{
-    native_unlocked_catalog::{
-        catalog_error, UnlockedCatalogParameters, UnlockedCatalogResult, UNLOCKED_CATALOG_ROLE,
-    },
-    ActivityDefinition, ActivityOutput, ActivityProof, CapabilityEntry, ExecutionContext,
-    NativeActivityResult, RuntimeError,
-};
+use structure_runtime::structure_runtime::unlocked_catalog_error as catalog_error;
+use structure_runtime::structure_runtime::ActivityDefinition;
+use structure_runtime::structure_runtime::ActivityOutput;
+use structure_runtime::structure_runtime::ActivityProof;
+use structure_runtime::structure_runtime::CapabilityEntry;
+use structure_runtime::structure_runtime::ExecutionContext;
+use structure_runtime::structure_runtime::NativeActivityResult;
+use structure_runtime::structure_runtime::RuntimeError;
+use structure_runtime::structure_runtime::UnlockedCatalogParameters;
+use structure_runtime::structure_runtime::UnlockedCatalogResult;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_ROLE;
 
 use super::super::{source::open_source_read_only, BitLockerServiceError};
 use super::{operation::BitLockerCatalogOperation, preparation::validate_registered_input};
@@ -76,7 +80,7 @@ fn publish_catalog(
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
     writer: &mut persistence_sqlite::CaseWriteSession,
-) -> Result<import_core::bitlocker_catalog_service::BitLockerCatalogResult, RuntimeError> {
+) -> Result<import_core::catalog::BitLockerCatalogResult, RuntimeError> {
     let capture = &selection.capture;
     let case = CaseId(capture.source.case_id.clone());
     let id = DataSourceId(capture.source.source_id.clone());

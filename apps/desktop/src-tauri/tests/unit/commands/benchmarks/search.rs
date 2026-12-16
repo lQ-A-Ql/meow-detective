@@ -26,11 +26,11 @@ pub(super) fn run(config: &RunConfig, scenario: &str, offset: bool) -> serde_jso
                     limit: 50, cursor: None,
                 };
                 let page = if offset {
-                    app_services::search_service::search_files_for_case(
+                    app_services::search::search_files_for_case(
                         connection, &fixture.active.case_root, &fixture.active.meta.id, &request,
                     ).unwrap()
                 } else {
-                    app_services::search_service::search_files_for_case_cursor(
+                    app_services::search::search_files_for_case_cursor(
                         connection, &fixture.active.case_root, &fixture.active.meta.id, &request,
                     ).unwrap()
                 };
@@ -40,7 +40,7 @@ pub(super) fn run(config: &RunConfig, scenario: &str, offset: bool) -> serde_jso
                 if !offset {
                     let mut continued = request;
                     continued.cursor = Some(page.next_cursor.expect("second search page"));
-                    let next = app_services::search_service::search_files_for_case_cursor(
+                    let next = app_services::search::search_files_for_case_cursor(
                         connection, &fixture.active.case_root, &fixture.active.meta.id, &continued,
                     ).unwrap();
                     assert_eq!(next.items.len(), 50);

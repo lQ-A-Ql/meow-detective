@@ -153,7 +153,7 @@ fn publish_source_failures(
                 },
                 None => input.clone(),
             };
-            import_core::native_catalog_service::record_catalog_failure_in_transaction(
+            import_core::catalog::record_catalog_failure_in_transaction(
                 transaction,
                 &case,
                 &input,
@@ -274,7 +274,7 @@ fn member_outcome(
     {
         return Ok((
             match catalog.content {
-                import_core::native_catalog_service::CatalogContent::Filesystem => "ready",
+                import_core::catalog::CatalogContent::Filesystem => "ready",
                 _ => "ready_metadata",
             },
             error,

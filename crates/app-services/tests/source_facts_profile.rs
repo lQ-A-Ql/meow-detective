@@ -1,6 +1,8 @@
-use app_services::{case_service, post_import_service};
+use app_services::cases as case_service;
+use app_services::import as post_import_service;
 use domain::DataSourcePlatform;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use source_kernel::task_runtime::TaskManager;
@@ -33,14 +35,19 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
             )
             .unwrap();
             unified_import_fixture::execute(
-                connection, &active.meta.id, &active.case_root, config, &job,
+                connection,
+                &active.meta.id,
+                &active.case_root,
+                config,
+                &job,
                 unified_import_fixture::ImportSettings {
-                max_import_workers: Some(1),
-                max_analysis_workers: Some(1),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-                cancel: &Arc::new(AtomicBool::new(false)),
-                capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
-            })
+                    max_import_workers: Some(1),
+                    max_analysis_workers: Some(1),
+                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    cancel: &Arc::new(AtomicBool::new(false)),
+                    capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
+                },
+            )
             .unwrap();
             Ok(DataSourceRepo::new(connection)
                 .find_by_case(&active.meta.id)?
@@ -50,9 +57,7 @@ fn managed_linux_artifact_task_publishes_evidence_facts_after_catalog_import() {
         .unwrap();
     let runtime = post_import_service::PostImportRuntime {
         tasks: Arc::new(TaskManager::new()),
-        capabilities: Arc::new(
-            app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
-        ),
+        capabilities: Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
         events: None,
     };
     assert_eq!(

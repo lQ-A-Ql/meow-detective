@@ -3,10 +3,9 @@ use std::{io, sync::Arc};
 use domain::structure::{
     ByteRange, NativeReadSelectedInput, NativeReadSelectionBranch, OperationInput,
 };
-use fs_lvm::mdraid::{
-    read_plan::MdReadHelper,
-    recovery::{NativeRecoveryBranch, NativeRecoverySelection},
-};
+use fs_lvm::mdraid::MdReadHelper;
+use fs_lvm::mdraid::NativeRecoveryBranch;
+use fs_lvm::mdraid::NativeRecoverySelection;
 
 use super::{invalid, Executor, NativeBranch};
 

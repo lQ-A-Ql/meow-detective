@@ -46,7 +46,7 @@ async fn call(endpoint: &str, name: &str, arguments: Value) -> Value {
 async fn http_handshake_discovery_resources_prompts_and_settings() {
     let (state, endpoint, temporary) = server().await;
     state.set_test_case(Some(
-        app_services::case_service::create_case(temporary.path(), "MCP Case", None).unwrap(),
+        app_services::cases::create_case(temporary.path(), "MCP Case", None).unwrap(),
     ));
     let response = request(&endpoint, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"regression","version":"1"}}})).await;
     assert_eq!(response.status(), 200);
@@ -184,7 +184,7 @@ async fn http_handshake_discovery_resources_prompts_and_settings() {
         assert!(result["structuredContent"]["error"]["code"].is_string());
     }
     state.set_test_case(Some(
-        app_services::case_service::create_case(temporary.path(), "Second Case", None).unwrap(),
+        app_services::cases::create_case(temporary.path(), "Second Case", None).unwrap(),
     ));
     assert_eq!(
         call(&endpoint, "forensics.list_data_sources", json!({})).await["isError"],
@@ -207,7 +207,7 @@ async fn http_trusts_connected_clients_and_requires_an_active_case() {
     let ping = json!({"jsonrpc":"2.0","id":1,"method":"ping"});
     assert_eq!(request(&endpoint, ping.clone()).await.status(), 403);
     state.set_test_case(Some(
-        app_services::case_service::create_case(temporary.path(), "Trusted clients", None).unwrap(),
+        app_services::cases::create_case(temporary.path(), "Trusted clients", None).unwrap(),
     ));
     for headers in [
         vec![],
@@ -246,10 +246,10 @@ async fn http_trusts_connected_clients_and_requires_an_active_case() {
 async fn http_can_cancel_an_existing_case_job() {
     let (state, endpoint, temporary) = server().await;
     state.set_test_case(Some(
-        app_services::case_service::create_case(temporary.path(), "Cancel case", None).unwrap(),
+        app_services::cases::create_case(temporary.path(), "Cancel case", None).unwrap(),
     ));
     let job = {
-        let active = crate::state::case_access::require_active_case(&state).unwrap();
+        let active = crate::state::require_active_case(&state).unwrap();
         let connection = state.get_connection().unwrap();
         persistence_sqlite::repositories::JobRepo::new(connection.session())
             .create(&active.meta.id.0, "Content index")
@@ -352,7 +352,7 @@ async fn concurrent_tool_calls_share_the_execution_queue() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::default();
     state.set_test_case(Some(
-        app_services::case_service::create_case(temporary.path(), "Concurrent MCP", None).unwrap(),
+        app_services::cases::create_case(temporary.path(), "Concurrent MCP", None).unwrap(),
     ));
     let mut tasks = Vec::new();
     for _ in 0..10 {

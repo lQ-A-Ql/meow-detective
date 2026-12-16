@@ -1,4 +1,4 @@
-use crate::state::case_access::ActiveCaseSnapshot;
+use crate::state::ActiveCaseSnapshot;
 use crate::{post_import_scheduler, state::AppState};
 use domain::timeline::query::TimelineProjectionStatus;
 use tauri::AppHandle;
@@ -11,7 +11,7 @@ pub(super) async fn run(
     source: Option<String>,
 ) -> Result<TimelineProjectionStatus, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        app_services::post_import_service::rebuild_timeline(
+        app_services::import::rebuild_timeline(
             &post_import_scheduler::runtime(&state, Some(&app)),
             &active.meta.id,
             &active.case_root,

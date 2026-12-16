@@ -3,9 +3,10 @@ use persistence_sqlite::repositories::ProcessingPhase;
 use serde_json::json;
 
 use crate::derived_source_service::MaterializedRbdSource;
-use import_core::source_processing::{
-    PhaseClaim, ProcessingPhaseAttempt, ProcessingPhaseHeartbeat, ProcessingPhaseRunner,
-};
+use import_core::processing::PhaseClaim;
+use import_core::processing::ProcessingPhaseAttempt;
+use import_core::processing::ProcessingPhaseHeartbeat;
+use import_core::processing::ProcessingPhaseRunner;
 
 pub(in crate::derived_source_service) fn begin_catalog_phase(
     case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),

@@ -126,7 +126,7 @@ fn store_rbd_partitions(
     partitions: &[PartitionRecord],
     gpt_disk_guid: Option<&str>,
 ) -> DerivedSourceResult<()> {
-    evidence_access::partition_storage_service::replace_from_probe(
+    evidence_access::datasource_service::replace_partitions_from_probe(
         fjall_source,
         data_source_id,
         partitions,
@@ -151,7 +151,7 @@ fn enumerate_rbd_candidates(context: RbdEnumerationContext<'_>) -> DerivedSource
         )?;
         let open_elapsed = candidate_started.elapsed();
         let enumeration_started = Instant::now();
-        let root_name = import_core::native_catalog_service::format_partition_root_name(candidate);
+        let root_name = import_core::catalog::format_partition_root_name(candidate);
         let stats = enumerate_rbd_candidate(RbdCandidateContext {
             source_conn: &mut *context.source_conn,
             data_source_id: &context.data_source.id,
@@ -215,15 +215,14 @@ fn enumerate_rbd_candidate(
         context.cancel_token,
         context.deadline_unix_ms,
     )?;
-    let locator_candidate =
-        file_service::filesystem_locators::preview_candidate_for_locator(context.candidate)
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let locator_scope = file_service::filesystem_locators::derived_filesystem_locator_scope(
+    let locator_candidate = file_service::preview_candidate_for_locator(context.candidate)
+        .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+    let locator_scope = file_service::derived_filesystem_locator_scope(
         context.catalog_fingerprint,
         &locator_candidate,
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    if let Err(error) = file_service::filesystem_locators::persist_filesystem_locators(
+    if let Err(error) = file_service::persist_filesystem_locators(
         context.source_conn,
         context.data_source_id,
         &locator_candidate,

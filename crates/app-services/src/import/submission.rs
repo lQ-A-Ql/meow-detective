@@ -1,8 +1,9 @@
 use persistence_sqlite::repositories::RunCreation;
 use source_kernel::source_db::ActiveCase;
-use structure_runtime::structure_import_service::{
-    recover_run_manifest, replay_import_job, submit_import_job, ImportJobRequest,
-};
+use structure_runtime::intake::recover_run_manifest;
+use structure_runtime::intake::replay_import_job;
+use structure_runtime::intake::submit_import_job;
+use structure_runtime::intake::ImportJobRequest;
 
 use super::{planner, ImportError, ImportRequest};
 

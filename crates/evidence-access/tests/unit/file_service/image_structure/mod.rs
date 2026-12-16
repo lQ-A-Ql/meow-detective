@@ -50,7 +50,10 @@ fn jpeg_with_frame() -> Vec<u8> {
 }
 
 fn png_with_two_exif(tiff: &[u8]) -> Vec<u8> {
-    use image_inspection::png_codec::{chunk, BitDepth, ColorType, Encoder};
+    use image_inspection::png_codec as chunk;
+    use image_inspection::png_codec::BitDepth;
+    use image_inspection::png_codec::ColorType;
+    use image_inspection::png_codec::Encoder;
     let mut bytes = Vec::new();
     {
         let mut encoder = Encoder::new(&mut bytes, 2, 3);

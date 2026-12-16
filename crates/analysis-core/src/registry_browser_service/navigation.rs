@@ -222,13 +222,13 @@ pub fn read_value_range(
             diagnostics: Vec::new(),
             decoded_text: range.decoded,
             overlay_source: match range.overlay_source {
-                artifacts_windows::registry::browser::BrowserOverlaySource::Base => {
+                artifacts_windows::registry::BrowserOverlaySource::Base => {
                     RegistryOverlaySource::Base
                 }
-                artifacts_windows::registry::browser::BrowserOverlaySource::Recovered => {
+                artifacts_windows::registry::BrowserOverlaySource::Recovered => {
                     RegistryOverlaySource::Recovered
                 }
-                artifacts_windows::registry::browser::BrowserOverlaySource::Merged => {
+                artifacts_windows::registry::BrowserOverlaySource::Merged => {
                     RegistryOverlaySource::Merged
                 }
             },

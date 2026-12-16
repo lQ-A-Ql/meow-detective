@@ -39,14 +39,14 @@ impl ServiceErrorCategory for NativeCatalogError {
                 error,
             ))
             | Self::Sparse(image_android::SparseImageError::Io(error))
-            | Self::Content(evidence_access::source_runtime::content::ContentError::Io(error)) => {
+            | Self::Content(evidence_access::source_runtime::ContentError::Io(error)) => {
                 match error.kind() {
                     std::io::ErrorKind::Interrupted => ErrorCategory::Cancelled,
                     std::io::ErrorKind::TimedOut => ErrorCategory::Timeout,
                     _ => ErrorCategory::Io,
                 }
             }
-            Self::Content(evidence_access::source_runtime::content::ContentError::Cancelled) => {
+            Self::Content(evidence_access::source_runtime::ContentError::Cancelled) => {
                 ErrorCategory::Cancelled
             }
             Self::Content(_)

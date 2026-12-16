@@ -1,8 +1,7 @@
 use domain::structure::{SourceCaptureRef, StructureAttemptRef};
-use evidence_access::{
-    datasource_service::{FrozenCollectionSource, ImageCollectionPlan},
-    source_runtime::collection_input::CollectionInput,
-};
+use evidence_access::datasource_service::FrozenCollectionSource;
+use evidence_access::datasource_service::ImageCollectionPlan;
+use evidence_access::source_runtime::CollectionInput;
 use persistence_sqlite::repositories::DataSourceRepo;
 use source_kernel::source_runtime::VerificationBatch;
 

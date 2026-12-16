@@ -5,7 +5,7 @@ use tauri::{
 use transport::{proto::meow::artifacts::v1 as wire, CommandError};
 
 use super::{command_support::run_bound_case_read_command, protobuf::decode_body};
-use crate::state::case_access::require_case;
+use crate::state::require_case;
 use crate::state::AppState;
 
 #[tauri::command(async)]
@@ -20,7 +20,7 @@ pub fn get_artifact_families(
         let result = match decoded {
             Ok(active) => {
                 run_bound_case_read_command(state, active, |connection, active| {
-                    app_services::artifact_service::get_artifact_families_for_case(
+                    app_services::analysis::get_artifact_families_for_case(
                         connection,
                         &active.case_root,
                         &active.meta.id,
@@ -49,7 +49,7 @@ pub fn get_artifact_rows_request(
         let result = match decoded {
             Ok((active, request)) => {
                 run_bound_case_read_command(state, active, move |connection, active| {
-                    app_services::artifact_service::get_artifact_rows_page_with_cursor_for_case(
+                    app_services::analysis::get_artifact_rows_page_with_cursor_for_case(
                         connection,
                         &active.case_root,
                         &active.meta.id,
@@ -80,7 +80,7 @@ pub fn get_artifact_family_counts(
         let result = match decoded {
             Ok(active) => {
                 run_bound_case_read_command(state, active, |connection, active| {
-                    app_services::artifact_service::get_artifact_family_counts_for_case(
+                    app_services::analysis::get_artifact_family_counts_for_case(
                         connection,
                         &active.case_root,
                         &active.meta.id,
@@ -108,7 +108,7 @@ pub fn get_artifact_by_id(
         let result = match decoded {
             Ok((active, artifact_ref)) => {
                 run_bound_case_read_command(state, active, move |connection, active| {
-                    app_services::artifact_service::get_artifact_row_by_id_for_case(
+                    app_services::analysis::get_artifact_row_by_id_for_case(
                         connection,
                         &active.case_root,
                         &active.meta.id,

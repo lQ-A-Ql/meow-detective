@@ -39,9 +39,8 @@ impl NetworkInput {
     ) -> DbResult<Self> {
         let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
             .current(&case.0, &source.0)?;
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-            connection, root, &reference,
-        )?;
+        let scope =
+            evidence_access::source_runtime::acquire_catalog_scope(connection, root, &reference)?;
         let generation = scope.generation_ref().map_err(error)?;
         let reader =
             evidence_access::file_service::SourceReadSession::open_bound(root, scope.clone())

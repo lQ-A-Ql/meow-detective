@@ -261,7 +261,7 @@ fn published_result(
         .map_err(super::validation::native_error)?;
     let namespace = if matches!(plan.plan, NativeStoragePlan::Btrfs(_)) {
         Some(
-            import_core::native_catalog_service::published_namespace_locator(
+            import_core::catalog::published_namespace_locator(
                 context.case_root,
                 &capture.source,
                 context.request.resource_policy.page_rows,
@@ -378,15 +378,17 @@ pub(super) fn validate_publication(
 
 fn validate_descriptor(plan: &NativeStoragePlan, path: &Path) -> Result<(), RuntimeError> {
     let actual = match plan {
-        NativeStoragePlan::Md(_) => evidence_access::mdraid::read_mdraid_descriptor(path)
+        NativeStoragePlan::Md(_) => evidence_access::storage_pools::read_mdraid_descriptor(path)
             .map(NativeStoragePlan::Md)
             .map_err(super::validation::md_error)?,
-        NativeStoragePlan::Lvm(_) => evidence_access::lvm::read_lvm_descriptor(path)
+        NativeStoragePlan::Lvm(_) => evidence_access::storage_pools::read_lvm_descriptor(path)
             .map(NativeStoragePlan::Lvm)
             .map_err(super::validation::lvm_error)?,
-        NativeStoragePlan::Btrfs(_) => evidence_access::btrfs_pool::read_descriptor(path)
-            .map(NativeStoragePlan::Btrfs)
-            .map_err(super::validation::btrfs_error)?,
+        NativeStoragePlan::Btrfs(_) => {
+            evidence_access::storage_pools::read_btrfs_pool_descriptor(path)
+                .map(NativeStoragePlan::Btrfs)
+                .map_err(super::validation::btrfs_error)?
+        }
     };
     if &actual != plan {
         return Err(RuntimeError::InvalidOutput);

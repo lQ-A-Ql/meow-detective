@@ -1,5 +1,5 @@
 use domain::DataSourcePlatform;
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 
 use super::ImportError;
 

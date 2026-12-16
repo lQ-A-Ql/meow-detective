@@ -2,7 +2,7 @@ use persistence_source::store::PersistMode;
 use persistence_source::SourceReadAccess;
 use serde_json::Value;
 
-use crate::import_pipeline::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use persistence_source::runtime::ReadWriteSourceStorageHandle;
 
 const BATCH_SIZE: usize = 512;

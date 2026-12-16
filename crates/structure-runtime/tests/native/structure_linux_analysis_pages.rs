@@ -6,11 +6,14 @@ use std::{
 };
 
 use domain::structure::{RunOwner, StructureGoal, StructureSubmission};
-use structure_runtime::structure_runtime::{
-    analysis_source_seeds, goal_requirements::register_requested_analysis,
-    native_processing::NativeProcessingSettings, run, source_scope_id, ExecutableRegistry,
-    LayerAnalysisProfile, RuntimeStart,
-};
+use structure_runtime::structure_runtime::analysis_source_seeds;
+use structure_runtime::structure_runtime::register_requested_analysis;
+use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::LayerAnalysisProfile;
+use structure_runtime::structure_runtime::NativeProcessingSettings;
+use structure_runtime::structure_runtime::RuntimeStart;
 
 #[test]
 fn linux_candidates_cross_activity_windows_empty_pages_and_exact_full_final_page() {

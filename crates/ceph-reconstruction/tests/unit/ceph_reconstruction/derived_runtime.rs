@@ -95,12 +95,8 @@ fn runtime_requires_a_complete_coverage_report() {
     ));
 
     let report = super::super::assess_inventory_coverage(&[], &RbdReplicaPolicy::strict_legacy());
-    crate::cluster_scope::ceph_scope_report::write_ceph_scope_coverage_report(
-        case_root.path(),
-        "cluster-1",
-        &report,
-    )
-    .expect("write incomplete coverage report");
+    crate::cluster_scope::write_ceph_scope_coverage_report(case_root.path(), "cluster-1", &report)
+        .expect("write incomplete coverage report");
     let error = load_proven_rbd_policy(
         case_root.path(),
         &domain::CephScopeId("cluster-1".to_string()),

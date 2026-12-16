@@ -7,10 +7,13 @@ use persistence_sqlite::repositories::ActivityRecord;
 use persistence_sqlite::repositories::RunActivityRegistration;
 use persistence_sqlite::repositories::RunActivityUpdate;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_runtime::{
-    run_resources::RunResources, target_control::ActivityConsumers, ActivityDefinition,
-    ActivityOutput, ExecutableRegistry, ExecutionContext, RuntimeError,
-};
+use structure_runtime::structure_runtime::ActivityConsumers;
+use structure_runtime::structure_runtime::ActivityDefinition;
+use structure_runtime::structure_runtime::ActivityOutput;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::ExecutionContext;
+use structure_runtime::structure_runtime::RunResources;
+use structure_runtime::structure_runtime::RuntimeError;
 
 use super::catalog_fixture::Fixture;
 

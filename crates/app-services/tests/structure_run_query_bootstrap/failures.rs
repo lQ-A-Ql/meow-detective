@@ -7,9 +7,13 @@ use domain::structure_query::RunEventPayload;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 
-use super::{
-    active, activity_request, prepare, run, submission, Fixture, StructureRunQueryService,
-};
+use super::active;
+use super::activity_request;
+use super::prepare;
+use super::run;
+use super::submission;
+use super::Fixture;
+use structure_runtime::runs::StructureRunQueryService;
 
 #[test]
 fn all_failed_bootstrap_inputs_keep_their_own_named_goal_failures() {

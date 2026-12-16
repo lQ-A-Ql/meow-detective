@@ -3,9 +3,8 @@ use std::{error::Error, io};
 use domain::structure::{CancellationScope, ConflictReason, MetadataFailure, TargetFailure};
 
 pub fn proof_failure(error: &io::Error) -> Option<TargetFailure> {
-    use evidence_access::{
-        source_runtime::content::ContentError, structure_access::TargetAccessError,
-    };
+    use evidence_access::source_runtime::ContentError;
+    use evidence_access::structure_access::TargetAccessError;
     use source_kernel::source_runtime::RangeReadError;
     use source_kernel::source_runtime::SourceInvalidated;
     if let Some(failure) = resource_failure(error) {

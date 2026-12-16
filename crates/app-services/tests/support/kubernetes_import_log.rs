@@ -1,6 +1,6 @@
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
-use import_core::native_catalog_service::ImportEventSink;
+use import_core::catalog::ImportEventSink;
 
 pub fn init() {
     static INIT: std::sync::Once = std::sync::Once::new();

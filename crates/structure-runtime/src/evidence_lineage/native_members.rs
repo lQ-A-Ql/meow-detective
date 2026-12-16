@@ -1,7 +1,7 @@
 use domain::evidence_lineage::{
     Confidence, EvidenceRef, EvidenceScope, LineageRelationKind, VerificationKind,
 };
-use evidence_access::mdraid::MdRaidMemberOrigin;
+use evidence_access::storage_pools::MdRaidMemberOrigin;
 
 use super::{
     definition::{append, Fact},

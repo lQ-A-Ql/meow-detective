@@ -20,7 +20,7 @@ fn raw_and_e01_block_ranges_validate_the_source_only_at_delivery_boundaries() {
             std::fs::copy(&e01_path, path).unwrap();
         }),
     ] {
-        let scope = evidence_access::source_runtime::media::catalog_scope(
+        let scope = evidence_access::source_runtime::media_catalog_scope(
             &fixture.connection,
             fixture.root.path(),
             &fixture.reference,

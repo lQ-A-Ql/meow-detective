@@ -10,7 +10,7 @@ use domain::{
     },
     DataSourcePlatform,
 };
-use import_core::native_processing_service::NativeProcessingKind;
+use import_core::processing::NativeProcessingKind;
 use serde::{Deserialize, Serialize};
 
 use super::super::{
@@ -26,11 +26,11 @@ pub(super) struct ProcessingOperation {
     pub kind: NativeProcessingKind,
     pub selection: NativeProcessingSelection,
     pub inputs: Arc<BTreeMap<String, NativeProcessingInput>>,
-    pub analysis_mode: import_core::import_analysis::ImportAnalysisMode,
+    pub analysis_mode: import_core::processing::ImportAnalysisMode,
     pub max_workers: Option<usize>,
-    pub projection_policy: import_core::native_processing_service::TimelineProjectionPolicy,
+    pub projection_policy: import_core::processing::TimelineProjectionPolicy,
     pub read_runtime: analysis_core::analysis_service::AnalysisSourceReadRuntime,
-    pub progress: Option<Arc<dyn import_core::native_processing_service::NativeProcessingProgress>>,
+    pub progress: Option<Arc<dyn import_core::processing::NativeProcessingProgress>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

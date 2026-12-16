@@ -117,7 +117,7 @@ fn xfs_log_repair_and_materialization() {
     eprintln!("baseline E01: {baseline_len} bytes sha256={baseline_hash}");
 
     let temp = tempfile::TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "xfs-log-clear",
         Some("tester"),
@@ -126,7 +126,7 @@ fn xfs_log_repair_and_materialization() {
 
     let data_source_id = active
         .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
-            let config = import_core::import_precheck::prepare_import_source_config_from_path(
+            let config = import_core::pipeline::prepare_import_source_config_from_path(
                 &image.to_string_lossy(),
                 domain::DataSourcePlatform::Linux,
             )
@@ -144,8 +144,8 @@ fn xfs_log_repair_and_materialization() {
                     cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
-                    analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
-                    capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+                    analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
+                    capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
                 },
             )?;
             let sources = DataSourceRepo::new(case_conn).find_by_case(&active.meta.id)?;
@@ -163,7 +163,7 @@ fn xfs_log_repair_and_materialization() {
                 &data_source_id,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(
+            let partitions = evidence_access::datasource_service::PartitionQueryRepo::new(
                 &source_conn.connection,
             )
             .find_by_data_source(&data_source_id.0)?;

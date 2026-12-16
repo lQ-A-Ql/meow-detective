@@ -1,4 +1,4 @@
-use crate::import_pipeline::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 pub(super) use persistence_source::publication::active_generation_root;
 use persistence_source::publication::publish_generation;
 pub(super) use persistence_source::publication::GenerationProgress;

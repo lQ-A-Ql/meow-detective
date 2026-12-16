@@ -8,8 +8,8 @@ use source_kernel::task_runtime::TaskPriority;
 use tauri::State;
 use transport::CommandError;
 
-use crate::state::case_access::require_active_case;
-use crate::state::hex_search::HexSearchAdmission;
+use crate::state::require_active_case;
+use crate::state::HexSearchAdmission;
 use crate::state::{AppState, TaskScope};
 
 mod worker;

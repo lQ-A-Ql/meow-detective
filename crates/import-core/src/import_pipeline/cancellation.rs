@@ -53,7 +53,7 @@ pub(crate) fn mark_import_cancelling(
 pub(crate) fn reject_cancelled_before_analysis(
     ctx: &super::context::ImportJobContext<'_>,
     data_source: &domain::DataSource,
-) -> Result<(), super::error::CatalogBuildError> {
+) -> Result<(), crate::native_catalog_service::NativeCatalogError> {
     if !ctx.cancel_requested() {
         return ctx.check_active();
     }
@@ -78,5 +78,5 @@ pub(crate) fn reject_cancelled_before_analysis(
         "Cancellation acknowledged: phase=enumeration",
         true,
     );
-    Err(super::error::CatalogBuildError::Cancelled)
+    Err(super::CatalogBuildError::Cancelled)
 }

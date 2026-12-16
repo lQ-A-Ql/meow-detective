@@ -49,7 +49,7 @@ impl Invocation {
         request_cancel: CancellationToken,
         content: bool,
     ) -> Result<Self, CommandError> {
-        let active = crate::state::case_access::require_active_case(state)?;
+        let active = crate::state::require_active_case(state)?;
         let (case_id, session_id) = (active.case_id, active.session_id);
         if case
             .as_ref()

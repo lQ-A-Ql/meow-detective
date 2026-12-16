@@ -4,12 +4,20 @@ use std::io::{Read, Seek, SeekFrom};
 
 use evidence_core::EvidenceReader;
 
-pub mod read_plan;
+mod read_plan;
 mod reader;
-pub mod recovery;
+mod recovery;
 mod v090;
 
+pub use read_plan::{
+    MdHelperRole, MdParityParameters, MdReadHelper, MdReadLeaf, MdReadOperation, MdReadPlan,
+    MdReadPlanError, MdReadStep, MdRecoveryAlgorithm, MdRecoveryPlan, MAX_MD_READ_PLAN_INPUTS,
+    MAX_MD_READ_PLAN_STEPS, MD_READ_PLAN_VERSION,
+};
 pub use reader::{MdRaidLayout, MdRaidMemberMetadata, MdRaidReader, RaidMemberGeometry};
+pub use recovery::{
+    recover_range, recover_range_with_selection, NativeRecoveryBranch, NativeRecoverySelection,
+};
 
 const MD_SB_MAGIC: u32 = 0xa92b4efc;
 const MD_SB_V1_MIN_BYTES: usize = 256;

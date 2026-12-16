@@ -5,7 +5,7 @@ use std::path::Path;
 mod case_search;
 mod error;
 mod instrumented;
-pub mod publication;
+pub(crate) mod publication;
 mod search_request;
 pub use case_search::pool::{clear_case_file_search_cache, clear_source_file_search_cache};
 pub use error::SearchError;

@@ -1,4 +1,4 @@
-use evidence_access::file_service::catalog_walk::FilesystemFactory;
+use evidence_access::file_service::FilesystemFactory;
 use evidence_core::reader::{ReaderAllocationScope, ReaderResourceHold};
 use persistence_sqlite::{DbError, DbResult};
 use source_kernel::resources::global_pool;

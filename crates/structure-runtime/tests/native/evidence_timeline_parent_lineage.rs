@@ -6,15 +6,18 @@ mod publication_observation;
 use std::sync::Arc;
 
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef, LineageDirection, ReceiptRef};
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::AdjacencyQuery;
 use persistence_sqlite::repositories::EvidenceLineageRepo;
 use persistence_sqlite::repositories::LineagePageRequest;
-use structure_runtime::structure_runtime::{
-    native_catalog::{published_source_seed, register_published_catalog},
-    native_processing::{register_selected_native_processing, NativeProcessingSelection},
-    run, source_scope_id, ExecutableRegistry, RuntimeStart,
-};
+use structure_runtime::structure_runtime::published_source_seed;
+use structure_runtime::structure_runtime::register_published_catalog;
+use structure_runtime::structure_runtime::register_selected_native_processing;
+use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::NativeProcessingSelection;
+use structure_runtime::structure_runtime::RuntimeStart;
 
 #[test]
 fn actual_timeline_events_keep_unique_file_parents_and_exact_record_set_receipts() {
@@ -54,7 +57,7 @@ fn verify_timeline_parents(cpu: u32) {
     register_selected_native_processing(
         &mut registry,
         vec![],
-        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+        structure_runtime::structure_runtime::NativeProcessingSettings {
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             max_workers: None,
             projection_policy: Default::default(),

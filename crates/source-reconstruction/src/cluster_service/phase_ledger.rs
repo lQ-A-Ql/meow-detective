@@ -35,10 +35,10 @@ pub fn record_linux_import_phase(
         "readyCount": input.ready_count, "failedCount": input.failed_count, "error": input.error,
     })
     .to_string();
-    Ok(import_core::step_recorder::record_step(
+    Ok(import_core::pipeline::record_step(
         connection,
         case_root,
-        import_core::step_recorder::CaseStepInput {
+        import_core::pipeline::CaseStepInput {
             case_id: &input.case_id.0,
             step_kind,
             params_json: &params,

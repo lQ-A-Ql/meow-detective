@@ -54,7 +54,7 @@ pub(crate) fn emit_timed_phase_profile(
     percent: u32,
     elapsed: std::time::Duration,
     detail: String,
-) -> Result<(), crate::import_pipeline::error::CatalogBuildError> {
+) -> Result<(), crate::native_catalog_service::NativeCatalogError> {
     let mut progress = import_phase_progress_from_profile(
         ctx.job_id,
         ctx.case_id,

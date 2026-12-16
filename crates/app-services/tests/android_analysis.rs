@@ -167,7 +167,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
         generation.join(persistence_source::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE),
     )
     .unwrap();
-    let error = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let error = evidence_access::source_runtime::acquire_catalog_scope(
         &connection,
         case_root.path(),
         &catalog.capture.source,

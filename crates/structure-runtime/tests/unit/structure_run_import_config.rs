@@ -4,7 +4,8 @@ use domain::{
     structure::{StructureImportSetMember, StructureSourceImportOptions},
     DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
 };
-use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceMode};
+use import_core::pipeline::ImportSetMemberConfig;
+use import_core::pipeline::ImportSourceMode;
 
 use super::import_config;
 use crate::structure_run_service::StructureRunServiceError;

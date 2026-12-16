@@ -12,7 +12,7 @@ mod retry;
 
 use std::{sync::Arc, time::Duration};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure_query::{
     CancelRunRequest, PlanRunRequest, RetryRunRequest, RunRequest, RunScope,
 };
@@ -27,11 +27,10 @@ use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::source_db::ActiveCase;
 use source_kernel::task_runtime::TaskManager;
+use structure_runtime::runs::StructureRunControlError;
+use structure_runtime::runs::StructureRunControlService;
+use structure_runtime::runs::StructureRunQueryService;
 use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
-use structure_runtime::{
-    structure_run_control_service::{StructureRunControlError, StructureRunControlService},
-    structure_run_query_service::StructureRunQueryService,
-};
 
 use fixture::Fixture;
 
@@ -101,7 +100,7 @@ fn preparation_failure_interrupts_the_run_and_finishes_its_bound_job() {
         .job_id
         .unwrap();
     std::fs::create_dir_all(active.case_root.join("cache")).unwrap();
-    app_services::case_service::delete_data_source_in(
+    app_services::cases::delete_data_source_in(
         &mut active.write_session().unwrap(),
         &active.case_root,
         "control-evidence",

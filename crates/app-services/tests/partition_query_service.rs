@@ -1,7 +1,7 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use evidence_access::partition_query_service::PartitionQueryRepo;
+use evidence_access::datasource_service::PartitionQueryRepo;
 use persistence_source::store::PartitionRecord;
 use persistence_source::store::PersistMode;
 use persistence_source::test_fixtures::encode_key;
@@ -123,7 +123,7 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
                 &storage,
             )?;
             StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
-                operation_id: import_core::native_catalog_service::source_import_operation_id(
+                operation_id: import_core::catalog::source_import_operation_id(
                     &source_id,
                     &domain::JobId(attempt_id.into()),
                 ),
@@ -209,7 +209,7 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
     active
         .with_write(|connection| {
             StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
-                operation_id: import_core::native_catalog_service::source_import_operation_id(
+                operation_id: import_core::catalog::source_import_operation_id(
                     &source_id,
                     &domain::JobId(second_attempt.into()),
                 ),

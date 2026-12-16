@@ -1,9 +1,8 @@
 use std::collections::BTreeMap;
 
 use domain::structure::{ActivityState, StructureSubmission};
-use import_core::{
-    import_analysis::ImportAnalysisMode, native_processing_service::NativeProcessingResult,
-};
+use import_core::processing::ImportAnalysisMode;
+use import_core::processing::NativeProcessingResult;
 use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{support, Fixture};

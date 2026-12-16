@@ -1,5 +1,5 @@
 use analysis_core::analysis_service::AnalysisSourceReadRuntime;
-use app_services::case_service;
+use app_services::cases as case_service;
 use mcp_adapter::{
     execute_analysis_tool, execute_tool, McpHostAnalysisQueryContext, McpHostQueryContext,
 };

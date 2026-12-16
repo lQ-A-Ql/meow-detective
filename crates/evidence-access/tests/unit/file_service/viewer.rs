@@ -2222,7 +2222,7 @@ fn e01_ntfs_lvm_record_uses_logical_volume_reader() {
     test_support::mark_source_projection_complete(&conn, &entry.data_source_id.0);
 
     let open_reader_calls = AtomicUsize::new(0);
-    let result = image_open::e01::open_e01_file_with_reader_factory(
+    let result = image_open::open_e01_file_with_reader_factory(
         &conn,
         source_path.to_str().unwrap(),
         &entry,

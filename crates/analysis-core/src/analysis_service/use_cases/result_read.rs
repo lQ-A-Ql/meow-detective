@@ -205,7 +205,7 @@ impl AnalysisResultRead {
         if catalog.generation() != self.scope.generation_identity() {
             return Err(AnalysisServiceError::ResultRetired);
         }
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(
             case_conn,
             case_root,
             self.scope.source(),

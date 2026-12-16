@@ -1,9 +1,9 @@
-use app_services::{
-    evidence_tasks::{self, EvidenceTaskError, EvidenceTaskPlan},
-    nested_evidence_service::{
-        register_fixed_vhd_range, NestedEvidenceError, NestedEvidenceMaterialized,
-    },
-};
+use app_services::evidence::register_fixed_vhd_range;
+use app_services::evidence::NestedEvidenceError;
+use app_services::evidence::NestedEvidenceMaterialized;
+use app_services::tasks as evidence_tasks;
+use app_services::tasks::EvidenceTaskError;
+use app_services::tasks::EvidenceTaskPlan;
 use domain::error::ServiceErrorCategory;
 use domain::{
     evidence_task::{
@@ -12,21 +12,22 @@ use domain::{
     },
     DataSourceId,
 };
-use import_core::native_catalog_service::{
-    build_native_catalog, published_catalog_result, CatalogInputPolicy, NativeCatalogRequest,
-};
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::published_catalog_result;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::NativeCatalogRequest;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobSummaryRow;
 use persistence_sqlite::repositories::SourceRevisionRepo;
-use structure_runtime::structure_run_control_service::execute_and_publish;
+use structure_runtime::runs::execute_and_publish;
 
 use super::*;
 
 fn parent(fixture: &mut Fixture) -> EvidenceTaskPlan {
     let path = fixture.root.path().join("nested-parent");
     std::fs::create_dir(&path).unwrap();
-    let mut bytes = testing::builders::ext4::minimal_ext4_image();
+    let mut bytes = testing::builders::minimal_ext4_image();
     let size = bytes.len() as u64;
     let mut footer = [0u8; 512];
     footer[..8].copy_from_slice(b"conectix");
@@ -145,7 +146,7 @@ fn execute_published(
     fixture: &mut Fixture,
     run: &RunCreation,
     cancelled: bool,
-) -> Result<RunState, structure_runtime::structure_run_control_service::StructureRunControlError> {
+) -> Result<RunState, structure_runtime::runs::StructureRunControlError> {
     execute_and_publish(
         StructureRunExecution {
             connection: &mut fixture.connection,
@@ -346,7 +347,7 @@ fn published_nested_failure_and_cancellation_survive_outer_evidence_task_finish(
             let error = outcome.unwrap_err();
             assert!(matches!(
                 &error,
-                structure_runtime::structure_run_control_service::StructureRunControlError::Execution(_)
+                structure_runtime::runs::StructureRunControlError::Execution(_)
             ));
             EvidenceTaskError::from(error)
         };

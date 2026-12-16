@@ -1,5 +1,7 @@
 use containers_bolt::worker_wire as wire;
-use containers_bolt::{BoltEntry, BoltMetadata, BoltReadReport, BoltWorkerInput};
+use containers_bolt::{
+    BoltEntry, BoltMetadata, BoltReadReport, BoltWorkerInput, ReadResponseResult,
+};
 use prost::Message;
 
 use super::BoltReadError;
@@ -58,7 +60,7 @@ pub(super) fn report(
         return Err(BoltReadError::InvalidResponse);
     }
     match response.result.ok_or(BoltReadError::InvalidResponse)? {
-        wire::read_response::Result::Complete(verified) => {
+        ReadResponseResult::Complete(verified) => {
             if verified.input_sha256 != input.input_sha256 {
                 return Err(BoltReadError::InvalidResponse);
             }
@@ -86,7 +88,7 @@ pub(super) fn report(
                 missing_bucket: report.missing_bucket.map(|index| index as usize),
             })
         }
-        wire::read_response::Result::Failed(failure) => Err(failure_error(failure.code)),
+        ReadResponseResult::Failed(failure) => Err(failure_error(failure.code)),
     }
 }
 

@@ -1,5 +1,7 @@
 use domain::{DataSourceId, FileEntryId};
-use evidence_access::file_service::catalog_walk::{with_catalog_walk, WalkReader, WalkSettings};
+use evidence_access::file_service::with_catalog_walk;
+use evidence_access::file_service::WalkReader;
+use evidence_access::file_service::WalkSettings;
 use evidence_core::{FileSystemReader, LogicalFsReader};
 use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 

@@ -144,7 +144,8 @@ fn indexed_fragmented_scenario_is_reproducible_and_preserves_catalog_and_bytes()
 
 #[test]
 fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
-    use app_services::timeline_service::{self, TimelineQuery};
+    use app_services::analysis as timeline_service;
+    use app_services::analysis::TimelineQuery;
     use persistence_source::repositories::SourceMetaRepo;
     use persistence_source::repositories::TIMELINE_CURSOR_REVISION_KEY;
     let temp = tempfile::tempdir().unwrap();

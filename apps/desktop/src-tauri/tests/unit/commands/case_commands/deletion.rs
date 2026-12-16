@@ -1,7 +1,7 @@
 use super::release_active_case_for_deletion;
-use crate::state::case_lifecycle::transition::active_case_identity;
+use crate::state::active_case_identity;
 use crate::state::AppState;
-use app_services::case_service;
+use app_services::cases as case_service;
 
 #[tokio::test]
 async fn deletion_releases_active_sqlite_and_pooled_connections_before_removing_files() {

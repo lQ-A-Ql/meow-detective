@@ -12,8 +12,8 @@ pub fn read_analysis_report(
         data_source_id: Some(data_source_id.into()),
         analysis_receipts,
     };
-    let document = app_services::report::read_report_document_for_case(
-        &app_services::report::ReportReadContext {
+    let document = app_services::investigation::read_report_document_for_case(
+        &app_services::investigation::ReportReadContext {
             connection: context.connection,
             case: context.case_meta,
             case_root: context.case_root,

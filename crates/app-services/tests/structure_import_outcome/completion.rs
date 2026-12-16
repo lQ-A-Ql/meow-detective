@@ -2,7 +2,7 @@ use super::fixture;
 
 use domain::structure::RunState;
 use persistence_sqlite::repositories::JobRepo;
-use structure_runtime::structure_import_service::publish_import_outcome;
+use structure_runtime::intake::publish_import_outcome;
 
 #[test]
 fn committed_run_publication_wins_a_later_job_cancellation_request() {

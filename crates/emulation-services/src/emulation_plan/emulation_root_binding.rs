@@ -1,7 +1,7 @@
 use super::EmulationPlanError;
 
 pub(super) fn matches(source: &domain::DataSource) -> Result<bool, EmulationPlanError> {
-    let plan = evidence_access::lvm::read_lvm_descriptor(&source.source_path)
+    let plan = evidence_access::storage_pools::read_lvm_descriptor(&source.source_path)
         .map_err(|error| EmulationPlanError::Reader(error.to_string()))?;
     let open = || {
         evidence_access::datasource_service::open_evidence_reader(&source.source_path, &source.kind)

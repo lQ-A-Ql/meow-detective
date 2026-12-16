@@ -10,10 +10,9 @@ use domain::{
 };
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::StorageObjectRepo;
-use structure_runtime::structure_runtime::{
-    namespace_file_verifier::NamespaceFileVerifier,
-    native_read_trace::{NativeTraceOutcome, NativeTraceReader},
-};
+use structure_runtime::structure_runtime::NamespaceFileVerifier;
+use structure_runtime::structure_runtime::NativeTraceOutcome;
+use structure_runtime::structure_runtime::NativeTraceReader;
 
 fn verify_btrfs(profile: &str, members: usize) {
     let started = std::time::Instant::now();
@@ -177,10 +176,12 @@ fn btrfs_file_runtime_retains_authenticated_native_reads_in_its_file_receipt() {
         NamespaceOrdering, NamespaceQuery, StructureGoal, StructureSubmission, TargetSelector,
         TargetStatus,
     };
-    use structure_runtime::structure_runtime::{
-        native_catalog::{published_source_seed, register_native_catalog},
-        run, source_scope_id, ExecutableRegistry, RuntimeStart,
-    };
+    use structure_runtime::structure_runtime::published_source_seed;
+    use structure_runtime::structure_runtime::register_native_catalog;
+    use structure_runtime::structure_runtime::run;
+    use structure_runtime::structure_runtime::source_scope_id;
+    use structure_runtime::structure_runtime::ExecutableRegistry;
+    use structure_runtime::structure_runtime::RuntimeStart;
     let mut case = fixture::Fixture::new();
     let capture = btrfs_fixture::source(&mut case);
     let cancel = std::sync::Arc::new(AtomicBool::new(false));

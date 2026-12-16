@@ -1,4 +1,4 @@
-use app_services::job_service;
+use app_services::tasks as job_service;
 use source_kernel::storage as processing_phase_service;
 
 use crate::state::AppState;

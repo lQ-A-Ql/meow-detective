@@ -36,7 +36,9 @@ pub fn run() {
         return;
     }
     let app = desktop_runtime::builder()
-        .manage(app_services::application_log_service::ApplicationLogService::new(logs.clone()))
+        .manage(app_services::cases::ApplicationLogService::new(
+            logs.clone(),
+        ))
         .invoke_handler(desktop_command_handler!())
         .build(tauri::generate_context!())
         .unwrap_or_else(|error| {

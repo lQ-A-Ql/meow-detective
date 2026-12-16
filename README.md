@@ -6,7 +6,7 @@
 
 Meow~Detective 面向磁盘镜像、逻辑目录、Android 镜像与 Linux/PVE 证据源的本地离线分析。后端 workspace 当前包含 54 Rust crates。存储按控制面与明细分层：案件级数据库负责案件、数据源注册、任务和审计；每个数据源的 `source.db` 保存控制面、处理阶段与发布回执，分区、文件树、制品、时间线和源内索引以 Fjall 原子 generation 持久化于案件工作区；可重建的案件级跨源关系投影保存于 `indexes/case-graph.db`。
 
-当前工程事实快照包含 12 frontend pages、170 Tauri commands、22 source modules、migration scripts (99)、197 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
+当前工程事实快照包含 12 frontend pages、170 Tauri commands、28 source modules、migration scripts (99)、197 test files。计数由 `scripts/check-doc-drift.ps1` 与仓库结构同步校验。
 
 RAW/E01 导入采用作业级 SourceRuntime、独立 reader 与共享 E01 OpenPlan，默认 CPU 预算使用全部可用逻辑处理器；实际并发由读取器能力、12 个存储工作线程额度、1536 MiB 内存估算和句柄准入共同约束，导入 RSS 验收上限为 2048 MiB。集合成员准备复用元数据快照，LV目录枚举持有已准备的读取计划。来源元数据身份用于续导绑定和失效检查，证据内容摘要由显式字节校验路径生成。
 
@@ -435,6 +435,8 @@ cargo build --release
 - 自更新只接受签名匹配、禁止降级且案件库 schema 一致的便携 EXE；程序目录含符号链接或 reparse point 时拒绝替换。
 
 SQLite 依赖与封装边界由 `scripts/check-sqlite-encapsulation-guard.ps1` 检查；`-SelfTest` 验证负例，常规模式检查 workspace 的生产、开发、构建及目标特定依赖和公开裸连接入口。
+
+Crate 公共 API 通过浅层领域门面提供。`scripts/check-crate-facade-guard.ps1` 限定七个核心 crate 的顶层模块数量，并检查除 `domain` / `transport` 外的跨 crate 路径；命名导出保留类型、函数和枚举关联项，内部实现模块不公开。守卫按实际模块、别名与每个测试上下文解析路径，`-SelfTest` 覆盖作用域、共享 helper 与编译负例边界。
 
 完整门禁、真实样本测试和文档索引见 [验证可信框架](docs/validation-trust-framework.md) 与 [文档索引](docs/documentation-index.md)。
 

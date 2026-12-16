@@ -7,9 +7,10 @@ use std::{
 };
 
 use domain::structure::ByteRange;
-use evidence_access::lvm::{
-    mapping_discovery_count, open_lvm_volume_reader, plan_lvm_range, LvmRangePlan,
-};
+use evidence_access::storage_pools::mapping_discovery_count;
+use evidence_access::storage_pools::open_lvm_volume_reader;
+use evidence_access::storage_pools::plan_lvm_range;
+use evidence_access::storage_pools::LvmRangePlan;
 use source_kernel::resources::global_pool;
 use source_kernel::resources::ResourceError;
 use source_kernel::resources::Resources;

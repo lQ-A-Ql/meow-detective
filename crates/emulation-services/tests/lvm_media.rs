@@ -59,7 +59,8 @@ fn native_cross_pv_view_edits_the_same_member_overlays_seen_by_the_guest() {
     let cancel = AtomicBool::new(false);
     let collection = ImageCollectionPlan::prepare(&sources, &cancel).unwrap();
     let plans =
-        evidence_access::lvm::discover_volumes_from_collection(&collection, &cancel).unwrap();
+        evidence_access::storage_pools::discover_volumes_from_collection(&collection, &cancel)
+            .unwrap();
     assert_eq!(plans.len(), 1);
     let view = open_lvm_cow_view(&plans[0], &disks).unwrap();
     let position = 63 * 1024 * 1024 - 73;
@@ -72,7 +73,8 @@ fn native_cross_pv_view_edits_the_same_member_overlays_seen_by_the_guest() {
     let mut actual = [0; 257];
     reopened.read_exact_at(position, &mut actual).unwrap();
     assert_eq!(actual, changed);
-    let mut evidence = evidence_access::lvm::open_lvm_volume_reader(&plans[0], &cancel).unwrap();
+    let mut evidence =
+        evidence_access::storage_pools::open_lvm_volume_reader(&plans[0], &cancel).unwrap();
     evidence.seek(SeekFrom::Start(position)).unwrap();
     evidence.read_exact(&mut actual).unwrap();
     assert_eq!(actual, original);

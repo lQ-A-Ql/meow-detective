@@ -8,10 +8,10 @@ use source_kernel::source_db::ActiveCase;
 use source_kernel::task_runtime::TaskManager;
 use source_kernel::task_runtime::TaskPriority;
 use source_kernel::task_runtime::TaskScope;
-use structure_runtime::{
-    structure_run_control_service::{schedule_owned_run, OwnedRunSchedule, RunTaskDispatch},
-    structure_runtime::RuntimeCapabilityPort,
-};
+use structure_runtime::runs::schedule_owned_run;
+use structure_runtime::runs::OwnedRunSchedule;
+use structure_runtime::runs::RunTaskDispatch;
+use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 
 pub use error::AnalysisError;
 
@@ -67,3 +67,53 @@ impl AnalysisService {
         .reference)
     }
 }
+
+pub use crate::artifact_service::{
+    get_artifact_families_for_case, get_artifact_families_from_db, get_artifact_family_counts,
+    get_artifact_family_counts_for_case, get_artifact_row_by_id_for_case,
+    get_artifact_rows_for_case, get_artifact_rows_from_db, get_artifact_rows_page_for_case,
+    get_artifact_rows_page_with_cursor_for_case, ArtifactServiceError,
+};
+
+pub use crate::timeline_service::acquire_rebuild_guard;
+pub use crate::timeline_service::count_timeline_events_for_case;
+pub use crate::timeline_service::get_timeline_event_by_id_for_case;
+pub use crate::timeline_service::get_timeline_facets_for_case;
+pub use crate::timeline_service::get_timeline_projection_status;
+pub use crate::timeline_service::query_timeline;
+pub use crate::timeline_service::query_timeline_aggregated;
+pub use crate::timeline_service::query_timeline_filtered;
+pub use crate::timeline_service::query_timeline_filtered_for_case;
+pub use crate::timeline_service::query_timeline_filtered_for_case_instrumented;
+pub use crate::timeline_service::query_timeline_filtered_instrumented;
+pub use crate::timeline_service::query_timeline_for_case;
+pub use crate::timeline_service::query_timeline_for_case_instrumented;
+pub use crate::timeline_service::query_timeline_instrumented;
+pub use crate::timeline_service::rebuild_timeline_projection;
+pub use crate::timeline_service::rebuild_timeline_projection_with_progress;
+pub use crate::timeline_service::InstrumentedPage;
+pub use crate::timeline_service::TimelineProjectionPolicy;
+pub use crate::timeline_service::TimelineQuery;
+pub use crate::timeline_service::TimelineServiceError;
+pub use import_core::projections::materialize_file_activity;
+pub use import_core::projections::materialize_file_activity_unknown;
+pub use import_core::projections::materialize_file_activity_unknown_with_cancel;
+pub use import_core::projections::materialize_file_activity_unknown_with_cancel_and_identity;
+pub use import_core::projections::materialize_file_activity_with_identity;
+pub use import_core::projections::materialize_file_activity_with_identity_and_policy;
+pub use import_core::projections::materialize_file_activity_with_policy;
+pub use import_core::projections::TimelineProjectionError;
+pub use import_core::projections::TimelineProjectionStats;
+pub use import_core::projections::TimelineWriteTimings;
+
+pub use crate::correlation::{
+    get_correlation_snapshot, get_correlation_snapshot_for_case,
+    get_correlation_snapshot_read_only, get_correlation_snapshot_read_only_for_case,
+    invalidate_correlation_cache, rebuild_correlation_snapshot_for_case, CorrelationError,
+};
+
+pub use crate::entity_resolution::{
+    CrossCaseEntityMatcher, CrossCaseMatch, EntityMergeEngine, EntityRelationship,
+    EntityRelationshipEngine, EntityResolutionError, MatchStrategy, RelationshipType,
+    ResolvedEntity,
+};

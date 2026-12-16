@@ -2,6 +2,12 @@ use std::collections::BTreeMap;
 use std::io::SeekFrom;
 use std::sync::atomic::AtomicBool;
 
+use ceph_reconstruction::import_pipeline::build_bluefs_aggregate;
+use ceph_reconstruction::import_pipeline::build_device_binding;
+use ceph_reconstruction::import_pipeline::build_omap_aggregate;
+use ceph_reconstruction::import_pipeline::inventory_rocksdb_manifest;
+use ceph_reconstruction::import_pipeline::replay_bluefs_log;
+use ceph_reconstruction::import_pipeline::BluefsExtentReader;
 use ceph_reconstruction::import_pipeline::CephMetadataError;
 use ceph_wire::{
     decode_bdev_label_block, decode_bluefs_super_block, select_bdev_label, BdevLabel, BluefsSuper,
@@ -16,10 +22,9 @@ use evidence_access::datasource_service::{
     UnsupportedImageVolume,
 };
 
-use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_metadata_audit::{audit_bluefs_inventory, CephMetadataAggregate};
 use super::context::ImportJobContext;
-use super::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 
 const BLUEFS_RESERVED_BYTES: u64 = BLUEFS_SUPER_OFFSET + BLUEFS_SUPER_BLOCK_SIZE as u64;
 const BLUEFS_SINGLE_SHARED_BDEV: u32 = 1;
@@ -80,8 +85,7 @@ pub(crate) fn persist_bluestore_probe(
         selection.label.osd_uuid,
         &selection.valid_positions,
     );
-    let device_binding =
-        super::ceph_device_binding::build_device_binding(data_source, volume, &inventory)?;
+    let device_binding = build_device_binding(data_source, volume, &inventory)?;
     let metadata = inventory
         .bluefs_enabled
         .is_some_and(|enabled| enabled)
@@ -258,8 +262,8 @@ fn read_bluefs_inventory(
         device_size,
         BLUEFS_RESERVED_BYTES,
     );
-    let replay = super::ceph_bluefs_replay::replay_bluefs_log(&mut extent_reader, &superblock)?;
-    let rocksdb = super::ceph_rocksdb_inventory::inventory_rocksdb_manifest(
+    let replay = replay_bluefs_log(&mut extent_reader, &superblock)?;
+    let rocksdb = inventory_rocksdb_manifest(
         &mut extent_reader,
         &replay,
         case_root,
@@ -268,17 +272,8 @@ fn read_bluefs_inventory(
         device_size,
         cancel_token,
     )?;
-    let bluefs = super::ceph_bluefs_records::build_bluefs_aggregate(
-        &data_source.id.0,
-        inventory_id,
-        superblock,
-        replay,
-    );
-    let omap = super::ceph_bluestore_omap_records::build_omap_aggregate(
-        &data_source.id.0,
-        &rocksdb.semantic,
-        &rocksdb.omap,
-    )?;
+    let bluefs = build_bluefs_aggregate(&data_source.id.0, inventory_id, superblock, replay);
+    let omap = build_omap_aggregate(&data_source.id.0, &rocksdb.semantic, &rocksdb.omap)?;
     Ok(CephMetadataAggregate {
         bluefs,
         rocksdb: rocksdb.manifest,

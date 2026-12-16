@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
-use structure_runtime::{
-    evidence_lineage_service::EvidenceLineageService,
-    structure_run_control_service::StructureRunControlService,
-    structure_run_query_service::StructureRunQueryService,
-};
+use app_services::import::StructureRunCapabilityPort;
+use structure_runtime::evidence_lineage_service::EvidenceLineageService;
+use structure_runtime::runs::StructureRunControlService;
+use structure_runtime::runs::StructureRunQueryService;
 
 use super::{AppState, TaskManager};
 
@@ -30,7 +28,7 @@ impl AppState {
         &self.evidence_lineage
     }
 
-    pub(crate) fn ledger(&self) -> &Arc<app_services::ledger_service::LedgerService> {
+    pub(crate) fn ledger(&self) -> &Arc<app_services::investigation::LedgerService> {
         &self.ledger
     }
 }

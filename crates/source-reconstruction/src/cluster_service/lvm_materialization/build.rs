@@ -1,6 +1,8 @@
 use super::{map_publication_error, phase::LvmAttempt};
 use domain::{CaseId, DataSource};
-use evidence_access::lvm::{open_lvm_volume_reader, LvmPlanError, LvmVolumePlan};
+use evidence_access::storage_pools::open_lvm_volume_reader;
+use evidence_access::storage_pools::LvmPlanError;
+use evidence_access::storage_pools::LvmVolumePlan;
 use persistence_source::publication::CatalogProjection;
 use persistence_source::publication::StructureBuildRequest;
 use persistence_source::publication::StructurePublicationValidator;
@@ -31,18 +33,14 @@ pub(super) fn build_and_publish(request: CatalogBuild<'_>) -> Result<(), LvmPlan
         projection: CatalogProjection::Partition,
         cancel: request.cancel,
     };
-    import_core::catalog_build::build_and_publish(
-        &mut publication,
-        map_publication_error,
-        |connection| {
-            super::catalog::enumerate_lvm_catalog(
-                request.source,
-                connection,
-                request.cancel,
-                request.deadline_unix_ms,
-            )?;
-            drop(open_lvm_volume_reader(request.plan, request.cancel)?);
-            Ok(())
-        },
-    )
+    import_core::catalog::build_and_publish(&mut publication, map_publication_error, |connection| {
+        super::catalog::enumerate_lvm_catalog(
+            request.source,
+            connection,
+            request.cancel,
+            request.deadline_unix_ms,
+        )?;
+        drop(open_lvm_volume_reader(request.plan, request.cancel)?);
+        Ok(())
+    })
 }

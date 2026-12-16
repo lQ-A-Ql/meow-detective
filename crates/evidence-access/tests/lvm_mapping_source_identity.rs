@@ -11,13 +11,16 @@ use std::{
 };
 
 use domain::{structure::ByteRange, DataSourceKind};
-use evidence_access::{
-    datasource_service::{normalize_lvm_uuid_for_match, ImageCollectionPlan, LvmDiscoverySource},
-    lvm::{
-        discover_volumes_from_collection, mapping_discovery_count, open_lvm_volume_reader,
-        plan_lvm_range, LvmPlanError, LvmRangePlanError, LvmVolumePlan,
-    },
-};
+use evidence_access::datasource_service::normalize_lvm_uuid_for_match;
+use evidence_access::datasource_service::ImageCollectionPlan;
+use evidence_access::datasource_service::LvmDiscoverySource;
+use evidence_access::storage_pools::discover_volumes_from_collection;
+use evidence_access::storage_pools::mapping_discovery_count;
+use evidence_access::storage_pools::open_lvm_volume_reader;
+use evidence_access::storage_pools::plan_lvm_range;
+use evidence_access::storage_pools::LvmPlanError;
+use evidence_access::storage_pools::LvmRangePlanError;
+use evidence_access::storage_pools::LvmVolumePlan;
 use fs_lvm::read_plan::NativeLvReadTarget;
 use sha2::{Digest, Sha256};
 

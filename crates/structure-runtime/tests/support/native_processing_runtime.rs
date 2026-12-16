@@ -3,7 +3,7 @@ use persistence_sqlite::CaseReadAccess as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{canonical_identity, SourceCaptureRef, StructureGoal, StructureRequest};
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use structure_runtime::structure_runtime::{
     frontier::{CapabilityEntry, CapabilityIndex, Frontier},
     native_catalog::{published_source_seed, register_published_catalog},
@@ -236,27 +236,25 @@ pub fn catalog_with_inputs(
     )
     .unwrap();
     let config =
-        import_core::import_precheck::ImportSourceConfig::from_registered(&source, platform, None)
+        import_core::pipeline::ImportSourceConfig::from_registered(&source, platform, None)
             .unwrap();
-    import_core::native_catalog_service::build_native_catalog(
-        import_core::native_catalog_service::NativeCatalogRequest {
-            connection: &mut fixture.connection,
-            case_root: fixture.root.path(),
-            case_id: &fixture.case_id,
-            source: &source,
-            job_id: &fixture.job_id,
-            import_config: config,
-            input_policy: import_core::native_catalog_service::CatalogInputPolicy::Observe(
-                domain::structure::AcquisitionId(source.id.0.clone()),
-            ),
-            cancel: &fixture.cancel,
-            deadline_unix_ms: None,
-            max_workers: Some(1),
-            event_sink: None,
-            profiler: None,
-            validate_publication: None,
-        },
-    )
+    import_core::catalog::build_native_catalog(import_core::catalog::NativeCatalogRequest {
+        connection: &mut fixture.connection,
+        case_root: fixture.root.path(),
+        case_id: &fixture.case_id,
+        source: &source,
+        job_id: &fixture.job_id,
+        import_config: config,
+        input_policy: import_core::catalog::CatalogInputPolicy::Observe(
+            domain::structure::AcquisitionId(source.id.0.clone()),
+        ),
+        cancel: &fixture.cancel,
+        deadline_unix_ms: None,
+        max_workers: Some(1),
+        event_sink: None,
+        profiler: None,
+        validate_publication: None,
+    })
     .unwrap()
     .capture
 }

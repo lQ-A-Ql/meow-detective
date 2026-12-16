@@ -12,10 +12,10 @@ pub async fn import_data_source(
     app_state: AppState,
     app: AppHandle,
     request: wire::ImportDataSourceRequest,
-    expected: crate::state::case_access::ActiveCaseSnapshot,
+    expected: crate::state::ActiveCaseSnapshot,
 ) -> Result<domain::structure::RunReference, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let settings = app_services::settings_service::load(app_state.app_settings_path())
+        let settings = app_services::cases::load(app_state.app_settings_path())
             .map_err(CommandError::from_typed_service_error)?;
         let events = Arc::new(TauriImportEventSink::new(&app, &expected.case_id));
         let capabilities: Arc<dyn RuntimeCapabilityPort> = Arc::new(

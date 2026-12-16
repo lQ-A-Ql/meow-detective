@@ -14,7 +14,7 @@ use domain::emulation::{
     EmulationFsRepairResult as EmulationFsRepairResultDto,
     EmulationFsVolumeState as EmulationFsVolumeStateDto,
 };
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use evidence_emulation::CowDisk;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -32,7 +32,7 @@ struct Ext4Volume {
 }
 
 struct PlannedVolume {
-    record: evidence_access::partition_query_service::PartitionRecord,
+    record: evidence_access::datasource_service::StoredPartitionRecord,
     volume: Ext4Volume,
     plan: Option<fs_ext4::journal::Ext4JournalRepairPlan>,
     journal_bytes: u64,
@@ -124,7 +124,7 @@ pub fn repair_ext4_journals(
 
 fn plan_volume(
     disk: &Arc<CowDisk>,
-    record: evidence_access::partition_query_service::PartitionRecord,
+    record: evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<PlannedVolume, EmulationBypassError> {
     let volume = open_volume(disk, &record)?;
     let journal_bytes = volume
@@ -146,7 +146,7 @@ fn plan_volume(
 
 fn open_volume(
     disk: &Arc<CowDisk>,
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<Ext4Volume, EmulationBypassError> {
     if record.lvm_lv_name.is_some() {
         let offsets: Vec<u64> = record

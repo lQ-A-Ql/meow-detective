@@ -1,4 +1,4 @@
-use analysis_core::analysis_service::report_summary::ReportSummaryAccumulator;
+use analysis_core::analysis_service::ReportSummaryAccumulator;
 use domain::report::{ReportDocument, ReportSource, ReportSourceSummary};
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use persistence_sqlite::repositories::DataSourceStorage;

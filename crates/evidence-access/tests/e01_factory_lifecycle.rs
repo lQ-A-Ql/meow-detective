@@ -22,7 +22,7 @@ fn case_factory_plan_remains_available_after_catalog_owner_releases_its_workspac
         .unwrap();
     }
     let case = uuid::Uuid::new_v4().to_string();
-    let factory = evidence_access::source_runtime::factory::open_factory_for_case(
+    let factory = evidence_access::source_runtime::open_factory_for_case(
         &path,
         &DataSourceKind::E01,
         &AtomicBool::new(false),

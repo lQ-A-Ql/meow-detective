@@ -1,6 +1,6 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::evidence_lineage::LineageEntry;
 use domain::evidence_lineage::{LineageDirection, LineageReadRequest};
 use domain::{
@@ -8,18 +8,17 @@ use domain::{
     structure::{RunState, StructureInputRef, StructureSubmission, TargetCoverage, TargetStatus},
     DataSourceKind, DataSourcePlatform,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
-    native_catalog_service::published_catalog_result,
-};
+use import_core::catalog::published_catalog_result;
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::{
-    evidence_lineage_service::EvidenceLineageService,
-    structure_import_service::{submit_structure_import, StructureImportRequest},
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::evidence_lineage_service::EvidenceLineageService;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 use super::{active_case, query, Fixture};
 
@@ -148,7 +147,7 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
 fn published(
     fixture: &Fixture,
     run: &persistence_sqlite::repositories::RunCreation,
-) -> import_core::native_catalog_service::CatalogBuildResult {
+) -> import_core::catalog::CatalogBuildResult {
     let submission: StructureSubmission =
         serde_json::from_value(run.run.registration.request.payload.clone()).unwrap();
     let StructureInputRef::Intake { intake } = &submission.inputs[0] else {

@@ -1,6 +1,6 @@
 #[path = "support/browser_hive.rs"]
 mod fixture;
-use artifacts_windows::registry::browser::{BrowserError, HiveSnapshot};
+use artifacts_windows::registry::{BrowserError, HiveSnapshot};
 use std::sync::Arc;
 
 fn example() -> (HiveSnapshot, Vec<u8>, u32) {

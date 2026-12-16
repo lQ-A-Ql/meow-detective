@@ -81,7 +81,7 @@ fn real_raw_bitlocker_dictionary_attack_uses_parallel_kdf() {
     let image_sha256_before = sha256_file(&image);
     let dictionary_sha256 = sha256_file(&dictionary);
     let temp = tempfile::TempDir::new().expect("temp root");
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         "bitlocker-dictionary",
         Some("test"),

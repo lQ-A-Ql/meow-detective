@@ -61,13 +61,22 @@ powershell -ExecutionPolicy Bypass -File scripts/check-sqlite-encapsulation-guar
 
 该守卫覆盖生产、开发、构建和目标特定的 `rusqlite` 依赖，限定两个持久层所有者与两个证据 SQLite 解析器，并检查公开裸连接与任意 SQL 执行入口。它与编译器负例测试共同验证不透明会话边界。
 
+Crate 门面检查入口：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check-crate-facade-guard.ps1 -SelfTest
+powershell -ExecutionPolicy Bypass -File scripts/check-crate-facade-guard.ps1
+```
+
+门面守卫限定核心 crate 顶层模块数量和嵌套模块公开面，并扫描生产、测试、benchmark、example 与 Cargo 目标的跨 crate 深路径。别名、共享 `#[path]` helper 按实际编译上下文解析；只有已核验 rustc harness 的自有编译负例可保留故意无效路径。守卫不展开宏或计算 cfg，Rust 编译器与会话契约测试仍是可见性验证依据。
+
 ## 4. 当前静态事实
 
 | 事实 | 当前值 |
 |---|---:|
 | Rust workspace crate | 54 |
 | Tauri commands | 170 |
-| app-services source modules | 22 |
+| app-services source modules | 28 |
 | SQLite repositories | 81 logical repositories |
 | SQLite migration scripts | 99 |
 | frontend test files | 197 |

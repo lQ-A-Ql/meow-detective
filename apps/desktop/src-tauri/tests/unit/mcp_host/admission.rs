@@ -20,8 +20,7 @@ async fn wait_pending(admission: &Admission, expected: u32) {
 async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::new(temporary.path().to_owned());
-    let active =
-        app_services::case_service::create_case(temporary.path(), "Request audit", None).unwrap();
+    let active = app_services::cases::create_case(temporary.path(), "Request audit", None).unwrap();
     let case = CaseContext {
         case_id: active.meta.id.0.clone(),
         session_id: active.session_id.clone(),
@@ -157,8 +156,7 @@ async fn waiting_is_bounded_and_cancelled_waiters_release_capacity() {
 async fn queued_calls_cannot_follow_a_case_switch() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::default();
-    let active =
-        app_services::case_service::create_case(temporary.path(), "Queued case", None).unwrap();
+    let active = app_services::cases::create_case(temporary.path(), "Queued case", None).unwrap();
     let case = CaseContext {
         case_id: active.meta.id.0.clone(),
         session_id: active.session_id.clone(),
@@ -187,7 +185,7 @@ async fn queued_calls_cannot_follow_a_case_switch() {
     });
     wait_pending(&state.mcp_host().admission, 1).await;
     state.set_test_case(Some(
-        app_services::case_service::create_case(temporary.path(), "Other case", None).unwrap(),
+        app_services::cases::create_case(temporary.path(), "Other case", None).unwrap(),
     ));
     drop(occupied);
     let result = task.await.unwrap();
@@ -200,8 +198,7 @@ async fn cancellation_interrupts_sql() {
     let temporary = tempfile::tempdir().unwrap();
     let state = AppState::default();
     state.set_test_case(Some(
-        app_services::case_service::create_case(temporary.path(), "SQL cancellation", None)
-            .unwrap(),
+        app_services::cases::create_case(temporary.path(), "SQL cancellation", None).unwrap(),
     ));
     let cancel = CancellationToken::new();
     let invocation = Invocation::new(&state, None, cancel.clone(), false).unwrap();

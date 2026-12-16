@@ -876,7 +876,7 @@ fn verified_physical_inputs_remain_readable_without_a_filesystem_catalog() {
 fn borrowed_e01_reader_survives_metadata_cache_eviction_and_releases_its_owner_later() {
     let fixture = Fixture::new();
     let (source, bytes, path) = fixture.e01_source("e01");
-    let factory = evidence_access::source_runtime::factory::open_factory_for_case(
+    let factory = evidence_access::source_runtime::open_factory_for_case(
         &path,
         &domain::DataSourceKind::E01,
         &AtomicBool::new(false),

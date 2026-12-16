@@ -39,7 +39,7 @@ pub enum EvidenceTaskError {
     #[error(transparent)]
     Nested(#[from] crate::nested_evidence_service::NestedEvidenceError),
     #[error(transparent)]
-    Control(#[from] structure_runtime::structure_run_control_service::StructureRunControlError),
+    Control(#[from] structure_runtime::runs::StructureRunControlError),
     #[error(transparent)]
     Registry(#[from] analysis_core::registry_browser_service::RegistryBrowserError),
     #[error(transparent)]

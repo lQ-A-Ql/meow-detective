@@ -22,7 +22,7 @@ pub fn execute_tool(
         | "forensics.get_timeline_facets" => super::timeline::execute(&context, name, arguments),
         "forensics.get_current_case" => Ok(super::current_case::get_current_case(&context)),
         "forensics.list_jobs" => {
-            let jobs = app_services::job_service::get_jobs_from_db(&context.connection)
+            let jobs = app_services::tasks::get_jobs_from_db(&context.connection)
                 .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?;
             jobs.into_iter()
                 .map(|job| {
@@ -37,14 +37,12 @@ pub fn execute_tool(
             let request: transport::proto::meow::mcp::v1::HostJobRequest =
                 transport::proto_json::from_value("meow.mcp.v1.HostJobRequest", arguments.clone())
                     .map_err(|_| McpHostServiceError::InvalidInput)?;
-            let job = app_services::job_service::get_job_from_db(
+            let job = app_services::tasks::get_job_from_db(
                 &context.connection,
                 &domain::JobId(request.job_id),
             )
             .map_err(|error| match error {
-                app_services::job_service::JobServiceError::NotFound(_) => {
-                    McpHostServiceError::NotFound
-                }
+                app_services::tasks::JobServiceError::NotFound(_) => McpHostServiceError::NotFound,
                 other => McpHostServiceError::Invalid(other.to_string()),
             })?;
             transport::jobs::snapshot_json(job)
@@ -55,15 +53,13 @@ pub fn execute_tool(
             let request: transport::proto::meow::mcp::v1::HostTaskRequest =
                 transport::proto_json::from_value("meow.mcp.v1.HostTaskRequest", arguments.clone())
                     .map_err(|_| McpHostServiceError::InvalidInput)?;
-            let task = app_services::evidence_tasks::get(
+            let task = app_services::tasks::get(
                 &context.connection,
                 &context.case_meta.id,
                 &request.task_id,
             )
             .map_err(|error| match error {
-                app_services::evidence_tasks::EvidenceTaskError::NotFound => {
-                    McpHostServiceError::NotFound
-                }
+                app_services::tasks::EvidenceTaskError::NotFound => McpHostServiceError::NotFound,
                 error => McpHostServiceError::EvidenceTask(Box::new(error)),
             })?;
             let message = transport::evidence_tasks::task_to_proto(task)
@@ -87,8 +83,11 @@ pub fn execute_tool(
             serde_json::json!([{ "id": "report-summary", "name": "结构化摘要", "formats": ["html", "csv", "json", "markdown"] }]),
         ),
         "forensics.get_report_history" => serde_json::to_value(
-            app_services::report::get_report_history(&context.connection, &context.case_meta.id.0)
-                .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?,
+            app_services::investigation::get_report_history(
+                &context.connection,
+                &context.case_meta.id.0,
+            )
+            .map_err(|error| McpHostServiceError::Invalid(error.to_string()))?,
         )
         .map_err(McpHostServiceError::from),
         _ => Err(McpHostServiceError::InvalidInput),

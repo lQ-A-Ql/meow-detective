@@ -27,9 +27,7 @@ impl PublishedSearchInput {
     pub fn validate(&self) -> Result<(), SearchError> {
         persistence_source::instrumentation::record_search_input_validation();
         self.scope.validate_full()?;
-        if import_core::search_metadata_projection::input_revision(&self.control)?
-            != self.marker.input_revision
-        {
+        if import_core::projections::input_revision(&self.control)? != self.marker.input_revision {
             return Err(SearchError::InputChanged);
         }
         Ok(())
@@ -62,13 +60,12 @@ pub fn resolve(
         connection, root, source_id,
     )?;
     if marker.catalog_generation != scope.generation_ref()?
-        || marker.input_revision
-            != import_core::search_metadata_projection::input_revision(&control)?
+        || marker.input_revision != import_core::projections::input_revision(&control)?
         || Path::new(&marker.index_path) != path
     {
         return Ok(None);
     }
-    let (generation, schema) = search::SearchIndex::identity_from_path(&path)
+    let (generation, schema) = ::search::SearchIndex::identity_from_path(&path)
         .map_err(|error| SearchError::Index(error.to_string()))?;
     if marker.generation != generation || marker.schema_version != schema {
         return Ok(None);

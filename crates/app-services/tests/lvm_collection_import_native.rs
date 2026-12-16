@@ -5,7 +5,10 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::{case_service, content_index_service, search_service, timeline_service};
+use app_services::analysis as timeline_service;
+use app_services::cases as case_service;
+use app_services::search as content_index_service;
+use app_services::search as search_service;
 use evidence_access::file_service;
 use persistence_source::control as source_db;
 use persistence_source::repositories::FileRepo;
@@ -131,7 +134,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     }
 
     let native_plans =
-        evidence_access::lvm::discover_volumes_from_collection(&shared, &cancel).unwrap();
+        evidence_access::storage_pools::discover_volumes_from_collection(&shared, &cancel).unwrap();
     assert_eq!(native_plans.len(), 1);
     let native_inputs = DataSourceRepo::new(&*connection)
         .find_by_case(&case.meta.id)
@@ -190,12 +193,9 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .derived_sources
         .iter()
         .any(|source| source.data_source_id == logical.id.0));
-    let graph = app_services::infrastructure_graph_service::get_infrastructure_graph(
-        &*connection,
-        &case.case_root,
-        &case.meta.id,
-    )
-    .unwrap();
+    let graph =
+        app_services::graph::get_infrastructure_graph(&*connection, &case.case_root, &case.meta.id)
+            .unwrap();
     assert!(graph
         .nodes
         .iter()
@@ -237,8 +237,11 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     }
     {
         let prepared = Arc::new(
-            evidence_access::lvm::PreparedLvmFilesystem::open(&logical.source_path, &cancel)
-                .unwrap(),
+            evidence_access::storage_pools::PreparedLvmFilesystem::open(
+                &logical.source_path,
+                &cancel,
+            )
+            .unwrap(),
         );
         let probe = prepared.probe().unwrap();
         let pool = source_kernel::resources::global_pool();
@@ -514,7 +517,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     assert!(processing
         .iter()
         .all(|phase| phase.state == persistence_sqlite::repositories::ProcessingPhaseState::Ready));
-    let content = app_services::evidence_tasks::plan(
+    let content = app_services::tasks::plan(
         &mut connection,
         &case.case_root,
         &case.meta.id,
@@ -536,7 +539,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
     )
     .unwrap();
     assert!(index_summary.complete);
-    app_services::evidence_tasks::finish(
+    app_services::tasks::finish(
         &mut connection,
         &case.meta.id,
         &content.task.task_id,
@@ -643,7 +646,7 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         let mut control =
             persistence_source::SourceWriteSession::open_or_create(&case.case_root, &parent.id)
                 .unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
+        evidence_access::source_runtime::persist_registered_content(
             &control,
             &replacement_reference,
             content,
@@ -684,7 +687,8 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
             .is_err()
     );
     let updated_plans =
-        evidence_access::lvm::discover_volumes_from_collection(&updated_shared, &cancel).unwrap();
+        evidence_access::storage_pools::discover_volumes_from_collection(&updated_shared, &cancel)
+            .unwrap();
     assert_eq!(updated_plans.len(), 1);
     let replacement = cluster_service::materialize_lvm_volume_with_cancel(
         &mut connection,

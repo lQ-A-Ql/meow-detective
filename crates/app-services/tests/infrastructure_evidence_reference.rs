@@ -3,7 +3,7 @@ mod fixture;
 
 use std::sync::atomic::AtomicBool;
 
-use app_services::infrastructure_graph_service;
+use app_services::graph as infrastructure_graph_service;
 use domain::DataSourceKind;
 use persistence_sqlite::repositories::EnvironmentObjectRecord;
 use persistence_sqlite::repositories::EnvironmentObjectRepo;
@@ -138,10 +138,9 @@ fn index(
     let scope =
         source_kernel::source_runtime::acquire_published_scope(&case.active.case_root, &reference)
             .unwrap();
-    app_services::search_service::clear_source_file_search_cache(&case.active.case_root, "source")
-        .unwrap();
-    import_core::import_analysis::run_search_index_phase(
-        import_core::import_analysis::SearchIndexPhaseOptions {
+    app_services::search::clear_source_file_search_cache(&case.active.case_root, "source").unwrap();
+    import_core::processing::run_search_index_phase(
+        import_core::processing::SearchIndexPhaseOptions {
             scope,
             publication_lease: None,
             case_root: case.active.case_root.clone(),
@@ -169,7 +168,7 @@ fn search(
     case: &fixture::EvidenceCase,
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
 ) -> domain::file_search::SearchFileResultPage {
-    app_services::search_service::search_files_for_case(
+    app_services::search::search_files_for_case(
         connection,
         &case.active.case_root,
         &case.active.meta.id,

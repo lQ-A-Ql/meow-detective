@@ -77,7 +77,7 @@ fn persists_mdraid_descriptor_under_case_derived_storage() {
         mdraid_descriptor_path(
             case_root.path(),
             &[7; 16],
-            &evidence_access::mdraid::mdraid_array_fingerprint(&plan).unwrap()
+            &evidence_access::storage_pools::mdraid_array_fingerprint(&plan).unwrap()
         )
     );
     let stored: MdRaidArrayPlan =

@@ -41,13 +41,13 @@ impl EmulationAuditEvent {
 /// Get a fresh connection to the active case's database.
 pub(crate) fn get_case_connection(
     state: &AppState,
-) -> Result<crate::state::case_database::CaseWriteConnection, CommandError> {
+) -> Result<crate::state::CaseWriteConnection, CommandError> {
     state.get_connection()
 }
 
 pub(crate) fn get_case_read_connection(
     state: &AppState,
-) -> Result<crate::state::case_database::CaseReadConnection, CommandError> {
+) -> Result<crate::state::CaseReadConnection, CommandError> {
     state.get_read_connection()
 }
 

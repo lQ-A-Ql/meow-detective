@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use app_services::{case_service, v3_governance_service};
+use app_services::cases as case_service;
+use app_services::cases as v3_governance_service;
 use domain::analysis_query::{ReleaseGateEntryDto, ReleaseGateStatusDto, V3GovernanceSnapshotDto};
 use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,

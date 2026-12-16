@@ -34,7 +34,7 @@ where
             let _lifecycle = _lifecycle;
             let request = request?;
             let (case_id, request) = decode(request)?;
-            let active = crate::state::case_access::require_active_case(&worker)?;
+            let active = crate::state::require_active_case(&worker)?;
             if active.case_id != case_id {
                 return Err(CommandError::invalid_input(
                     "registry request belongs to a different case",

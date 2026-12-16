@@ -5,9 +5,9 @@ use std::{
 
 use chrono::Utc;
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform};
-use import_core::native_catalog_service::{
-    build_native_catalog, CatalogInputPolicy, NativeCatalogRequest,
-};
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::NativeCatalogRequest;
 use persistence_sqlite::repositories::CaseRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -53,7 +53,7 @@ impl AnalysisCase {
                 &persistence_source::control::source_storage(&source_id.0, Some("linux"), None),
             )
             .unwrap();
-        let config = import_core::import_precheck::prepare_import_source_config_with_kind(
+        let config = import_core::pipeline::prepare_import_source_config_with_kind(
             evidence.to_str().unwrap(),
             DataSourcePlatform::Linux,
             None,

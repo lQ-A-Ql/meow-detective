@@ -7,7 +7,8 @@ use domain::file_catalog::FileRowsRequest;
 use domain::registry_browser::RegistryHiveListRequest;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{self, PreviewRuntimeRegistry};
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::instrumentation::ProcessMeasurement;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -50,36 +51,54 @@ fn registry_summary_reads_the_actual_published_import_receipt() {
         b"published Windows evidence\n",
     )
     .unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &directory.path().join("cases"),
         "published-registry-receipt",
         None,
     )
     .unwrap();
     let root = active.case_root.clone();
-    active.with_write::<_, persistence_sqlite::DbError>(|connection| {
-        let job = JobRepo::new(connection).create(&active.meta.id.0, "Published Windows import")?;
-        let config = import_precheck::prepare_import_source_config_from_path(
-            evidence.to_str().unwrap(), domain::DataSourcePlatform::Windows,
-        ).unwrap();
-        unified_import_fixture::execute(
-            connection, &active.meta.id, &root, config, &job,
-            unified_import_fixture::ImportSettings {
-                max_import_workers: Some(2), max_analysis_workers: Some(2),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-                cancel: &Arc::new(AtomicBool::new(false)),
-                capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
-            },
-        )?;
-        let source = DataSourceRepo::new(connection).find_by_case(&active.meta.id)?.remove(0).id;
-        let (result, receipt) = published_analysis(connection, &root, &active.meta.id, &source);
-        assert_eq!(receipt.id(), result.receipt.id);
-        let summary = analysis_service::get_source_registry_structured_summary(
-            connection, &root, &active.meta.id, &source, &receipt,
-        ).unwrap();
-        assert!(summary.hardware_devices.is_empty());
-        Ok(())
-    }).unwrap();
+    active
+        .with_write::<_, persistence_sqlite::DbError>(|connection| {
+            let job =
+                JobRepo::new(connection).create(&active.meta.id.0, "Published Windows import")?;
+            let config = import_precheck::prepare_import_source_config_from_path(
+                evidence.to_str().unwrap(),
+                domain::DataSourcePlatform::Windows,
+            )
+            .unwrap();
+            unified_import_fixture::execute(
+                connection,
+                &active.meta.id,
+                &root,
+                config,
+                &job,
+                unified_import_fixture::ImportSettings {
+                    max_import_workers: Some(2),
+                    max_analysis_workers: Some(2),
+                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    cancel: &Arc::new(AtomicBool::new(false)),
+                    capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
+                },
+            )?;
+            let source = DataSourceRepo::new(connection)
+                .find_by_case(&active.meta.id)?
+                .remove(0)
+                .id;
+            let (result, receipt) = published_analysis(connection, &root, &active.meta.id, &source);
+            assert_eq!(receipt.id(), result.receipt.id);
+            let summary = analysis_service::get_source_registry_structured_summary(
+                connection,
+                &root,
+                &active.meta.id,
+                &source,
+                &receipt,
+            )
+            .unwrap();
+            assert!(summary.hardware_devices.is_empty());
+            Ok(())
+        })
+        .unwrap();
     drop(active);
     drop(persistence_source::runtime::close_case_source_stores(&root).unwrap());
 }
@@ -107,7 +126,7 @@ fn run_fresh(build_timeline: bool) {
     )
     .unwrap();
     let active =
-        app_services::case_service::create_case(&output.join("cases"), "fresh-windows-pages", None)
+        app_services::cases::create_case(&output.join("cases"), "fresh-windows-pages", None)
             .unwrap();
     std::fs::write(
         output.join("case-location.json"),
@@ -131,14 +150,19 @@ fn run_fresh(build_timeline: bool) {
             .unwrap();
             eprintln!("FRESH_WINDOWS_STAGE catalog-import");
             let outcome = unified_import_fixture::execute(
-                connection, &active.meta.id, &active.case_root, config, &job,
+                connection,
+                &active.meta.id,
+                &active.case_root,
+                config,
+                &job,
                 unified_import_fixture::ImportSettings {
-                max_import_workers: Some(2),
-                max_analysis_workers: Some(2),
-                analysis_mode: ImportAnalysisMode::MetadataOnly,
-                cancel: &Arc::new(AtomicBool::new(false)),
-                capabilities: &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
-            })
+                    max_import_workers: Some(2),
+                    max_analysis_workers: Some(2),
+                    analysis_mode: ImportAnalysisMode::MetadataOnly,
+                    cancel: &Arc::new(AtomicBool::new(false)),
+                    capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
+                },
+            )
             .unwrap();
             assert_eq!(outcome.status, "completed");
             let source_id = DataSourceRepo::new(connection)
@@ -150,9 +174,8 @@ fn run_fresh(build_timeline: bool) {
             let import_elapsed_ms = started.elapsed().as_millis();
             eprintln!("FRESH_WINDOWS_STAGE published-analysis");
             let published_read_started = Instant::now();
-            let (extraction, receipt) = published_analysis(
-                connection, &active.case_root, &active.meta.id, &source_id,
-            );
+            let (extraction, receipt) =
+                published_analysis(connection, &active.case_root, &active.meta.id, &source_id);
             std::fs::write(
                 output.join("extraction.json"),
                 serde_json::to_vec_pretty(&json!({
@@ -169,15 +192,13 @@ fn run_fresh(build_timeline: bool) {
         .unwrap();
     if build_timeline {
         eprintln!("FRESH_WINDOWS_STAGE managed-timeline");
-        let runtime = app_services::post_import_service::PostImportRuntime {
+        let runtime = app_services::import::PostImportRuntime {
             tasks: Arc::new(source_kernel::task_runtime::TaskManager::new()),
-            capabilities: Arc::new(
-                app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
-            ),
+            capabilities: Arc::new(app_services::import::StructureRunCapabilityPort::ordinary()),
             events: None,
         };
         let timeline_started = Instant::now();
-        let timeline = app_services::post_import_service::rebuild_timeline(
+        let timeline = app_services::import::rebuild_timeline(
             &runtime,
             &active.meta.id,
             &active.case_root,
@@ -214,15 +235,13 @@ fn run_fresh(build_timeline: bool) {
     .unwrap();
     verify_pages(&case_root, &output.join("pages.json"), &receipt);
     logs.flush().unwrap();
-    let snapshot = app_services::application_log_service::ApplicationLogService::new(logs)
-        .read(
-            app_services::application_log_service::ApplicationLogRequest {
-                direction: infrastructure::logging::LogDirection::Latest,
-                cursors: Vec::new(),
-                filter: Default::default(),
-                limit_per_level: 100,
-            },
-        )
+    let snapshot = app_services::cases::ApplicationLogService::new(logs)
+        .read(app_services::cases::ApplicationLogRequest {
+            direction: infrastructure::logging::LogDirection::Latest,
+            cursors: Vec::new(),
+            filter: Default::default(),
+            limit_per_level: 100,
+        })
         .unwrap();
     assert!(snapshot.pages.iter().any(|page| page.data.emitted > 0));
     assert!(snapshot.writer.failure.is_none());
@@ -267,7 +286,7 @@ fn published_analysis(
     )
     .unwrap();
     assert_eq!(result.receipt, confirmed);
-    let processing: import_core::native_processing_service::NativeProcessingResult =
+    let processing: import_core::processing::NativeProcessingResult =
         serde_json::from_value(result.output.clone()).unwrap();
     assert!(processing.manifest.covered_categories.contains("Registry"));
     let receipt = ReceiptRef::from_snapshot(&confirmed).unwrap();

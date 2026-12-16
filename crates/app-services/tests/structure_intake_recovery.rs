@@ -6,7 +6,7 @@ mod runtime_request;
 
 use std::sync::{atomic::AtomicBool, Arc};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure::{
     AcquisitionId, ActivityState, BootstrapActivityDefinition, ConflictReason, RunOwner, RunState,
     StructureBootstrapResult, StructureBootstrapSourceKind, StructureInputRef, StructureIntakeRef,
@@ -18,15 +18,20 @@ use persistence_sqlite::repositories::StructureIntakeState;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::source_runtime::SourcePublicationLease;
-use structure_runtime::structure_intake_service::{
-    execute_structure_intake, freeze_structure_intake, prepare_structure_intake,
-    scan_structure_intake, CapturedStructureIntake, PrepareStructureIntake,
-    StructureIntakeExecution, StructureIntakeScan, StructureIntakeServiceError,
-};
-use structure_runtime::structure_run_service::{
-    execute_structure_run, submit_structure_run, StructureRunExecution, STRUCTURE_ENGINE_VERSION,
-    STRUCTURE_RUN_POLICY,
-};
+use structure_runtime::intake::execute_structure_intake;
+use structure_runtime::intake::freeze_structure_intake;
+use structure_runtime::intake::prepare_structure_intake;
+use structure_runtime::intake::scan_structure_intake;
+use structure_runtime::intake::CapturedStructureIntake;
+use structure_runtime::intake::PrepareStructureIntake;
+use structure_runtime::intake::StructureIntakeExecution;
+use structure_runtime::intake::StructureIntakeScan;
+use structure_runtime::intake::StructureIntakeServiceError;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::runs::STRUCTURE_ENGINE_VERSION;
+use structure_runtime::runs::STRUCTURE_RUN_POLICY;
 
 use fixture::Fixture;
 
@@ -269,13 +274,12 @@ fn recovery_cas_revokes_old_source_leases_and_new_scan_uses_actual_authorization
         unreachable!()
     };
     receipt.validate().unwrap();
-    let (content, content_permit) =
-        evidence_access::source_runtime::content::load_registered_content(
-            &recovery.fixture.connection,
-            recovery.fixture.root.path(),
-            &receipt.capture.source,
-        )
-        .unwrap();
+    let (content, content_permit) = evidence_access::source_runtime::load_registered_content(
+        &recovery.fixture.connection,
+        recovery.fixture.root.path(),
+        &receipt.capture.source,
+    )
+    .unwrap();
     content.validate_snapshot(&cancel).unwrap();
     assert_eq!(
         receipt.content.metadata_identity.as_deref(),

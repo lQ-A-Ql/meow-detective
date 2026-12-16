@@ -1,4 +1,4 @@
-use import_core::native_processing_service::NativeProcessingResult;
+use import_core::processing::NativeProcessingResult;
 
 use super::{native_processing::NATIVE_PROCESSING_ADAPTER, LayerAnalysisResult, RuntimeError};
 
@@ -10,12 +10,12 @@ impl LayerAnalysisResult {
     ) -> Result<(), RuntimeError> {
         if self.profile_id == NATIVE_PROCESSING_ADAPTER {
             let result: NativeProcessingResult = serde_json::from_value(self.details.clone())?;
-            import_core::native_processing_service::publish_processing_capability(
+            import_core::processing::publish_processing_capability(
                 transaction,
                 &result,
                 &self.receipt,
             )?;
-            if result.kind != import_core::native_processing_service::NativeProcessingKind::Search {
+            if result.kind != import_core::processing::NativeProcessingKind::Search {
                 persistence_sqlite::repositories::StructureLifecycleRepo::new(transaction)
                     .request_case_projection(owner)?;
             }

@@ -13,10 +13,10 @@ pub(super) fn run(config: &RunConfig) -> serde_json::Value {
         Ok(measure(config, "artifact_native_facets",
             serde_json::json!({"records": config.scale.artifact_records, "sources": 1, "types": 1, "requests": 2}),
             || {
-                let families = app_services::artifact_service::get_artifact_families_for_case(
+                let families = app_services::analysis::get_artifact_families_for_case(
                     connection, &fixture.active.case_root, &fixture.active.meta.id,
                 ).unwrap();
-                let counts = app_services::artifact_service::get_artifact_family_counts_for_case(
+                let counts = app_services::analysis::get_artifact_family_counts_for_case(
                     connection, &fixture.active.case_root, &fixture.active.meta.id,
                 ).unwrap();
                 assert!(families.iter().any(|family| family == ARTIFACT_TYPE));

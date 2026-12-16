@@ -3,7 +3,7 @@ use std::{
     path::Path,
 };
 
-use evidence_access::source_runtime::collection_input::CollectionInput;
+use evidence_access::source_runtime::CollectionInput;
 use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::super::{ActivityDefinition, ExecutionContext, RuntimeError};
@@ -97,10 +97,8 @@ pub(super) fn validate_plan_parents(
     Ok(())
 }
 
-pub(super) fn identity_error(
-    error: evidence_access::source_runtime::content::ContentError,
-) -> RuntimeError {
-    use evidence_access::source_runtime::content::ContentError;
+pub(super) fn identity_error(error: evidence_access::source_runtime::ContentError) -> RuntimeError {
+    use evidence_access::source_runtime::ContentError;
     match error {
         ContentError::Changed | ContentError::InvalidIdentity => super::validation::conflict(),
         error => super::validation::collection_error(error.into()),

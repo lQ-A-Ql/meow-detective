@@ -5,15 +5,19 @@ use persistence_sqlite::repositories::RunActivityUpdate;
 use persistence_sqlite::repositories::RunInputSourceReceipt;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::structure_intake_service::{
-    execute_structure_intake, load_structure_intake_definition, StructureIntakeExecution,
-};
-use structure_runtime::structure_run_service::{STRUCTURE_ENGINE_VERSION, STRUCTURE_RUN_POLICY};
+use structure_runtime::intake::execute_structure_intake;
+use structure_runtime::intake::load_structure_intake_definition;
+use structure_runtime::intake::StructureIntakeExecution;
+use structure_runtime::runs::STRUCTURE_ENGINE_VERSION;
+use structure_runtime::runs::STRUCTURE_RUN_POLICY;
 
-use super::{
-    active, activity_request, prepare, submission, submit_structure_run, Fixture,
-    StructureRunQueryService,
-};
+use super::active;
+use super::activity_request;
+use super::prepare;
+use super::submission;
+use super::Fixture;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunQueryService;
 
 #[test]
 fn bootstrap_snapshot_does_not_expose_input_result_after_its_event_high_water() {

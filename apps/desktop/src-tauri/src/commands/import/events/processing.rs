@@ -1,4 +1,4 @@
-use app_services::structure_run_capabilities::NativeProcessingProgress;
+use app_services::import::NativeProcessingProgress;
 use domain::analysis_query::AnalysisExtractionProgressDto;
 use domain::import::TimelineWork;
 use transport::proto::meow::events::{lifecycle::v1 as life, v1::event_frame::Payload};

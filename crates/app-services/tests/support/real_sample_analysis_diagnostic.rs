@@ -1,5 +1,5 @@
 use analysis_core::analysis_service;
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::store::{CatalogRecordStore, ScanDirection};
 use persistence_sqlite::repositories::DataSourceRepo;

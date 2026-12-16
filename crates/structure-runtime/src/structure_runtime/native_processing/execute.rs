@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use import_core::native_processing_service::{execute_native_processing, NativeProcessingRequest};
+use import_core::processing::execute_native_processing;
+use import_core::processing::NativeProcessingRequest;
 
 use super::super::{ActivityDefinition, ActivityOutput, ExecutionContext, RuntimeError};
 use super::{binding::ProcessingOperation, control};

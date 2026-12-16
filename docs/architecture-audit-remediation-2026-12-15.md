@@ -162,9 +162,17 @@
 - 模块/函数/测试布局、SQLite 封装、Stage 2/4/6 边界、导入优化、文档守卫及 diff 检查通过；尺寸与测试基线未增加。新 facade 守卫合成自测 74 例及无效 UTF-8 负例通过，真实扫描对 Phase 3.1 三个目标的违规数为零；Phase 3.2 的其余表面和路径仍有待迁移，不能把当前全仓 facade 扫描表述为通过。
 - 不透明会话与 COMMIT/USN/LVM 行为保持原样；下节新增问题安排独立行为修复，不混入本门面提交。外部 parser 插件 workspace 在历史提交 `3b07b429e` 已删除，后续不能以运行旧 `build-plugins.ps1` 的缺失 manifest 代替插件验收，使用现有 `analysis-plugins` 回归与 release 检查并披露该限制。
 
+#### Phase 3.2 门面 checkpoint（2026-12-16，按用户新优先级收口）
+
+- 六组浅门面与全仓调用方已原子迁移，app-services / evidence-access / import-core / structure-runtime 顶层公开模块数分别为 9 / 8 / 4 / 4；app-services 根源码事实数为 28。保留 P1 无产物控制结算、D Run 清单隔离和 F 原目录 scope 绑定实现；458 个 capability 物理路径/锚点、生成协议和尺寸/测试基线保持。
+- `cargo clippy --workspace --all-targets --keep-going -j 2 -- -D warnings`、55 包格式检查、全仓 facade 正常扫描、95 项 facade 自测及 UTF-8 拒绝通过；模块/函数/测试布局及其自测、SQLite/服务、Stage 0/2/5/6、SQL、parser、媒体/发布、依赖及文档边界通过。首轮自动迁移出现裸 png/gif token 改写、自门面上游依赖替换和本 crate 路由错误，均在最终编译前/编译诊断中修正；旧错误候选已精确撤销，新候选逐文件解析和作用域复核，没有将初稿当作最终成功证据。
+- 完整 Nextest 首轮 fail-fast 执行 2999/6844：2998 通过、1 个截断夹具失败、281 项既有跳过，余 3845 未执行。原因为测试保留 WRITE 句柄，Windows 原生身份观察先得到共享冲突 32；独立测试提交 `7dbac4bf3` 关闭 writer 后再读，保留 InvalidData 和输出未动断言；结构访问 6 项与 snapshot/native/锁 8 项定向通过，不改生产共享策略。
+- 对原已通过身份集合取差续跑 3846 项，按 2026-12-16 21:18 用户“先完成新增八项实现，后续全量先判必要性”的新指令在运行中停止。停止时实际完成 3167：3165 通过、2 个 Android sparse 夹具共享冲突 32 失败；原轮及续轮唯一通过身份并集 6163/6844，另 681 尚无最终通过结果（含两失败及未完成项）。这不是最终全工作区全绿；不新启动 release 或完整冷构建阻塞追加实现。first-run 未捕获全 Rust 起点 hash，沿用已通过结果依据运行期间源码冻结记录与唯一测试夹具提交；当前源码 hash 和精确测试身份清单用于后续比验，不补造历史证明。
+- 本 checkpoint 先显式纳入所有新门面与 guard、核 stage/tree 内容及 protected 零意外差异，再创建独立本地门面提交；已知 Android 测试句柄生命周期修正另笔测试提交并定向验收。按新优先级不要求再次全仓冷编译/全量测试，干净树仅按实际新增模块/门禁选择最窄的完整性检查，记录未执行限制，不预写成功。不推送、不进入 Stage 4；随后转专项 I（合修 1/2）→J→K 及 L/M/N/O 的实际实现。
+
 #### Stage 3 后续专项规划（2026-12-16 用户补充，待执行）
 
-下列专项已纳入待办。Phase 3.1 门面提交验证完成后，先实施专项 C（无产物终态）、D（Run 清单隔离）及 F（摘要版本绑定），各自独立回归与提交，再继续 Phase 3.2 门面迁移。其余专项保持待办，按后续优先级衔接。用户在 2026-12-16 进一步明确了“先修导入，再修摘要”的顺序；当前纯可见性迁移不混入业务修复，不提前执行 Stage 4。
+下列专项已纳入待办。Phase 3.1 门面提交验证完成后，先实施专项 C（无产物终态）、D（Run 清单隔离）及 F（摘要版本绑定），各自独立回归与提交，再继续 Phase 3.2 门面迁移。其余专项保持待办，按后续优先级衔接。用户在 2026-12-16 进一步明确了“先修导入，再修摘要”的顺序；当前纯可见性迁移不混入业务修复，不提前执行 Stage 4。 专项 C、D、F 现已分别完成独立提交（`2568a4d7a`、`56f7ff124`、`588dcbf13`）；20:08 新增第 1–8 项按下节专项 I–O 独立规划，先收口 Phase 3.2，再依 I（合修 1/2）→J（取消）→K（受理/重复键）推进。
 
 **专项 A：区分所在卷无法提供 USN 与证据发生变化**
 
@@ -224,6 +232,57 @@
 - **修复方向**：复用现有代次暂存、密封、发布与恢复机制：Fjall 权威产物写入隔离的未发布代次；SQLite 事务仅校验预期来源/代次并发布控制指针及必要发布记录。现有分析提取、carving、timeline 已有暂存路径应优先复用；Android 当前 parser-family 写和 Linux 派生 summary cache 的直接写路径须单独判定职责，不能把它们当作已证明的事务失败污染。失败清理或恢复未发布暂存，崩溃后依据控制库、密封凭据和既有恢复记录决定发布或回收；不伪造跨存储 ACID，不建立“万能事务”、泛型仓库或第二套发布状态机。
 - **能力边界**：审计从事务、访问 trait、runtime 和 repository 返回可写 store 的全部可达链路；只移除事务方法而让同等写能力经 trait 原路返回不算修复。读句柄仍不能提升为写；写会话和已发布读取者的代次 pin、source/case fence、manifest/seal 核对保持原语义。消费方在同一专项原子迁移，不保留新旧写链路。
 - **验收**：用故障注入覆盖暂存写后闭包失败、SQLite COMMIT 拒绝、密封后崩溃、指针提交前后重启及清理失败；断言当前发布代次与已发布内容不受失败写入影响，未发布且所有权证据完整的代次可恢复/回收；未知或未密封的崩溃残留在缺少所有权证据时保留，不承诺现有 GC 会清理全部残留；恢复不重复发布。保留只读/快照无写权限和会话编译负例，不把“SQLite 回滚成功”误当作跨库存储回滚的证明。
+
+#### Stage 3 追加审计（2026-12-16 20:08 用户补充，源码复核完成；修复待执行）
+
+本节逐项复核当前 `588dcbf13` 及 Phase 3.2 冻结工作树。以下均为源码审计结论，尚未执行新增故障红例，不表述为已完成修复。`588dcbf13` 已修复摘要历史请求中途换用目录代际，继续列为已修；逻辑子文件持续身份另列第 5 项，不能混同。先独立收口门面及其干净检出验收，再合修用户第 1、2 项，随后取消（第 3 项）和重复提交（第 4 项）；其余按后续优先级独立实施，不混入本次可见性提交，不提前进入 Stage 4。
+
+**专项 I（P1，合修用户 1/2）：结果发布逐 Run 隔离与统一 Run/Job 恢复**
+
+- **已复核链路**：[recovery.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_run_control_service/recovery.rs#L18-L92) 当前只隔离清单 `Manifest` 错误，结果发布仍在循环末尾 `publish(...)?`；缺失的输出/回执、schema/hash/版本不符可退出本轮批处理。[opening.rs](file:///d:/process/forensic/crates/app-services/src/case_service/opening.rs#L97-L104) 在建立活动案件前执行恢复，再将该错误包成 `InvalidCaseDir`。同案 B 即使完整，也可能因先访问 A 而未恢复；未验证结果拒绝发布仍是正确边界。
+- **状态双轨**：清单失败的 Queued Run 被跳过，[桌面开案](file:///d:/process/forensic/apps/desktop/src-tauri/src/state/case_lifecycle/open.rs#L33-L43) 随后执行通用 Job 恢复。[job_service.rs](file:///d:/process/forensic/crates/app-services/src/job_service.rs#L213-L240) 只排除 awaiting-dispatch 的 MCP task binding，没有排除结构 Run 管理的 Job；[JobRepo](file:///d:/process/forensic/crates/persistence-sqlite/src/repositories/job_repo.rs#L222-L275) 将剩余 pending/running/cancelling 统一标 failed，可能形成 Run=Queued / Job=failed 且丢失具体准备原因。
+- **单一所有者**：由 Run 生命周期统一决定其绑定 Job 的恢复状态与错误。清单阻塞且未启动的 Run 结算到合法可重试终态；执行已终止但投影失败的 Run 保持真实 attempt/result 历史并暴露恢复故障。校验 current owner/attempt 和 Run→Job 绑定后，同一案件事务写控制状态、类型化脱敏诊断和 Job 投影；通用恢复按真实绑定排除此类 Job，不以 job kind 字符串猜所有权。其他普通 Job、MCP awaiting-dispatch 规则保留。
+- **错误边界**：缺失/损坏的本笔 output、receipt、版本/schema/hash 不符记录到对应 Run 并继续其余 Run；SQLite 损坏、案件控制库不可读写、事务提交失败，以及诊断自身无法可靠保存等案件级故障继续传播。不能一概吞掉 `DbError` 或所有 I/O。控制记账不得依赖尚未取得的证据验证，真正可用证据发布仍必须经过原 proof/receipt fence。
+- **恢复与重试闭环**：[publication.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_run_control_service/publication.rs#L18-L70) 的 `collect_outcome` 可在 publication row 建立前失败；现有 `mark_publication_failed` 只更新已有 row 且无生产调用，单独调用它不足以持久化此类故障。现 `prepare_publication` 冲突不更新、`mark_published` 只接受 prepared/published，因此需补合法的失败后重新准备/清错转换。复用既有生命周期存储与所有者类型化方法，确需扩字段时显式迁移，不伪造成功 outcome/hash，不造平行恢复表或万能状态机。查询链必须把实际故障投影到 Run、Job、既有传输和 UI，而非仅写日志。
+- **原 Run/Job 重试**：[retry.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_run_control_service/retry.rs#L63-L87) 当前要求旧 attempt 未发布时先 publish；缺失旧结果会再次阻断重试。可修复结果允许精确 owner/attempt/hash 核验后幂等补发；不可恢复且用户重跑时，应按既有 retry 所有权创建新 attempt，保留旧故障和不可用证据边界，复用原 Run/Job，不要求先将坏结果伪称发布成功。
+- **首条验收**：A 已有成功活动但缺输出/回执，B 结果完整；退出重开后案件正常打开，B 正常发布且校验独立字节/namespace oracle，A 不发布坏结果并显示同一具体故障及可恢复状态。修好或重试 A 保留原 Run ID/Job ID；旧失败/receipt 历史保留，无新增绑定/Job。另覆盖 >256 Runs 与 >128 清单跨页局部失败、重复开案、publication 建 row 前后失败及 failed→prepared 恢复、控制记账事务回滚和案件库真实故障。保留并更新 D 原隔离回归的状态断言，不删测试/弱化计数。
+
+**专项 J（P1，用户 3）：未启动取消直接控制结算**
+
+- **已复核链路**：[cancellation.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_run_control_service/cancellation.rs#L23-L62) 持久化取消并对 Queued Run 复用执行入口；[worker.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_run_control_service/worker.rs#L143-L153) 先恢复清单再检查取消，清单故障可能由外层 `interrupt_job_outcome` 记成 Interrupted。仅前移检查仍不够，现 `settle_queued` 转 Cancelled 后继续通用 publish，仍可能依赖未生成结果。
+- **范围与验收**：在 current owner/attempt、Queued、未启动且无已发布内容的约束下，以控制事务直接结算 Run=Cancelled、Job=cancelled 和原取消选择，不依赖清单/结果重建、不伪造证据。保留 Running、目标级取消、draining/consumer scope 及已有有效发布结果。坏清单/目标不可写时取消应不启动 worker、不覆盖原冲突文件、不变成 Interrupted、不新增发布；重复取消和重开状态一致。排在专项 I 之后独立实施。
+
+**专项 K（P2，用户 4）：区分请求受理与准备结果，固定一次操作的请求键**
+
+- **已复核链路**：[job_submission.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_import_service/job_submission.rs#L62-L89) 先提交 Job/Run/request，再因自身清单恢复失败返回 Err；[应用重放](file:///d:/process/forensic/crates/app-services/src/import/submission.rs#L17-L28) 也在补写成功前不返回原身份。`ImportTask` 尚无“已受理、准备失败”分支；[前端 hook](file:///d:/process/forensic/frontend/src/features/import/hooks/use-import-data-source.ts#L12-L20) 在无键的每次 mutation 内生成 UUID，向导当前未固定一次操作键。后端同键幂等已存在，但再次点按可换键后新增 Run/Job。
+- **范围与验收**：事务成功后返回原 Run/Job 身份及类型化 accepted + preparation_failed、原因和可重试性；事务前/案件级写入失败仍报正常错误。受理不等于可调度，准备失败不得启动工作；重放不重规划原集合、不换 ID。通过 Protobuf 源声明同步传输与卡片，前端一次操作在网络重试、未知结果和再次点按时沿用键；确认新导入或输入变化后换键，不能按同路径永久去重。覆盖提交后故障/响应丢失重复操作只有一套绑定/Run/Job、同键改输入冲突、新键确可新增，以及实际原因/重试入口可见。排在取消修复之后。
+
+**专项 L（P2，用户 5）：逻辑目录摘要绑定实际子文件身份**
+
+- **已复核边界**：[snapshot_bound_file](file:///d:/process/forensic/crates/evidence-access/src/digest_service/identity.rs#L121-L165) 已固定入口 generation/revision/capture，但 LogicalDirectory 的实际 child 只在 `hash_metadata` 时采样；[PendingResults::finish](file:///d:/process/forensic/crates/evidence-access/src/digest_service/results.rs#L22-L34) 最终仅验证原 scope。[acquire_catalog_scope](file:///d:/process/forensic/crates/evidence-access/src/source_runtime/content/registered.rs#L148-L182) 目前仅添加 RAW/E01 backing paths，没有该逻辑 child。因此只改 child 而不换目录/来源/租约时，采样后返回前变化可能继续 stale=false。这是 F 已披露边界的新专项，不是目录代际修复回退。
+- **复用与所有权**：[bind_file](file:///d:/process/forensic/crates/app-services/src/evidence_tasks/input.rs#L196-L241) 已经从受控文件 ID/context 取得逻辑文件或 archive backing path，并以 `with_backing_files` 绑定。将可共用能力放回已有 evidence-access/source-kernel 所有者，任务输入与摘要共用，不反依赖 app-services 私有 helper。采样前绑定、返回前复核同一物理观察，并持续持有原 catalog scope；不按裸 ID 重开当前代、不在返回前重新采样替代原绑定。处理现有 `Arc::get_mut` 约束，不跳过分享检查。
+- **验收**：真实摘要先确认当前，确定性在 metadata 采样后/finish 前改写该实际 child，保持 catalog generation/revision/租约不变，旧请求返回 evidence_changed；覆盖替换/删除、等长改写恢复 mtime 与共享冲突规则、正常不变 child、空结果及来源级混合结果。保留等摘要目录 successor、F 换代/撤销/删除回归和实际内容摘要回归。只做身份复核，不整文件重哈希、不修改 USN，普通权限/I/O/不支持身份保原 typed 原因。
+
+**专项 M（P2，用户 6）：Desktop/MCP 目录查询共有校验与结果组装**
+
+- **已复核链路**：Desktop [evidence::rows](file:///d:/process/forensic/crates/app-services/src/evidence/catalog.rs#L53-L63) 传完整 FileRowsRequest；MCP [list_files](file:///d:/process/forensic/crates/mcp-adapter/src/list_files.rs#L7-L25) 另调底层 file_page，仅 parent/offset/limit；[数据源列表](file:///d:/process/forensic/crates/mcp-adapter/src/data_sources.rs#L32-L40) 绕过现成 evidence::sources。metadata 已共用应用入口，不重列待修。MCP 当前协议未开放排序/隐藏参数，不能写成已吞用户字段或当前结果必然不同。
+- **范围与验收**：数据源先接已有 sources，保留 active-case、summary 脱敏和无 host path 输出。文件分页共用来源归属/版本校验、固定 reader/scope 生命周期、全局 IDs/evidence refs、摘要、总数/truncated 组装和必要同快照读取，不只是两个入口继续各调不同底层链。保留 Desktop parent=None 空页、完整排序/隐藏选项，与 MCP 显式来源根目录、既有默认和 200 上限差别，不顺手扩 schema。相同源/目录/等价选项结果一致；MCP 来源根可列；跨源父 ID、未就绪、过期/换代均按同规则拒绝；原 hidden/system、排序及双源同 local ID 回归保留。
+
+**专项 N（P3，用户 7）：摘要入口确认失效统一返回 evidence_changed**
+
+- **已复核链路**：[results.rs](file:///d:/process/forensic/crates/evidence-access/src/digest_service/results.rs#L43-L55) 入口解析直接 `?` 经 From<FileServiceError> 包成 DigestServiceError::File，外层 code/user_message 不透传其明确失效原因，后续才用精确分类器。更早 acquire_catalog_scope 还可能先经 `DbError::System(error.to_string())` 丢 typed cause，不能靠 message matching 弥补。
+- **范围与验收**：先在所有者边界保留可识别失效类型，再统一已确认 stale revision/generation、SourceInvalidated/明确撤销的稳定 evidence_changed 与刷新/重选提示；普通 NotReady、权限/共享/USN 不支持、损坏数据/DB、错误引用种类及不能确认为过期的缺失继续原错误语义，不泛化所有 File/Io/System。回归覆盖调用前已过期、解析后/指纹前、采样后/返回前和显式撤销，Desktop/MCP 检查实际 code/category/脱敏提示；PermissionDenied、SharingViolation、不支持身份、真实 DB 故障不能误映射。F 已完成的版本持有行为不变。
+
+**专项 O（P3，用户 8）：按用例明确门面命名并审真实导出职责**
+
+- **已复核**：[cases.rs](file:///d:/process/forensic/crates/app-services/src/cases.rs#L3-L36) 将 settings/log/governance 与案件能力聚合，`cases::load` 实为全局 app-settings；[导入调度](file:///d:/process/forensic/apps/desktop/src-tauri/src/commands/import/schedule/request.rs#L17-L42) 与两条 settings 命令共三个真实生产调用。新 facade guard 验证深度/数量和路径形状，不证明职责聚合合理；不能以通过它代替 API 审核。
+- **范围与验收**：先仅命名导出 `load as load_app_settings`、`save as save_app_settings`，原子迁移真实调用及现有测试，不搬文件、不加包装/新 pub module、不保留旧模糊入口。保留缺文件时创建 cases 目录但不写配置 JSON、严格解析/验证错误、默认值和原子替换语义。AppSettings/SettingsError 及日志/治理有真实消费者，不因当前生产未直呼就删除健康 API。原设置往返/无效不覆盖/损坏报错、Desktop codec、公开 API inventory/旧入口拒绝、strict Clippy 与 facade guard 验收；此项后续独立执行，不改冻结门面行为。
+
+**Phase 3.2 本笔提交收尾：新文件索引与干净树验收**
+
+- 20:08 审计快照有 22 个新 Rust/PowerShell 文件仍未跟踪、无新增 stage，包括 runs/intake/cases 等门面和 facade 主/共享 guard；当前是等待验收后的暂存状态，没有“提交已遗漏”或“CI 已失败”的证据。CI 已引用这些文件，正式提交必须与调用者一起纳入。
+- 唯一仓库作者显式 stage 本阶段新增/删除/改动的模块、调用者、CI 与文档，不含 AGENTS/.codegraph/无关路径；逐项 `git ls-files --error-unmatch`，核验 stage blobs 与已验证字节一致，`git diff --cached --check/stat` 及新增/删除配对。清单从最终 staged tree 导出，不用硬编码 22 代替实际事实。
+- 从最终 staged tree 或本地 commit 创建不含原工作区未跟踪源码的隔离干净检出，运行至少 Cargo check 与 facade normal guard，记录 tree/commit SHA 和准确命令；不可复制未跟踪源码“补齐”。若之后修改文件，更新 stage 并重验相应范围，最终 commit tree 必须与验收树一致。此项是本 facade 收尾必过项，不能仅作为后续待办或预写已完成。
 
 **不可回退的既有改动与推广准则**：调查步骤查询继续把分页版本与数据放在同一个只读快照内（`dc849ca`）；推广到同类版本/游标查询时，必须把“版本校验”和“该页数据读取”放进同一 `with_read_snapshot`，不能只替换连接类型。快照外的跨来源证据查询还须持有同一 `SourceReadScope` 并在返回前校验其有效性。Hex 重试继续使用原始 `EvidenceRef` 请求元数据（`5ffe5ea`），不得恢复按裸 ID 静默切换到当前目录的路径。上述全部专项均须保留这两条约束及原回归。
 

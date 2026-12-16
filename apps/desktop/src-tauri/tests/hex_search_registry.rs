@@ -1,9 +1,10 @@
 //! Admission, lifecycle, and eviction contract for the hex search registry.
 
 use domain::hex_search::{HexSearchMode, HexSearchPhase};
-use forensics_desktop_lib::state::hex_search::{
-    HexSearchAdmission, HexSearchJobRegistry, MAX_ACTIVE_HEX_SEARCHES, MAX_HEX_SEARCH_JOBS,
-};
+use forensics_desktop_lib::state::HexSearchAdmission;
+use forensics_desktop_lib::state::HexSearchJobRegistry;
+use forensics_desktop_lib::state::MAX_ACTIVE_HEX_SEARCHES;
+use forensics_desktop_lib::state::MAX_HEX_SEARCH_JOBS;
 
 #[path = "hex_search_registry/registration.rs"]
 mod registration;

@@ -6,7 +6,7 @@ mod file_schema;
 mod file_search_after;
 mod index_identity;
 mod retry_directory;
-pub mod tantivy_writer;
+pub(crate) mod tantivy_writer;
 
 pub use file_metadata_writer::{SearchFileDocument, SearchMetadataWriter};
 pub use file_query::{
@@ -17,6 +17,6 @@ pub use file_query_session::{
     FileSearchRankedHit,
 };
 pub use tantivy_writer::{
-    ChunkedIndexStats, SearchHighlight, SearchHit, SearchIndex, SearchResult, SearchSnippet,
-    CHUNK_COMMIT_INTERVAL,
+    ChunkedIndexStats, IndexError, Result, SearchHighlight, SearchHit, SearchIndex, SearchResult,
+    SearchSnippet, CHUNK_COMMIT_INTERVAL,
 };

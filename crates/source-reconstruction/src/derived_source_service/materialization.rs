@@ -9,13 +9,15 @@ use super::{
     catalog_build::{build_and_enumerate_source, CatalogBuildRequest},
     derived_data_source_id, DerivedSourceError, DerivedSourceResult, MaterializedRbdSource,
 };
-use crate::derived_source_service::finalizer::{
-    begin_catalog_phase, defer_catalog_phase, fail_catalog_phase, start_catalog_heartbeat,
-    PhaseClaim, ProcessingPhaseAttempt,
-};
+use crate::derived_source_service::finalizer::begin_catalog_phase;
+use crate::derived_source_service::finalizer::defer_catalog_phase;
+use crate::derived_source_service::finalizer::fail_catalog_phase;
+use crate::derived_source_service::finalizer::start_catalog_heartbeat;
 use ceph_reconstruction::ceph_reconstruction::{
     RadosReplicaSource, RbdImageDescriptor, RbdReplicaPolicy,
 };
+use import_core::processing::PhaseClaim;
+use import_core::processing::ProcessingPhaseAttempt;
 
 mod current;
 mod guards;

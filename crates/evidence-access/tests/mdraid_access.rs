@@ -4,15 +4,16 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::DataSourceKind;
-use evidence_access::mdraid::{
-    discover_linux_evidence_set_mdraid, open_mdraid_reader, write_mdraid_descriptor,
-    MdRaidDiscoveryMember, PreparedMdRaidFilesystem,
-};
+use evidence_access::storage_pools::discover_linux_evidence_set_mdraid;
+use evidence_access::storage_pools::open_mdraid_reader;
+use evidence_access::storage_pools::write_mdraid_descriptor;
+use evidence_access::storage_pools::MdRaidDiscoveryMember;
+use evidence_access::storage_pools::PreparedMdRaidFilesystem;
 
 #[test]
 fn mdraid_open_errors_preserve_cancellation_and_other_io_kinds() {
     use domain::error::ServiceErrorCategory;
-    use evidence_access::mdraid::MdRaidPlanError;
+    use evidence_access::storage_pools::MdRaidPlanError;
 
     let cancelled = MdRaidPlanError::from(std::io::Error::new(
         std::io::ErrorKind::Interrupted,
@@ -71,7 +72,7 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     let cancel = AtomicBool::new(false);
     assert!(matches!(
         open_mdraid_reader(&plans[0], &AtomicBool::new(true)),
-        Err(evidence_access::mdraid::MdRaidPlanError::Cancelled),
+        Err(evidence_access::storage_pools::MdRaidPlanError::Cancelled),
     ));
     let collection = evidence_access::datasource_service::ImageCollectionPlan::prepare(
         &paths
@@ -85,7 +86,7 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     .unwrap();
     assert_eq!(
         plans,
-        evidence_access::mdraid::discover_mdraid_from_collection(
+        evidence_access::storage_pools::discover_mdraid_from_collection(
             &collection,
             &std::sync::atomic::AtomicBool::new(false)
         )
@@ -141,17 +142,16 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     );
     drop(factory);
     let mut tampered = plans[0].clone();
-    let evidence_access::source_runtime::collection_input::CollectionInput::PhysicalManifest(
-        content,
-    ) = &mut tampered.source_content[0]
+    let evidence_access::source_runtime::CollectionInput::PhysicalManifest(content) =
+        &mut tampered.source_content[0]
     else {
         panic!("the public MD fixture uses physical members");
     };
     content.source_path.clear();
     std::fs::write(&descriptor, serde_json::to_vec(&tampered).unwrap()).unwrap();
     assert!(matches!(
-        evidence_access::mdraid::read_mdraid_descriptor(&descriptor),
-        Err(evidence_access::mdraid::MdRaidPlanError::Json(error)) if error.is_data(),
+        evidence_access::storage_pools::read_mdraid_descriptor(&descriptor),
+        Err(evidence_access::storage_pools::MdRaidPlanError::Json(error)) if error.is_data(),
     ));
     std::fs::write(&descriptor, serde_json::to_vec_pretty(&plans[0]).unwrap()).unwrap();
     let prepared = PreparedMdRaidFilesystem::open(&descriptor, &AtomicBool::new(false)).unwrap();
@@ -206,11 +206,11 @@ fn native_md_ext4_uses_shared_filesystem_discovery_and_bounded_reads() {
     drop(changed);
     assert!(plans[0].source_snapshot.validate().is_err());
     assert!(matches!(
-        evidence_access::mdraid::open_mdraid_reader(
+        evidence_access::storage_pools::open_mdraid_reader(
             &plans[0],
             &std::sync::atomic::AtomicBool::new(false),
         ),
-        Err(evidence_access::mdraid::MdRaidPlanError::Io(_)),
+        Err(evidence_access::storage_pools::MdRaidPlanError::Io(_)),
     ));
     let result = PreparedMdRaidFilesystem::open(&descriptor, &AtomicBool::new(false))
         .map_err(|error| evidence_access::file_service::FileServiceError::other(error.to_string()))
@@ -259,7 +259,7 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
     let cancel = AtomicBool::new(false);
     assert!(matches!(
         open_mdraid_reader(&plans[0], &AtomicBool::new(true)),
-        Err(evidence_access::mdraid::MdRaidPlanError::Cancelled),
+        Err(evidence_access::storage_pools::MdRaidPlanError::Cancelled),
     ));
     let collection = evidence_access::datasource_service::ImageCollectionPlan::prepare(
         &paths
@@ -273,7 +273,7 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
     .unwrap();
     assert_eq!(
         plans,
-        evidence_access::mdraid::discover_mdraid_from_collection(
+        evidence_access::storage_pools::discover_mdraid_from_collection(
             &collection,
             &std::sync::atomic::AtomicBool::new(false)
         )
@@ -299,7 +299,7 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
     }
     assert!(plans[0].members.iter().all(|member| matches!(
         &member.origin,
-        evidence_access::mdraid::MdRaidMemberOrigin::Lvm { identity, .. }
+        evidence_access::storage_pools::MdRaidMemberOrigin::Lvm { identity, .. }
             if identity.pv_sources.len() == 2
                 && identity.pv_sources[0].source_path != identity.pv_sources[1].source_path
     )));
@@ -345,10 +345,12 @@ fn native_lvm_members_include_a_pv_without_metadata_and_preserve_file_bytes() {
         evidence_access::datasource_service::CollectionPlanError::Io(error)
             if error.kind() == std::io::ErrorKind::InvalidData
     ));
-    assert!(evidence_access::mdraid::discover_mdraid_from_collection(
-        &collection,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .is_err());
+    assert!(
+        evidence_access::storage_pools::discover_mdraid_from_collection(
+            &collection,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .is_err()
+    );
     assert!(open_mdraid_reader(&plans[0], &cancel).is_err());
 }

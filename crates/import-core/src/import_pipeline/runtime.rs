@@ -1,5 +1,5 @@
 use super::context::ImportJobContext;
-use super::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use chrono::Utc;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use persistence_sqlite::repositories::StorageControlRepo;
@@ -110,7 +110,7 @@ pub(crate) fn open_factory(
     source: &domain::DataSource,
 ) -> Result<evidence_core::SharedReaderFactory, CatalogBuildError> {
     let factory = if source.kind == domain::DataSourceKind::NestedRange {
-        evidence_access::source_runtime::nested_range::NestedRangeFactory::for_source(
+        evidence_access::source_runtime::NestedRangeFactory::for_source(
             ctx.conn,
             ctx.case_root,
             ctx.case_id,
@@ -124,7 +124,7 @@ pub(crate) fn open_factory(
             ctx.options.cancel_token,
         )?
     } else {
-        evidence_access::source_runtime::factory::open_factory_for_case(
+        evidence_access::source_runtime::open_factory_for_case(
             &ctx.import_config.source_path,
             &ctx.import_config.kind,
             ctx.options.cancel_token,

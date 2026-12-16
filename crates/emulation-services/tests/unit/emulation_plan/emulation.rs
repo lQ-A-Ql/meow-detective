@@ -42,7 +42,7 @@ fn preflight_cache_checks_the_registered_backing_identity() {
 #[test]
 fn preflight_reader_rejects_a_revision_change_after_resolving_the_input() {
     let fixture = RegisteredCase::new(&vec![0x71; 1024]);
-    let scope = evidence_access::source_runtime::media::catalog_scope(
+    let scope = evidence_access::source_runtime::media_catalog_scope(
         &fixture.connection,
         fixture.root.path(),
         &fixture.reference,

@@ -2,7 +2,7 @@ use super::super::{
     activation::activate_verified, source::BitLockerSource, status::build_status,
     BitLockerServiceError,
 };
-use super::unlock_audit::audit_unlock;
+use super::unlock::audit_unlock;
 use super::{UnlockContext, UnlockMethod};
 use domain::bitlocker::{BitLockerVolumeStatus, RecoveryPasswordReconstruction};
 use persistence_sqlite::repositories::BitLockerRestoreIntentRepo;

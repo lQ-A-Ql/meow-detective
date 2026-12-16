@@ -201,9 +201,7 @@ fn serial_and_pipelined_reads_seal_identical_real_bytes_and_release_resources() 
     for (cpu, workers_busy) in [(1, false), (2, false), (2, true)] {
         let mut policy = sealed::policy();
         policy.cpu = cpu;
-        let resources =
-            structure_runtime::structure_runtime::run_resources::RunResources::new(&policy)
-                .unwrap();
+        let resources = structure_runtime::structure_runtime::RunResources::new(&policy).unwrap();
         let _scope = resources.enter();
         let held = workers_busy.then(|| {
             resources

@@ -1,4 +1,6 @@
-use app_services::storage_recovery_service::{repair_operation, scan_case, RecoveryDisposition};
+use app_services::evidence::repair_operation;
+use app_services::evidence::scan_case;
+use app_services::evidence::RecoveryDisposition;
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -9,7 +11,7 @@ use persistence_sqlite::repositories::StorageOperationState;
 #[test]
 fn startup_recovery_reports_repair_for_an_unbound_open_operation() {
     let root = tempfile::tempdir().unwrap();
-    let case = app_services::case_service::create_case(root.path(), "Recovery", None).unwrap();
+    let case = app_services::cases::create_case(root.path(), "Recovery", None).unwrap();
     case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
             operation_id: "op-recovery".into(),
@@ -46,7 +48,7 @@ fn startup_recovery_reports_repair_for_an_unbound_open_operation() {
 #[test]
 fn repair_operation_persists_failure_state_and_repair_event() {
     let root = tempfile::tempdir().unwrap();
-    let case = app_services::case_service::create_case(root.path(), "Repair", None).unwrap();
+    let case = app_services::cases::create_case(root.path(), "Repair", None).unwrap();
     case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
             operation_id: "op-repair".into(),
@@ -84,8 +86,7 @@ fn repair_operation_persists_failure_state_and_repair_event() {
 #[test]
 fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operation() {
     let root = tempfile::tempdir().unwrap();
-    let case =
-        app_services::case_service::create_case(root.path(), "Generation Recovery", None).unwrap();
+    let case = app_services::cases::create_case(root.path(), "Generation Recovery", None).unwrap();
     let source_id = DataSourceId("generation-recovery-source".to_owned());
     let source = DataSource {
         id: source_id.clone(),
@@ -101,7 +102,7 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
-            operation_id: import_core::native_catalog_service::source_import_operation_id(
+            operation_id: import_core::catalog::source_import_operation_id(
                 &source_id,
                 &domain::JobId("attempt-1".into()),
             ),
@@ -172,7 +173,7 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     assert_eq!(report.disposition, RecoveryDisposition::Ready, "{report:?}");
     assert!(report.items.iter().any(|item| {
         item.operation_id
-            == import_core::native_catalog_service::source_import_operation_id(
+            == import_core::catalog::source_import_operation_id(
                 &source_id,
                 &domain::JobId("attempt-1".into()),
             )
@@ -184,12 +185,10 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
 
     case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         let operation = StorageControlRepo::new(connection)
-            .find_operation(
-                &import_core::native_catalog_service::source_import_operation_id(
-                    &source_id,
-                    &domain::JobId("attempt-1".into()),
-                ),
-            )?
+            .find_operation(&import_core::catalog::source_import_operation_id(
+                &source_id,
+                &domain::JobId("attempt-1".into()),
+            ))?
             .unwrap();
         assert_eq!(operation.state, StorageOperationState::Published);
         assert_eq!(
@@ -211,7 +210,7 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
 #[test]
 fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
     let root = tempfile::tempdir().unwrap();
-    let case = app_services::case_service::create_case(root.path(), "Missing Seal", None).unwrap();
+    let case = app_services::cases::create_case(root.path(), "Missing Seal", None).unwrap();
     let source_id = DataSourceId("missing-seal-source".to_owned());
     let source = DataSource {
         id: source_id.clone(),
@@ -227,7 +226,7 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
     case.with_write(|connection| -> persistence_sqlite::DbResult<_> {
         DataSourceRepo::new(connection).insert_with_storage(&case.meta.id, &source, &storage)?;
         StorageControlRepo::new(connection).insert_operation(&StorageOperationRecord {
-            operation_id: import_core::native_catalog_service::source_import_operation_id(
+            operation_id: import_core::catalog::source_import_operation_id(
                 &source_id,
                 &domain::JobId("missing-seal-attempt".into()),
             ),
@@ -294,7 +293,7 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
     assert_eq!(report.disposition, RecoveryDisposition::RecoveryRequired);
     assert!(report.items.iter().any(|item| {
         item.operation_id
-            == import_core::native_catalog_service::source_import_operation_id(
+            == import_core::catalog::source_import_operation_id(
                 &source_id,
                 &domain::JobId("missing-seal-attempt".into()),
             )

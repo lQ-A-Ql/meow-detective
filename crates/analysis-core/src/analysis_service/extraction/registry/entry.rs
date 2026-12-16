@@ -104,8 +104,7 @@ pub(in crate::analysis_service::extraction) fn extract_snapshot_candidate(
         metadata.attrs.insert("registryView".into(), view.into());
         metadata.attrs.insert(
             "recoveryPartial".into(),
-            (report.state == artifacts_windows::registry::log_replay::RecoveryState::Partial)
-                .into(),
+            (report.state == artifacts_windows::registry::RecoveryState::Partial).into(),
         );
     }
     raw_warnings.append(&mut outcome.warnings);

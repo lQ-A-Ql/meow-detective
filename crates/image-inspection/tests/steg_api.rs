@@ -3,14 +3,14 @@ use image_inspection::{analyze, PlaneKind, StegBand, StegFormat, StegLimits, Ste
 fn encode_png(
     width: u32,
     height: u32,
-    color: png::ColorType,
-    depth: png::BitDepth,
+    color: image_inspection::png_codec::ColorType,
+    depth: image_inspection::png_codec::BitDepth,
     palette: Option<Vec<u8>>,
     data: &[u8],
 ) -> Vec<u8> {
     let mut output = Vec::new();
     {
-        let mut encoder = png::Encoder::new(&mut output, width, height);
+        let mut encoder = image_inspection::png_codec::Encoder::new(&mut output, width, height);
         encoder.set_color(color);
         encoder.set_depth(depth);
         if let Some(palette) = palette {
@@ -154,8 +154,8 @@ fn png_rgb_reports_three_planes() {
     let png = encode_png(
         64,
         64,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &rgb_gradient(64, 64),
     );
@@ -184,8 +184,8 @@ fn png_rgba_and_gray_alpha_exclude_alpha() {
     let png = encode_png(
         64,
         64,
-        png::ColorType::Rgba,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgba,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &rgba,
     );
@@ -204,8 +204,8 @@ fn png_rgba_and_gray_alpha_exclude_alpha() {
     let png = encode_png(
         64,
         64,
-        png::ColorType::GrayscaleAlpha,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::GrayscaleAlpha,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &gray_alpha,
     );
@@ -229,8 +229,8 @@ fn png_indexed_is_index_only() {
     let png = encode_png(
         64,
         64,
-        png::ColorType::Indexed,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Indexed,
+        image_inspection::png_codec::BitDepth::Eight,
         Some(palette),
         &indices,
     );
@@ -252,8 +252,8 @@ fn png_16_bit_is_unsupported() {
     let png = encode_png(
         64,
         64,
-        png::ColorType::Rgb,
-        png::BitDepth::Sixteen,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Sixteen,
         None,
         &data,
     );
@@ -268,8 +268,8 @@ fn png_interlaced_is_unsupported() {
     let png = encode_png(
         64,
         64,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &rgb_gradient(64, 64),
     );
@@ -286,9 +286,9 @@ fn png_interlaced_is_unsupported() {
 fn png_apng_is_unsupported() {
     let mut bytes = Vec::new();
     {
-        let mut encoder = png::Encoder::new(&mut bytes, 64, 64);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_depth(png::BitDepth::Eight);
+        let mut encoder = image_inspection::png_codec::Encoder::new(&mut bytes, 64, 64);
+        encoder.set_color(image_inspection::png_codec::ColorType::Rgb);
+        encoder.set_depth(image_inspection::png_codec::BitDepth::Eight);
         encoder.set_animated(1, 0).unwrap();
         let mut writer = encoder.write_header().unwrap();
         writer.write_image_data(&rgb_gradient(64, 64)).unwrap();
@@ -307,8 +307,8 @@ fn corrupt_inputs_are_reported() {
     let png = encode_png(
         64,
         64,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &rgb_gradient(64, 64),
     );
@@ -326,8 +326,8 @@ fn png_tiny_image_skips_statistics() {
     let png = encode_png(
         1,
         1,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &[10, 20, 30],
     );
@@ -452,8 +452,8 @@ fn limits_are_enforced_before_decode() {
     let png = encode_png(
         64,
         64,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &rgb_gradient(64, 64),
     );
@@ -492,16 +492,16 @@ fn embedded_lsb_noise_raises_the_score() {
     let clean_png = encode_png(
         128,
         128,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &clean,
     );
     let embedded_png = encode_png(
         128,
         128,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &embedded,
     );
@@ -530,8 +530,8 @@ fn missing_iend_and_damaged_iend_crc_are_corrupt() {
     let png = encode_png(
         64,
         64,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &rgb_gradient(64, 64),
     );
@@ -555,8 +555,8 @@ fn spatial_block_limit_applies_to_both_axes_and_all_planes() {
     let png = encode_png(
         320,
         384,
-        png::ColorType::Rgb,
-        png::BitDepth::Eight,
+        image_inspection::png_codec::ColorType::Rgb,
+        image_inspection::png_codec::BitDepth::Eight,
         None,
         &rgb_gradient(320, 384),
     );

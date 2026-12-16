@@ -14,3 +14,4 @@ pub use model::{
 pub use read::{read_bolt, read_bolt_file};
 #[cfg(feature = "worker")]
 pub use worker::exit_code as worker_exit_code;
+pub use worker_wire::read_response::Result as ReadResponseResult;

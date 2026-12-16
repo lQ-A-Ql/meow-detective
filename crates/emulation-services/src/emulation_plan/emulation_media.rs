@@ -126,7 +126,7 @@ pub fn media_source_scope(
     root: &Path,
     reference: &SourceRevisionRef,
 ) -> Result<source_kernel::source_runtime::SourceReadScope, EmulationPlanError> {
-    Ok(evidence_access::source_runtime::media::media_source_scope(
+    Ok(evidence_access::source_runtime::media_source_scope(
         conn, root, reference,
     )?)
 }

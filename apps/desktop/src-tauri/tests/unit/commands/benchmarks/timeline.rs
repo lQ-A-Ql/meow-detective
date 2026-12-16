@@ -4,7 +4,7 @@ use super::{
     native_fixture::NativeFixture,
     native_records::{seed_timeline, TIMELINE_TYPE},
 };
-use app_services::timeline_service;
+use app_services::analysis as timeline_service;
 
 pub(super) fn cursor(config: &RunConfig, scenario: &str, page_size: u32) -> serde_json::Value {
     let fixture = NativeFixture::new(1, 1);

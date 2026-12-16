@@ -80,7 +80,7 @@ pub fn merge_all_staging_to_main_with_catalog(
 
         check_active(cancel, deadline_unix_ms)?;
         catalog.finish(cancel)?;
-        evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
+        evidence_access::datasource_service::mirror_catalog_records_from_connection_with_control(
             transaction,
             source,
             data_source_id,

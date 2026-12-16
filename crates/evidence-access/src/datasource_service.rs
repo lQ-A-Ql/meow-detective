@@ -1,14 +1,26 @@
-//! Data-source attachment, LVM expansion, and the partition-probe facade.
+//! Data-source attachment, partition queries, and source catalog projection.
 //!
-//! The partition probe model lives in `source-kernel::partition_probe` so the
-//! lower storage kernel can detect filesystems without depending on this
-//! application-service crate. The re-exports below keep the historical
-//! `crate::datasource_service::*` paths stable.
+//! Partition probe items are selected from `source-kernel::partition_probe`.
+//! Probe `PartitionRecord` and persisted `StoredPartitionRecord` remain distinct.
+
+use domain::DataSourceKind;
+use std::path::Path;
 
 mod attach;
 mod lvm;
-mod reader;
 
+pub use crate::catalog_projection::{
+    mark_catalog_projection_seeded, mirror_catalog_records_from_connection,
+    mirror_catalog_records_from_connection_with_control, CatalogProjectionError,
+};
+pub use crate::partition_capabilities::is_bitlocker_partition;
+pub use crate::partition_query_service::{
+    PartitionQueryRepo, PartitionRecord as StoredPartitionRecord,
+};
+pub use crate::partition_storage_service::{
+    partition_projection_marker, replace_from_probe as replace_partitions_from_probe,
+    PartitionStorageError,
+};
 pub use attach::{attach_data_source, attach_data_source_with_storage, classify_data_source_path};
 pub use source_kernel::partition_probe::has_bluestore_label;
 pub use source_kernel::partition_probe::is_exfat_boot_sector;
@@ -20,7 +32,6 @@ pub use lvm::expand_lvm_pool_candidates;
 pub use lvm::{lvm_source_fingerprint, normalize_lvm_uuid_for_match};
 pub use lvm::{CollectionPlanError, ImageCollectionCatalogSnapshot, ImageCollectionPlan};
 pub use lvm::{FrozenCollectionSource, NativeCollectionProbe};
-pub use reader::open_evidence_reader;
 pub use source_kernel::partition_probe::assign_effective_partition_indices;
 pub use source_kernel::partition_probe::detect_image_filesystem;
 pub use source_kernel::partition_probe::effective_partition_index;
@@ -43,6 +54,13 @@ pub use source_kernel::partition_probe::UnsupportedImageVolume;
 pub use source_kernel::partition_probe::{
     kind_label as fs_magic_kind_label, probe_direct_ntfs_volume,
 };
+
+pub fn open_evidence_reader(
+    source_path: &Path,
+    source_kind: &DataSourceKind,
+) -> std::io::Result<Box<dyn evidence_core::EvidenceReader>> {
+    crate::source_runtime::open_factory(source_path, source_kind)?.open_reader()
+}
 
 #[cfg(test)]
 #[path = "../tests/unit/datasource_service.rs"]

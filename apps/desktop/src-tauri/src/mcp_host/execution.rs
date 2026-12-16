@@ -4,10 +4,9 @@ use super::{
     invocation::Invocation,
     result::{coded, tool_response},
 };
-use crate::{
-    state::case_access::{snapshot_active_case, ActiveCaseSnapshot},
-    state::AppState,
-};
+use crate::state::snapshot_active_case;
+use crate::state::ActiveCaseSnapshot;
+use crate::state::AppState;
 use domain::mcp::ToolCallRequest;
 use mcp_adapter::{
     execute_analysis_tool, execute_file_tool, execute_tool, is_known_tool,

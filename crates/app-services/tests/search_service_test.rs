@@ -1,4 +1,5 @@
-use app_services::{case_service, search_service};
+use app_services::cases as case_service;
+use app_services::search as search_service;
 use domain::{
     file_catalog::FileSortDirection,
     file_search::{SearchEntryType, SearchFilesRequest, SearchSortKey},

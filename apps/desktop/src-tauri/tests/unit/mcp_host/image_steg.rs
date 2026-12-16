@@ -28,12 +28,9 @@ fn attach_images(state: &AppState, directory: &std::path::Path) -> Vec<(String, 
     assert_eq!(binary.len(), 130_001);
     std::fs::write(evidence.join("binary.bin"), binary).unwrap();
     std::fs::write(evidence.join("text.txt"), "证据内容\nHello MCP\n").unwrap();
-    let case = app_services::case_service::create_case(
-        &directory.join("cases"),
-        "MCP image inspection",
-        None,
-    )
-    .unwrap();
+    let case =
+        app_services::cases::create_case(&directory.join("cases"), "MCP image inspection", None)
+            .unwrap();
     let source = DataSource {
         id: DataSourceId("mcp-images".into()),
         name: "evidence".into(),

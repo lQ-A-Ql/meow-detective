@@ -124,7 +124,7 @@ fn vmdk_extent_changes_after_authorization_cannot_publish_an_observation_revisio
 #[test]
 fn native_fixed_vhd_reader_preserves_payload_with_metadata_only_observation() {
     let mut fixture = Fixture::new();
-    let logical = testing::builders::ext4::minimal_ext4_image();
+    let logical = testing::builders::minimal_ext4_image();
     let size = logical.len() as u64;
     let mut footer = [0u8; 512];
     footer[..8].copy_from_slice(b"conectix");

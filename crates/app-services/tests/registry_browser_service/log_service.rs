@@ -165,7 +165,7 @@ fn recovered_sessions_bind_exact_source_logs_and_keep_base_bytes_separate() {
             assert!(matches!(
                 cancelled,
                 Err(RegistryBrowserError::Parser(
-                    artifacts_windows::registry::browser::BrowserError::Cancelled
+                    artifacts_windows::registry::BrowserError::Cancelled
                 ))
             ));
             assert_eq!(registry.stats().unwrap().session_count, 2);

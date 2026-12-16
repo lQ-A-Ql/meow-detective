@@ -5,7 +5,7 @@ use tauri::{
 use transport::CommandError;
 
 use super::command_support::run_bound_case_read_command;
-use crate::state::case_access::require_case;
+use crate::state::require_case;
 use crate::state::AppState;
 
 #[tauri::command(async)]
@@ -26,7 +26,7 @@ pub fn list_evidence_digests(
         let result = match request {
             Ok((active, request)) => {
                 run_bound_case_read_command(app_state, active, move |conn, active| {
-                    evidence_access::digest_service::results::list(
+                    evidence_access::digest_service::list_digest_results(
                         conn,
                         &active.case_root,
                         &active.meta.id,
@@ -62,10 +62,7 @@ pub fn calculate_evidence_digest(
                 "Digest command requires a digest task",
             ));
         }
-        Ok((
-            crate::state::case_access::require_case(state.inner(), &case)?,
-            request,
-        ))
+        Ok((crate::state::require_case(state.inner(), &case)?, request))
     });
     let state = state.inner().clone();
     async move {

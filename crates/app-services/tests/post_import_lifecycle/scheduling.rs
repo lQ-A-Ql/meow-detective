@@ -1,5 +1,5 @@
 use super::*;
-use import_core::application_events::JobChange;
+use import_core::pipeline::JobChange;
 
 #[test]
 fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job() {
@@ -9,7 +9,7 @@ fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job()
     runtime.events = Some(events.clone());
     let prepared = prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
     let (entered, observed) = mpsc::sync_channel(0);
     let (release, waiting) = mpsc::sync_channel(0);
@@ -113,7 +113,7 @@ fn rejected_source_registration_publishes_failure_for_the_original_attempt() {
     runtime.events = Some(events.clone());
     let prepared = prepare_processing(
         &fixture,
-        structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+        structure_runtime::intake::NativeProcessingSelection::Artifacts,
     );
     runtime
         .tasks

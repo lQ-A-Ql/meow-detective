@@ -1,9 +1,10 @@
 //! Private opt-in log replay validation; controlled copies are explicitly labelled.
 use super::fixture;
 use analysis_core::registry_browser_service::*;
-use artifacts_windows::registry::log_replay::{
-    prepare_log_replay, HiveLog, LogSlot, RecoveryState,
-};
+use artifacts_windows::registry::prepare_log_replay;
+use artifacts_windows::registry::HiveLog;
+use artifacts_windows::registry::LogSlot;
+use artifacts_windows::registry::RecoveryState;
 use domain::registry_browser::*;
 use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
 use evidence_core::FileSystemReader;

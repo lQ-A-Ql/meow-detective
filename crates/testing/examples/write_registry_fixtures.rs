@@ -1,5 +1,6 @@
 use std::{fs, io};
-use testing::{builders::registry, fixtures};
+use testing::builders as registry;
+use testing::fixtures;
 
 fn main() -> io::Result<()> {
     fs::write(

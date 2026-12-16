@@ -4,7 +4,7 @@ use std::{
 };
 
 use domain::{structure::AcquisitionId, DataSourceId, FileEntryId};
-use evidence_access::source_runtime::nested_range::NestedRangeFactory;
+use evidence_access::source_runtime::NestedRangeFactory;
 use evidence_core::EvidenceReaderFactory;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::NestedRangeLocator;
@@ -139,7 +139,7 @@ fn nested_registration_fence_rejects_file_change_during_commit() {
     assert!(
         matches!(
             &result,
-            Err(app_services::nested_evidence_service::NestedEvidenceError::Database(error))
+            Err(app_services::evidence::NestedEvidenceError::Database(error))
                 if is_commit_hook_constraint(error)
         ),
         "expected a commit-hook constraint; error={:?}",

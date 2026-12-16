@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use domain::structure::{
     canonical_identity, NamespaceFilter, StructureGoal, StructureSubmission, TargetSelector,
 };
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::super::super::{
@@ -207,7 +207,7 @@ fn full_namespace(
     fixture: &Fixture,
     capture: &domain::structure::SourceCaptureRef,
 ) -> TargetSelector {
-    let locator = import_core::native_catalog_service::published_namespace_locator(
+    let locator = import_core::catalog::published_namespace_locator(
         fixture.root.path(),
         &capture.source,
         512,

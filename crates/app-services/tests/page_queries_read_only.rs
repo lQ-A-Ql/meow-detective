@@ -1,9 +1,13 @@
 //! Query entry points must preserve source files even when no WAL exists yet.
 use analysis_core::analysis_service as analysis;
-use app_services::{
-    case_projection_service, case_service, correlation, governance, graph_service,
-    infrastructure_graph_service, timeline_service, v3_governance_service,
-};
+use app_services::analysis as correlation;
+use app_services::analysis as timeline_service;
+use app_services::cases as case_projection_service;
+use app_services::cases as case_service;
+use app_services::cases as governance;
+use app_services::cases as v3_governance_service;
+use app_services::graph as graph_service;
+use app_services::graph as infrastructure_graph_service;
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
@@ -196,8 +200,8 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
             data_source_id: Some(id.0.clone()),
             analysis_receipts: Vec::new(),
         };
-        let report = app_services::report::read_report_document_for_case(
-            &app_services::report::ReportReadContext {
+        let report = app_services::investigation::read_report_document_for_case(
+            &app_services::investigation::ReportReadContext {
                 connection: case.read(),
                 case: &active.meta,
                 case_root: root,
@@ -207,7 +211,7 @@ fn windows_analysis_queries_preserve_source_database_and_evidence() {
         );
         assert!(matches!(
             report,
-            Err(app_services::report::ReportError::AnalysisUnavailable)
+            Err(app_services::investigation::ReportError::AnalysisUnavailable)
         ));
         for result in [
             analysis::get_source_registry_summary(&case, root, key, &id, &receipt, 0, 10)

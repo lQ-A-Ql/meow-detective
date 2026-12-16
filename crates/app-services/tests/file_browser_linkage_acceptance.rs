@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::file_catalog::{FileJumpContext, FileJumpRequest, FileRowsPage, FileRowsRequest};
 use domain::{CaseId, DataSourceId, EntryType};
 use evidence_access::file_service;

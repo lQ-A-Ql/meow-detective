@@ -1,9 +1,10 @@
 mod entity_phase4_support;
 
-use app_services::entity_resolution::{
-    CrossCaseEntityMatcher, EntityMergeEngine, EntityRelationshipEngine, MatchStrategy,
-    RelationshipType,
-};
+use app_services::analysis::CrossCaseEntityMatcher;
+use app_services::analysis::EntityMergeEngine;
+use app_services::analysis::EntityRelationshipEngine;
+use app_services::analysis::MatchStrategy;
+use app_services::analysis::RelationshipType;
 use domain::{EdgeType, NodeType};
 use entity_phase4_support::{
     case_db, create_case_file, insert_graph_edge, insert_graph_node, CASE_ID,

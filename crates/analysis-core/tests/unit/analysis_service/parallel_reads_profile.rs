@@ -33,8 +33,7 @@ fn retained_rbd_candidates_reuse_worker_sessions_and_match_source_bytes() {
         .unwrap()
         .0;
     let scope =
-        evidence_access::source_runtime::content::acquire_catalog_scope(&case, &root, &reference)
-            .unwrap();
+        evidence_access::source_runtime::acquire_catalog_scope(&case, &root, &reference).unwrap();
     let publication =
         source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
             scope.clone(),

@@ -1,9 +1,8 @@
 use super::fixture;
 
 use domain::structure_query::{RunRequest, MAX_RUN_PAGE_BYTES};
-use structure_runtime::structure_run_query_service::{
-    StructureRunQueryError, StructureRunQueryService,
-};
+use structure_runtime::runs::StructureRunQueryError;
+use structure_runtime::runs::StructureRunQueryService;
 
 #[test]
 fn actual_query_rejects_a_case_change_and_keeps_the_stored_owner() {

@@ -1,5 +1,5 @@
 use super::*;
-use evidence_access::partition_query_service::PartitionRecord;
+use evidence_access::datasource_service::StoredPartitionRecord as PartitionRecord;
 
 fn partition(filesystem: &str) -> PartitionRecord {
     PartitionRecord {
@@ -63,7 +63,9 @@ fn linux_recovery_accepts_only_ext4_and_xfs() {
 #[test]
 fn ready_bitlocker_partition_routes_as_ntfs_recovery() {
     let partition = bitlocker_partition();
-    assert!(evidence_access::partition_capabilities::is_bitlocker_partition(&partition));
+    assert!(evidence_access::datasource_service::is_bitlocker_partition(
+        &partition
+    ));
     assert_eq!(
         recovery_filesystem(&partition, DataSourcePlatform::Windows),
         Some(("ntfs", ImageFilesystemKind::Ntfs)),

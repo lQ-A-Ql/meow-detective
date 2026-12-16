@@ -1,4 +1,4 @@
-use evidence_core::volume::gpt;
+use evidence_core::volume as gpt;
 
 #[test]
 fn parse_header_valid() {

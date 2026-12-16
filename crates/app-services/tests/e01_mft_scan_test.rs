@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use evidence_access::datasource_service;
 use image_e01::E01Reader;
 use persistence_sqlite::repositories::DataSourceRepo;

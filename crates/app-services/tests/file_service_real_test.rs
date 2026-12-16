@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use app_services::evidence::EvidenceService;
 use domain::evidence_io::FileRangeRequest;
 #[path = "../../persistence-source/tests/support/catalog_successor.rs"]

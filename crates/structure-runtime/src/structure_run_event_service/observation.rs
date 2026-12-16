@@ -5,7 +5,7 @@ use std::{
 };
 
 use domain::{structure::RunOwner, CaseId};
-use import_core::native_processing_service::NativeProcessingProgress;
+use import_core::processing::NativeProcessingProgress;
 
 use super::{read_structure_run_event_page, structure_run_snapshot_signal, StructureRunEventError};
 

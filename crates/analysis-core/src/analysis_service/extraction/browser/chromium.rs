@@ -4,9 +4,9 @@ use crate::analysis_service::{
     candidates::EvidenceCandidate,
     error::AnalysisServiceError,
 };
-use artifacts_browser::{
-    chromium::downloads::DownloadRow, history::VisitError, sqlite::DatabaseSnapshot,
-};
+use artifacts_browser::chromium::DownloadRow;
+use artifacts_browser::history::VisitError;
+use artifacts_browser::sqlite::DatabaseSnapshot;
 use std::sync::atomic::AtomicBool;
 
 pub(super) fn extract_chromium_history(
@@ -77,7 +77,7 @@ fn project_download(
     let mut outcome = ExtractionOutcome::default();
     if let Some(time) = row
         .raw_start
-        .and_then(artifacts_browser::chromium::time::webkit_time_to_dt)
+        .and_then(artifacts_browser::chromium::webkit_time_to_dt)
     {
         attrs.insert("startTime".into(), time.to_rfc3339().into());
         outcome.timeline_events.push(make_timeline_event(
@@ -92,7 +92,7 @@ fn project_download(
     }
     if let Some(time) = row
         .raw_end
-        .and_then(artifacts_browser::chromium::time::webkit_time_to_dt)
+        .and_then(artifacts_browser::chromium::webkit_time_to_dt)
     {
         attrs.insert("endTime".into(), time.to_rfc3339().into());
     }

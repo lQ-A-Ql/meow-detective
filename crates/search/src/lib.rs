@@ -10,6 +10,6 @@ pub use highlighter::highlight;
 pub use indexer::{
     ChunkedIndexStats, FileEntryTypeFilter, FileSearchAfterKey, FileSearchHit, FileSearchOptions,
     FileSearchQuerySession, FileSearchRankPage, FileSearchRankedHit, FileSearchSortDirection,
-    FileSearchSortField, SearchFileDocument, SearchHighlight, SearchHit, SearchIndex,
+    FileSearchSortField, IndexError, SearchFileDocument, SearchHighlight, SearchHit, SearchIndex,
     SearchMetadataWriter, SearchResult, SearchSnippet, CHUNK_COMMIT_INTERVAL,
 };

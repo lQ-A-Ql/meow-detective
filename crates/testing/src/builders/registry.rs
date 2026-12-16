@@ -4,7 +4,9 @@
 //! Analysis system-info tests. They are not full Windows registry samples.
 
 const BASE_BLOCK_SIZE: usize = 0x1000;
-pub mod cells;
+mod cells;
+
+pub use cells::{allocate as allocate_registry_cell, initialize as initialize_registry_cells};
 const INVALID_OFFSET: u32 = 0xFFFF_FFFF;
 const REG_SZ: u32 = 1;
 const REG_DWORD: u32 = 4;

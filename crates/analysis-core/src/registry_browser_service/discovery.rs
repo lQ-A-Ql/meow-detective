@@ -39,7 +39,7 @@ pub fn list_hives(
         (cursor.snapshot.clone(), cursor.start)
     } else {
         let conn = ctx.source(&source)?;
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(
             &ctx.case_conn,
             ctx.case_root,
             &request.source,

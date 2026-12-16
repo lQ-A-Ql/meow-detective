@@ -61,7 +61,7 @@ fn run_extraction(
     let mut last_total_bytes = None;
     let result = (|| {
         let connection = crate::commands::command_support::get_case_connection(&app_state)?;
-        let active = crate::state::case_access::require_active_case(&app_state)?;
+        let active = crate::state::require_active_case(&app_state)?;
         let mut report_progress = |update: FileExtractionProgressUpdate| {
             last_bytes_written = update.bytes_written;
             last_total_bytes = update.total_bytes;

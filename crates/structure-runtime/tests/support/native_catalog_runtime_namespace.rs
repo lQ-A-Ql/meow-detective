@@ -1,10 +1,12 @@
 use super::runtime_api as structure_runtime;
 use domain::structure::TargetSelector;
-use structure_runtime::structure_runtime::{
-    native_catalog::{catalog_namespace_target, native_catalog_activity, NativeCatalogInput},
-    native_discovery::native_source_seed,
-    source_scope_id, CapabilityEntry, NativeActivityResult,
-};
+use structure_runtime::structure_runtime::catalog_namespace_target;
+use structure_runtime::structure_runtime::native_catalog_activity;
+use structure_runtime::structure_runtime::native_source_seed;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::CapabilityEntry;
+use structure_runtime::structure_runtime::NativeActivityResult;
+use structure_runtime::structure_runtime::NativeCatalogInput;
 
 use super::catalog_fixture::Fixture;
 

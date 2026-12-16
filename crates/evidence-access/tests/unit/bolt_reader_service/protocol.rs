@@ -14,7 +14,7 @@ fn response(input: &BoltWorkerInput) -> wire::ReadResponse {
     wire::ReadResponse {
         protocol_version: wire::ProtocolVersion::V1 as i32,
         request_id: input.request_id.clone(),
-        result: Some(wire::read_response::Result::Complete(wire::VerifiedRead {
+        result: Some(ReadResponseResult::Complete(wire::VerifiedRead {
             input_sha256: input.input_sha256.to_vec(),
             report: Some(wire::ReadReport {
                 metadata: Some(wire::ReadMetadata {
@@ -79,7 +79,7 @@ fn response_requires_request_correlation_verified_input_and_report_metadata() {
         Err(BoltReadError::InvalidResponse)
     ));
     value = response(&input);
-    let Some(wire::read_response::Result::Complete(complete)) = &mut value.result else {
+    let Some(ReadResponseResult::Complete(complete)) = &mut value.result else {
         unreachable!();
     };
     complete.input_sha256[0] ^= 1;
@@ -88,7 +88,7 @@ fn response_requires_request_correlation_verified_input_and_report_metadata() {
         Err(BoltReadError::InvalidResponse)
     ));
     value = response(&input);
-    let Some(wire::read_response::Result::Complete(complete)) = &mut value.result else {
+    let Some(ReadResponseResult::Complete(complete)) = &mut value.result else {
         unreachable!();
     };
     complete.report.as_mut().unwrap().metadata = None;

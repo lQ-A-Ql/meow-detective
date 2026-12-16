@@ -20,8 +20,9 @@ mod published_result;
 mod published_seed;
 
 use domain::{structure::SourceCaptureRef, JobId};
-use import_core::import_precheck::ImportSourceConfig;
-use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
+use import_core::catalog::ImportEventSink;
+use import_core::catalog::ImportProfiler;
+use import_core::pipeline::ImportSourceConfig;
 use std::sync::Arc;
 
 use super::{ExecutableRegistry, RuntimeError};

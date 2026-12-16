@@ -95,7 +95,7 @@ fn jc2_evtx_extraction_surfaces_boot_and_security_events() {
     let mut fs = open_ntfs_reader(&fixture_path, JC2_MAIN_NTFS_OFFSET);
 
     let tmp = TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &tmp.path().join("cases"),
         "jc2-evtx-direct",
         Some("tester"),
@@ -207,7 +207,7 @@ fn liuyang_evtx_extraction_surfaces_boot_and_security_events() {
     let mut fs = open_ntfs_reader(&fixture_path, ntfs.offset);
 
     let tmp = TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &tmp.path().join("cases"),
         "liuyang-evtx-direct",
         Some("tester"),

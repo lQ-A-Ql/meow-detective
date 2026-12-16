@@ -12,20 +12,21 @@ pub(crate) use ::ceph_reconstruction::ceph_reconstruction;
 
 pub mod bitlocker_runtime;
 pub mod bolt_reader_service;
-pub mod btrfs_pool;
-pub mod catalog_projection;
+mod btrfs_pool;
+mod catalog_projection;
 pub mod datasource_service;
 pub mod digest_service;
 pub mod file_service;
-pub mod hash_service;
-pub mod lvm;
-pub mod mdraid;
-pub mod partition_capabilities;
-pub mod partition_query_service;
-pub mod partition_storage_service;
+mod hash_service;
+mod lvm;
+mod mdraid;
+mod partition_capabilities;
+mod partition_query_service;
+mod partition_storage_service;
 pub mod source_runtime;
+pub mod storage_pools;
 pub mod structure_access;
-pub mod structure_observation;
+mod structure_observation;
 pub(crate) mod text_service;
 
 #[cfg(test)]

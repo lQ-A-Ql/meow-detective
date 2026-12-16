@@ -23,7 +23,7 @@ pub enum RegisteredMappingError {
     #[error(transparent)]
     Md(#[from] crate::mdraid::MdRaidPlanError),
     #[error(transparent)]
-    MdRange(fs_lvm::mdraid::read_plan::MdReadPlanError),
+    MdRange(fs_lvm::mdraid::MdReadPlanError),
     #[error(transparent)]
     Access(#[from] super::TargetAccessError),
     #[error(transparent)]
@@ -73,9 +73,9 @@ impl From<crate::lvm::LvmRangePlanError> for RegisteredMappingError {
     }
 }
 
-impl From<fs_lvm::mdraid::read_plan::MdReadPlanError> for RegisteredMappingError {
-    fn from(error: fs_lvm::mdraid::read_plan::MdReadPlanError) -> Self {
-        use fs_lvm::mdraid::read_plan::MdReadPlanError;
+impl From<fs_lvm::mdraid::MdReadPlanError> for RegisteredMappingError {
+    fn from(error: fs_lvm::mdraid::MdReadPlanError) -> Self {
+        use fs_lvm::mdraid::MdReadPlanError;
         match error {
             MdReadPlanError::StepLimit { required, limit }
             | MdReadPlanError::InputLimit { required, limit } => Self::limit(

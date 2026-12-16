@@ -1,5 +1,5 @@
 use domain::structure::{RunOwner, RunState};
-use import_core::application_events::ApplicationEvent;
+use import_core::pipeline::ApplicationEvent;
 use persistence_sqlite::repositories::SourceCapabilityRepo;
 use persistence_sqlite::repositories::SourceCapabilityRow;
 use persistence_sqlite::repositories::StructureRunRepo;
@@ -21,7 +21,7 @@ pub(super) fn active(
     let revision = SourceCapabilityRepo::new(connection)
         .get(&work.owner.key.case_id, &work.source, work.kind.wire())?
         .map_or(0, |row| row.revision);
-    import_core::application_events::publish_application_event(
+    import_core::pipeline::publish_application_event(
         work.runtime.events.as_deref(),
         ApplicationEvent::CapabilityStatusChanged {
             case_id: work.owner.key.case_id.clone(),
@@ -54,7 +54,7 @@ pub(super) fn publish(
     };
     status(&work.runtime, &row, &work.owner.attempt_id)?;
     if row.capability == "timeline" && row.state == "ready" {
-        import_core::application_events::publish_application_event(
+        import_core::pipeline::publish_application_event(
             work.runtime.events.as_deref(),
             ApplicationEvent::TimelineUpdated {
                 case_id: row.case_id.clone(),
@@ -152,7 +152,7 @@ pub(super) fn status(
     row: &SourceCapabilityRow,
     attempt_id: &str,
 ) -> Result<(), PostImportError> {
-    import_core::application_events::publish_application_event(
+    import_core::pipeline::publish_application_event(
         runtime.events.as_deref(),
         ApplicationEvent::CapabilityStatusChanged {
             case_id: row.case_id.clone(),

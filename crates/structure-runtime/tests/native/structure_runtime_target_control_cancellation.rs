@@ -23,11 +23,15 @@ use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::resources::Resources;
 use source_kernel::source_runtime::global_leaf_admission;
 use source_kernel::source_runtime::global_work_admission as global_admission;
-use structure_runtime::structure_runtime::{
-    native_catalog::{published_source_seed, register_published_catalog},
-    registered_registry, registered_source_seed, run, source_scope_id, CapabilityEntry,
-    ExecutableRegistry, RuntimeStart,
-};
+use structure_runtime::structure_runtime::published_source_seed;
+use structure_runtime::structure_runtime::register_published_catalog;
+use structure_runtime::structure_runtime::registered_registry;
+use structure_runtime::structure_runtime::registered_source_seed;
+use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::CapabilityEntry;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::RuntimeStart;
 
 use fixture::Fixture;
 
@@ -260,7 +264,7 @@ fn completed_namespace_survives_cancelling_the_other_actual_content_verifier() {
     let mut request = fixture.request(vec![capture.clone()]);
     request.goals.insert(StructureGoal::DeepVerify);
     request.resource_policy.readers = 4;
-    let locator = import_core::native_catalog_service::published_namespace_locator(
+    let locator = import_core::catalog::published_namespace_locator(
         fixture.root.path(),
         &capture.source,
         512,

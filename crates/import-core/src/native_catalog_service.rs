@@ -140,11 +140,11 @@ pub enum NativeCatalogError {
     #[error(transparent)]
     Probe(#[from] evidence_access::datasource_service::DataSourceError),
     #[error(transparent)]
-    Content(#[from] evidence_access::source_runtime::content::ContentError),
+    Content(#[from] evidence_access::source_runtime::ContentError),
     #[error(transparent)]
-    Projection(#[from] evidence_access::catalog_projection::CatalogProjectionError),
+    Projection(#[from] evidence_access::datasource_service::CatalogProjectionError),
     #[error(transparent)]
-    PartitionStorage(#[from] evidence_access::partition_storage_service::PartitionStorageError),
+    PartitionStorage(#[from] evidence_access::datasource_service::PartitionStorageError),
     #[error(transparent)]
     Fjall(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
@@ -160,7 +160,7 @@ pub enum NativeCatalogError {
     #[error(transparent)]
     ProcessingPublication(#[from] crate::native_processing_service::ProcessingPublicationError),
     #[error(transparent)]
-    Observation(#[from] evidence_access::structure_observation::StructureObservationError),
+    Observation(#[from] evidence_access::structure_access::StructureObservationError),
     #[error(transparent)]
     Profile(#[from] crate::import_pipeline::ImportProfileOutputError),
     #[error(transparent)]

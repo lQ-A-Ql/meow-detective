@@ -1,6 +1,7 @@
 use super::*;
 use crate::registry::tests::*;
-use testing::{builders::registry as registry_fixture, fixtures};
+use testing::builders as registry_fixture;
+use testing::fixtures;
 
 #[test]
 fn extract_system_fields_from_fixture() {

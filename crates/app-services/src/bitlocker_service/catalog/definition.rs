@@ -4,15 +4,15 @@ use domain::structure::{
     canonical_identity, canonical_identity_digest, ActivitySubject, CapabilityKind,
     OrderingRequirement, StructureRequest, StructureStage, WorkIdentity,
 };
-use import_core::bitlocker_catalog_service::BitLockerCatalogSelection;
-use structure_runtime::structure_runtime::{
-    native_discovery::NativeInputBinding,
-    native_unlocked_catalog::{
-        UnlockedCatalogParameters, UNLOCKED_CATALOG_ADAPTER, UNLOCKED_CATALOG_OPERATION,
-        UNLOCKED_CATALOG_VERSION,
-    },
-    ActivityDefinition, CapabilityEntry, RuntimeError,
-};
+use import_core::catalog::BitLockerCatalogSelection;
+use structure_runtime::structure_runtime::ActivityDefinition;
+use structure_runtime::structure_runtime::CapabilityEntry;
+use structure_runtime::structure_runtime::NativeInputBinding;
+use structure_runtime::structure_runtime::RuntimeError;
+use structure_runtime::structure_runtime::UnlockedCatalogParameters;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_ADAPTER;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_OPERATION;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_VERSION;
 
 pub(super) fn definition(
     request: &StructureRequest,

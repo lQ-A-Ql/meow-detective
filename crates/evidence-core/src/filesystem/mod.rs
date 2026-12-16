@@ -1,4 +1,4 @@
-pub mod archive;
+mod archive;
 mod archive_cache;
 mod archive_helpers;
 mod archive_index;
@@ -6,19 +6,21 @@ mod archive_readers;
 mod capabilities;
 mod diagnostic;
 mod errors;
-pub mod logical_fs;
+mod logical_fs;
 mod node;
 mod path;
 mod read_control;
 
 use std::io::{self, Read, Seek};
 
+pub use archive::ArchiveFsReader;
 pub use capabilities::{FileRangeMode, FileSeekMode, FileSystemReadCapabilities};
 pub use diagnostic::{FileSystemDiagnostic, FileSystemDiagnosticKind};
 pub use errors::{
     file_not_found, fs_out_of_memory, invalid_fs_data, path_is_directory, path_is_not_directory,
     path_not_found, unexpected_fs_eof, unsupported_fs,
 };
+pub use logical_fs::LogicalFsReader;
 pub use node::{
     fs_node, fs_node_with_attributes, fs_node_without_timestamps, root_node,
     truncate_data_to_declared_size, FileSystemDirectoryLocator, FileSystemFileLocator, FsNode,

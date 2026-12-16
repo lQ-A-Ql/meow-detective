@@ -2,8 +2,7 @@
 mod fixture;
 
 use artifacts_windows::registry::{
-    reader::{BrowserOverlaySource, HiveView, ProvenanceSpan},
-    RegistryHiveSource, RegistrySnapshot,
+    BrowserOverlaySource, HiveView, ProvenanceSpan, RegistryHiveSource, RegistrySnapshot,
 };
 use std::{borrow::Cow, sync::Arc};
 
@@ -112,16 +111,16 @@ fn segmented_range_provenance_uses_the_actual_data_segments() {
 
 #[test]
 fn a_root_in_a_later_hbin_is_read_by_both_query_and_browser_interfaces() {
-    use testing::builders::registry::cells;
+    use testing::builders as cells;
     let mut bytes = vec![0; 3 * 4096];
     let root = 4096 + 32u32;
-    cells::initialize(&mut bytes, root);
+    cells::initialize_registry_cells(&mut bytes, root);
     bytes[4104..4108].copy_from_slice(&4096u32.to_le_bytes());
     bytes[8192..8224].fill(0);
     bytes[8192..8196].copy_from_slice(b"hbin");
     bytes[8196..8200].copy_from_slice(&4096u32.to_le_bytes());
     bytes[8200..8204].copy_from_slice(&4096u32.to_le_bytes());
-    cells::allocate(&mut bytes, root, 0x54);
+    cells::allocate_registry_cell(&mut bytes, root, 0x54);
     let at = 4096 + root as usize;
     bytes[at + 4..at + 6].copy_from_slice(b"nk");
     bytes[at + 6..at + 8].copy_from_slice(&0x20u16.to_le_bytes());

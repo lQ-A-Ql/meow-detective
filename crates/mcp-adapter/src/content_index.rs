@@ -9,7 +9,7 @@ pub(super) fn get_content_index_coverage(
     arguments: &Value,
 ) -> Result<Value, McpHostServiceError> {
     let data_source_id = required_string(arguments, "dataSourceId")?;
-    let result = app_services::content_index_service::coverage::get_current(
+    let result = app_services::search::current_content_index_coverage(
         &context.connection,
         context.case_root,
         &CaseId(context.case_meta.id.0.clone()),

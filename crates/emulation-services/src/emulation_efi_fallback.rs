@@ -22,7 +22,9 @@ use domain::emulation::{
     EmulationEfiFallbackResult as EmulationEfiFallbackResultDto,
     EmulationEfiFallbackStrategy as EmulationEfiFallbackStrategyDto,
 };
-use evidence_core::volume::gpt::{classify_partition_type, read_gpt_partitions, GptPartitionType};
+use evidence_core::volume::classify_partition_type;
+use evidence_core::volume::read_gpt_partitions;
+use evidence_core::volume::GptPartitionType;
 use evidence_core::{EvidenceReader, FileSystemReader, PartitionWindowReader};
 use evidence_emulation::CowDisk;
 

@@ -153,13 +153,13 @@ fn collection_result(
     {
         return Err(RuntimeError::InvalidDefinition);
     }
-    let mut plans = evidence_access::mdraid::discover_mdraid_from_collection(native, cancel)
+    let mut plans = evidence_access::storage_pools::discover_mdraid_from_collection(native, cancel)
         .map_err(super::validation::md_error)?
         .into_iter()
         .map(NativeStoragePlan::Md)
         .collect::<Vec<_>>();
     plans.extend(
-        evidence_access::lvm::discover_volumes_from_collection(native, cancel)
+        evidence_access::storage_pools::discover_volumes_from_collection(native, cancel)
             .map_err(super::validation::lvm_error)?
             .into_iter()
             .map(NativeStoragePlan::Lvm),

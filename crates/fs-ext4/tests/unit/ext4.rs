@@ -16,7 +16,7 @@ mod cases {
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
-    use testing::builders::ext4::minimal_ext4_image;
+    use testing::builders::minimal_ext4_image;
 
     // -----------------------------------------------------------------------
     // Fake evidence reader for in-memory fixtures

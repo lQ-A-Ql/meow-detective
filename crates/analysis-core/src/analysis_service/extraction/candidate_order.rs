@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use domain::DataSourcePlatform;
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use persistence_source::repositories::FileRepo;
 use persistence_source::repositories::FilesystemLocatorRepo;
 
@@ -90,12 +90,10 @@ fn load_derived_xfs_inode_hints(
             else {
                 continue;
             };
-            let Ok(locator_scope) =
-                evidence_access::file_service::filesystem_locators::derived_filesystem_locator_scope(
-                    &catalog_fingerprint,
-                    &locator_candidate,
-                )
-            else {
+            let Ok(locator_scope) = evidence_access::file_service::derived_filesystem_locator_scope(
+                &catalog_fingerprint,
+                &locator_candidate,
+            ) else {
                 continue;
             };
             let Ok(locators) = locator_repo.list_file_locators(

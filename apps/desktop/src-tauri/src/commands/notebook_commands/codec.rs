@@ -69,10 +69,7 @@ pub(super) fn entry_response(result: Result<domain::NotebookEntry, CommandError>
 }
 
 pub(super) fn entries_response(
-    result: Result<
-        app_services::notebook_service::NotebookPage<domain::NotebookEntry>,
-        CommandError,
-    >,
+    result: Result<app_services::investigation::NotebookPage<domain::NotebookEntry>, CommandError>,
 ) -> Vec<u8> {
     use wire::entry_list_response::Result;
     wire::EntryListResponse {

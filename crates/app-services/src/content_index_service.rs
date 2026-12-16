@@ -1,8 +1,9 @@
-pub mod coverage;
+pub(crate) mod coverage;
 mod error;
 mod manifest;
 mod projection;
 mod workspace;
+use ::search::SearchIndex;
 use domain::evidence_task::{
     ContentIndexRequest, ContentIndexSummary, EvidenceTaskRequest, TaskInputIdentity,
 };
@@ -15,7 +16,6 @@ use persistence_sqlite::CaseReadAccess;
 use persistence_sqlite::CaseReadSession;
 use persistence_sqlite::CaseReadView;
 use persistence_sqlite::CaseWriteSession;
-use search::SearchIndex;
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
@@ -62,9 +62,7 @@ pub fn build(
         source: &source_id,
         scope,
         revision,
-        search_revision: import_core::search_metadata_projection::input_revision(
-            &source.connection,
-        )?,
+        search_revision: import_core::projections::input_revision(&source.connection)?,
         current: &current,
         next: &next,
         key: &key,
@@ -101,7 +99,7 @@ fn build_prepared(
     else {
         unreachable!()
     };
-    let projection = import_core::search_metadata_projection::MetadataProjection::new(
+    let projection = import_core::projections::MetadataProjection::new(
         publication.scope,
         publication.search_revision.clone(),
     )?;
@@ -123,7 +121,7 @@ fn build_prepared(
     ensure_active(cancel)?;
     projection.validate(
         publication.source,
-        &import_core::search_metadata_projection::input_revision(source)?,
+        &import_core::projections::input_revision(source)?,
     )?;
     publication.scope.validate_full()?;
     let summary = seal_build(
@@ -164,7 +162,7 @@ impl Publication<'_> {
         next: &Path,
     ) -> Result<(), ContentIndexError> {
         crate::search_service::clear_source_file_search_cache(self.root, &self.source.0)?;
-        import_core::import_analysis::replace_index_generation(next, self.current)?;
+        import_core::processing::replace_index_generation(next, self.current)?;
         let index = SearchIndex::open(self.current).map_err(index_error)?;
         self.finish(connection, &index)
     }
@@ -191,7 +189,7 @@ impl Publication<'_> {
             self.root,
             self.source,
         )?;
-        import_core::search_metadata_projection::publish_generation(
+        import_core::projections::publish_generation(
             &control,
             self.scope,
             self.current,
@@ -242,13 +240,13 @@ fn ensure_active(cancel: &AtomicBool) -> Result<(), ContentIndexError> {
 fn encode(summary: &ContentIndexSummary) -> Result<String, ContentIndexError> {
     serde_json::to_string(summary).map_err(ContentIndexError::from)
 }
-fn index_error(error: search::indexer::tantivy_writer::IndexError) -> ContentIndexError {
+fn index_error(error: ::search::indexer::IndexError) -> ContentIndexError {
     ContentIndexError::Index(error)
 }
 
 struct IndexPageContext<'a> {
     source_id: &'a str,
-    projection: &'a import_core::search_metadata_projection::MetadataProjection,
+    projection: &'a import_core::projections::MetadataProjection,
     connection: &'a mut CaseWriteSession,
     key: &'a str,
     cancel: &'a AtomicBool,
@@ -276,7 +274,7 @@ fn index_source(
 
 fn index_remaining(
     context: &mut evidence_access::file_service::SourceReadContext<'_>,
-    writer: &mut search::SearchMetadataWriter,
+    writer: &mut ::search::SearchMetadataWriter,
     run: IndexPageContext<'_>,
     summary: &mut ContentIndexSummary,
     after: &mut String,

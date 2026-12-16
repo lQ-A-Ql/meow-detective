@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use chrono::Utc;
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
@@ -129,11 +129,11 @@ impl SearchCase {
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
             })
             .unwrap();
-        import_core::search_metadata_projection::publish_generation(
+        import_core::projections::publish_generation(
             &local,
             &scope,
             &self.index_path(id),
-            &import_core::search_metadata_projection::input_revision(&local).unwrap(),
+            &import_core::projections::input_revision(&local).unwrap(),
             index.generation(),
             index.schema_version(),
         )
@@ -151,7 +151,7 @@ impl SearchCase {
 
 impl Drop for SearchCase {
     fn drop(&mut self) {
-        app_services::search_service::clear_case_file_search_cache(&self.active.meta.id.0).unwrap();
+        app_services::search::clear_case_file_search_cache(&self.active.meta.id.0).unwrap();
     }
 }
 

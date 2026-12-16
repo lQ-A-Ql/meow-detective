@@ -2,7 +2,9 @@
 mod hive;
 #[path = "support/registry_logs.rs"]
 mod logs;
-use artifacts_windows::registry::{browser::HiveSnapshot, log_replay::*};
+use artifacts_windows::registry::{
+    prepare_log_replay, HiveLog, HiveSnapshot, LogReplayError, LogSlot, RecoveryState,
+};
 use std::sync::Arc;
 const LIMIT: usize = 128 * 1024 * 1024;
 

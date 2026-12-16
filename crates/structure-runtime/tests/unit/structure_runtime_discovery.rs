@@ -304,7 +304,7 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
         &request.analysis_profiles,
         vec![],
         crate::structure_runtime::native_processing::NativeProcessingSettings {
-            analysis_mode: import_core::import_analysis::ImportAnalysisMode::default(),
+            analysis_mode: import_core::processing::ImportAnalysisMode::default(),
             max_workers: None,
             projection_policy: Default::default(),
         },

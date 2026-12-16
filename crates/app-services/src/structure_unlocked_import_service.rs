@@ -15,11 +15,11 @@ use domain::{
     CaseId, JobId,
 };
 use persistence_sqlite::repositories::JobRepo;
-use structure_runtime::structure_runtime::native_unlocked_catalog::UNLOCKED_CATALOG_ADAPTER;
-use structure_runtime::{
-    structure_run_control_service::{self, OwnedRunSchedule, RunTaskDispatch},
-    structure_run_service::submit_structure_run,
-};
+use structure_runtime::runs as structure_run_control_service;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::OwnedRunSchedule;
+use structure_runtime::runs::RunTaskDispatch;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_ADAPTER;
 
 use crate::{
     bitlocker_service::{self, BitLockerRuntimeContext},
@@ -35,9 +35,9 @@ pub enum UnlockedCatalogImportError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    StructureRun(#[from] structure_runtime::structure_run_service::StructureRunServiceError),
+    StructureRun(#[from] structure_runtime::runs::StructureRunServiceError),
     #[error(transparent)]
-    Control(#[from] structure_runtime::structure_run_control_service::StructureRunControlError),
+    Control(#[from] structure_runtime::runs::StructureRunControlError),
     #[error("Structure run not found")]
     RunNotFound,
     #[error("Unlocked volume import owner changed")]
@@ -211,7 +211,7 @@ pub fn finish_unlocked_catalog(
     )?;
     let record = persistence_sqlite::repositories::StructureRunRepo::new(&connection)
         .get(&request.owner.key)
-        .map_err(structure_runtime::structure_run_service::StructureRunServiceError::from)?
+        .map_err(structure_runtime::runs::StructureRunServiceError::from)?
         .ok_or(UnlockedCatalogImportError::RunNotFound)?;
     if record.registration.owner != request.owner {
         return Err(UnlockedCatalogImportError::OwnerChanged);

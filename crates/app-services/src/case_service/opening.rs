@@ -70,7 +70,7 @@ fn preflight_case_workspace(
     ensure_current_schema(&conn)?;
     let stored = load_case_record(&conn, case_id)?;
     ensure_current_source_schemas(&conn, root, case_id)?;
-    import_core::native_catalog_service::recover_catalog_handoffs(
+    import_core::catalog::recover_catalog_handoffs(
         &conn,
         root,
         &case_id.0,
@@ -96,10 +96,7 @@ fn preflight_case_workspace(
     }
     ensure_global_detail_boundary(&conn)?;
     ensure_supported_data_source_platforms_for_case(&conn, case_id)?;
-    structure_runtime::structure_run_control_service::recover_case_runs(
-        &mut conn, root, &case_id.0,
-    )
-    .map_err(|error| {
+    structure_runtime::runs::recover_case_runs(&mut conn, root, &case_id.0).map_err(|error| {
         CaseServiceError::InvalidCaseDir(format!("structure run recovery failed: {error}"))
     })?;
     crate::report::recover_reports_for_case(&conn, root, case_id).map_err(|error| {

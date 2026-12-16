@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use app_services::application_log_service::{ApplicationLogRequest, ApplicationLogSnapshot};
+use app_services::cases::ApplicationLogRequest;
+use app_services::cases::ApplicationLogSnapshot;
 use infrastructure::logging::{LogDirection, LogFilter, LogLevel, LogRecord, WriterHealth};
 use prost::Message;
 use transport::{proto::meow::application::logs::v1 as wire, rpc, CommandError};

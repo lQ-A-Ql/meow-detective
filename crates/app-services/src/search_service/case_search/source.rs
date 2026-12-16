@@ -1,10 +1,10 @@
 use super::{file_search_options, pool, SearchSource, SearchSourceSet};
 use crate::search_service::SearchError;
+use ::search::FileSearchOptions;
 use domain::file_search::{SearchCoverage, SearchFilesRequest};
 use domain::{CaseId, DataSource};
 use persistence_source::control::{registered_source_index_dir, safe_existing_case_path};
 use persistence_sqlite::{CaseReadAccess, CaseReadView};
-use search::FileSearchOptions;
 use std::{collections::HashSet, path::Path};
 
 pub(super) fn current_sources(

@@ -1,6 +1,6 @@
 mod codec;
 
-use app_services::application_log_service::ApplicationLogService;
+use app_services::cases::ApplicationLogService;
 use tauri::{
     ipc::{Request, Response},
     State,

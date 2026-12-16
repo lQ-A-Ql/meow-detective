@@ -6,18 +6,18 @@ use std::{
 };
 
 use domain::{structure::RunState, CaseId, JobId};
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
+use import_core::pipeline::ImportSourceConfig;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::JobSummaryRow;
 use persistence_sqlite::DbError;
 use persistence_sqlite::DbResult;
-use structure_runtime::{
-    structure_import_service::{
-        publish_import_outcome, submit_structure_import, StructureImportRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-    structure_runtime::RuntimeCapabilityPort,
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
+use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 
 pub struct ImportSettings<'a> {
     pub cancel: &'a Arc<AtomicBool>,

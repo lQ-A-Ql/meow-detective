@@ -1,15 +1,15 @@
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
-use app_services::case_service;
-use import_core::import_analysis::ImportAnalysisMode;
+use app_services::cases as case_service;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceCapabilityRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use std::sync::{atomic::AtomicBool, Arc};
-use structure_runtime::structure_import_service::{
-    submit_structure_processing, NativeProcessingSelection, StructureProcessingRequest,
-};
+use structure_runtime::intake::submit_structure_processing;
+use structure_runtime::intake::NativeProcessingSelection;
+use structure_runtime::intake::StructureProcessingRequest;
 
 #[test]
 fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
@@ -22,7 +22,7 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
     let job = JobRepo::new(&*connection)
         .create(&case.meta.id.0, "Import")
         .unwrap();
-    let config = import_core::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::pipeline::prepare_import_source_config_from_path(
         evidence.to_str().unwrap(),
         domain::DataSourcePlatform::Windows,
     )
@@ -38,8 +38,7 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
             analysis_mode: ImportAnalysisMode::MetadataOnly,
-            capabilities:
-                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
         },
     )
     .unwrap();
@@ -72,12 +71,9 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
     JobRepo::new(&*connection)
         .update_progress(&job, 35, "Queued rebuild")
         .unwrap();
-    let matrix = app_services::capability_service::derive_capability_matrix(
-        &*connection,
-        &case.case_root,
-        &case.meta.id,
-    )
-    .unwrap();
+    let matrix =
+        app_services::cases::derive_capability_matrix(&*connection, &case.case_root, &case.meta.id)
+            .unwrap();
     let artifacts = matrix
         .sources
         .iter()
@@ -117,12 +113,9 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
             .unwrap(),
         before
     );
-    let matrix = app_services::capability_service::derive_capability_matrix(
-        &*connection,
-        &case.case_root,
-        &case.meta.id,
-    )
-    .unwrap();
+    let matrix =
+        app_services::cases::derive_capability_matrix(&*connection, &case.case_root, &case.meta.id)
+            .unwrap();
     let artifacts = matrix
         .sources
         .iter()

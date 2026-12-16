@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use domain::emulation::EmulationLinuxBypassBlocker as EmulationLinuxBypassBlockerDto;
 use domain::DataSource;
-use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
+use evidence_access::datasource_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, FileSystemReader, PartitionWindowReader};
 use evidence_emulation::CowDisk;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -145,7 +145,7 @@ pub(crate) fn load_partition_record(
 ) -> Result<
     (
         DataSource,
-        evidence_access::partition_query_service::PartitionRecord,
+        evidence_access::datasource_service::StoredPartitionRecord,
     ),
     EmulationBypassError,
 > {
@@ -168,7 +168,7 @@ pub(crate) fn load_partition_record(
 }
 
 fn filesystem_kind(
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<FilesystemKind, EmulationBypassError> {
     match record_filesystem_kind(record) {
         Some(kind) => Ok(kind),
@@ -183,7 +183,7 @@ fn filesystem_kind(
 /// nor XFS (callers map that to `UnsupportedLayout` unless the volume is
 /// encrypted).
 pub(crate) fn record_filesystem_kind(
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Option<FilesystemKind> {
     match record.filesystem.as_deref() {
         Some("Ext4") => Some(FilesystemKind::Ext4),
@@ -195,13 +195,13 @@ pub(crate) fn record_filesystem_kind(
 /// A locked/encrypted volume (BitLocker today; LUKS shares the locked marker)
 /// cannot be unlocked offline by the host in-place editor.
 pub(crate) fn record_encrypted(
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> bool {
     record.status == "locked" || record.filesystem.as_deref() == Some("BitLocker")
 }
 
 fn lvm_reader_count(
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
 ) -> Result<usize, EmulationBypassError> {
     if record.lvm_lv_name.is_none() {
         return Ok(1);
@@ -238,7 +238,7 @@ fn open_readers(
 
 fn open_direct_partition(
     mut readers: Vec<Box<dyn EvidenceReader>>,
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
     kind: FilesystemKind,
 ) -> Result<LinuxPartition, EmulationBypassError> {
     if record.length == 0 {
@@ -259,7 +259,7 @@ fn open_direct_partition(
 
 fn open_lvm_partition(
     readers: Vec<Box<dyn EvidenceReader>>,
-    record: &evidence_access::partition_query_service::PartitionRecord,
+    record: &evidence_access::datasource_service::StoredPartitionRecord,
     kind: FilesystemKind,
     overlay: Option<&Arc<CowDisk>>,
 ) -> Result<LinuxPartition, EmulationBypassError> {

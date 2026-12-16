@@ -69,7 +69,7 @@ fn assert_native_search_retirement(with_metadata: bool) {
         &request.analysis_profiles,
         vec![],
         NativeProcessingSettings {
-            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
             max_workers: Some(1),
             projection_policy: Default::default(),
         },

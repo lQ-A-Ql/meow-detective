@@ -15,7 +15,7 @@ pub(super) fn volume_request(
 
 pub(super) fn resolve(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    active: &crate::state::case_access::ActiveCaseSnapshot,
+    active: &crate::state::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<app_services::bitlocker_service::BitLockerSource, CommandError> {
     if request.source_revision.case_id != active.case_id {
@@ -77,7 +77,7 @@ fn execute_write_operation(
     keys: &dyn app_services::bitlocker_service::BitLockerKeyStore,
     operation: app_services::bitlocker_service::VolumeOperation,
     connection: &mut persistence_sqlite::CaseWriteSession,
-    active: &crate::state::case_access::ActiveCaseSnapshot,
+    active: &crate::state::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<domain::bitlocker::BitLockerVolumeStatus, CommandError> {
     let context =
@@ -95,7 +95,7 @@ fn execute_read_operation(
     keys: &dyn app_services::bitlocker_service::BitLockerKeyStore,
     operation: app_services::bitlocker_service::VolumeOperation,
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
-    active: &crate::state::case_access::ActiveCaseSnapshot,
+    active: &crate::state::ActiveCaseSnapshot,
     request: &domain::bitlocker::BitLockerVolumeTarget,
 ) -> Result<domain::bitlocker::BitLockerVolumeStatus, CommandError> {
     let context =

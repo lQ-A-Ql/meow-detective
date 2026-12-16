@@ -1,12 +1,11 @@
 use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
 
 use domain::{structure::AcquisitionId, CaseId, DataSource, JobId};
-use import_core::{
-    import_precheck::ImportSourceConfig,
-    native_catalog_service::{
-        build_native_catalog, CatalogBuildResult, CatalogInputPolicy, NativeCatalogRequest,
-    },
-};
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::CatalogBuildResult;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::NativeCatalogRequest;
+use import_core::pipeline::ImportSourceConfig;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
 
 pub fn build(

@@ -1,12 +1,13 @@
-use app_services::{
-    case_service,
-    structure_run_capabilities::{NativeProcessingProgress, StructureRunCapabilityPort},
-};
+use app_services::cases as case_service;
+use app_services::import::NativeProcessingProgress;
+use app_services::import::StructureRunCapabilityPort;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform};
-use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::catalog::ImportEventSink;
+use import_core::catalog::ImportProfiler;
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::control as source_db;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -243,7 +244,7 @@ fn run_sample(variable: &str, platform: DataSourcePlatform) {
     write_report(&output.join("analysis.json"), &analysis);
     let timeline_build = active
         .with_write(|connection| -> persistence_sqlite::DbResult<_> {
-            app_services::timeline_service::get_timeline_projection_status(
+            app_services::analysis::get_timeline_projection_status(
                 connection,
                 &active.case_root,
                 &active.meta.id,

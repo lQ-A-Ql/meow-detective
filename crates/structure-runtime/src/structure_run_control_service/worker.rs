@@ -20,9 +20,9 @@ use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use crate::structure_runtime::{RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort};
 
 use crate::structure_run_service::{execute_validated_run, StructureRunExecution, ValidatedRun};
-use import_core::import_group_gate::{
-    acquire_import_group_slot, ImportGroupGateError, ImportGroupLease,
-};
+use import_core::pipeline::acquire_import_group_slot;
+use import_core::pipeline::ImportGroupGateError;
+use import_core::pipeline::ImportGroupLease;
 
 use super::{metadata, Result, StructureRunControlError};
 

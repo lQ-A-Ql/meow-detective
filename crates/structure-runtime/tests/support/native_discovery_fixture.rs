@@ -9,10 +9,10 @@ use domain::structure::{
     AcquisitionId, SourceCaptureRef, StructureBootstrapResult, StructureBootstrapSourceKind,
     StructureInputRef, StructureIntakeRef, StructureSubmission,
 };
-use structure_runtime::structure_intake_service::{
-    execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
-    StructureIntakeExecution,
-};
+use structure_runtime::intake::execute_structure_intake;
+use structure_runtime::intake::prepare_structure_intake;
+use structure_runtime::intake::PrepareStructureIntake;
+use structure_runtime::intake::StructureIntakeExecution;
 
 use super::catalog_fixture::Fixture;
 

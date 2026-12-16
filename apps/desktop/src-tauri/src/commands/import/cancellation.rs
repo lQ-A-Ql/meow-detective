@@ -14,7 +14,7 @@ pub async fn cancel_import(
     job_id: String,
 ) -> Result<bool, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let active = crate::state::case_access::require_active_case(&app_state)?;
+        let active = crate::state::require_active_case(&app_state)?;
         let conn =
             source_kernel::source_db::open_existing_case_db(&active.case_root.join("app.db"))
                 .map_err(CommandError::from_typed_service_error)?;

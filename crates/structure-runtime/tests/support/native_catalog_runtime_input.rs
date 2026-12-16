@@ -8,12 +8,12 @@ use domain::{
     },
     DataSourceId, DataSourceKind, DataSourcePlatform,
 };
-use import_core::import_precheck::prepare_import_source_config_with_kind;
-use structure_runtime::structure_intake_service::{
-    execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
-    StructureIntakeExecution,
-};
-use structure_runtime::structure_runtime::native_catalog::NativeCatalogInput;
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use structure_runtime::intake::execute_structure_intake;
+use structure_runtime::intake::prepare_structure_intake;
+use structure_runtime::intake::PrepareStructureIntake;
+use structure_runtime::intake::StructureIntakeExecution;
+use structure_runtime::structure_runtime::NativeCatalogInput;
 
 use super::catalog_fixture::{policy, repository, Fixture};
 

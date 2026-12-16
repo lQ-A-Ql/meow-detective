@@ -7,7 +7,8 @@ use tauri::{
 use transport::{proto::meow::analysis::classification::v1 as wire, CommandError};
 
 use crate::commands::command_support::run_bound_case_read_command;
-use crate::state::{case_access::require_case, AppState};
+use crate::state::require_case;
+use crate::state::AppState;
 
 #[tauri::command(async)]
 pub fn get_file_classification_board(

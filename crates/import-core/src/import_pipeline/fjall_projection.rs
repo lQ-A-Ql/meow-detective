@@ -3,7 +3,7 @@ use persistence_source::SourceWriteSession;
 use std::time::Instant;
 
 use super::context::ImportJobContext;
-use super::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 
 mod cephfs;
 mod generation;
@@ -97,7 +97,7 @@ pub(crate) fn mirror_partition_data_for_import(
     if target_root == layout.published_path() {
         ensure_projection_building(&source, source_id, "projection")?;
     }
-    evidence_access::partition_storage_service::replace_from_probe(
+    evidence_access::datasource_service::replace_partitions_from_probe(
         &source,
         &domain::DataSourceId(source_id.to_owned()),
         partitions,
@@ -122,7 +122,7 @@ fn mirror_source_records_into_root(
     let catalog_published = catalog_projection_is_published(&source, source_id)?;
     ensure_projection_building(&source, source_id, "projection")?;
     if !catalog_published {
-        ::evidence_access::catalog_projection::mirror_catalog_records_from_connection_with_control(
+        ::evidence_access::datasource_service::mirror_catalog_records_from_connection_with_control(
             &*transaction,
             &source,
             source_id,
@@ -151,8 +151,8 @@ fn mirror_source_records_into_root(
 pub(crate) fn mark_catalog_projection_seeded(
     source: &persistence_source::runtime::ReadWriteSourceStorageHandle,
     source_id: &str,
-) -> Result<(), evidence_access::catalog_projection::CatalogProjectionError> {
-    ::evidence_access::catalog_projection::mark_catalog_projection_seeded(source, source_id)
+) -> Result<(), evidence_access::datasource_service::CatalogProjectionError> {
+    ::evidence_access::datasource_service::mark_catalog_projection_seeded(source, source_id)
 }
 
 pub fn begin_partition_projection(

@@ -2,10 +2,12 @@ use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::DataSource;
-use evidence_access::mdraid;
-use import_core::catalog_build::{self, CatalogRequest, FilesystemFactory};
+use evidence_access::storage_pools as mdraid;
+use import_core::catalog as catalog_build;
+use import_core::catalog::CatalogRequest;
+use import_core::catalog::FilesystemFactory;
 
-use super::MdRaidPlanError;
+use evidence_access::storage_pools::MdRaidPlanError;
 
 pub(super) fn enumerate_mdraid_catalog(
     _case_root: &Path,

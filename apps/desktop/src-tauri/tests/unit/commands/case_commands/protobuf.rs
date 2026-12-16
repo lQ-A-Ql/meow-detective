@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use prost::Message;
 use tauri::ipc::InvokeBody;
 use transport::proto::meow::cases::v1 as wire;

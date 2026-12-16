@@ -1,12 +1,15 @@
 use crate::catalog_fixture as fixture;
 use domain::evidence_lineage::{EvidenceRef, ReceiptRef};
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::EvidenceLineageRepo;
-use structure_runtime::structure_runtime::{
-    native_catalog::{published_source_seed, register_published_catalog},
-    native_processing::{register_selected_native_processing, NativeProcessingSelection},
-    run, source_scope_id, ExecutableRegistry, RuntimeStart,
-};
+use structure_runtime::structure_runtime::published_source_seed;
+use structure_runtime::structure_runtime::register_published_catalog;
+use structure_runtime::structure_runtime::register_selected_native_processing;
+use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::NativeProcessingSelection;
+use structure_runtime::structure_runtime::RuntimeStart;
 
 #[test]
 fn investigation_write_failure_preserves_canonical_facts_and_retries_without_revising_them() {
@@ -27,7 +30,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
     register_selected_native_processing(
         &mut registry,
         vec![],
-        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+        structure_runtime::structure_runtime::NativeProcessingSettings {
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             max_workers: None,
             projection_policy: Default::default(),
@@ -117,7 +120,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         false,
     )
     .unwrap();
-    let recovered = structure_runtime::evidence_lineage::recover_pending_for_run(
+    let recovered = structure_runtime::evidence_lineage_service::recover_pending_for_run(
         &mut case.connection,
         case.root.path(),
         &owner,
@@ -132,7 +135,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         persistence_sqlite::test_fixtures::investigation_link_count(&case.connection).unwrap();
     assert_eq!(links, 2);
     assert_eq!(
-        structure_runtime::evidence_lineage::recover_pending_for_run(
+        structure_runtime::evidence_lineage_service::recover_pending_for_run(
             &mut case.connection,
             case.root.path(),
             &owner,
@@ -163,7 +166,7 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
     register_selected_native_processing(
         &mut registry,
         vec![],
-        structure_runtime::structure_runtime::native_processing::NativeProcessingSettings {
+        structure_runtime::structure_runtime::NativeProcessingSettings {
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             max_workers: None,
             projection_policy: Default::default(),
@@ -219,7 +222,7 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
         .unwrap();
     }
     for expected_completed in [1, 0] {
-        let recovered = structure_runtime::evidence_lineage::recover_pending_for_run(
+        let recovered = structure_runtime::evidence_lineage_service::recover_pending_for_run(
             &mut case.connection,
             case.root.path(),
             &owner,

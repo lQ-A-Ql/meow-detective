@@ -40,14 +40,14 @@ pub fn md(profile: &str, count: usize, missing: &[u32]) -> NativeFixture {
             !missing.contains(&slot)
         })
         .map(
-            |source_path| evidence_access::mdraid::MdRaidDiscoveryMember {
+            |source_path| evidence_access::storage_pools::MdRaidDiscoveryMember {
                 source_path,
                 source_kind: &kind,
             },
         )
         .collect::<Vec<_>>();
     let mut arrays =
-        evidence_access::mdraid::discover_linux_evidence_set_mdraid(&admitted).unwrap();
+        evidence_access::storage_pools::discover_linux_evidence_set_mdraid(&admitted).unwrap();
     assert_eq!(arrays.len(), 1);
     let plan = arrays.pop().unwrap();
     let parents = super::native::register_inputs(&case, &plan.source_content);
@@ -60,7 +60,7 @@ pub fn md(profile: &str, count: usize, missing: &[u32]) -> NativeFixture {
     )
     .unwrap();
     let reader =
-        evidence_access::mdraid::open_mdraid_reader(&plan, &AtomicBool::new(false)).unwrap();
+        evidence_access::storage_pools::open_mdraid_reader(&plan, &AtomicBool::new(false)).unwrap();
     let size = evidence_core::EvidenceReader::info(&reader).size;
     drop(reader);
     NativeFixture {
@@ -75,14 +75,17 @@ pub fn thin() -> NativeFixture {
     let mut case = Fixture::new();
     let path = image(&case, "lvm-native/thin/pv.raw.gz");
     let cancel = AtomicBool::new(false);
-    let content =
-        evidence_access::source_runtime::content::capture(&path, &DataSourceKind::Raw, &cancel)
-            .unwrap();
+    let content = evidence_access::source_runtime::capture_source_content(
+        &path,
+        &DataSourceKind::Raw,
+        &cancel,
+    )
+    .unwrap();
     let parents = super::native::register_inputs(&case, &[content.into()]);
-    let plans = evidence_access::lvm::discover_volumes_from_registered_sources(
+    let plans = evidence_access::storage_pools::discover_volumes_from_registered_sources(
         &case.connection,
         case.root.path(),
-        &[evidence_access::lvm::RegisteredPvInput {
+        &[evidence_access::storage_pools::RegisteredPvInput {
             source: parents[0].clone(),
             offset: 0,
         }],

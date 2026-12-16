@@ -89,7 +89,7 @@ impl Fixture {
         if !parents.is_empty() {
             revisions.bind_inputs(&self.case_id.0, id, parents).unwrap();
         }
-        let content = evidence::source_runtime::content::capture(
+        let content = evidence::source_runtime::capture_source_content(
             &source.source_path,
             &source.kind,
             &std::sync::atomic::AtomicBool::new(false),
@@ -108,10 +108,8 @@ impl Fixture {
                 true,
             )
             .unwrap();
-        evidence::source_runtime::content::persist_registered_content(
-            &control, &reference, &content,
-        )
-        .unwrap();
+        evidence::source_runtime::persist_registered_content(&control, &reference, &content)
+            .unwrap();
         seal(&control, id, "initial", &hex::encode(Sha256::digest(bytes)));
         reference
     }

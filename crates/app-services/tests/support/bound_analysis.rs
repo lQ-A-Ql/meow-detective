@@ -40,7 +40,7 @@ impl<'case> PreparedAnalysis<'case> {
             SourceRevisionRepo::new(&*connection).current(&case.0, &source.0)?;
         let capture = SourceCaptureRef::new(revision, content.acquisition_id)
             .map_err(|error| AnalysisServiceError::InvalidInput(error.to_string()))?;
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(
             connection,
             root,
             &capture.source,

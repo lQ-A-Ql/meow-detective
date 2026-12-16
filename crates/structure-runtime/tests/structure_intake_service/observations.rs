@@ -5,10 +5,9 @@ use domain::{
     },
     DataSourceKind, DataSourcePlatform,
 };
-use structure_runtime::structure_intake_service::{
-    begin_structure_intake_observation, complete_structure_intake_observation,
-    fail_structure_intake_observation,
-};
+use structure_runtime::intake::begin_structure_intake_observation;
+use structure_runtime::intake::complete_structure_intake_observation;
+use structure_runtime::intake::fail_structure_intake_observation;
 
 use super::*;
 

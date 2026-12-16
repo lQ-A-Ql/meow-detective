@@ -13,7 +13,7 @@ pub fn get_media_url(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded = super::preview::execution::request(&request);
     let state = state.inner().clone();
-    let active = crate::state::case_access::require_active_case(&state);
+    let active = crate::state::require_active_case(&state);
     async move {
         let result = match decoded.and_then(|handle| Ok((handle, active?))) {
             Ok((handle, active)) => tauri::async_runtime::spawn_blocking(move || {

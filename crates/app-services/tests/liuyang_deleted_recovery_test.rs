@@ -1,4 +1,4 @@
-use app_services::case_service;
+use app_services::cases as case_service;
 use evidence_access::datasource_service;
 use image_e01::E01Reader;
 use persistence_source::repositories::DeletedRecoveryRepo;
@@ -73,7 +73,7 @@ fn register_windows_source(
         ntfs_count > 0,
         "Liu Yang fixture must expose an NTFS candidate"
     );
-    evidence_access::partition_storage_service::replace_from_probe(
+    evidence_access::datasource_service::replace_partitions_from_probe(
         &persistence_source::runtime::open_source_read_write(&active.case_root, &source_id.0)
             .unwrap(),
         &source_id,

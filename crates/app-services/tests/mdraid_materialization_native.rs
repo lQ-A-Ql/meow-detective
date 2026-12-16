@@ -3,10 +3,10 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::DataSourceKind;
 use evidence_access::file_service;
-use evidence_access::mdraid::MdRaidDiscoveryMember;
+use evidence_access::storage_pools::MdRaidDiscoveryMember;
 use persistence_source::repositories::FileRepo;
 use sha2::{Digest, Sha256};
 use source_reconstruction::cluster_service;
@@ -166,7 +166,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         .unwrap();
     assert_eq!(
         version.mapping_sha256,
-        evidence_access::mdraid::mdraid_array_fingerprint(&plans[0]).unwrap()
+        evidence_access::storage_pools::mdraid_array_fingerprint(&plans[0]).unwrap()
     );
     assert_eq!(
         version.native_versions,
@@ -247,9 +247,11 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         .sum::<u64>();
     assert_eq!(deep_stats.verified_bytes, input_bytes + deep.bytes_verified);
     assert_eq!(deep.output_sha256, mapping_sha256);
-    let discovered =
-        evidence_access::mdraid::discover_mdraid_from_collection(&shared, &AtomicBool::new(false))
-            .unwrap();
+    let discovered = evidence_access::storage_pools::discover_mdraid_from_collection(
+        &shared,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     assert_eq!(discovered.len(), 1);
     let from_collection = cluster_service::materialize_mdraid_array(
         &mut connection,
@@ -271,7 +273,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         &AtomicBool::new(false),
     )
     .unwrap();
-    let reordered_plans = evidence_access::mdraid::discover_mdraid_from_collection(
+    let reordered_plans = evidence_access::storage_pools::discover_mdraid_from_collection(
         &reordered,
         &AtomicBool::new(false),
     )
@@ -485,11 +487,11 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     );
     assert!(plans[0].source_snapshot.validate().is_err());
     assert!(matches!(
-        evidence_access::mdraid::open_mdraid_reader(
+        evidence_access::storage_pools::open_mdraid_reader(
             &plans[0],
             &std::sync::atomic::AtomicBool::new(false),
         ),
-        Err(evidence_access::mdraid::MdRaidPlanError::Io(_)),
+        Err(evidence_access::storage_pools::MdRaidPlanError::Io(_)),
     ));
     let updated = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
     let old_inputs = persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
@@ -625,7 +627,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
 fn register_inputs(
     conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     case_id: &domain::CaseId,
-    plan: &evidence_access::mdraid::MdRaidArrayPlan,
+    plan: &evidence_access::storage_pools::MdRaidArrayPlan,
     acquisition: &str,
 ) -> Vec<domain::structure::SourceRevisionRef> {
     let mut inputs = Vec::new();
@@ -665,10 +667,8 @@ fn register_inputs(
             .to_path_buf();
         let control =
             persistence_source::SourceWriteSession::open_or_create(&root, &source.id).unwrap();
-        evidence_access::source_runtime::content::persist_registered_content(
-            &control, &reference, content,
-        )
-        .unwrap();
+        evidence_access::source_runtime::persist_registered_content(&control, &reference, content)
+            .unwrap();
         inputs.push(reference);
     }
     inputs

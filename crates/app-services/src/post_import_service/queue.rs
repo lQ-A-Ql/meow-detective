@@ -52,7 +52,7 @@ pub(super) fn pending(
                     run.state,
                     RunState::Interrupted,
                 )?;
-                structure_runtime::structure_run_control_service::publish_job_outcome(
+                structure_runtime::runs::publish_job_outcome(
                     &mut connection,
                     root,
                     &run.registration.owner,

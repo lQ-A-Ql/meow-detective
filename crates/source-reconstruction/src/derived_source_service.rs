@@ -4,7 +4,7 @@ use domain::{DataSource, DataSourceId};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-pub mod authorized;
+mod authorized;
 mod catalog_build;
 mod catalog_manifest;
 mod filesystem;
@@ -12,6 +12,10 @@ pub(crate) mod finalizer;
 mod materialization;
 mod replicas;
 
+pub use authorized::{
+    load_rbd_inputs, materialize_rbd_source_from_inputs, validate_rbd_registration,
+    AuthorizedRbdInputs, AuthorizedRbdMaterialization,
+};
 pub use materialization::verify_derived_source_catalog;
 
 #[derive(Debug, Error)]

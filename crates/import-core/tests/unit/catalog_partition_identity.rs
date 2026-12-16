@@ -9,7 +9,7 @@ use persistence_source::repositories::FileRepo;
 fn candidate_without_preseeded_placeholder_materializes_partition_subtree() {
     let workspace = tempfile::tempdir().unwrap();
     let image = workspace.path().join("volume.raw");
-    std::fs::write(&image, testing::builders::ext4::minimal_ext4_image()).unwrap();
+    std::fs::write(&image, testing::builders::minimal_ext4_image()).unwrap();
     let source = DataSource {
         id: DataSourceId("ds-candidate".into()),
         name: "Partition 4 (EXT4)".into(),

@@ -6,7 +6,7 @@ use domain::{
     },
     DataSourceKind,
 };
-use evidence_access::source_runtime::snapshot::SourceSnapshot;
+use evidence_access::source_runtime::SourceSnapshot;
 use evidence_core::SharedReaderFactory;
 use persistence_sqlite::repositories::StructureIntakeRecord;
 use serde::{Deserialize, Serialize};

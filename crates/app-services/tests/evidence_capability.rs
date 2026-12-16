@@ -15,12 +15,9 @@ fn evidence_service_reads_and_closes_one_session() {
         .join("../../.codex-tmp/evidence-capability");
     std::fs::create_dir_all(&workspace).unwrap();
     let temp = tempfile::tempdir_in(workspace).unwrap();
-    let active = app_services::case_service::create_case(
-        &temp.path().join("cases"),
-        "evidence-capability",
-        None,
-    )
-    .unwrap();
+    let active =
+        app_services::cases::create_case(&temp.path().join("cases"), "evidence-capability", None)
+            .unwrap();
     let case = fixture::EvidenceCase { temp, active };
     let evidence = case.temp.path().join("evidence");
     std::fs::create_dir(&evidence).unwrap();

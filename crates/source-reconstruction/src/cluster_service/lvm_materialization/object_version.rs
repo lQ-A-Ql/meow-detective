@@ -5,9 +5,11 @@ use domain::{
     },
     CaseId, DataSource, StorageObjectKind,
 };
-use evidence_access::lvm::{
-    lvm_native_version, LvmPlanError, LvmVolumePlan, LVM_ADAPTER_VERSION, LVM_POLICY_VERSION,
-};
+use evidence_access::storage_pools::lvm_native_version;
+use evidence_access::storage_pools::LvmPlanError;
+use evidence_access::storage_pools::LvmVolumePlan;
+use evidence_access::storage_pools::LVM_ADAPTER_VERSION;
+use evidence_access::storage_pools::LVM_POLICY_VERSION;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StorageObjectRecord;
 use persistence_sqlite::repositories::StorageObjectRepo;

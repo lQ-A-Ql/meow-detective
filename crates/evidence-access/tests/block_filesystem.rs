@@ -74,7 +74,7 @@ fn filesystem_type_label_and_probe_keep_exfat_distinct_from_fat() {
     assert_eq!(ImageFilesystemKind::Exfat.as_str(), "EXFAT");
     assert!("unsupported".parse::<ImageFilesystemKind>().is_err());
     let directory = workspace();
-    let image = testing::builders::ext4::minimal_ext4_image();
+    let image = testing::builders::minimal_ext4_image();
     let path = directory.path().join("ext4.raw");
     std::fs::write(&path, &image).unwrap();
     let mut reader = RawImageReader::open(&path).unwrap();
@@ -97,7 +97,7 @@ fn filesystem_type_label_and_probe_keep_exfat_distinct_from_fat() {
 fn ext4_constructor_rejects_a_partition_shorter_than_its_superblock() {
     let directory = workspace();
     let path = directory.path().join("short-ext4.raw");
-    let image = testing::builders::ext4::minimal_ext4_image();
+    let image = testing::builders::minimal_ext4_image();
     std::fs::write(&path, &image).unwrap();
     let result = open_block_filesystem(
         ImageFilesystemKind::Ext4,
@@ -115,7 +115,7 @@ fn ext4_constructor_rejects_a_partition_shorter_than_its_superblock() {
 #[test]
 fn ext4_constructor_reads_only_the_declared_nonzero_partition_window() {
     let directory = workspace();
-    let image = testing::builders::ext4::minimal_ext4_image();
+    let image = testing::builders::minimal_ext4_image();
     let mut disk = vec![0xa5; 4096];
     disk.extend_from_slice(&image);
     disk.extend_from_slice(&[0x5a; 4096]);

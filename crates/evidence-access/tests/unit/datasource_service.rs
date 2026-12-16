@@ -57,7 +57,7 @@ fn attach_data_source_records_file_provenance() {
 
 #[test]
 fn evidence_reader_rejects_ceph_rbd_as_host_image() {
-    let result = super::reader::open_evidence_reader(
+    let result = super::open_evidence_reader(
         std::path::Path::new("C:/path-that-must-not-be-opened"),
         &DataSourceKind::CephRbd,
     );

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use evidence_core::{EvidenceReader, FileSystemReader, ReaderInfo};
 use fs_f2fs::{F2fsError, F2fsReader};
-use testing::builders::f2fs::minimal_f2fs_image;
+use testing::builders::minimal_f2fs_image;
 
 const BLOCK_SIZE: usize = 4096;
 const F2FS_MAGIC: u32 = 0xf2f5_2010;

@@ -31,12 +31,9 @@ fn actual_image_session_encodes_original_reports_and_the_opened_binding() {
     }
     let path = evidence.join("sample.png");
     std::fs::write(&path, &original).unwrap();
-    let active = app_services::case_service::create_case(
-        &temporary.path().join("cases"),
-        "Preview protocol",
-        None,
-    )
-    .unwrap();
+    let active =
+        app_services::cases::create_case(&temporary.path().join("cases"), "Preview protocol", None)
+            .unwrap();
     let mut case_session = active.write_session().unwrap();
     let connection = &mut *case_session;
     let source = DataSource {

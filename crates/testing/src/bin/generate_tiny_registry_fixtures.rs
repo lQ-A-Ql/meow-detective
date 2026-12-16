@@ -1,6 +1,6 @@
 use std::{env, fs, path::PathBuf};
 
-use testing::builders::registry;
+use testing::builders as registry;
 
 fn main() -> anyhow::Result<()> {
     let repo_root = env::args_os()

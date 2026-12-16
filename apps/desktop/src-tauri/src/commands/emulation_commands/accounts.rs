@@ -12,7 +12,7 @@ fn decode(
     request: &Request<'_>,
 ) -> Result<
     (
-        crate::state::case_access::ActiveCaseSnapshot,
+        crate::state::ActiveCaseSnapshot,
         wire::SourcePartitionRequest,
     ),
     CommandError,

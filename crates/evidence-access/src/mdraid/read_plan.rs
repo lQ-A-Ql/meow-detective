@@ -20,7 +20,7 @@ pub(crate) enum MdRangePlanError {
     #[error(transparent)]
     Preparation(#[from] MdRaidPlanError),
     #[error(transparent)]
-    Mapping(#[from] fs_lvm::mdraid::read_plan::MdReadPlanError),
+    Mapping(#[from] fs_lvm::mdraid::MdReadPlanError),
 }
 
 pub(crate) fn plan_range(
@@ -28,7 +28,7 @@ pub(crate) fn plan_range(
     requested: domain::structure::ByteRange,
     cancel: &AtomicBool,
     cache: &MdReadPlanCache,
-) -> Result<fs_lvm::mdraid::read_plan::MdReadPlan, MdRangePlanError> {
+) -> Result<fs_lvm::mdraid::MdReadPlan, MdRangePlanError> {
     super::check_cancel(cancel)?;
     super::validate_source_snapshot(plan)?;
     super::content::validate_content_bindings(plan)?;

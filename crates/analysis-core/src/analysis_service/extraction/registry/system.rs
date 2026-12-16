@@ -99,7 +99,7 @@ pub(super) fn network_adapter_artifacts(
 
 pub(super) fn hardware_device_artifacts(
     candidate: &EvidenceCandidate,
-    devices: &[artifacts_windows::registry::lookup::hardware::RegistryHardwareRecord],
+    devices: &[artifacts_windows::registry::RegistryHardwareRecord],
 ) -> Vec<Artifact> {
     devices
         .iter()

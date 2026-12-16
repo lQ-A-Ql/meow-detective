@@ -6,21 +6,17 @@ pub(crate) mod capability;
 mod ceph;
 mod ceph_metadata_audit;
 mod ceph_persistence;
-pub(crate) use ::ceph_reconstruction::import_pipeline::{
-    ceph_bluefs_file_reader, ceph_bluefs_records, ceph_bluefs_replay, ceph_bluestore_omap_records,
-    ceph_device_binding, ceph_rocksdb_inventory,
-};
 pub(crate) mod context;
 mod emit;
-pub(crate) mod error;
+pub(crate) use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 mod failure_state;
 pub(crate) mod fjall_projection;
 pub use fjall_projection::begin_partition_projection;
 pub(crate) use fjall_projection::{
     mark_catalog_projection_seeded, mirror_partition_data_for_import,
 };
-pub mod options;
-pub mod partition;
+pub(crate) mod options;
+pub(crate) mod partition;
 pub(crate) mod phases;
 pub(crate) mod profile;
 pub(crate) mod runtime;

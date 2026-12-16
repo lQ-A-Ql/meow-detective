@@ -22,12 +22,9 @@ fn retained_source_file_reads_header_and_stream_from_one_registered_scope() {
         .unwrap()
         .unwrap();
     eprintln!("REGISTERED_FILE {record:?}");
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
-        &connection,
-        &root,
-        &revision,
-    )
-    .unwrap();
+    let scope =
+        evidence_access::source_runtime::acquire_catalog_scope(&connection, &root, &revision)
+            .unwrap();
     let mut session = SourceReadSession::open_bound(&root, scope).unwrap();
     let header = session.with_context(|context| context.read_file_header_by_id(&file, 4096));
     let stream = session

@@ -2,7 +2,7 @@ use source_kernel::source_db::ActiveCase;
 
 pub fn assert_states(active: &ActiveCase, artifacts: domain::capability::CapabilityState) {
     let connection = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-    let matrix = app_services::capability_service::derive_capability_matrix(
+    let matrix = app_services::cases::derive_capability_matrix(
         &connection,
         &active.case_root,
         &active.meta.id,

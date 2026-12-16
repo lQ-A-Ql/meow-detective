@@ -8,7 +8,7 @@ use domain::{
     },
     DataSourceId, DataSourceKind, DataSourcePlatform,
 };
-use structure_runtime::structure_runtime::native_catalog::NativeCatalogInput;
+use structure_runtime::structure_runtime::NativeCatalogInput;
 
 use crate::{catalog_fixture::Fixture, discovery_fixture};
 
@@ -20,7 +20,7 @@ pub fn inputs(fixture: &mut Fixture) -> Vec<NativeCatalogInput> {
                 &format!("ceph-rbd-native/osd-{index}.raw.gz"),
                 &format!("osd-{index}.raw"),
             );
-            let mut config = import_core::import_precheck::prepare_import_source_config(
+            let mut config = import_core::pipeline::prepare_import_source_config(
                 path.to_str().unwrap(),
                 DataSourcePlatform::Linux,
                 None,
@@ -49,10 +49,10 @@ pub fn inputs(fixture: &mut Fixture) -> Vec<NativeCatalogInput> {
 }
 
 fn freeze_linux(fixture: &mut Fixture, path: &std::path::Path) -> SourceCaptureRef {
-    use structure_runtime::structure_intake_service::{
-        execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
-        StructureIntakeExecution,
-    };
+    use structure_runtime::intake::execute_structure_intake;
+    use structure_runtime::intake::prepare_structure_intake;
+    use structure_runtime::intake::PrepareStructureIntake;
+    use structure_runtime::intake::StructureIntakeExecution;
     let input = StructureIntakeRef {
         case_id: fixture.case_id.0.clone(),
         ticket_id: uuid::Uuid::new_v4().to_string(),
@@ -167,7 +167,7 @@ pub fn verify_unsupported_contexts(fixture: &Fixture, inputs: &[SourceCaptureRef
     use ceph_reconstruction::ceph_reconstruction::{
         open_rbd_head_image, RbdImageError, RbdReadError, SourceDbRadosObjectProvider,
     };
-    let inputs = source_reconstruction::derived_source_service::authorized::load_rbd_inputs(
+    let inputs = source_reconstruction::derived_source_service::load_rbd_inputs(
         &fixture.connection,
         fixture.root.path(),
         &fixture.case_id,

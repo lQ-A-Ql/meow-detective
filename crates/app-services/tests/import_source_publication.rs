@@ -1,23 +1,23 @@
 #[path = "support/import_ntfs_fixture.rs"]
 #[allow(dead_code)]
 mod fixture;
-use app_services::case_service;
+use app_services::cases as case_service;
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
-use import_core::native_catalog_service::ImportEventSink;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::catalog::ImportEventSink;
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use source_kernel::source_runtime;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use structure_runtime::{
-    structure_import_service::{
-        publish_import_outcome, submit_structure_import, StructureImportRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 struct RetireAt {
     case_id: String,
@@ -103,9 +103,8 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
                 analysis_mode: ImportAnalysisMode::MetadataOnly,
             })
             .unwrap();
-            let capabilities =
-                app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary()
-                    .with_import_events(sink.clone());
+            let capabilities = app_services::import::StructureRunCapabilityPort::ordinary()
+                .with_import_events(sink.clone());
             let result = execute_structure_run(StructureRunExecution {
                 connection: conn,
                 case_root: &active.case_root,
@@ -139,9 +138,7 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
             let (id, state) = persistence_sqlite::test_fixtures::single_imported_source(conn)?;
             assert_eq!(state, "failed");
             let operation_state = persistence_sqlite::repositories::StorageControlRepo::new(conn)
-                .find_operation(
-                    &import_core::native_catalog_service::source_import_operation_id(&id, &job),
-                )?
+                .find_operation(&import_core::catalog::source_import_operation_id(&id, &job))?
                 .expect("source import operation")
                 .state;
             assert_eq!(

@@ -1,5 +1,5 @@
 use domain::structure::TargetFailure;
-use import_core::native_processing_service::NativeProcessingError;
+use import_core::processing::NativeProcessingError;
 
 use super::super::RuntimeError;
 

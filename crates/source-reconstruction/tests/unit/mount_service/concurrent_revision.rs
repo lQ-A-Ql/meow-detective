@@ -22,7 +22,7 @@ pub fn replace_before_revision_query(
     replacement.source_path = fixture.root.path().join("replacement.raw");
     let bytes = vec![0x87; 1024];
     std::fs::write(&replacement.source_path, &bytes).unwrap();
-    let content = evidence_access::source_runtime::content::capture(
+    let content = evidence_access::source_runtime::capture_source_content(
         &replacement.source_path,
         &replacement.kind,
         &AtomicBool::new(false),
@@ -56,7 +56,7 @@ pub fn replace_before_revision_query(
                     persistence_source::SourceWriteSession::open_or_create(&root, &replacement.id)?;
                 persistence_source::repositories::DataSourceRepo::new(&control)
                     .upsert_source_local_metadata(&case, &replacement)?;
-                evidence_access::source_runtime::content::persist_registered_content(
+                evidence_access::source_runtime::persist_registered_content(
                     &control, &reference, &content,
                 )
                 .unwrap();

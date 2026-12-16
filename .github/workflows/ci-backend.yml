@@ -113,6 +113,11 @@ jobs:
         run: |
           ./scripts/check-sqlite-encapsulation-guard.ps1 -SelfTest
           ./scripts/check-sqlite-encapsulation-guard.ps1
+      - name: Crate facade guard
+        shell: powershell
+        run: |
+          ./scripts/check-crate-facade-guard.ps1 -SelfTest
+          ./scripts/check-crate-facade-guard.ps1
       - name: CI native command runner self-test
         shell: pwsh
         run: ./scripts/test-ci-native.ps1

@@ -1,12 +1,15 @@
 use analysis_core::analysis_service;
-use app_services::{case_service, post_import_service, structure_run_capabilities};
+use app_services::cases as case_service;
+use app_services::import as post_import_service;
+use app_services::import as structure_run_capabilities;
 use domain::DataSourcePlatform;
-use import_core::application_events::ApplicationEvent;
+use import_core::pipeline::ApplicationEvent;
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
 #[path = "support/bound_analysis_baseline.rs"]
 mod bound_analysis_baseline;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceCapabilityRepo;
@@ -27,11 +30,11 @@ impl post_import_service::ApplicationEventSink for ProgressEvents {
     }
 }
 
-impl import_core::native_processing_service::NativeProcessingProgress for ProgressEvents {
+impl import_core::processing::NativeProcessingProgress for ProgressEvents {
     fn run_changed(&self, _: &domain::structure_query::RunSignal) {}
 
     fn analysis(&self, progress: domain::analysis_query::AnalysisExtractionProgressDto) {
-        import_core::application_events::publish_application_event(
+        import_core::pipeline::publish_application_event(
             Some(self),
             ApplicationEvent::AnalysisExtractionProgress(progress),
         )
@@ -101,7 +104,7 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
             let capture =
                 domain::structure::SourceCaptureRef::new(reference, content.acquisition_id)
                     .unwrap();
-            let catalog = import_core::native_catalog_service::published_catalog_result(
+            let catalog = import_core::catalog::published_catalog_result(
                 connection,
                 &active.case_root,
                 &capture,

@@ -1,4 +1,4 @@
-use crate::import_pipeline::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 use domain::import::{ImportPhase, ImportPhaseState};
 use std::time::Instant;
 

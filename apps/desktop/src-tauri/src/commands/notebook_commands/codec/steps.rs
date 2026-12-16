@@ -24,7 +24,7 @@ pub(in super::super) fn step(
 
 pub(in super::super) fn steps_response(
     result: Result<
-        app_services::notebook_service::NotebookPage<domain::notebook::InvestigationStep>,
+        app_services::investigation::NotebookPage<domain::notebook::InvestigationStep>,
         CommandError,
     >,
 ) -> Vec<u8> {

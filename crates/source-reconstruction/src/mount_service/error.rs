@@ -1,4 +1,4 @@
-use evidence_access::source_runtime::media::SourceMediaError;
+use evidence_access::source_runtime::SourceMediaError;
 use persistence_sqlite::DbError;
 use thiserror::Error;
 

@@ -1,6 +1,6 @@
 use super::*;
 use domain::structure::{RunOwner, StructureSubmission};
-use structure_runtime::structure_run_service::submit_structure_run;
+use structure_runtime::runs::submit_structure_run;
 
 #[path = "../../../structure-runtime/tests/support/structure_runtime_fixture.rs"]
 mod fixture;

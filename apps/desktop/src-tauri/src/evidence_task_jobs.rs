@@ -1,17 +1,16 @@
 mod operations;
 mod worker;
 
-use app_services::evidence_tasks;
+use app_services::tasks as evidence_tasks;
 use domain::evidence_task::{EvidenceTask, EvidenceTaskRequest};
 use persistence_sqlite::CaseReadAccess;
 use std::sync::{atomic::AtomicBool, Arc};
 use tauri::AppHandle;
 use transport::CommandError;
 
-use crate::{
-    state::case_access::ActiveCaseSnapshot,
-    state::{AppState, TaskScope},
-};
+use crate::state::ActiveCaseSnapshot;
+use crate::state::AppState;
+use crate::state::TaskScope;
 
 pub(crate) fn start(
     state: AppState,

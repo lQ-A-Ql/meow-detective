@@ -56,10 +56,8 @@ fn enumeration_admission_busy_leaves_the_source_retryable_until_capacity_is_rele
         error,
         NativeCatalogError::Resource(source_kernel::resources::ResourceError::Busy)
     ));
-    let operation_id = import_core::native_catalog_service::source_import_operation_id(
-        &fixture.source.id,
-        &fixture.job,
-    );
+    let operation_id =
+        import_core::catalog::source_import_operation_id(&fixture.source.id, &fixture.job);
     let operation = StorageControlRepo::new(&fixture.connection)
         .find_operation(&operation_id)
         .unwrap()

@@ -8,7 +8,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{
         ConflictReason, RunState, StructureBootstrapResult, StructureInputRef, StructureSubmission,
@@ -16,18 +16,17 @@ use domain::{
     },
     DataSourceKind, DataSourcePlatform, JobId,
 };
-use import_core::{
-    import_analysis::ImportAnalysisMode,
-    import_precheck::{prepare_import_source_config_with_kind, ImportSourceConfig},
-};
+use import_core::pipeline::prepare_import_source_config_with_kind;
+use import_core::pipeline::ImportSourceConfig;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunCreation;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::{
-    structure_import_service::{submit_structure_import, StructureImportRequest},
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 use fixture::Fixture;
 
@@ -121,7 +120,7 @@ fn logical_directory_import_executes_observation_with_the_actual_run_job_and_ori
     };
     assert!(receipt.content.logical_sha256.is_none());
     assert!(receipt.content.container_sha256.is_none());
-    let catalog = import_core::native_catalog_service::published_catalog_result(
+    let catalog = import_core::catalog::published_catalog_result(
         &fixture.connection,
         fixture.root.path(),
         &receipt.capture,

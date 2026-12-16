@@ -1,8 +1,7 @@
 use super::invocation::Invocation;
-use crate::{
-    state::case_access::{snapshot_active_case, ActiveCaseSnapshot},
-    state::AppState,
-};
+use crate::state::snapshot_active_case;
+use crate::state::ActiveCaseSnapshot;
+use crate::state::AppState;
 use persistence_sqlite::repositories::AuditAction;
 use persistence_sqlite::repositories::AuditRepo;
 use serde_json::Value;

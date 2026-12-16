@@ -1,5 +1,5 @@
 use super::command_support::get_case_read_connection;
-use crate::state::case_access::require_active_case;
+use crate::state::require_active_case;
 use crate::{
     analysis_task_jobs::{self, AnalysisTaskOutcome, AnalysisTaskRequest},
     state::AppState,
@@ -29,8 +29,11 @@ pub fn get_report_history(
                     return Err(CommandError::conflict("案件已经切换"));
                 }
                 let connection = get_case_read_connection(&state)?;
-                app_services::report::get_report_history(connection.session(), &request.case_id)
-                    .map_err(CommandError::from_typed_service_error)
+                app_services::investigation::get_report_history(
+                    connection.session(),
+                    &request.case_id,
+                )
+                .map_err(CommandError::from_typed_service_error)
             })
             .await
             .map_err(CommandError::from_join_error)
@@ -70,8 +73,8 @@ pub fn export_report(
                         kind: "Report export",
                     },
                     move |connection, cancel| {
-                        let result = app_services::report::export_report_for_case(
-                            app_services::report::ReportExportContext {
+                        let result = app_services::investigation::export_report_for_case(
+                            app_services::investigation::ReportExportContext {
                                 connection,
                                 case: &active.meta,
                                 case_root: &active.case_root,
@@ -109,7 +112,7 @@ pub fn save_report(
                     return Err(CommandError::conflict("案件已经切换"));
                 }
                 let connection = get_case_read_connection(&state)?;
-                app_services::report::save_report_for_case(
+                app_services::investigation::save_report_for_case(
                     connection.session(),
                     &active.case_root,
                     &request,

@@ -1,8 +1,9 @@
 use super::{analyze, fixture, viewer, ImageAnalysisStatus, ImageAnalyzeOptions};
-use image_inspection::webp_codec::{
-    inspection::{read_chunk_header, WebPRiffChunk},
-    ColorType, WebPDecoder, WebPEncoder,
-};
+use image_inspection::webp_codec::read_chunk_header;
+use image_inspection::webp_codec::ColorType;
+use image_inspection::webp_codec::WebPDecoder;
+use image_inspection::webp_codec::WebPEncoder;
+use image_inspection::webp_codec::WebPRiffChunk;
 use std::io::Cursor;
 
 fn encoded(width: u32, height: u32) -> Vec<u8> {

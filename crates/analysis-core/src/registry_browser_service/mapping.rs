@@ -1,5 +1,8 @@
 use super::registry::MAX_HIVE_BYTES;
-use artifacts_windows::registry::browser::{BrowserError, BrowserKey, BrowserValue, HiveSnapshot};
+use artifacts_windows::registry::BrowserError;
+use artifacts_windows::registry::BrowserKey;
+use artifacts_windows::registry::BrowserValue;
+use artifacts_windows::registry::HiveSnapshot;
 use domain::registry_browser::*;
 use domain::FileEntry;
 
@@ -96,18 +99,14 @@ pub(super) fn corrupt_value(offset: u32, id: String) -> RegistryValueMetadata {
     }
 }
 fn overlay_source(
-    source: artifacts_windows::registry::browser::BrowserOverlaySource,
+    source: artifacts_windows::registry::BrowserOverlaySource,
 ) -> RegistryOverlaySource {
     match source {
-        artifacts_windows::registry::browser::BrowserOverlaySource::Base => {
-            RegistryOverlaySource::Base
-        }
-        artifacts_windows::registry::browser::BrowserOverlaySource::Recovered => {
+        artifacts_windows::registry::BrowserOverlaySource::Base => RegistryOverlaySource::Base,
+        artifacts_windows::registry::BrowserOverlaySource::Recovered => {
             RegistryOverlaySource::Recovered
         }
-        artifacts_windows::registry::browser::BrowserOverlaySource::Merged => {
-            RegistryOverlaySource::Merged
-        }
+        artifacts_windows::registry::BrowserOverlaySource::Merged => RegistryOverlaySource::Merged,
     }
 }
 pub(super) fn diagnostic(code: &str, id: Option<String>) -> RegistryBrowserDiagnostic {

@@ -1,6 +1,7 @@
 use analysis_core::analysis_service;
-use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
-use import_core::import_analysis::ImportAnalysisMode;
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use source_reconstruction::cluster_service;
@@ -19,7 +20,7 @@ mod unified_import;
 fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symlink() {
     let inputs = [
         (
-            testing::builders::ext4::linux_root_ext4_image_os_release_files(
+            testing::builders::linux_root_ext4_image_os_release_files(
                 b"ID=primary\nPRETTY_NAME='Primary Linux'\nVERSION_ID=1\n",
                 b"ID=vendor\nPRETTY_NAME='Vendor Linux'\nVERSION_ID=2\n",
             ),
@@ -27,9 +28,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
             "primary",
         ),
         (
-            testing::builders::ext4::linux_root_ext4_image_os_release_symlink(
-                b"../usr/lib/os-release",
-            ),
+            testing::builders::linux_root_ext4_image_os_release_symlink(b"../usr/lib/os-release"),
             "CentOS Linux 7 (Core)",
             "centos",
         ),
@@ -42,7 +41,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
         let evidence = workspace.path().join("identity.raw");
         std::fs::write(&evidence, &bytes).unwrap();
         let active = case_service::create_case(workspace.path(), "identity", None).unwrap();
-        let config = import_core::import_precheck::prepare_import_source_config_from_path(
+        let config = import_core::pipeline::prepare_import_source_config_from_path(
             evidence.to_str().unwrap(),
             domain::DataSourcePlatform::Linux,
         )

@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use crate::import_pipeline::error::CatalogBuildError;
+use crate::native_catalog_service::NativeCatalogError as CatalogBuildError;
 
 use crate::staging;
 use evidence_access::file_service;

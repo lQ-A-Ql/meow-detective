@@ -1,11 +1,11 @@
 use domain::job_query::{JobActivity, JobSnapshot, JobStatus, TraceItem, WarningItem};
+use domain::structure::RunReference;
 use domain::JobId;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::JobSummaryRow;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
 use thiserror::Error;
-
-mod structure_run;
 
 #[derive(Debug, Error)]
 pub enum JobServiceError {
@@ -77,7 +77,7 @@ fn job_snapshot(
     conn: &(impl CaseReadAccess + ?Sized),
     job: JobSummaryRow,
 ) -> Result<JobSnapshot, JobServiceError> {
-    let structure_run = structure_run::associate(conn, &job.id.0)?;
+    let structure_run = associate(conn, &job.id.0)?;
     let partial = match &structure_run {
         Some(run) => run.state == domain::structure::RunState::Partial,
         None => {
@@ -240,6 +240,14 @@ pub fn recover_interrupted_jobs(
         .collect::<Result<_, persistence_sqlite::DbError>>()?;
 
     Ok(RecoveryResult { recovered_job_ids })
+}
+
+fn associate(
+    connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
+    job_id: &str,
+) -> Result<Option<RunReference>, JobServiceError> {
+    let run = StructureRunRepo::new(connection).find_by_job(job_id)?;
+    Ok(run.as_ref().map(source_kernel::storage::run_reference))
 }
 
 #[cfg(test)]

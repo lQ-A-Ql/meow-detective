@@ -81,7 +81,7 @@ pub fn rebuild_timeline_projection_with_progress(
     data_source_id: Option<&str>,
     policy: TimelineProjectionPolicy,
     cancel: &AtomicBool,
-    progress: Option<&import_core::timeline_projection::TimelineProgressCallback<'_>>,
+    progress: Option<&import_core::projections::TimelineProgressCallback<'_>>,
 ) -> Result<TimelineProjectionStatus, TimelineServiceError> {
     let target = data_source_id.map(|raw| DataSourceId(raw.to_owned()));
     let _guard = acquire_rebuild_guard(case_id, target.as_ref())?;
@@ -99,13 +99,13 @@ pub fn rebuild_timeline_projection_with_progress(
             source_db::open_ready_source_by_id(case_conn, case_root, case_id, &source.id)?;
         let _budget = source_kernel::resources::global_pool().acquire(
             source_kernel::resources::Resources {
-                bytes: import_core::timeline_projection::plan_required_bytes(),
+                bytes: import_core::projections::plan_required_bytes(),
                 workers: 1,
                 ..Default::default()
             },
             Some(cancel),
         )?;
-        let projected = import_core::timeline_projection::materialize_file_activity_with_progress(
+        let projected = import_core::projections::materialize_file_activity_with_progress(
             &mut ready.connection,
             ready.platform,
             cancel,

@@ -88,19 +88,18 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
                 && edge.kind == StructureRelationKind::ContentDependency)));
     let query_connection =
         persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
-    let read_only = app_services::infrastructure_graph_service::get_infrastructure_graph(
+    let read_only = app_services::graph::get_infrastructure_graph(
         &query_connection,
         fixture.root.path(),
         &fixture.case_id,
     )
     .unwrap();
-    let from_case_connection =
-        app_services::infrastructure_graph_service::get_infrastructure_graph(
-            &fixture.case_conn,
-            fixture.root.path(),
-            &fixture.case_id,
-        )
-        .unwrap();
+    let from_case_connection = app_services::graph::get_infrastructure_graph(
+        &fixture.case_conn,
+        fixture.root.path(),
+        &fixture.case_id,
+    )
+    .unwrap();
     assert_eq!(
         transport::infrastructure_graph::graph(read_only).unwrap(),
         transport::infrastructure_graph::graph(from_case_connection).unwrap()
@@ -121,14 +120,12 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
     )
     .unwrap();
     repo.bind(&fixture.case_id.0, &attempt).unwrap();
-    assert!(
-        app_services::infrastructure_graph_service::get_infrastructure_graph(
-            &fixture.case_conn,
-            fixture.root.path(),
-            &fixture.case_id,
-        )
-        .is_err()
-    );
+    assert!(app_services::graph::get_infrastructure_graph(
+        &fixture.case_conn,
+        fixture.root.path(),
+        &fixture.case_id,
+    )
+    .is_err());
 }
 
 #[test]
@@ -222,7 +219,7 @@ fn import_workload_observations(fixture: &mut Fixture, cluster_id: &str) -> Data
         audit_response(pod, "2026-07-19T00:00:02Z")
     );
     std::fs::write(&audit, bytes).unwrap();
-    let config = import_core::import_precheck::prepare_import_source_config(
+    let config = import_core::pipeline::prepare_import_source_config(
         &root.to_string_lossy(),
         domain::DataSourcePlatform::Linux,
         None,
@@ -242,9 +239,8 @@ fn import_workload_observations(fixture: &mut Fixture, cluster_id: &str) -> Data
             cancel: &cancel,
             max_import_workers: Some(1),
             max_analysis_workers: Some(1),
-            analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
-            capabilities:
-                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
+            capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
         },
     )
     .unwrap();

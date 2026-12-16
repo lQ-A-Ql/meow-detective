@@ -1,7 +1,8 @@
-use app_services::case_service;
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
 use domain::DataSourcePlatform;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
 use std::{

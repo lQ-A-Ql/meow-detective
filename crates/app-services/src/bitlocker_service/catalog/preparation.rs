@@ -2,7 +2,7 @@ use std::{path::Path, sync::Arc};
 
 use domain::{structure::SourceCaptureRef, CaseId, DataSourceId};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
-use import_core::bitlocker_catalog_service::BitLockerCatalogIdentity;
+use import_core::catalog::BitLockerCatalogIdentity;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadAccess;
 use volume_bitlocker::read_volume_identities;
@@ -55,10 +55,9 @@ pub fn prepare_unlocked_bitlocker_catalog(
         Some(input.identity.filesystem.clone()),
     );
     let identity = input.identity;
-    let previous_receipt = import_core::bitlocker_catalog_service::published_bitlocker_catalog(
-        connection, root, &identity, cancel,
-    )?
-    .map(|result| result.publication.batch_receipt);
+    let previous_receipt =
+        import_core::catalog::published_bitlocker_catalog(connection, root, &identity, cancel)?
+            .map(|result| result.publication.batch_receipt);
     Ok(PreparedBitLockerCatalog {
         identity,
         volume,
@@ -99,7 +98,7 @@ pub(super) fn validate_registered_input(
         || registered.scope().metadata_fingerprint().as_str() != identity.metadata_fingerprint
     {
         return Err(BitLockerServiceError::CatalogUpdate(
-            import_core::bitlocker_catalog_service::BitLockerCatalogError::Identity,
+            import_core::catalog::BitLockerCatalogError::Identity,
         ));
     }
     Ok(())

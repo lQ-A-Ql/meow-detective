@@ -4,7 +4,8 @@ use domain::structure::{
     canonical_identity, CapabilityKind, SourceCaptureRef, StructureGoal, StructureStage,
     TargetSelector, VersionSelection,
 };
-use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
+use import_core::catalog::ImportEventSink;
+use import_core::catalog::ImportProfiler;
 
 use super::super::{
     native_discovery::{catalog_input_bindings, BLUESTORE_CANDIDATE_ROLE},

@@ -1,9 +1,7 @@
-use app_services::{
-    case_projection_service::{
-        recover_pending_case_projections, CaseProjectionRuntime, CaseProjectionScheduleError,
-    },
-    case_service,
-};
+use app_services::cases as case_service;
+use app_services::cases::recover_pending_case_projections;
+use app_services::cases::CaseProjectionRuntime;
+use app_services::cases::CaseProjectionScheduleError;
 use source_kernel::task_runtime::TaskManager;
 use std::sync::Arc;
 

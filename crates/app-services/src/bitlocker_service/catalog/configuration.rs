@@ -1,12 +1,14 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use domain::structure::{canonical_identity, CapabilityKind, StructureRequest};
-use import_core::bitlocker_catalog_service::BitLockerCatalogSelection;
-use structure_runtime::structure_runtime::{
-    native_catalog::published_source_seed,
-    native_unlocked_catalog::{catalog_error, UNLOCKED_CATALOG_ROLE},
-    source_scope_id, CapabilityEntry, ExecutableRegistry, RuntimeError,
-};
+use import_core::catalog::BitLockerCatalogSelection;
+use structure_runtime::structure_runtime::published_source_seed;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::unlocked_catalog_error as catalog_error;
+use structure_runtime::structure_runtime::CapabilityEntry;
+use structure_runtime::structure_runtime::ExecutableRegistry;
+use structure_runtime::structure_runtime::RuntimeError;
+use structure_runtime::structure_runtime::UNLOCKED_CATALOG_ROLE;
 
 use super::{access::BitLockerReaderPort, operation::BitLockerCatalogOperation};
 

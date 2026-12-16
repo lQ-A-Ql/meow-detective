@@ -7,7 +7,7 @@ use std::{
     },
 };
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::analysis_query::AnalysisExtractionProgressDto;
 use domain::import::TimelineWork;
 use domain::structure::{
@@ -15,7 +15,7 @@ use domain::structure::{
     TargetFailure,
 };
 use domain::structure_query::RunSignal;
-use import_core::native_processing_service::NativeProcessingProgress;
+use import_core::processing::NativeProcessingProgress;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::LinuxImportSetRepo;
 use persistence_sqlite::repositories::RunControlScope;
@@ -23,10 +23,9 @@ use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::{
-    structure_import_service::publish_import_outcome,
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 use super::fixture::Fixture;
 

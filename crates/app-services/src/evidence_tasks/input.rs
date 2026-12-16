@@ -153,7 +153,7 @@ pub(super) fn prepare(
         evidence_access::file_service::resolve_catalog_file_reference(connection, root, case, file)?
             .1
     } else if matches!(request, EvidenceTaskRequest::ContentIndex(_)) {
-        evidence_access::source_runtime::content::acquire_catalog_scope(connection, root, revision)?
+        evidence_access::source_runtime::acquire_catalog_scope(connection, root, revision)?
     } else {
         evidence_access::structure_access::acquire_registered_scope(connection, root, revision)?
     };
@@ -280,7 +280,7 @@ pub(crate) fn source_fingerprint(
         .encode()
         .0
     });
-    let identity = evidence_access::digest_service::identity::snapshot(
+    let identity = evidence_access::digest_service::digest_identity_snapshot(
         connection,
         root,
         case,

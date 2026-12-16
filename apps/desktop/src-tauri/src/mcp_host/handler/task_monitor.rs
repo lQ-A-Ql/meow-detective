@@ -55,7 +55,7 @@ fn read_background_task(
     task_key: &str,
     task_id: &str,
 ) -> Result<(String, serde_json::Value), TaskExit> {
-    let active = crate::state::case_access::require_active_case(state)
+    let active = crate::state::require_active_case(state)
         .map_err(|_| TaskExit::Error(ErrorData::internal_error("案件状态不可用", None)))?;
     if active.case_id != case.case_id || active.session_id != case.session_id {
         return Err(TaskExit::Error(ErrorData::invalid_request(
@@ -67,7 +67,7 @@ fn read_background_task(
         .map_err(|_| TaskExit::Error(ErrorData::internal_error("任务状态不可用", None)))?;
     if task_key == "jobId" || task_key == "id" {
         let snapshot =
-            app_services::job_service::get_job_from_db(&connection, &domain::JobId(task_id.into()))
+            app_services::tasks::get_job_from_db(&connection, &domain::JobId(task_id.into()))
                 .map_err(|_| TaskExit::Error(ErrorData::invalid_request("任务不可用", None)))?;
         Ok((
             snapshot.status.as_str().to_owned(),
@@ -75,7 +75,7 @@ fn read_background_task(
                 .map_err(|_| TaskExit::Error(ErrorData::internal_error("任务结果不可用", None)))?,
         ))
     } else {
-        let snapshot = app_services::evidence_tasks::get(&connection, &active.meta.id, task_id)
+        let snapshot = app_services::tasks::get(&connection, &active.meta.id, task_id)
             .map_err(|_| TaskExit::Error(ErrorData::invalid_request("任务不可用", None)))?;
         Ok((
             snapshot.state.as_str().to_owned(),
@@ -91,14 +91,14 @@ fn read_background_task(
 }
 
 fn cancel_background_task(state: &AppState, case: &CaseContext, task_id: &str) {
-    let Ok(active) = crate::state::case_access::require_active_case(state) else {
+    let Ok(active) = crate::state::require_active_case(state) else {
         return;
     };
     if active.case_id != case.case_id || active.session_id != case.session_id {
         return;
     }
     if let Ok(connection) = source_kernel::source_db::open_existing_case_db(&active.db_path()) {
-        let _ = app_services::job_service::request_cancellation(
+        let _ = app_services::tasks::request_cancellation(
             &connection,
             &domain::JobId(task_id.to_owned()),
             "Cancellation requested by MCP Tasks client",

@@ -5,7 +5,7 @@ use tauri::{
 use transport::{proto::meow::jobs::v1 as wire, CommandError};
 
 use super::command_support::run_bound_case_read_command;
-use crate::state::case_access::require_case;
+use crate::state::require_case;
 use crate::state::AppState;
 
 #[tauri::command(async)]
@@ -20,7 +20,7 @@ pub fn get_jobs_snapshot(
         let result = match decoded {
             Ok(expected) => {
                 run_bound_case_read_command(app_state, expected, |conn, _| {
-                    app_services::job_service::get_job_activity_from_db(conn)
+                    app_services::tasks::get_job_activity_from_db(conn)
                         .map_err(CommandError::from_typed_service_error)
                 })
                 .await

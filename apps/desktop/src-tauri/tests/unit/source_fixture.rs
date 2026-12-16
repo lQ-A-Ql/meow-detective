@@ -16,7 +16,7 @@ pub(crate) fn seal_source(
         domain::DataSourceKind::Raw | domain::DataSourceKind::E01
     ) {
         Some(
-            evidence_access::source_runtime::content::capture(
+            evidence_access::source_runtime::capture_source_content(
                 std::path::Path::new(&sources.source_path(source_id)?),
                 &kind,
                 &std::sync::atomic::AtomicBool::new(false),
@@ -50,7 +50,7 @@ pub(crate) fn seal_source(
         true,
     )?;
     if let Some(content) = &content {
-        evidence_access::source_runtime::content::persist_registered_content(
+        evidence_access::source_runtime::persist_registered_content(
             connection, &reference, content,
         )?;
     }

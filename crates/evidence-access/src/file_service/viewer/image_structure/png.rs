@@ -7,7 +7,9 @@ use super::{
     mark_truncated, push_finding, push_segment, push_warning, set_declared_end,
     ImageAnalysisReport, ImageAnalyzeOptions, ImageIssueSeverity,
 };
-use image_inspection::png_codec::{chunk, Decoded, StreamingDecoder};
+use image_inspection::png_codec as chunk;
+use image_inspection::png_codec::Decoded;
+use image_inspection::png_codec::StreamingDecoder;
 
 struct ChunkRange {
     kind: chunk::ChunkType,

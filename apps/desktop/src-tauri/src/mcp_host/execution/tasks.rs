@@ -1,5 +1,6 @@
 use super::super::{invocation::Invocation, result::tool_response};
-use crate::state::{case_access::ActiveCaseSnapshot, AppState};
+use crate::state::ActiveCaseSnapshot;
+use crate::state::AppState;
 use domain::{mcp::ToolCallRequest, report::ReportFormat};
 use mcp_adapter::task_submission::{self, TaskSubmission};
 use serde_json::Value;
@@ -16,7 +17,7 @@ pub(super) fn cancel_job(
     let connection = source_kernel::source_db::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let job_id = domain::JobId(input.job_id.clone());
-    let changed = app_services::job_service::request_cancellation(
+    let changed = app_services::tasks::request_cancellation(
         &connection,
         &job_id,
         "Cancellation requested by MCP client",
@@ -25,7 +26,7 @@ pub(super) fn cancel_job(
     if changed {
         state.task_manager().cancel(&input.job_id);
     }
-    let job = app_services::job_service::get_job_from_db(&connection, &job_id)
+    let job = app_services::tasks::get_job_from_db(&connection, &job_id)
         .map_err(CommandError::from_typed_service_error)?;
     let result = wire::CancelHostJobResult {
         job_id: input.job_id,
@@ -134,7 +135,7 @@ pub(super) fn start_report_export(
         serde_json::json!({"jobId":admitted.job_id.0,"kind":"Report export","status":"pending"})
     } else {
         transport::jobs::snapshot_json(
-            app_services::job_service::get_job_from_db(&connection, &admitted.job_id)
+            app_services::tasks::get_job_from_db(&connection, &admitted.job_id)
                 .map_err(CommandError::from_typed_service_error)?,
         )?
     };

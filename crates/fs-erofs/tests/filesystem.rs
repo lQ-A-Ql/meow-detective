@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use evidence_core::{EvidenceReader, FileSystemReader, ReaderInfo};
 use fs_erofs::{ErofsError, ErofsReader};
-use testing::builders::erofs::minimal_erofs_image;
+use testing::builders::minimal_erofs_image;
 
 struct MemoryReader {
     bytes: Vec<u8>,

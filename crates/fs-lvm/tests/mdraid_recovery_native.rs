@@ -7,14 +7,9 @@ use std::{
 
 use evidence_core::{EvidenceReader, RawImageReader};
 use fs_lvm::mdraid::{
-    probe_superblock,
-    read_plan::{
-        MdHelperRole, MdReadOperation, MdReadPlanError, MdRecoveryAlgorithm, MdRecoveryPlan,
-    },
-    recovery::{
-        recover_range, recover_range_with_selection, NativeRecoveryBranch, NativeRecoverySelection,
-    },
-    MdRaidMember, MdRaidReader,
+    probe_superblock, recover_range, recover_range_with_selection, MdHelperRole, MdRaidMember,
+    MdRaidReader, MdReadOperation, MdReadPlanError, MdRecoveryAlgorithm, MdRecoveryPlan,
+    NativeRecoveryBranch, NativeRecoverySelection,
 };
 
 struct Fixture {

@@ -5,10 +5,10 @@ use std::sync::{
 
 use domain::analysis_query::AnalysisExtractionProgressDto;
 use domain::import::TimelineWork as Step;
-use import_core::{
-    application_events::{publish_application_event, ApplicationEvent, ApplicationEventSink},
-    native_processing_service::NativeProcessingProgress,
-};
+use import_core::pipeline::publish_application_event;
+use import_core::pipeline::ApplicationEvent;
+use import_core::pipeline::ApplicationEventSink;
+use import_core::processing::NativeProcessingProgress;
 
 use super::lifecycle::Work;
 

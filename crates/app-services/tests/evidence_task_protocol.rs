@@ -5,7 +5,7 @@ mod digest_identity;
 #[path = "support/evidence_case.rs"]
 mod fixture;
 
-use app_services::evidence_tasks;
+use app_services::tasks as evidence_tasks;
 use domain::{
     evidence_task::{self as model, EvidenceTaskState},
     structure::SourceRevisionRef,
@@ -202,7 +202,7 @@ fn interrupted_task_records_are_typed_and_retryable() {
                 None,
             )
             .unwrap();
-            app_services::job_service::recover_interrupted_jobs(connection).unwrap();
+            app_services::tasks::recover_interrupted_jobs(connection).unwrap();
             let recovered =
                 evidence_tasks::get(connection, &case.active.meta.id, &first.task.task_id).unwrap();
             assert_eq!(recovered.state, EvidenceTaskState::Failed);

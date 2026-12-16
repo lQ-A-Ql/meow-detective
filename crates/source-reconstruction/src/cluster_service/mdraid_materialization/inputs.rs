@@ -1,5 +1,6 @@
 use domain::{CaseId, DataSource};
-use evidence_access::mdraid::{MdRaidArrayPlan, MdRaidPlanError};
+use evidence_access::storage_pools::MdRaidArrayPlan;
+use evidence_access::storage_pools::MdRaidPlanError;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 

@@ -12,7 +12,7 @@ pub fn list_notebook_entries(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded =
         crate::commands::protobuf::decode::<wire::ListEntriesRequest>(&request).and_then(|input| {
-            let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
+            let expected = crate::state::require_case(&state, &input.case_id)?;
             let filters = domain::notebook::NotebookEntryFilters {
                 entry_type: input.entry_type.map(super::codec::entry_type).transpose()?,
                 status: input.status.map(super::codec::status).transpose()?,
@@ -28,7 +28,7 @@ pub fn list_notebook_entries(
         let result = match decoded {
             Ok((filters, cursor, expected)) => {
                 super::access::read(state, expected, move |connection, case, _| {
-                    app_services::notebook_service::list_entries(
+                    app_services::investigation::list_entries(
                         connection,
                         case,
                         &filters,
@@ -51,7 +51,7 @@ pub fn get_notebook_thread(
 ) -> impl std::future::Future<Output = Response> + Send + 'static {
     let decoded =
         crate::commands::protobuf::decode::<wire::EntryRequest>(&request).and_then(|input| {
-            let expected = crate::state::case_access::require_case(&state, &input.case_id)?;
+            let expected = crate::state::require_case(&state, &input.case_id)?;
             Ok((input, expected))
         });
     let state = state.inner().clone();
@@ -59,7 +59,7 @@ pub fn get_notebook_thread(
         let result = match decoded {
             Ok((input, expected)) => {
                 super::access::read(state, expected, move |connection, case, _| {
-                    app_services::notebook_service::get_thread(
+                    app_services::investigation::get_thread(
                         connection,
                         case,
                         &input.entry_id,

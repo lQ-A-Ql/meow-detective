@@ -1,7 +1,6 @@
-use crate::state::{
-    case_access::{require_active_case, ActiveCaseSnapshot},
-    AppState,
-};
+use crate::state::require_active_case;
+use crate::state::ActiveCaseSnapshot;
+use crate::state::AppState;
 use tauri::ipc::Response;
 use transport::{proto::meow::emulation::v1 as wire, CommandError};
 

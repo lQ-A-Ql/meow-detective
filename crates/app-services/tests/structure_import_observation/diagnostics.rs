@@ -3,7 +3,7 @@ use super::{Fixture, RunCreation, StructureRunRepo};
 pub(super) fn execution_failed(
     fixture: &Fixture,
     run: &RunCreation,
-    error: structure_runtime::structure_run_service::StructureRunServiceError,
+    error: structure_runtime::runs::StructureRunServiceError,
 ) -> ! {
     let owner = &run.run.registration.owner;
     let repository = StructureRunRepo::new(&fixture.connection);
@@ -47,7 +47,7 @@ fn unreadable_native_directory_persists_gap_and_keeps_independent_file() {
 
     use domain::{structure::RunState, DataSourceKind};
     use evidence_core::{FileSystemReader, LogicalFsReader};
-    use import_core::native_catalog_service::published_catalog_result;
+    use import_core::catalog::published_catalog_result;
     use persistence_sqlite::repositories::JobRepo;
     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
 
@@ -111,7 +111,7 @@ fn unreadable_native_directory_persists_gap_and_keeps_independent_file() {
     assert_eq!(catalog.counts.incomplete_diagnostics, 1);
     assert_catalog_gap(&fixture, &catalog, &failure.to_string());
     assert_saved_catalog_checkpoint(&fixture, &run, &catalog);
-    structure_runtime::structure_import_service::publish_import_outcome(
+    structure_runtime::intake::publish_import_outcome(
         &mut fixture.connection,
         fixture.root.path(),
         &run.run.registration.owner,
@@ -138,7 +138,7 @@ fn unreadable_native_directory_persists_gap_and_keeps_independent_file() {
 #[cfg(windows)]
 fn assert_catalog_gap(
     fixture: &Fixture,
-    catalog: &import_core::native_catalog_service::CatalogBuildResult,
+    catalog: &import_core::catalog::CatalogBuildResult,
     failure: &str,
 ) {
     use domain::DataSourceId;
@@ -195,7 +195,7 @@ fn assert_catalog_gap(
 fn assert_saved_catalog_checkpoint(
     fixture: &Fixture,
     run: &RunCreation,
-    catalog: &import_core::native_catalog_service::CatalogBuildResult,
+    catalog: &import_core::catalog::CatalogBuildResult,
 ) {
     use persistence_source::analysis_results::{
         read_analysis_result_with_scope, AnalysisResultScope,

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use evidence_core::{EvidenceReader, FileSystemReader, ReaderInfo};
 use fs_erofs::ErofsReader;
-use testing::builders::erofs::minimal_erofs_image;
+use testing::builders::minimal_erofs_image;
 
 const BLOCK_SIZE: usize = 4096;
 const FILE_INODE: usize = 2 * BLOCK_SIZE + 2 * 32;

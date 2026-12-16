@@ -40,13 +40,12 @@ fn export_owned_wof_stream_for_independent_oracle() {
         &global.data_source_id,
     )
     .unwrap();
-    let partition =
-        evidence_access::partition_query_service::PartitionQueryRepo::new(&ready.connection)
-            .find_by_data_source(&global.data_source_id.0)
-            .unwrap()
-            .into_iter()
-            .find(|partition| partition.partition_index == index as u32)
-            .unwrap();
+    let partition = evidence_access::datasource_service::PartitionQueryRepo::new(&ready.connection)
+        .find_by_data_source(&global.data_source_id.0)
+        .unwrap()
+        .into_iter()
+        .find(|partition| partition.partition_index == index as u32)
+        .unwrap();
     let mut image = image_e01::E01Reader::open(&source.source_path).unwrap();
     image.seek(SeekFrom::Start(partition.offset)).unwrap();
     let mut boot = [0; 512];

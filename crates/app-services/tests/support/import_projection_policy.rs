@@ -1,5 +1,5 @@
-pub(super) fn requested() -> app_services::timeline_service::TimelineProjectionPolicy {
-    let mut policy = app_services::timeline_service::TimelineProjectionPolicy::default();
+pub(super) fn requested() -> app_services::analysis::TimelineProjectionPolicy {
+    let mut policy = app_services::analysis::TimelineProjectionPolicy::default();
     match std::env::var("FORENSICS_TIMELINE_WORKSPACE_KIB") {
         Ok(value) => policy.workspace_kib = value.parse().expect("workspace KiB"),
         Err(std::env::VarError::NotPresent) => {}

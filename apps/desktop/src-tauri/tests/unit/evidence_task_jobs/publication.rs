@@ -1,5 +1,5 @@
 use super::*;
-use crate::state::case_access::require_active_case;
+use crate::state::require_active_case;
 use domain::evidence_task::{DigestAlgorithm, DigestTarget, EvidenceTaskState};
 use persistence_sqlite::repositories::JobRepo;
 

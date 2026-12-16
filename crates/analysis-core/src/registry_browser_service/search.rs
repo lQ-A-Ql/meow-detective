@@ -68,17 +68,13 @@ pub fn search_hive_with_cancel(
 }
 
 fn search_overlay(
-    source: artifacts_windows::registry::browser::BrowserOverlaySource,
+    source: artifacts_windows::registry::BrowserOverlaySource,
 ) -> RegistryOverlaySource {
     match source {
-        artifacts_windows::registry::browser::BrowserOverlaySource::Base => {
-            RegistryOverlaySource::Base
-        }
-        artifacts_windows::registry::browser::BrowserOverlaySource::Recovered => {
+        artifacts_windows::registry::BrowserOverlaySource::Base => RegistryOverlaySource::Base,
+        artifacts_windows::registry::BrowserOverlaySource::Recovered => {
             RegistryOverlaySource::Recovered
         }
-        artifacts_windows::registry::browser::BrowserOverlaySource::Merged => {
-            RegistryOverlaySource::Merged
-        }
+        artifacts_windows::registry::BrowserOverlaySource::Merged => RegistryOverlaySource::Merged,
     }
 }

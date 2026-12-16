@@ -192,7 +192,7 @@ fn assess_disk(
     image: &[u8],
 ) -> Result<Option<BootPathAssessment>, super::super::EmulationPlanError> {
     let source = registered_case::RegisteredCase::new(image);
-    let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+    let scope = evidence_access::source_runtime::acquire_catalog_scope(
         &source.connection,
         source.root.path(),
         &source.reference,

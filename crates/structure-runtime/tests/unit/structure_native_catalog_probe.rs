@@ -130,7 +130,7 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
         canonical_identity("source-capture-v1", &capture).unwrap(),
         capture.clone(),
     )]);
-    let mut config = import_core::import_precheck::prepare_import_source_config_with_kind(
+    let mut config = import_core::pipeline::prepare_import_source_config_with_kind(
         path.to_str().unwrap(),
         domain::DataSourcePlatform::Linux,
         None,

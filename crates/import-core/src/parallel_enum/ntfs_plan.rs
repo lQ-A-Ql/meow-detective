@@ -8,7 +8,7 @@ use super::{error::ParallelEnumError, PartitionWork};
 
 pub enum PartitionEnumStrategy {
     Generic(Box<dyn FileSystemReader + Send>),
-    Factory(evidence_access::file_service::catalog_walk::FilesystemFactory),
+    Factory(evidence_access::file_service::FilesystemFactory),
     NtfsDeferred(NtfsPartitionPlan),
 }
 

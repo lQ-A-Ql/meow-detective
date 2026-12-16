@@ -1,5 +1,5 @@
 use super::*;
-use crate::builders::registry;
+use crate::builders::{synthetic_software_hive, synthetic_system_hive};
 
 #[test]
 fn fixture_paths_follow_the_running_checkout_from_a_package_directory() {
@@ -80,7 +80,7 @@ fn tiny_registry_system_fixture_matches_builder() {
 
     let bytes = std::fs::read(&path).expect("read tiny SYSTEM hive fixture");
     assert_eq!(&bytes[0..4], b"regf");
-    assert_eq!(bytes, registry::synthetic_system_hive());
+    assert_eq!(bytes, synthetic_system_hive());
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn tiny_registry_software_fixture_matches_builder() {
 
     let bytes = std::fs::read(&path).expect("read tiny SOFTWARE hive fixture");
     assert_eq!(&bytes[0..4], b"regf");
-    assert_eq!(bytes, registry::synthetic_software_hive());
+    assert_eq!(bytes, synthetic_software_hive());
 }
 
 #[test]

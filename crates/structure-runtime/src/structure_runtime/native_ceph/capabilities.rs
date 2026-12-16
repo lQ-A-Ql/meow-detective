@@ -5,7 +5,8 @@ use domain::structure::{
     CapabilityRef, CoverageContext, NamespaceCoverage, SourceCaptureRef, TargetCoverage,
     VersionBoundary,
 };
-use import_core::native_catalog_service::{CatalogBuildResult, CatalogContent};
+use import_core::catalog::CatalogBuildResult;
+use import_core::catalog::CatalogContent;
 use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::super::{frontier::CapabilityEntry, RuntimeError};

@@ -1,4 +1,5 @@
-use app_services::{case_service, search_service};
+use app_services::cases as case_service;
+use app_services::search as search_service;
 use domain::DataSourceId;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::LedgerRepo;
@@ -33,7 +34,8 @@ pub fn run(active: ActiveCase, source: &DataSourceId, output: &Path, original: &
     );
     let ledger = {
         let connection = reopened.write_session().unwrap();
-        let history = app_services::report::get_report_history(&*connection, &case_id.0).unwrap();
+        let history =
+            app_services::investigation::get_report_history(&*connection, &case_id.0).unwrap();
         assert_eq!(history.len(), reports.as_array().unwrap().len());
         LedgerRepo::new(&*connection)
             .verify(Some(&case_id.0))
@@ -127,7 +129,7 @@ fn close(active: ActiveCase) {
     search_service::clear_case_file_search_cache(&case_id).unwrap();
     source_kernel::source_runtime::invalidate_case(&case_id);
     app_services::evidence::clear_e01_reader_cache_for_case(&case_id);
-    evidence_access::lvm::clear_mapping_cache();
+    evidence_access::storage_pools::clear_mapping_cache();
     drop(active);
     let closed = persistence_source::runtime::close_case_source_stores(&root).unwrap();
     assert!(closed.is_some(), "case storage still has a borrowed owner");

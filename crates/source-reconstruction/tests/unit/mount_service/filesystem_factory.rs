@@ -9,9 +9,9 @@ use crate::tests::mount_service::registered_case::RegisteredCase;
 
 #[test]
 fn raw_filesystem_ranges_validate_the_source_only_at_delivery_boundaries() {
-    let image = testing::builders::ext4::minimal_ext4_image();
+    let image = testing::builders::minimal_ext4_image();
     let fixture = RegisteredCase::new(&image);
-    let scope = evidence_access::source_runtime::media::catalog_scope(
+    let scope = evidence_access::source_runtime::media_catalog_scope(
         &fixture.connection,
         fixture.root.path(),
         &fixture.reference,

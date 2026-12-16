@@ -1,6 +1,7 @@
 use analysis_core::analysis_service;
-use app_services::case_service;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use app_services::cases as case_service;
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
 use persistence_source::repositories::AnalysisScanRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -23,7 +24,7 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
     std::fs::create_dir_all(evidence.join("Windows/System32/config")).unwrap();
     std::fs::write(
         evidence.join(software),
-        testing::builders::registry::synthetic_software_hive(),
+        testing::builders::synthetic_software_hive(),
     )
     .unwrap();
     for slot in ["LOG1", "LOG2"] {
@@ -53,8 +54,7 @@ fn registry_pipeline_persists_failure_logs_and_preserves_browser_errors() {
             max_analysis_workers: Some(1),
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             cancel: &Arc::new(AtomicBool::new(false)),
-            capabilities:
-                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
         },
     )
     .unwrap();

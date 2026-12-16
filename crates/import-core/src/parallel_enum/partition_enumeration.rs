@@ -3,7 +3,8 @@ use super::error::ParallelEnumError;
 use super::ntfs::enumerate_ntfs_mft_to_staging;
 use super::{PartitionEnumStrategy, PartitionWork};
 use crate::import_pipeline::profile::PhaseRecorder;
-use evidence_access::file_service::catalog_walk::{FilesystemFactory, WalkReader};
+use evidence_access::file_service::FilesystemFactory;
+use evidence_access::file_service::WalkReader;
 use persistence_source::staging::StagingSession;
 use std::sync::atomic::AtomicBool;
 

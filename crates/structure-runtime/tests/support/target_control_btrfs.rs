@@ -86,7 +86,7 @@ pub fn source_profile(fixture: &mut Fixture, profile: &str, count: usize) -> Sou
             persistence_source::repositories::DataSourceRepo::new(&control)
                 .upsert_source_local_metadata(&fixture.case_id, &source)
                 .unwrap();
-            evidence_access::source_runtime::content::persist_registered_content(
+            evidence_access::source_runtime::persist_registered_content(
                 &control, &reference, content,
             )
             .unwrap();

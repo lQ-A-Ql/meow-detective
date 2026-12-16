@@ -40,13 +40,11 @@ pub(super) fn cancel_run(
         return Ok(false);
     }
     let capabilities = lifecycle::capabilities(runtime, root, &current)?;
-    Ok(
-        structure_runtime::structure_run_control_service::cancel_owned_run(
-            &runtime.tasks,
-            &mut connection,
-            root,
-            &current.registration.owner,
-            capabilities.as_ref(),
-        )?,
-    )
+    Ok(structure_runtime::runs::cancel_owned_run(
+        &runtime.tasks,
+        &mut connection,
+        root,
+        &current.registration.owner,
+        capabilities.as_ref(),
+    )?)
 }

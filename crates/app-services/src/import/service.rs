@@ -9,9 +9,9 @@ use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::source_db::ActiveCase;
 use source_kernel::task_runtime::TaskManager;
 use source_kernel::task_runtime::TaskScope;
-use structure_runtime::structure_run_control_service::{
-    schedule_owned_run, OwnedRunSchedule, RunTaskDispatch,
-};
+use structure_runtime::runs::schedule_owned_run;
+use structure_runtime::runs::OwnedRunSchedule;
+use structure_runtime::runs::RunTaskDispatch;
 use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 
 use super::{submission, ImportError, ImportRequest};

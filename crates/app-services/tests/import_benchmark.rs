@@ -15,15 +15,17 @@ mod streaming;
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
 
-use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
 use domain::import::benchmark::{ImportBenchmarkPhase as Phase, ImportBenchmarkReport};
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
 use evidence_access::file_service;
-use import_core::native_catalog_service::ImportEventSink;
-use import_core::native_catalog_service::ImportProfiler;
-use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
+use import_core::catalog::ImportEventSink;
+use import_core::catalog::ImportProfiler;
+use import_core::pipeline as import_precheck;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::repositories::FileRepo;
 use persistence_source::test_fixtures::BenchmarkValue as Value;
 use persistence_source::test_fixtures::GraphQuery;

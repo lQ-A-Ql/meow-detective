@@ -1,16 +1,15 @@
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool, sync::Arc};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{structure::RunState, CaseId, DataSourceId};
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::RunPageRequest;
 use persistence_sqlite::repositories::StructureRunRepo;
-use structure_runtime::{
-    structure_import_service::{
-        submit_structure_processing, NativeProcessingSelection, StructureProcessingRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::submit_structure_processing;
+use structure_runtime::intake::NativeProcessingSelection;
+use structure_runtime::intake::StructureProcessingRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 pub fn execute(
     connection: &mut persistence_sqlite::CaseWriteSession,

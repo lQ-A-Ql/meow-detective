@@ -5,7 +5,8 @@ use std::{
     time::Instant,
 };
 
-use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
+use app_services::cases as case_service;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{
     structure::{RunOwner, RunState},
     CaseId, DataSourceKind,
@@ -20,12 +21,11 @@ use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadAccess;
 use source_kernel::source_db;
 use source_reconstruction::cluster_service;
-use structure_runtime::{
-    structure_import_service::{
-        publish_import_outcome, submit_structure_import, StructureImportRequest,
-    },
-    structure_run_service::{execute_structure_run, StructureRunExecution},
-};
+use structure_runtime::intake::publish_import_outcome;
+use structure_runtime::intake::submit_structure_import;
+use structure_runtime::intake::StructureImportRequest;
+use structure_runtime::runs::execute_structure_run;
+use structure_runtime::runs::StructureRunExecution;
 
 #[test]
 #[ignore = "requires FORENSICS_RAID_E01_ROOT private four-member RAID E01 collection"]
@@ -67,7 +67,7 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
         evidence_set: Some(&plan),
         max_import_workers: None,
         max_analysis_workers: None,
-        analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+        analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
     })
     .expect("submit RAID collection import");
     assert!(JobRepo::new(&*conn).start(&job_id).unwrap());
@@ -101,8 +101,8 @@ fn real_raid_collection_import_matches_native_md_oracles_and_finishes_processing
     eprintln!(
         "[raid-import][complete] elapsed_ms={} rss_mb={} peak_rss_mb={}",
         started.elapsed().as_millis(),
-        import_core::import_analysis::current_rss_mb(),
-        import_core::import_analysis::peak_rss_mb()
+        import_core::processing::current_rss_mb(),
+        import_core::processing::peak_rss_mb()
     );
 }
 

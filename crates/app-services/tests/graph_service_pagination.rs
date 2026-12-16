@@ -1,4 +1,5 @@
-use app_services::{case_service, graph_service};
+use app_services::cases as case_service;
+use app_services::graph as graph_service;
 use domain::graph_query::{GraphQuery, ListGraphNodesRequest};
 use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EdgeType, GraphEdge, GraphNode,

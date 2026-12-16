@@ -6,7 +6,7 @@ use domain::{
     structure::{SourceRevisionContent, SourceRevisionRef, StorageObjectVersion},
     DataSourceId, DataSourceKind,
 };
-use evidence_access::source_runtime::content::SourceContent;
+use evidence_access::source_runtime::SourceContent;
 use evidence_core::FileSystemReader;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
@@ -91,7 +91,7 @@ fn assert_physical_metadata(
             Some(content.metadata_identity()),
         )
     );
-    let (registered, _permit) = evidence_access::source_runtime::content::load_registered_content(
+    let (registered, _permit) = evidence_access::source_runtime::load_registered_content(
         &case.connection,
         case.root.path(),
         parent,
@@ -113,9 +113,10 @@ fn bare_physical_md_and_lvm_descriptors_keep_complete_reader_oracles_and_stored_
         let json: serde_json::Value = serde_json::from_slice(&original).unwrap();
         let mapping = match native.source.kind {
             DataSourceKind::MdRaid => {
-                let plan =
-                    evidence_access::mdraid::read_mdraid_descriptor(&native.source.source_path)
-                        .unwrap();
+                let plan = evidence_access::storage_pools::read_mdraid_descriptor(
+                    &native.source.source_path,
+                )
+                .unwrap();
                 assert_eq!(
                     plan.source_content.len(),
                     version.parent_source_revisions.len()
@@ -129,11 +130,12 @@ fn bare_physical_md_and_lvm_descriptors_keep_complete_reader_oracles_and_stored_
                     );
                 }
                 assert_eq!(serde_json::to_vec_pretty(&plan).unwrap(), original);
-                evidence_access::mdraid::mdraid_array_fingerprint(&plan).unwrap()
+                evidence_access::storage_pools::mdraid_array_fingerprint(&plan).unwrap()
             }
             DataSourceKind::LvmLogicalVolume => {
                 let plan =
-                    evidence_access::lvm::read_lvm_descriptor(&native.source.source_path).unwrap();
+                    evidence_access::storage_pools::read_lvm_descriptor(&native.source.source_path)
+                        .unwrap();
                 assert_eq!(plan.sources.len(), version.parent_source_revisions.len());
                 for (index, source) in plan.sources.iter().enumerate() {
                     assert_physical_metadata(
@@ -144,7 +146,7 @@ fn bare_physical_md_and_lvm_descriptors_keep_complete_reader_oracles_and_stored_
                     );
                 }
                 assert_eq!(serde_json::to_vec_pretty(&plan).unwrap(), original);
-                evidence_access::lvm::lvm_volume_fingerprint(&plan).unwrap()
+                evidence_access::storage_pools::lvm_volume_fingerprint(&plan).unwrap()
             }
             _ => panic!("native MD/LVM fixture"),
         };
@@ -186,7 +188,7 @@ fn bare_physical_btrfs_descriptor_keeps_complete_file_oracle_and_stored_identity
     );
     let original = std::fs::read(&path).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&original).unwrap();
-    let plan = evidence_access::btrfs_pool::read_descriptor(&path).unwrap();
+    let plan = evidence_access::storage_pools::read_btrfs_pool_descriptor(&path).unwrap();
     assert_eq!(plan.members.len(), version.parent_source_revisions.len());
     for (index, member) in plan.members.iter().enumerate() {
         assert_physical_metadata(
@@ -199,7 +201,8 @@ fn bare_physical_btrfs_descriptor_keeps_complete_file_oracle_and_stored_identity
     assert_eq!(plan.fingerprint().unwrap(), version.mapping_sha256);
     assert_eq!(serde_json::to_vec_pretty(&plan).unwrap(), original);
     let filesystem =
-        evidence_access::btrfs_pool::open_filesystem(&plan, &AtomicBool::new(false)).unwrap();
+        evidence_access::storage_pools::open_btrfs_pool_filesystem(&plan, &AtomicBool::new(false))
+            .unwrap();
     let mut reader = filesystem.open_file("evidence.bin").unwrap();
     let oracle = std::fs::read(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

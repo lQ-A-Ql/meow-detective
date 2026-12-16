@@ -173,7 +173,7 @@ fn network_adapter_artifact_preserves_physical_and_tcpip_fields() {
 
 #[test]
 fn hardware_device_artifact_preserves_exact_properties_and_source_provenance() {
-    let device = artifacts_windows::registry::lookup::hardware::RegistryHardwareRecord {
+    let device = artifacts_windows::registry::RegistryHardwareRecord {
         kind: "ram".into(),
         device_id: "ram-1".into(),
         name: "DIMM_A1".into(),

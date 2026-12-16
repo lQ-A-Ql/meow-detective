@@ -1,4 +1,5 @@
-use app_services::{case_service, timeline_service};
+use app_services::analysis as timeline_service;
+use app_services::cases as case_service;
 use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
@@ -353,7 +354,7 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 stats.file_count, stats.dir_count, stats.total_size
             );
 
-            let content = evidence_access::source_runtime::content::capture(
+            let content = evidence_access::source_runtime::capture_source_content(
                 &source.source_path,
                 &source.kind,
                 &std::sync::atomic::AtomicBool::new(false),
@@ -369,7 +370,7 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 ),
                 true,
             )?;
-            evidence_access::source_runtime::content::persist_registered_content(
+            evidence_access::source_runtime::persist_registered_content(
                 &source_conn,
                 &revision,
                 &content,

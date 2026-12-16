@@ -1,5 +1,8 @@
 use analysis_core::analysis_service;
-use app_services::{case_service, correlation, governance, timeline_service};
+use app_services::analysis as correlation;
+use app_services::analysis as timeline_service;
+use app_services::cases as case_service;
+use app_services::cases as governance;
 use domain::file_catalog::FileRowsRequest;
 use evidence_access::datasource_service;
 use evidence_access::file_service;
@@ -1772,7 +1775,7 @@ fn liuyang_e01_email_extraction_regression() {
                 &storage,
             )?;
 
-            let content = evidence_access::source_runtime::content::capture(
+            let content = evidence_access::source_runtime::capture_source_content(
                 &fixture_path,
                 &domain::DataSourceKind::E01,
                 &AtomicBool::new(false),
@@ -1793,7 +1796,7 @@ fn liuyang_e01_email_extraction_regression() {
                     .unwrap();
             let case_connection = &mut *conn;
             let mut source = source_connection::open(&*case_connection, &active, &data_source_id);
-            evidence_access::source_runtime::content::persist_registered_content(
+            evidence_access::source_runtime::persist_registered_content(
                 &source,
                 &revision,
                 &content,
@@ -1804,7 +1807,7 @@ fn liuyang_e01_email_extraction_regression() {
                 &data_source_id,
             )
             .unwrap();
-            evidence_access::partition_storage_service::replace_from_probe(
+            evidence_access::datasource_service::replace_partitions_from_probe(
                 &partition_storage,
                 &data_source_id,
                 &probe.partitions,

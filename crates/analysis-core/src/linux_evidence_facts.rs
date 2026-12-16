@@ -98,7 +98,7 @@ pub fn collect_linux_evidence_facts(
         let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(case_connection)
             .current(&case_id.0, &data_source_id.0)?
             .0;
-        let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
+        let scope = evidence_access::source_runtime::acquire_catalog_scope(
             case_connection,
             case_root,
             &reference,

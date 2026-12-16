@@ -15,9 +15,8 @@ use analysis_core::analysis_service::{
     evidence_candidates_for_categories, get_linux_artifact_summary, run_bound_analysis,
     AnalysisRequest, AnalysisSourceReadRuntime,
 };
-use app_services::{
-    evidence::EvidenceService, structure_run_capabilities::StructureRunCapabilityPort,
-};
+use app_services::evidence::EvidenceService;
+use app_services::import::StructureRunCapabilityPort;
 use domain::analysis_query::{AnalysisExtractionRunDto, AnalysisParseStatusDto};
 use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, FileEntryId};
@@ -28,9 +27,8 @@ use evidence_access::datasource_service::{
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
-use import_core::native_catalog_service::{
-    format_partition_record_root_name, format_partition_root_name,
-};
+use import_core::catalog::format_partition_record_root_name;
+use import_core::catalog::format_partition_root_name;
 use persistence_source::test_fixtures as linux_fixture;
 use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteSession};
 use persistence_sqlite::repositories::DataSourceRepo;
@@ -147,10 +145,12 @@ fn discover_plan_arrays(
     let members = plan
         .members
         .iter()
-        .map(|member| evidence_access::mdraid::MdRaidDiscoveryMember {
-            source_path: &member.source_path,
-            source_kind: &member.source_kind,
-        })
+        .map(
+            |member| evidence_access::storage_pools::MdRaidDiscoveryMember {
+                source_path: &member.source_path,
+                source_kind: &member.source_kind,
+            },
+        )
         .collect::<Vec<_>>();
     discover_linux_evidence_set_mdraid(&members).expect("discover MD RAID arrays")
 }
@@ -1190,7 +1190,7 @@ fn setup_linux_fixture_case(case_id: &str, ds_id: &DataSourceId) -> LinuxFixture
     };
     let mut storage = persistence_source::control::source_storage(&ds_id.0, Some("linux"), None);
     storage.import_state = "ready".to_owned();
-    let content = evidence_access::source_runtime::content::capture(
+    let content = evidence_access::source_runtime::capture_source_content(
         &source.source_path,
         &source.kind,
         &AtomicBool::new(false),
@@ -1218,10 +1218,8 @@ fn setup_linux_fixture_case(case_id: &str, ds_id: &DataSourceId) -> LinuxFixture
     .unwrap();
     let conn = persistence_source::SourceWriteSession::open_or_create(&case_root, ds_id).unwrap();
     create_linux_test_data_source(&conn, case_id, ds_id);
-    evidence_access::source_runtime::content::persist_registered_content(
-        &conn, &revision, &content,
-    )
-    .unwrap();
+    evidence_access::source_runtime::persist_registered_content(&conn, &revision, &content)
+        .unwrap();
     let partition_storage =
         persistence_source::runtime::open_source_read_write(&case_root, &ds_id.0).unwrap();
     LinuxFixtureSource {
@@ -1290,7 +1288,7 @@ fn enumerate_root_lv_into_case(
 ) -> evidence_access::file_service::EnumerationStats {
     let probe = detect_expanded_linux_probe();
     let root_lv = root_lv_candidate(&probe);
-    evidence_access::partition_storage_service::replace_from_probe(
+    evidence_access::datasource_service::replace_partitions_from_probe(
         &conn.partition_storage,
         ds_id,
         &probe.partitions,
@@ -1404,7 +1402,7 @@ fn enumerate_registered_fixture(
     let mut reader = E01Reader::open(path).unwrap();
     let mut probe = detect_image_filesystem(&mut reader).unwrap();
     expand_lvm_pool_candidates(&mut probe, path, &DataSourceKind::E01);
-    evidence_access::partition_storage_service::replace_from_probe(
+    evidence_access::datasource_service::replace_partitions_from_probe(
         &conn.partition_storage,
         source_id,
         &probe.partitions,
@@ -1714,7 +1712,7 @@ fn assert_full_image_partition_root_contract(
         "visible DB row count should match enumerated files and directories"
     );
 
-    let partitions = evidence_access::partition_query_service::PartitionQueryRepo::new(conn)
+    let partitions = evidence_access::datasource_service::PartitionQueryRepo::new(conn)
         .find_by_data_source(&ds_id.0)
         .unwrap();
 
@@ -1989,7 +1987,7 @@ fn lvm_root_partition_record(
     conn: &(impl SourceReadAccess + ?Sized),
     ds_id: &DataSourceId,
 ) -> persistence_source::store::PartitionRecord {
-    evidence_access::partition_query_service::PartitionQueryRepo::new(conn)
+    evidence_access::datasource_service::PartitionQueryRepo::new(conn)
         .find_by_data_source(&ds_id.0)
         .unwrap()
         .into_iter()
@@ -2284,7 +2282,7 @@ fn linux_e01_enumerates_file_tree_and_reconstructs_paths() {
 
     let ds_id = DataSourceId("e01-linux-ds".to_string());
     let conn = setup_linux_fixture_case("linux-e01-test", &ds_id);
-    evidence_access::partition_storage_service::replace_from_probe(
+    evidence_access::datasource_service::replace_partitions_from_probe(
         &conn.partition_storage,
         &ds_id,
         &probe.partitions,
@@ -3737,13 +3735,13 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
             )
         });
     let temp = tempfile::TempDir::new().unwrap();
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         temp.path(),
         "pve-host-ext4-import-test",
         Some("PVE regression"),
     )
     .unwrap();
-    let config = import_core::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::pipeline::prepare_import_source_config_from_path(
         &image_path.to_string_lossy(),
         domain::DataSourcePlatform::Linux,
     )
@@ -3772,7 +3770,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
                     cancel: &cancel,
                     max_import_workers: Some(1),
                     max_analysis_workers: Some(1),
-                    analysis_mode: import_core::import_analysis::ImportAnalysisMode::MetadataOnly,
+                    analysis_mode: import_core::processing::ImportAnalysisMode::MetadataOnly,
                     capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )

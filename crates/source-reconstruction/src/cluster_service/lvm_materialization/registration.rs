@@ -3,10 +3,12 @@ use domain::{
     CaseId, DataSource, DataSourceHashStatus, DataSourceId, DataSourceKind, DataSourceProvenance,
     DataSourceProvenanceStatus,
 };
-use evidence_access::lvm::{
-    lvm_volume_fingerprint, open_lvm_volume_reader, read_lvm_descriptor, write_lvm_descriptor,
-    LvmPlanError, LvmVolumePlan,
-};
+use evidence_access::storage_pools::lvm_volume_fingerprint;
+use evidence_access::storage_pools::open_lvm_volume_reader;
+use evidence_access::storage_pools::read_lvm_descriptor;
+use evidence_access::storage_pools::write_lvm_descriptor;
+use evidence_access::storage_pools::LvmPlanError;
+use evidence_access::storage_pools::LvmVolumePlan;
 use persistence_sqlite::repositories::DataSourceRepo;
 
 pub(super) fn source_id(
@@ -14,7 +16,7 @@ pub(super) fn source_id(
     fingerprint: &str,
     inputs: &[domain::structure::SourceRevisionRef],
 ) -> DataSourceId {
-    DataSourceId(evidence_access::lvm::registered_source_id(
+    DataSourceId(evidence_access::storage_pools::lvm_registered_source_id(
         &plan.vg_uuid,
         &plan.lv_uuid,
         fingerprint,

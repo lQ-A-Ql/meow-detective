@@ -11,9 +11,9 @@ use evidence_core::{
     FileRangeMode, FileSeekMode, FileSystemReadCapabilities, FileSystemReader, Iso9660Reader,
     LogicalFsReader, RawImageReader,
 };
-use testing::builders::{
-    erofs::minimal_erofs_image, ext4::minimal_ext4_image, f2fs::minimal_f2fs_image,
-};
+use testing::builders::minimal_erofs_image;
+use testing::builders::minimal_ext4_image;
+use testing::builders::minimal_f2fs_image;
 
 fn workspace() -> tempfile::TempDir {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))

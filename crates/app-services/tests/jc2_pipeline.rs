@@ -3,13 +3,16 @@
 //! jc2_pipeline -- --ignored --nocapture`.
 
 use analysis_core::analysis_service::{extract_evtx_candidate, extract_registry_candidate};
-use app_services::{case_service, correlation, governance, timeline_service};
+use app_services::analysis as correlation;
+use app_services::analysis as timeline_service;
+use app_services::cases as case_service;
+use app_services::cases as governance;
 use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
-use import_core::import_analysis;
+use import_core::processing as import_analysis;
 use persistence_source::repositories::ArtifactRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use std::collections::BTreeMap;
@@ -258,7 +261,7 @@ fn jc2_full_pipeline() {
             }
 
             let artifact_ms = t1.elapsed().as_millis();
-            let rss_after_artifacts = import_core::import_analysis::current_rss_mb();
+            let rss_after_artifacts = import_core::processing::current_rss_mb();
             println!(
                 "[BENCH-OUTPUT] scenario=artifact_extract dataset_level=large p95_ms={artifact_ms} rss_mb={rss_after_artifacts} artifact_count={total_artifacts}"
             );
@@ -337,7 +340,7 @@ fn jc2_full_pipeline() {
                     updated_at: chrono::Utc::now(),
                 };
             let request = ExportReportRequest { case_id: case_id.0.clone(), format: domain::report::ReportFormat::Html, scope: ReportScopeDto::default(), data_source_id: None, analysis_receipts: Vec::new() };
-            let report = app_services::report::export_report_for_case(app_services::report::ReportExportContext { connection: case_connection, case: &report_case, case_root: &active.case_root, request: &request, cancel: &std::sync::atomic::AtomicBool::new(false) });
+            let report = app_services::investigation::export_report_for_case(app_services::investigation::ReportExportContext { connection: case_connection, case: &report_case, case_root: &active.case_root, request: &request, cancel: &std::sync::atomic::AtomicBool::new(false) });
             let report_ms = t_report.elapsed().as_millis();
             let rss_final = import_analysis::current_rss_mb();
             let report_size_kb = report.as_ref().ok().and_then(|report| report.file_size).unwrap_or(0) / 1024;

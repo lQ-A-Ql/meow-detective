@@ -3,10 +3,10 @@ use std::path::Path;
 use tauri::ipc::{Request, Response};
 use transport::{proto::meow::cases::v1 as wire, CommandError};
 
-use crate::state::case_lifecycle::{
-    recent_store::{read_recent_cases, save_recent_cases, RecentCase},
-    transition::same_path,
-};
+use crate::state::read_recent_cases;
+use crate::state::same_path;
+use crate::state::save_recent_cases;
+use crate::state::RecentCase;
 
 #[tauri::command]
 pub fn get_recent_cases(request: Request<'_>) -> Response {

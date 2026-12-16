@@ -1,8 +1,8 @@
-pub mod coverage;
+mod coverage;
 mod error;
-pub mod graph;
+mod graph;
 mod helpers;
-pub mod rules;
+pub(crate) mod rules;
 #[cfg(test)]
 #[path = "../../tests/unit/correlation/mod.rs"]
 mod tests;

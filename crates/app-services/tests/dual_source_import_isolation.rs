@@ -2,9 +2,9 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::{DataSourceId, DataSourcePlatform};
-use import_core::import_analysis::ImportAnalysisMode;
+use import_core::processing::ImportAnalysisMode;
 use persistence_source::repositories::FileRepo;
 use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::repositories::JobRepo;
@@ -37,7 +37,7 @@ fn run_order_isolation_case(linux_first: bool) {
         b"ID=test-linux\nNAME=\"Test Linux\"\n",
     );
 
-    let active = app_services::case_service::create_case(
+    let active = app_services::cases::create_case(
         &temp.path().join("cases"),
         if linux_first {
             "linux-then-windows"
@@ -112,7 +112,7 @@ fn import_source(
         .into_iter()
         .map(|source| source.id)
         .collect::<Vec<_>>();
-    let config = import_core::import_precheck::prepare_import_source_config_from_path(
+    let config = import_core::pipeline::prepare_import_source_config_from_path(
         &source_path.to_string_lossy(),
         platform,
     )

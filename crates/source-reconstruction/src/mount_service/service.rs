@@ -58,7 +58,7 @@ impl<'a> MountService<'a> {
                 .current(&case.0, &source.0)?
                 .0;
             let scope =
-                evidence_access::source_runtime::media::catalog_scope(snapshot, root, &reference)?;
+                evidence_access::source_runtime::media_catalog_scope(snapshot, root, &reference)?;
             let session = super::open::prepare_mount_session(
                 snapshot,
                 root,
@@ -95,8 +95,8 @@ impl<'a> MountService<'a> {
                 .current(&case.0, &source_id.0)?
                 .0;
             let scope =
-                evidence_access::source_runtime::media::catalog_scope(snapshot, root, &reference)?;
-            let reader = evidence_access::source_runtime::media::open_for_scope(
+                evidence_access::source_runtime::media_catalog_scope(snapshot, root, &reference)?;
+            let reader = evidence_access::source_runtime::open_media_for_scope(
                 snapshot, root, case, &source, &scope,
             )?;
             let provider: Arc<dyn BlockProvider> =

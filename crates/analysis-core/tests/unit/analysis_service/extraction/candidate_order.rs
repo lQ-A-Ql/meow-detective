@@ -134,11 +134,8 @@ fn locator_scope(
         .unwrap();
     let candidate =
         evidence_access::file_service::preview_partition_candidate_from_record(&partition).unwrap();
-    evidence_access::file_service::filesystem_locators::derived_filesystem_locator_scope(
-        CATALOG_FINGERPRINT,
-        &candidate,
-    )
-    .expect("build locator scope")
+    evidence_access::file_service::derived_filesystem_locator_scope(CATALOG_FINGERPRINT, &candidate)
+        .expect("build locator scope")
 }
 
 #[test]

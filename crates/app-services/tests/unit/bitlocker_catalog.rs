@@ -10,21 +10,25 @@ use domain::{
     },
     CaseId, DataSource, DataSourceKind, DataSourcePlatform,
 };
-use evidence_access::source_runtime::content;
-use import_core::{
-    import_precheck::prepare_import_source_config_with_kind,
-    native_catalog_service::{build_native_catalog, CatalogInputPolicy, NativeCatalogRequest},
-};
+use evidence_access::source_runtime as content;
+use import_core::catalog::build_native_catalog;
+use import_core::catalog::CatalogInputPolicy;
+use import_core::catalog::NativeCatalogRequest;
+use import_core::pipeline::prepare_import_source_config_with_kind;
 use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseReadAccess;
-use structure_runtime::structure_runtime::{
-    native_catalog::{published_source_seed, register_published_catalog},
-    native_unlocked_catalog::UnlockedCatalogResult,
-    registered_registry, run, source_scope_id, NativeActivityResult, RuntimeReport, RuntimeStart,
-    VolumeRegistrationPort,
-};
+use structure_runtime::structure_runtime::published_source_seed;
+use structure_runtime::structure_runtime::register_published_catalog;
+use structure_runtime::structure_runtime::registered_registry;
+use structure_runtime::structure_runtime::run;
+use structure_runtime::structure_runtime::source_scope_id;
+use structure_runtime::structure_runtime::NativeActivityResult;
+use structure_runtime::structure_runtime::RuntimeReport;
+use structure_runtime::structure_runtime::RuntimeStart;
+use structure_runtime::structure_runtime::UnlockedCatalogResult;
+use structure_runtime::structure_runtime::VolumeRegistrationPort;
 use volume_bitlocker::{read_volume_identities, unlock_volume_with_recovery_password, Passphrase};
 
 struct Fixture {
@@ -32,7 +36,7 @@ struct Fixture {
     connection: persistence_sqlite::CaseWriteSession,
     case: CaseId,
     source: DataSource,
-    identity: import_core::bitlocker_catalog_service::BitLockerCatalogIdentity,
+    identity: import_core::catalog::BitLockerCatalogIdentity,
     registry: Arc<evidence_access::bitlocker_runtime::BitLockerUnlockRegistry>,
     preview: Arc<evidence_access::file_service::PreviewRuntimeRegistry>,
     cancel: Arc<AtomicBool>,
@@ -53,8 +57,8 @@ fn unlocked_catalog_analysis_uses_registered_readers_and_confirms_result() {
     request.analysis_profiles = BTreeSet::from(["native-artifacts".into()]);
     let owner = fixture.queued(&request);
     let capabilities = fixture.capabilities();
-    let state = structure_runtime::structure_run_service::execute_structure_run(
-        structure_runtime::structure_run_service::StructureRunExecution {
+    let state = structure_runtime::runs::execute_structure_run(
+        structure_runtime::runs::StructureRunExecution {
             connection: &mut fixture.connection,
             case_root: fixture.root.path(),
             active_case_id: &fixture.case,
@@ -134,8 +138,13 @@ impl Fixture {
         let cancel = Arc::new(AtomicBool::new(false));
         let factory =
             evidence_access::source_runtime::open_factory(&image, &DataSourceKind::E01).unwrap();
-        let content =
-            content::capture_factory(&image, &DataSourceKind::E01, &factory, &cancel).unwrap();
+        let content = content::capture_source_content_factory(
+            &image,
+            &DataSourceKind::E01,
+            &factory,
+            &cancel,
+        )
+        .unwrap();
         let acquisition = AcquisitionId(uuid::Uuid::new_v4().to_string());
         let revision = SourceRevisionRepo::new(&connection)
             .bind(
@@ -203,7 +212,7 @@ impl Fixture {
             volume_bitlocker::MetadataFingerprint::from_metadata(&identity.metadata)
                 == *registered.scope().metadata_fingerprint()
         }));
-        let identity = import_core::bitlocker_catalog_service::BitLockerCatalogIdentity {
+        let identity = import_core::catalog::BitLockerCatalogIdentity {
             capture,
             partition_index: 5,
             partition_offset: input.partition.offset,
@@ -227,8 +236,8 @@ impl Fixture {
         let request = self.request(vec![]);
         let owner = self.queued(&request);
         let capabilities = self.capabilities();
-        let state = structure_runtime::structure_run_service::execute_structure_run(
-            structure_runtime::structure_run_service::StructureRunExecution {
+        let state = structure_runtime::runs::execute_structure_run(
+            structure_runtime::runs::StructureRunExecution {
                 connection: &mut self.connection,
                 case_root: self.root.path(),
                 active_case_id: &self.case,
@@ -282,7 +291,7 @@ impl Fixture {
 
     fn queued(&self, request: &StructureRequest) -> RunOwner {
         let submission = StructureSubmission::from_registered(request).unwrap();
-        structure_runtime::structure_run_service::submit_structure_run(
+        structure_runtime::runs::submit_structure_run(
             &self.connection,
             &self.case,
             &submission,
@@ -495,7 +504,7 @@ fn unlocked_ntfs_catalog_uses_common_activity_new_generation_and_preserves_recei
             RunState::Partial
         }
     );
-    let replayed = import_core::bitlocker_catalog_service::published_bitlocker_catalog(
+    let replayed = import_core::catalog::published_bitlocker_catalog(
         &fixture.connection,
         fixture.root.path(),
         &fixture.identity,

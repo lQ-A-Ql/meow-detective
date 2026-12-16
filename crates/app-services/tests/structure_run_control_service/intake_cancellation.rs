@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use app_services::structure_run_capabilities::StructureRunCapabilityPort;
+use app_services::import::StructureRunCapabilityPort;
 use domain::structure_query::{CancelRunRequest, RunRequest, RunScope};
 use domain::{
     structure::{
@@ -20,11 +20,12 @@ use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::source_db::ActiveCase;
 use source_kernel::task_runtime::TaskManager;
-use structure_runtime::{
-    structure_intake_service::{prepare_structure_intake, PrepareStructureIntake},
-    structure_run_control_service::StructureRunControlService,
-    structure_run_service::{submit_structure_run, STRUCTURE_ENGINE_VERSION, STRUCTURE_RUN_POLICY},
-};
+use structure_runtime::intake::prepare_structure_intake;
+use structure_runtime::intake::PrepareStructureIntake;
+use structure_runtime::runs::submit_structure_run;
+use structure_runtime::runs::StructureRunControlService;
+use structure_runtime::runs::STRUCTURE_ENGINE_VERSION;
+use structure_runtime::runs::STRUCTURE_RUN_POLICY;
 
 use super::{active, record, Fixture};
 

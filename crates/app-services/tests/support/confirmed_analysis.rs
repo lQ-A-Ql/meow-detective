@@ -16,7 +16,7 @@ pub fn artifacts(
     case: &CaseId,
     source: &DataSourceId,
     cancel: &Arc<AtomicBool>,
-) -> import_core::native_processing_service::NativeProcessingResult {
+) -> import_core::processing::NativeProcessingResult {
     let capture = if DataSourceRepo::new(connection)
         .find_storage(source)
         .unwrap()
@@ -39,19 +39,18 @@ fn run_processing(
     source: &DataSourceId,
     cancel: &Arc<AtomicBool>,
     capture: &domain::structure::SourceCaptureRef,
-) -> import_core::native_processing_service::NativeProcessingResult {
+) -> import_core::processing::NativeProcessingResult {
     let job = JobRepo::new(connection)
         .create(&case.0, "Confirm artifact analysis")
         .unwrap();
-    let created = structure_runtime::structure_import_service::submit_structure_processing(
-        structure_runtime::structure_import_service::StructureProcessingRequest {
+    let created = structure_runtime::intake::submit_structure_processing(
+        structure_runtime::intake::StructureProcessingRequest {
             connection,
             case_root: root,
             capture,
             job_id: &job,
             request_key: &format!("confirm-artifacts:{}", job.0),
-            selection:
-                structure_runtime::structure_import_service::NativeProcessingSelection::Artifacts,
+            selection: structure_runtime::intake::NativeProcessingSelection::Artifacts,
             max_analysis_workers: Some(1),
         },
     )
@@ -73,7 +72,7 @@ pub fn catalog(
     case: &CaseId,
     source: &DataSourceId,
     cancel: &Arc<AtomicBool>,
-) -> import_core::native_catalog_service::CatalogBuildResult {
+) -> import_core::catalog::CatalogBuildResult {
     let source_record = DataSourceRepo::new(connection)
         .find_by_id(case, source)
         .unwrap()
@@ -89,31 +88,29 @@ pub fn catalog(
     let job = JobRepo::new(connection)
         .create(&case.0, "Publish source catalog")
         .unwrap();
-    import_core::native_catalog_service::build_native_catalog(
-        import_core::native_catalog_service::NativeCatalogRequest {
-            connection,
-            case_id: case,
-            case_root: root,
-            source: &source_record,
-            job_id: &job,
-            import_config: import_core::import_precheck::prepare_import_source_config_with_kind(
-                source_record.source_path.to_str().unwrap(),
-                platform,
-                None,
-                Some(source_record.kind.clone()),
-            )
-            .unwrap(),
-            input_policy: import_core::native_catalog_service::CatalogInputPolicy::Observe(
-                domain::structure::AcquisitionId::new(source.0.clone()).unwrap(),
-            ),
-            cancel,
-            deadline_unix_ms: None,
-            max_workers: Some(1),
-            event_sink: None,
-            profiler: None,
-            validate_publication: None,
-        },
-    )
+    import_core::catalog::build_native_catalog(import_core::catalog::NativeCatalogRequest {
+        connection,
+        case_id: case,
+        case_root: root,
+        source: &source_record,
+        job_id: &job,
+        import_config: import_core::pipeline::prepare_import_source_config_with_kind(
+            source_record.source_path.to_str().unwrap(),
+            platform,
+            None,
+            Some(source_record.kind.clone()),
+        )
+        .unwrap(),
+        input_policy: import_core::catalog::CatalogInputPolicy::Observe(
+            domain::structure::AcquisitionId::new(source.0.clone()).unwrap(),
+        ),
+        cancel,
+        deadline_unix_ms: None,
+        max_workers: Some(1),
+        event_sink: None,
+        profiler: None,
+        validate_publication: None,
+    })
     .unwrap()
 }
 
@@ -125,16 +122,15 @@ fn finish(
     cancel: &Arc<AtomicBool>,
     capture: &domain::structure::SourceCaptureRef,
     owner: &domain::structure::RunOwner,
-) -> import_core::native_processing_service::NativeProcessingResult {
-    let state = structure_runtime::structure_run_control_service::execute_and_publish(
-        structure_runtime::structure_run_service::StructureRunExecution {
+) -> import_core::processing::NativeProcessingResult {
+    let state = structure_runtime::runs::execute_and_publish(
+        structure_runtime::runs::StructureRunExecution {
             connection,
             case_root: root,
             active_case_id: case,
             owner,
             cancel,
-            capabilities:
-                &app_services::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+            capabilities: &app_services::import::StructureRunCapabilityPort::ordinary(),
         },
         None,
         || {},
