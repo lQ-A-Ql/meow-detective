@@ -48,7 +48,11 @@ function run(
 }
 
 function Harness({ value }: { value: StructureRunSummary }) {
-  const actions = useStructureRunActions(value.caseId, value.runId, value.attemptId);
+  const retryKind =
+    value.state === 'succeeded' && value.recoveryFailure?.stage === 'publication' && value.recoveryFailure.retryable
+      ? 'publication'
+      : 'execution';
+  const actions = useStructureRunActions(value.caseId, value.runId, value.attemptId, retryKind);
   const model = {
     summary: value,
     loading: false,

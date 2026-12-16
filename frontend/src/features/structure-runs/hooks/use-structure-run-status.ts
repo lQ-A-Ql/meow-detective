@@ -33,7 +33,13 @@ export function useStructureRunStatus(runId: string | undefined, expanded: boole
   });
   useStructureRunEvents(caseId, runId, summary.data);
   const version = summary.data?.queryVersion;
-  const actions = useStructureRunActions(caseId, runId, summary.data?.attemptId);
+  const retryKind =
+    summary.data?.state === 'succeeded' &&
+    summary.data.recoveryFailure?.stage === 'publication' &&
+    summary.data.recoveryFailure.retryable
+      ? 'publication'
+      : 'execution';
+  const actions = useStructureRunActions(caseId, runId, summary.data?.attemptId, retryKind);
   const queryScope =
     caseId && runId && summary.data
       ? {
