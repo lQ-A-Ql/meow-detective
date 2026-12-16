@@ -1,4 +1,5 @@
 mod attempt_selection;
+mod cancel_capability;
 mod cancellation;
 mod identity;
 mod model;

@@ -259,6 +259,9 @@
 
 - **独立提交验收（已完成）**：`c22e6fb4c` 在原取消入口、worker 与案件恢复的清单处理前，先对 current owner/attempt、全 Run 取消、未启动且无结果内容的尝试做同事务 Run/Job 控制结算；不建立 outcome/publication row。旧实现两条真实失败（公开取消回准备错误、持久取消重开仍 Interrupted）与原发布保护一条通过；补丁后新三例及四条原取消回归共 7/7 通过，三包严格 library Clippy 和模块/函数/测试布局通过。原有效发布结果、Running/目标取消与 consumer scope 保留。
 
+- **2026-12-17 用户复核后的界面闭环修正**：上述 `c22e6fb4c` / `14a10b64b` 验收覆盖后端准备失败取消，没有证明调查卡片能提供入口。新增 `RunSummary.can_cancel` 与 Protobuf 字段 9，查询在同一读快照投影并纳入 query version；准备失败可取消判断直接复用实际写事务的 `preparation_cancellation_job` 只读谓词，执行仍同事务再次核验。界面只以 `summary.canCancel` 决定 Cancel 按钮，不凭 Interrupted 或 recovery stage 推断；普通中断、旧 owner/attempt、已执行 Job、发布结果都不获得新增权限。生成输出由正式脚本更新，未修改通用状态转换、取消 scope 或数据库约束。新增后端仓储能力正/负例 2/2、真实准备失败查询→取消→能力为 false/版本变化及既有真实发布结果不可取消 2/2、Rust 协议 3/3 通过；正确生成字段的前端 status/codec 19/19、typecheck 和定向 lint/format 通过，四包严格 library Clippy 通过。普通 Interrupted、旧 attempt、已执行 Job 和已发布结果仍不因界面推断而获得取消能力；这是本次新增入口闭环证据，不以旧后端测试代替。
+- **执行与发布重试键修正（独立 `61e9e2a4d`）**：上轮虽区分后端请求用途，前端同 attempt 仍按相同 selection 复用键，导致执行重试后补发冲突。旧 hook 的同 Run/attempt/scope 两条真实失败已复现；新 hook 对 execution/publication 各保一个稳定 selection/key，不互相清除，未知结果和普通重渲染仍沿用各自键。修复后新 hook 三例和原 status 六例 9/9、typecheck、定向 lint/format 通过，不放宽后端用途校验。
+
 **专项 K（P2，用户 4）：区分请求受理与准备结果，固定一次操作的请求键**
 
 - **已复核链路**：[job_submission.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_import_service/job_submission.rs#L62-L89) 先提交 Job/Run/request，再因自身清单恢复失败返回 Err；[应用重放](file:///d:/process/forensic/crates/app-services/src/import/submission.rs#L17-L28) 也在补写成功前不返回原身份。`ImportTask` 尚无“已受理、准备失败”分支；[前端 hook](file:///d:/process/forensic/frontend/src/features/import/hooks/use-import-data-source.ts#L12-L20) 在无键的每次 mutation 内生成 UUID，向导当前未固定一次操作键。后端同键幂等已存在，但再次点按可换键后新增 Run/Job。

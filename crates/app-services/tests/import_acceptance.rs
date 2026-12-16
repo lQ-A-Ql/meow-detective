@@ -183,6 +183,14 @@ fn accepted_preparation_failure_can_cancel_its_empty_original_attempt_without_pu
 
     let f = Fixture::new(true);
     let accepted = f.submit(f.request("cancel-accepted-preparation"));
+    let query = structure_runtime::runs::StructureRunQueryService::new();
+    let query_request = domain::structure_query::RunRequest {
+        case_id: accepted.owner.key.case_id.clone(),
+        run_id: accepted.owner.key.run_id.clone(),
+    };
+    let before = query.get_run(&f.active, &query_request).unwrap();
+    assert!(before.can_cancel);
+    assert_eq!(before.reference.attempt_id, accepted.owner.attempt_id);
     assert_eq!(accepted.state, RunState::Interrupted);
     assert!(accepted.preparation_failure.is_some());
     let tasks = Arc::new(TaskManager::new());
@@ -199,6 +207,8 @@ fn accepted_preparation_failure_can_cancel_its_empty_original_attempt_without_pu
         let response = controls.cancel(&f.active, &cancel).unwrap();
         assert_eq!(response.reference.state, RunState::Cancelled);
         assert_eq!(response.reference.attempt_id, accepted.owner.attempt_id);
+        assert!(!response.can_cancel);
+        assert_ne!(response.query_version, before.query_version);
         assert!(response.recovery_failure.is_none());
         assert_eq!(tasks.task_count(), 0);
     }
@@ -215,6 +225,12 @@ fn accepted_preparation_failure_can_cancel_its_empty_original_attempt_without_pu
             .unwrap()
             .status,
         "cancelled"
+    );
+    let queried_after = query.get_run(&f.active, &query_request).unwrap();
+    assert!(!queried_after.can_cancel);
+    assert_eq!(
+        queried_after.reference.attempt_id,
+        before.reference.attempt_id
     );
     assert_eq!(f.counts(), (1, 1, 1));
     let lifecycle = persistence_sqlite::repositories::StructureLifecycleRepo::new(&f.writer);

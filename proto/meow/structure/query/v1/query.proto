@@ -27,6 +27,8 @@ message RunSummary {
   uint64 activity_count = 6;
   RunPlan plan = 7;
   RunRecoveryFailure recovery_failure = 8;
+  // Current full-Run capability. Cancellation requests still revalidate their owner and contents.
+  bool can_cancel = 9;
 }
 
 message RunSummaryResponse {

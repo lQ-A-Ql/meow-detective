@@ -22,6 +22,7 @@ fn summary(recovery_failure: Option<RunRecoveryFailure>) -> RunSummary {
         target_count: 2,
         activity_count: 5,
         plan: None,
+        can_cancel: false,
         recovery_failure,
     }
 }
@@ -81,4 +82,13 @@ fn a_summary_without_a_recovery_failure_does_not_create_one_during_encoding() {
     assert_eq!(reference.attempt_id, "original-attempt");
     assert_eq!(reference.state, WireRunState::Succeeded as i32);
     assert_eq!(result.event_sequence, 9_007_199_254_740_993);
+}
+
+#[test]
+fn cancellation_capability_roundtrips_without_inference_from_run_state_or_failure() {
+    for allowed in [false, true] {
+        let mut value = summary(None);
+        value.can_cancel = allowed;
+        assert_eq!(decode(value).can_cancel, allowed);
+    }
 }

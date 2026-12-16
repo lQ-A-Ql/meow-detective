@@ -20,28 +20,12 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         {
             return Err(RunControlError::Transaction);
         }
-        let run = self.current(owner)?;
-        if run.state != RunState::Interrupted {
+        let Some(job) = self.preparation_cancellation_job(owner)? else {
             return Ok(false);
-        }
+        };
         let runs = StructureRunRepo::<M>::from_conn(self.conn);
-        if !runs
-            .recovery_failure(owner)?
-            .is_some_and(|failure| failure.stage == RunRecoveryStage::Preparation)
-            || self.attempt_has_cancelled_content(owner)?
-        {
-            return Ok(false);
-        }
         let intent = self.cancellation(owner)? == Some(RunControlScope::Run);
         if !request_cancel && !intent {
-            return Ok(false);
-        }
-        let job = run.registration.job_id.ok_or(RunControlError::JobBinding)?;
-        let eligible: Option<bool> = self.conn.query_row(
-            "SELECT status='failed' AND started_at IS NULL FROM jobs WHERE id=?1 AND case_id=?2",
-            params![job, owner.key.case_id], |row| row.get(0),
-        ).optional()?;
-        if !eligible.ok_or(RunControlError::JobBinding)? {
             return Ok(false);
         }
         if !intent {
@@ -60,6 +44,31 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
         self.transition_preparation_cancel(owner, &job)?;
         runs.clear_recovery_failure_in_transaction(owner, RunState::Cancelled)?;
         Ok(true)
+    }
+
+    /// The shared read predicate for summary capability and atomic execution.
+    pub(super) fn preparation_cancellation_job(
+        &self,
+        owner: &RunOwner,
+    ) -> RunControlResult<Option<String>> {
+        let run = self.current(owner)?;
+        if run.state != RunState::Interrupted {
+            return Ok(None);
+        }
+        let runs = StructureRunRepo::<M>::from_conn(self.conn);
+        if !runs
+            .recovery_failure(owner)?
+            .is_some_and(|failure| failure.stage == RunRecoveryStage::Preparation)
+            || self.attempt_has_cancelled_content(owner)?
+        {
+            return Ok(None);
+        }
+        let job = run.registration.job_id.ok_or(RunControlError::JobBinding)?;
+        let eligible = self.conn.query_row(
+            "SELECT status='failed' AND started_at IS NULL FROM jobs WHERE id=?1 AND case_id=?2",
+            params![job, owner.key.case_id], |row| row.get::<_, bool>(0),
+        ).optional()?.ok_or(RunControlError::JobBinding)?;
+        Ok(eligible.then_some(job))
     }
 
     fn transition_preparation_cancel(&self, owner: &RunOwner, job: &str) -> RunControlResult<()>

@@ -46,7 +46,7 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
         </Button>
       ) : null}
       <div className="flex gap-2">
-        {active ? (
+        {summary?.canCancel ? (
           <Button shape="pill" variant="ghost" disabled={model.actions.pending} onClick={model.actions.cancel}>
             {t('common.cancel')}
           </Button>

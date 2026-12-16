@@ -26,6 +26,7 @@ type Model = ComponentProps<typeof StructureRunStatusView>['model'];
 function run(
   recovery: { stage: string; retryable: boolean; message?: string } | undefined,
   state = RunState.SUCCEEDED,
+  canCancel = false,
 ) {
   return projectSummary(
     create(RunSummarySchema, {
@@ -35,6 +36,7 @@ function run(
       queryVersion: 'recovery-snapshot',
       targetCount: 0n,
       activityCount: 0n,
+      canCancel,
       recoveryFailure: recovery
         ? {
             stage: recovery.stage,
@@ -100,6 +102,35 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe('saved import recovery controls', () => {
+  it('offers cancellation for the backend-authorized empty preparation failure and calls the existing run operation', async () => {
+    const view = show(run({ stage: 'preparation', retryable: true }, RunState.INTERRUPTED, true));
+    expect(screen.getByRole('alert')).toHaveTextContent('The saved import output is unavailable.');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(requests.cancel).toHaveBeenCalledWith({
+        caseId: 'case-a',
+        runId: 'original-run',
+        scope: { scope: { case: 'run', value: {} } },
+      }),
+    );
+    view.cache.clear();
+  });
+
+  it.each([RunState.INTERRUPTED, RunState.SUCCEEDED])(
+    'does not infer cancellation permission from state or recovery details (%s)',
+    (state) => {
+      const view = show(run({ stage: 'preparation', retryable: true }, state, false));
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      expect(requests.cancel).not.toHaveBeenCalled();
+      view.cache.clear();
+    },
+  );
+
+  it.each([RunState.QUEUED, RunState.RUNNING])('retains authorized cancellation for an active run (%s)', (state) => {
+    const view = show(run(undefined, state, true));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    view.cache.clear();
+  });
   it('shows the concrete publication failure and retries the original run without creating a new request identity', async () => {
     const view = show(run({ stage: 'publication', retryable: true }));
     expect(screen.getByRole('alert')).toHaveTextContent('The saved import output is unavailable.');

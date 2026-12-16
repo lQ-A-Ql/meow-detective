@@ -11,6 +11,7 @@ describe('saved run recovery summary wire contract', () => {
       attemptNumber: 3,
       eventSequence: 9007199254740993n,
       queryVersion: 'recovery-v2',
+      canCancel: false,
       recoveryFailure: {
         stage: 'publication',
         code: 'saved_output_unavailable',
@@ -19,6 +20,7 @@ describe('saved run recovery summary wire contract', () => {
       },
     });
     const result = summary(fromBinary(RunSummarySchema, toBinary(RunSummarySchema, input)));
+    expect(result.canCancel).toBe(false);
     expect(result.caseId).toBe('case-a');
     expect(result.runId).toBe('original-run');
     expect(result.attemptId).toBe('original-attempt');
@@ -29,6 +31,14 @@ describe('saved run recovery summary wire contract', () => {
       message: 'Saved import output is unavailable.',
       retryable: true,
     });
+  });
+
+  it('preserves an explicit backend cancellation capability through the actual generated wire', () => {
+    const input = create(RunSummarySchema, {
+      reference: { caseId: 'case-a', runId: 'run', attemptId: 'attempt', state: RunState.INTERRUPTED },
+      canCancel: true,
+    });
+    expect(summary(fromBinary(RunSummarySchema, toBinary(RunSummarySchema, input))).canCancel).toBe(true);
   });
 
   it('accepts a summary without a recovery failure', () => {

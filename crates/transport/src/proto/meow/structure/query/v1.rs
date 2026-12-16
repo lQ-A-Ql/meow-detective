@@ -36,6 +36,9 @@ pub struct RunSummary {
     pub plan: ::core::option::Option<RunPlan>,
     #[prost(message, optional, tag = "8")]
     pub recovery_failure: ::core::option::Option<RunRecoveryFailure>,
+    /// Current full-Run capability. Cancellation requests still revalidate their owner and contents.
+    #[prost(bool, tag = "9")]
+    pub can_cancel: bool,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunSummaryResponse {

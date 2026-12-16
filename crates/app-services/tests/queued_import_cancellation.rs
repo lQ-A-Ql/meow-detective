@@ -128,6 +128,16 @@ fn cancelling_an_already_published_valid_run_preserves_its_original_results() {
         .unwrap()
         .unwrap();
     assert_eq!(publication.status, "published");
+    let queried = structure_runtime::runs::StructureRunQueryService::new()
+        .get_run(
+            &fixture.active,
+            &domain::structure_query::RunRequest {
+                case_id: owner.key.case_id.clone(),
+                run_id: owner.key.run_id.clone(),
+            },
+        )
+        .unwrap();
+    assert!(!queried.can_cancel);
     let before_content = content_counts(&fixture.connection, &owner);
     assert!(before_content.0 > 0);
     let job = fixture.job(&owner);

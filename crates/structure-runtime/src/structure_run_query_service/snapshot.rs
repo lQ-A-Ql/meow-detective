@@ -1,7 +1,7 @@
 use domain::structure::{canonical_identity_digest, RunKey};
 use domain::structure_query::{RunRequest, RunSummary};
-use persistence_sqlite::repositories::RunRecord;
 use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::repositories::{RunControlError, RunRecord, StructureRunControlRepo};
 use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 use source_kernel::source_db::ActiveCase;
 
@@ -62,6 +62,13 @@ pub(super) fn summary(
     let (target_count, activity_count) =
         StructureRunRepo::new(connection).snapshot_counts(owner, record.event_sequence)?;
     let recovery_failure = StructureRunRepo::new(connection).recovery_failure(owner)?;
+    let can_cancel = StructureRunControlRepo::new(connection)
+        .can_cancel_run(owner)
+        .map_err(|error| match error {
+            RunControlError::Database(error) => StructureRunQueryError::from(error),
+            RunControlError::Run(error) => StructureRunQueryError::from(error),
+            _ => StructureRunQueryError::InvalidStoredRecord,
+        })?;
     let query_version = canonical_identity_digest(
         "structure-run-summary-v1",
         &(
@@ -71,6 +78,7 @@ pub(super) fn summary(
             &record.registration.request.request_sha256,
             record.event_sequence,
             &recovery_failure,
+            can_cancel,
         ),
     )
     .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
@@ -85,6 +93,7 @@ pub(super) fn summary(
         // It has no persisted aggregate coverage, execution plan or run result.
         plan: None,
         recovery_failure,
+        can_cancel,
     };
     Ok(result)
 }

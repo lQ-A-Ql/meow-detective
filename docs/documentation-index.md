@@ -79,12 +79,12 @@ powershell -ExecutionPolicy Bypass -File scripts/check-crate-facade-guard.ps1
 | app-services source modules | 28 |
 | SQLite repositories | 81 logical repositories |
 | SQLite migration scripts | 101 |
-| frontend test files | 202 |
+| frontend test files | 203 |
 
 | 路径 | 数量 |
 |---|---:|
 | `frontend/src/app/pages/*.tsx` | 12 |
-| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 202 |
+| `frontend/tests/**/*.{test,spec}.{ts,tsx}` | 203 |
 | `apps/desktop/src-tauri/src/command_handler.rs` | 170 |
 
 SQLite migration scripts 总计跨两个存储所有者：`crates/persistence-sqlite/src/migrations/scripts/` 有 76 个案件/案件图谱脚本，`crates/persistence-source/src/migrations/scripts/` 有 25 个来源/staging 脚本。来源迁移注册与执行由 `persistence-source` 管理，不再从案件迁移目录加载。
