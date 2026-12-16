@@ -1,8 +1,7 @@
 use super::{EvidenceLineageQueryError as Error, Result};
 use domain::evidence_lineage::{LineageSupport, LineageSupportGroup, SupportGroup};
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AssertionVersionRecord, EvidenceSupportLink,
-};
+use persistence_sqlite::repositories::AssertionVersionRecord;
+use persistence_sqlite::repositories::EvidenceSupportLink;
 
 pub(in crate::evidence_lineage_service) fn project(
     record: &AssertionVersionRecord,

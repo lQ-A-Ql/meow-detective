@@ -1,7 +1,6 @@
 use domain::{CephScopeId, KubernetesScopeId, OsInstanceId};
-use persistence_sqlite::repositories::linux_topology_scope_repo::{
-    LinuxTopologyScopeRepo, LinuxTopologyScopeSummary,
-};
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeSummary;
 
 use super::{ClusterServiceError, Result, TopologyScopeKind};
 

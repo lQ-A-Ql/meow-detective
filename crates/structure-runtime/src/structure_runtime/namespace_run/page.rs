@@ -1,14 +1,12 @@
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::VerificationReceipt;
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_namespace_checkpoint_repo::{NamespacePageCommit, StructureNamespaceCheckpointRepo},
-};
+use persistence_sqlite::repositories::NamespacePageCommit;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureNamespaceCheckpointRepo;
 
-use source_kernel::source_runtime::{
-    namespace_snapshot::NamespaceSnapshotPage, snapshot_analysis::SnapshotAnalysisSession,
-};
+use source_kernel::source_runtime::NamespaceSnapshotPage;
+use source_kernel::source_runtime::SnapshotAnalysisSession;
 
 use super::{NamespaceRun, NamespaceRunError, NamespaceRunMode};
 use crate::structure_runtime::namespace_file_verifier::NamespaceFileVerifier;
@@ -19,10 +17,7 @@ pub(super) fn advance(
     root: &Path,
     cancel: &AtomicBool,
 ) -> Result<(), NamespaceRunError> {
-    source_kernel::source_runtime::range_view::check_active(
-        cancel,
-        run.request.policy.deadline_unix_ms,
-    )?;
+    source_kernel::source_runtime::check_active(cancel, run.request.policy.deadline_unix_ms)?;
     let session = SnapshotAnalysisSession::acquire(
         root,
         &run.request.source,
@@ -81,38 +76,34 @@ pub(super) fn advance(
     for file in &proofs {
         file.validate()?;
     }
-    source_kernel::source_runtime::range_view::check_active(
-        cancel,
-        run.request.policy.deadline_unix_ms,
-    )?;
+    source_kernel::source_runtime::check_active(cancel, run.request.policy.deadline_unix_ms)?;
     let guards = proofs
         .iter()
         .map(|file| file.publication_guard())
         .chain(std::iter::once(proof.publication_guard()))
         .collect();
-    let checkpoint =
-        source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
-            connection,
-            guards,
-            |connection| {
-                connection.with_immediate_tx(|transaction| -> Result<_, NamespaceRunError> {
-                    SourceRevisionRepo::new(transaction).require_current(&run.request.source)?;
-                    let repository = StructureNamespaceCheckpointRepo::new(transaction);
-                    let checkpoint = repository
-                        .commit_page(&run.checkpoint, &commit)?
-                        .ok_or(NamespaceRunError::LostOwner)?;
-                    proof.validate()?;
-                    run.namespace.validate_current()?;
-                    Ok(checkpoint)
-                })
-            },
-        )?;
+    let checkpoint = source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
+        connection,
+        guards,
+        |connection| {
+            connection.with_immediate_tx(|transaction| -> Result<_, NamespaceRunError> {
+                SourceRevisionRepo::new(transaction).require_current(&run.request.source)?;
+                let repository = StructureNamespaceCheckpointRepo::new(transaction);
+                let checkpoint = repository
+                    .commit_page(&run.checkpoint, &commit)?
+                    .ok_or(NamespaceRunError::LostOwner)?;
+                proof.validate()?;
+                run.namespace.validate_current()?;
+                Ok(checkpoint)
+            })
+        },
+    )?;
     run.checkpoint = checkpoint;
     run.last_output = Some(reference);
     Ok(())
 }
 
-type FileProof = std::sync::Arc<source_kernel::source_runtime::verification::ValidatedReceipt>;
+type FileProof = std::sync::Arc<source_kernel::source_runtime::ValidatedReceipt>;
 
 fn verify_files(
     run: &NamespaceRun,

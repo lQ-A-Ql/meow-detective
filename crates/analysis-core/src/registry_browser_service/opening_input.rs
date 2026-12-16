@@ -1,6 +1,6 @@
 use persistence_source::control::GlobalFileId;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use persistence_sqlite::repositories::DataSourceRepo;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::{RegistryBrowserContext, RegistryBrowserError};
 

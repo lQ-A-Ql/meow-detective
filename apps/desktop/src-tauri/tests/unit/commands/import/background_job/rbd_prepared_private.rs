@@ -4,7 +4,8 @@ use ceph_reconstruction::ceph_reconstruction::build_derived_rbd_runtime;
 use domain::DataSourceKind;
 use evidence_access::file_service::{SourceReadContext, SourceReadSession};
 use persistence_source::control as source_db;
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 #[test]
 #[ignore = "requires FORENSICS_PVE_RBD_CASE_ROOT retained private PVE cluster"]

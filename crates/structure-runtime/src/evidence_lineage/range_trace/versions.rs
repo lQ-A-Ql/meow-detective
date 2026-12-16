@@ -9,7 +9,7 @@ use super::super::{LineagePublicationError, LineagePublicationResult};
 
 pub(super) struct NativeVersionResolver {
     versions: BTreeMap<String, StorageObjectVersion>,
-    _reservation: source_kernel::resource_budget::ResourcePermit,
+    _reservation: source_kernel::resources::ResourcePermit,
 }
 
 impl NativeVersionResolver {
@@ -20,7 +20,7 @@ impl NativeVersionResolver {
         let mut versions = BTreeMap::new();
         for source in &receipt.dependency_revisions {
             if let Some(version) =
-                source_kernel::source_runtime::object_version::for_revision(connection, source)?
+                source_kernel::source_runtime::object_version_for_revision(connection, source)?
             {
                 if version.owner_source_id != source.source_id
                     || version
@@ -34,8 +34,8 @@ impl NativeVersionResolver {
             }
         }
         let bytes = serde_json::to_vec(&versions)?.len() as u64 * 2;
-        let reservation = source_kernel::resource_budget::current_pool().acquire(
-            source_kernel::resource_budget::Resources {
+        let reservation = source_kernel::resources::current_pool().acquire(
+            source_kernel::resources::Resources {
                 bytes,
                 metadata: bytes,
                 ..Default::default()

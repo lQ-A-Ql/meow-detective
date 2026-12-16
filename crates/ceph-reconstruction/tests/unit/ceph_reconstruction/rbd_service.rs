@@ -265,14 +265,14 @@ fn rbd_header_lookup_prefers_bounded_fjall_parser_projection() {
             PersistMode::SyncAll,
         )
         .expect("persist parser projection");
-    let marker_key = persistence_source::store::test_fixtures::encode_key(
+    let marker_key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
     .expect("encode projection marker key");
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source_id.0),
@@ -282,7 +282,7 @@ fn rbd_header_lookup_prefers_bounded_fjall_parser_projection() {
     );
     source
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             marker_key,
             &marker,
             PersistMode::SyncAll,

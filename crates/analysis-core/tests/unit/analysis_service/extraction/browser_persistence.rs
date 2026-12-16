@@ -1,7 +1,8 @@
 use super::*;
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId, TimelineEvent, TimelineEventId};
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::TimelineRepo;
 use persistence_source::SourceWriteSession;
 use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 
@@ -53,7 +54,7 @@ fn native_source() -> NativeSource {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&domain::CaseId(CASE_ID.into()), &source)
         .expect("register source");
     let runtime =
@@ -63,7 +64,7 @@ fn native_source() -> NativeSource {
     let store = handle.source_store().clone();
     persistence_source::store::ArtifactRecordStore::from_source_store(store.clone())
         .upsert(
-            &persistence_source::repositories::artifact_repo::artifact_record(
+            &persistence_source::repositories::artifact_record(
                 &previous_artifact(),
                 DATA_SOURCE_ID,
             ),
@@ -72,10 +73,7 @@ fn native_source() -> NativeSource {
         .expect("seed previous artifact");
     persistence_source::store::TimelineRecordStore::from_source_store(store.clone())
         .upsert(
-            &persistence_source::repositories::timeline_repo::timeline_record(
-                &previous_event(),
-                DATA_SOURCE_ID,
-            ),
+            &persistence_source::repositories::timeline_record(&previous_event(), DATA_SOURCE_ID),
             persistence_source::store::PersistMode::SyncAll,
         )
         .expect("seed previous timeline event");

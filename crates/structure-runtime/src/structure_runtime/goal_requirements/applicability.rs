@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::StructureGoal;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::RuntimeError;
 use super::completion::GoalContext;

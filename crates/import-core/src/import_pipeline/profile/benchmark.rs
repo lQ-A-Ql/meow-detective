@@ -236,8 +236,8 @@ impl ImportProfiler {
                 .iter()
                 .map(|(phase, sample)| sample.dto(None, *phase))
                 .collect(),
-            rss_at_end_mb: source_kernel::runtime_resources::current_rss_mb(),
-            process_peak_rss_mb: source_kernel::runtime_resources::peak_rss_mb(),
+            rss_at_end_mb: source_kernel::resources::current_rss_mb(),
+            process_peak_rss_mb: source_kernel::resources::peak_rss_mb(),
             process_usage: self
                 .process_usage
                 .lock()

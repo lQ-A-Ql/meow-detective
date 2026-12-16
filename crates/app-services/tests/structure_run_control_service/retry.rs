@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 
 use super::*;
 
@@ -15,9 +15,11 @@ fn interrupted_confirmation_resumes_original_activities_and_receipts() {
     let planned = service.plan(&active, &request).unwrap();
     let original = record(&active, &planned.reference.run_id);
     let job = original.registration.job_id.clone().unwrap();
-    persistence_sqlite::test_fixtures::app_services::structure::control::set_confirmation_interrupted(
-        &*active.write_session().unwrap(), true,
-    ).unwrap();
+    persistence_sqlite::test_fixtures::set_confirmation_interrupted(
+        &*active.write_session().unwrap(),
+        true,
+    )
+    .unwrap();
     service
         .start(
             &active,
@@ -35,13 +37,8 @@ fn interrupted_confirmation_resumes_original_activities_and_receipts() {
     assert_eq!(interrupted.state, RunState::Interrupted);
     let original_receipts = {
         let session = active.write_session().unwrap();
-        persistence_sqlite::test_fixtures::app_services::structure::control::set_confirmation_interrupted(
-            &*session, false,
-        ).unwrap();
-        persistence_sqlite::test_fixtures::app_services::structure::control::saved_receipt_bodies(
-            &*session,
-        )
-        .unwrap()
+        persistence_sqlite::test_fixtures::set_confirmation_interrupted(&*session, false).unwrap();
+        persistence_sqlite::test_fixtures::saved_receipt_bodies(&*session).unwrap()
     };
     assert!(!original_receipts.is_empty());
     let retry = RetryRunRequest {
@@ -57,11 +54,7 @@ fn interrupted_confirmation_resumes_original_activities_and_receipts() {
     assert_eq!(completed.state, RunState::Succeeded);
     assert_eq!(completed.attempt_number, 1);
     let connection = active.write_session().unwrap();
-    let receipts =
-        persistence_sqlite::test_fixtures::app_services::structure::control::saved_receipt_bodies(
-            &*connection,
-        )
-        .unwrap();
+    let receipts = persistence_sqlite::test_fixtures::saved_receipt_bodies(&*connection).unwrap();
     assert_eq!(receipts, original_receipts);
     drop(connection);
     let repeated = service.retry(&active, &retry).unwrap();

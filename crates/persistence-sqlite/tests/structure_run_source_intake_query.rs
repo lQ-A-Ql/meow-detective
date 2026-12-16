@@ -7,10 +7,7 @@ use domain::{
     structure::{AcquisitionId, RunOwner, RunState, SourceRevisionContent, TargetFailure},
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::{DataSourceRepo, SourceRevisionRepo, StructureRunRepo};
 
 use fixture::Fixture;
 

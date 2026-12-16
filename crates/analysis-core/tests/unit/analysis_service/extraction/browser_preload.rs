@@ -18,7 +18,7 @@ fn native_source() -> (tempfile::TempDir, SourceWriteSession) {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&domain::CaseId("case-1".into()), &source)
         .expect("register source");
     (root, connection)
@@ -143,10 +143,7 @@ fn temporarily_unreadable_key_input_blocks_only_secret_stores() {
         entry.size = Some(bytes.len() as u64);
         files.push(entry);
     }
-    persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
-        &conn, &files, 2,
-    )
-    .unwrap();
+    persistence_source::repositories::upsert_files_with_partition(&conn, &files, 2).unwrap();
     let catalog = preparation_catalog(&conn);
     let locked = std::fs::OpenOptions::new()
         .read(true)
@@ -233,7 +230,7 @@ fn liuyang_preload_builds_app_bound_decryptor_via_service_path() {
             entry
         })
         .collect::<Vec<_>>();
-    persistence_source::repositories::file_repo::FileRepo::new(&conn)
+    persistence_source::repositories::FileRepo::new(&conn)
         .insert_batch(&files)
         .expect("insert native file entries");
 
@@ -322,7 +319,7 @@ fn locate_by_suffix_tolerates_all_stored_path_forms() {
     .enumerate()
     .map(|(index, path)| file_entry(&format!("file:{index}"), path))
     .collect::<Vec<_>>();
-    persistence_source::repositories::file_repo::FileRepo::new(&conn)
+    persistence_source::repositories::FileRepo::new(&conn)
         .insert_batch(&files)
         .expect("insert native file entries");
 
@@ -373,7 +370,7 @@ fn elevation_service_selection_is_bound_to_the_chromium_family() {
         entry
     })
     .collect::<Vec<_>>();
-    persistence_source::repositories::file_repo::FileRepo::new(&conn)
+    persistence_source::repositories::FileRepo::new(&conn)
         .insert_batch(&files)
         .expect("insert native file entries");
     let cancel = AtomicBool::new(false);

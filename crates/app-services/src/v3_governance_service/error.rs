@@ -1,7 +1,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum V3GovernanceError {
     #[error(transparent)]
-    Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
+    Binding(#[from] source_kernel::source_runtime::BindingError),
     #[error(transparent)]
     Session(#[from] evidence_access::file_service::EvidenceSessionError),
     #[error("{0}")]

@@ -5,7 +5,7 @@ use domain::structure::{
     OrderingRequirement, TargetCoverage, TargetFailure, TargetResult, TargetSelector, TargetStatus,
     WorkIdentity,
 };
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::super::{
     frontier::{BindingPrerequisite, CapabilityEntry},

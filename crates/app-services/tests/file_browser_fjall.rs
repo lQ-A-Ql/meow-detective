@@ -7,7 +7,7 @@ use persistence_source::store::{
     CatalogEntryType, FileEntryRecord, PersistMode, WriteBatchReceipt,
 };
 use persistence_source::{control as source_db, runtime::ReadWriteSourceStorageHandle};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
@@ -144,10 +144,7 @@ fn write_catalog(source: &ReadWriteSourceStorageHandle) -> WriteBatchReceipt {
         source.catalog_upsert(&record, PersistMode::Buffer).unwrap();
     }
     let (keyspace, key, marker) =
-        persistence_source::runtime::partition_marker::partition_projection_marker(
-            "browser-source",
-        )
-        .unwrap();
+        persistence_source::runtime::partition_projection_marker("browser-source").unwrap();
     source
         .write_envelope(keyspace, key, &marker, PersistMode::SyncAll)
         .unwrap()
@@ -178,7 +175,7 @@ fn file_browser_fjall_matches_visibility_sorting_and_orphan_root_rules() {
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source.id)
             .unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
 

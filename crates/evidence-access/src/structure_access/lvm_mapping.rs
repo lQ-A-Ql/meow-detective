@@ -2,10 +2,9 @@ use std::{collections::BTreeMap, path::PathBuf, sync::atomic::AtomicBool};
 
 use domain::structure::{ByteRange, SourceRevisionRef};
 use fs_lvm::read_plan::{NativeLvPathStep, NativeLvReadTarget};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use serde::Serialize;
 
 use super::{source_binding::bind_version_sources, RegisteredMappingError};
@@ -83,7 +82,7 @@ pub fn plan_registered_lvm_mapping(
         None => Vec::new(),
     };
     let spans = bind_lvm_spans(&native.native.spans, &native.sources, &bound)?;
-    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    source_kernel::source_runtime::check_active(cancel, None)?;
     SourceRevisionRepo::new(connection).require_current(source)?;
     Ok(RegisteredLvmMapping {
         view_id: super::registered_block_view_id(connection, source)?,

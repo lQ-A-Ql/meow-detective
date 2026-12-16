@@ -6,12 +6,12 @@ use domain::{
     CaseId, DataSource, DataSourceHashStatus, DataSourceKind, DataSourceProvenance,
     DataSourceProvenanceStatus,
 };
-use persistence_sqlite::repositories::{
-    audit_repo::{AuditAction, AuditRepo},
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    report_repo::{ReportRecord, ReportRepo},
-};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::ReportRecord;
+use persistence_sqlite::repositories::ReportRepo;
 
 use crate::governance::get_v2_governance_snapshot_for_case_read_only;
 
@@ -58,10 +58,8 @@ fn governance_snapshot_aggregates_runtime_signals() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
-        &conn, "case-1", "Case", "001",
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "001")
+        .unwrap();
 
     DataSourceRepo::new(&conn)
         .insert_with_storage(

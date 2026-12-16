@@ -233,7 +233,7 @@ fn open_generation(
     source: &SourceRevisionRef,
 ) -> io::Result<(Option<Generation>, String)> {
     let source_id = domain::DataSourceId(source.source_id.clone());
-    let storage = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+    let storage = persistence_sqlite::repositories::DataSourceRepo::new(conn)
         .find_storage(&source_id)
         .map_err(io::Error::other)?
         .ok_or_else(|| io::Error::other("source registration is missing"))?;
@@ -243,7 +243,7 @@ fn open_generation(
             format!("physical-metadata-revision:{}", source.revision),
         ));
     }
-    persistence_source::publication::catalog_publication::verify_registered_catalog(
+    persistence_source::publication::verify_registered_catalog(
         conn,
         root,
         &domain::CaseId(source.case_id.clone()),
@@ -280,7 +280,7 @@ fn open_published_generation(
     expected_identity: &str,
 ) -> io::Result<Generation> {
     let source_id = domain::DataSourceId(source.source_id.clone());
-    let storage = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+    let storage = persistence_sqlite::repositories::DataSourceRepo::new(conn)
         .find_storage(&source_id)
         .map_err(io::Error::other)?
         .ok_or_else(|| io::Error::other("source registration is missing"))?;

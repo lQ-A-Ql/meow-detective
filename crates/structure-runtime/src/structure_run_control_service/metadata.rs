@@ -6,11 +6,11 @@ use domain::{
     structure::{RunKey, RunState},
     JobId,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo, structure_run_control_repo::RunControlScope, structure_run_repo::RunRecord,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::RunRecord;
 use persistence_sqlite::CaseReadAccess;
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 use super::{Result, StructureRunControlError};
 use crate::structure_run_service::ValidatedRun;

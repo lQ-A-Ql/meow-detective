@@ -1,21 +1,21 @@
 use std::collections::HashMap;
 
 use ceph_wire::{classify_cephfs_metadata_object_name, CephFsMetadataObjectClass};
-use persistence_source::{
-    repositories::{
-        ceph_bluestore_semantic_repo::{
-            CephBluestoreObjectInventoryEntry, CephBluestoreObjectPageCursor,
-            CephBluestoreSemanticRepo,
-        },
-        ceph_fs_metadata_inventory_repo::{
-            cephfs_metadata_inventory_sha256, CephFsMetadataInventory,
-            CephFsMetadataInventoryManifest, CephFsMetadataInventoryRepo,
-            CephFsMetadataInventoryRepoError, CephFsMetadataObjectProjection,
-            CEPHFS_METADATA_CLASSIFIER_PROFILE, CEPHFS_METADATA_SCHEMA_VERSION,
-        },
-    },
-    ReadWrite, SourceReadAccess, SourceWriteAccess, SourceWriteSession,
-};
+use persistence_source::repositories::cephfs_metadata_inventory_sha256;
+use persistence_source::repositories::CephBluestoreObjectInventoryEntry;
+use persistence_source::repositories::CephBluestoreObjectPageCursor;
+use persistence_source::repositories::CephBluestoreSemanticRepo;
+use persistence_source::repositories::CephFsMetadataInventory;
+use persistence_source::repositories::CephFsMetadataInventoryManifest;
+use persistence_source::repositories::CephFsMetadataInventoryRepo;
+use persistence_source::repositories::CephFsMetadataInventoryRepoError;
+use persistence_source::repositories::CephFsMetadataObjectProjection;
+use persistence_source::repositories::CEPHFS_METADATA_CLASSIFIER_PROFILE;
+use persistence_source::repositories::CEPHFS_METADATA_SCHEMA_VERSION;
+use persistence_source::ReadWrite;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceWriteAccess;
+use persistence_source::SourceWriteSession;
 use thiserror::Error;
 
 use super::{inventory_digest, CephFsDescriptor, CephFsObjectLocator};

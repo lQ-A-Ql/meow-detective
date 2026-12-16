@@ -2,8 +2,9 @@ use super::*;
 crate::native_source_test_support!();
 use crate::file_service::{SourceReadContext, SourceReadSession};
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -64,7 +65,7 @@ fn seed_source_db(
         .into_iter()
         .find(|source| source.id == source_id)
         .unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    persistence_source::repositories::DataSourceRepo::new(&conn)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
     FileRepo::new(&conn)
@@ -92,7 +93,7 @@ fn seed_source_db(
         }])
         .unwrap();
     test_support::mark_source_projection_complete(&conn, data_source_id);
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
         .bind(
             &case_id.0,
             data_source_id,
@@ -154,11 +155,10 @@ fn retained_pve_rbd_source_context_reads_analysis_candidate() {
             .expect("open derived RBD source database");
     let file_id = find_system_file(&source_conn, &source.id, "etc/passwd");
 
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case_conn)
-            .current(&case_id.0, &source.id.0)
-            .unwrap()
-            .0;
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&case_conn)
+        .current(&case_id.0, &source.id.0)
+        .unwrap()
+        .0;
     let scope =
         crate::source_runtime::content::acquire_catalog_scope(&case_conn, &case_root, &reference)
             .unwrap();

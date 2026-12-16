@@ -10,11 +10,11 @@ use domain::{
     structure::{RunOwner, RunState, StructureSubmission},
     CaseId, JobId,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::{RunRecord, StructureRunRepo},
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 
 use crate::structure_runtime::{RunTaskEvent, RunTaskPhase, RuntimeCapabilityPort};

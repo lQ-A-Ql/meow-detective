@@ -1,9 +1,9 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::{RunOwner, StructureResourcePolicy};
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, ProjectionIntent, ProjectionState,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::ProjectionIntent;
+use persistence_sqlite::repositories::ProjectionState;
 
 use super::{
     manifest, recovery::RecoveredLineage, LineagePublicationError, LineagePublicationResult,

@@ -23,9 +23,9 @@ use domain::{
     Artifact, ArtifactId, CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     EntryType, FileEntry, FileEntryId, TimelineEvent, TimelineEventId,
 };
-use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::TimelineRepo;
 use persistence_source::{SourceReadAccess, SourceWriteAccess, SourceWriteSession};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -304,7 +304,7 @@ fn source_connection() -> SourceFixture {
     let db_path = source_dir.join("source.db");
     let connection =
         SourceWriteSession::open_at_path(&db_path, "source-linux").expect("open source database");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(
             &CaseId("case-1".into()),
             &DataSource {
@@ -394,17 +394,17 @@ fn inject_corrupt_timeline(connection: &(impl SourceWriteAccess + ?Sized)) {
     let store = persistence_source::runtime::open_store_for_write(connection)
         .expect("open source store")
         .expect("configured source store");
-    let record_key = persistence_source::store::test_fixtures::encode_key(
+    let record_key = persistence_source::test_fixtures::encode_key(
         "timeline.record",
         &[
-            persistence_source::store::test_fixtures::KeyPart::Text("source-linux".to_string()),
-            persistence_source::store::test_fixtures::KeyPart::Text("corrupt-event".to_string()),
+            persistence_source::test_fixtures::KeyPart::Text("source-linux".to_string()),
+            persistence_source::test_fixtures::KeyPart::Text("corrupt-event".to_string()),
         ],
     )
     .expect("encode corrupt event key");
     store
         .write_raw(
-            persistence_source::store::test_fixtures::KeyspaceName::TimelineRecords,
+            persistence_source::test_fixtures::KeyspaceName::TimelineRecords,
             record_key,
             b"corrupt".to_vec(),
             persistence_source::store::PersistMode::SyncAll,
@@ -419,10 +419,13 @@ fn insert_file(connection: &(impl SourceWriteAccess + ?Sized), file: FileEntry) 
 }
 
 fn publish_catalog_change(connection: &(impl SourceWriteAccess + ?Sized), file: FileEntry) {
-    use persistence_source::store::{
-        test_fixtures::DatabaseConfig, ArtifactRecordStore, CatalogRecordStore, PersistMode,
-        ScanDirection, SourceStore, TimelineRecordStore,
-    };
+    use persistence_source::store::ArtifactRecordStore;
+    use persistence_source::store::CatalogRecordStore;
+    use persistence_source::store::PersistMode;
+    use persistence_source::store::ScanDirection;
+    use persistence_source::store::SourceStore;
+    use persistence_source::store::TimelineRecordStore;
+    use persistence_source::test_fixtures::DatabaseConfig;
     let current = persistence_source::runtime::open_store_for_write(connection)
         .unwrap()
         .expect("configured source store");
@@ -439,25 +442,16 @@ fn publish_catalog_change(connection: &(impl SourceWriteAccess + ?Sized), file: 
     assert!(page.next_cursor.is_none());
     let mut records = page.records;
     records.retain(|record| record.id != file.id.0);
-    records.push(persistence_source::repositories::file_repo::file_record(
-        &file,
-    ));
+    records.push(persistence_source::repositories::file_record(&file));
     let artifacts = native_files(connection)
         .iter()
-        .map(|artifact| {
-            persistence_source::repositories::artifact_repo::artifact_record(
-                artifact,
-                "source-linux",
-            )
-        })
+        .map(|artifact| persistence_source::repositories::artifact_record(artifact, "source-linux"))
         .collect::<Vec<_>>();
     let events = native_events(connection)
         .iter()
-        .map(|event| {
-            persistence_source::repositories::timeline_repo::timeline_record(event, "source-linux")
-        })
+        .map(|event| persistence_source::repositories::timeline_record(event, "source-linux"))
         .collect::<Vec<_>>();
-    let original = persistence_source::control::generation::generation_name(connection).unwrap();
+    let original = persistence_source::control::generation_name(connection).unwrap();
     let name = format!("source.fjall.build.catalog-{}", uuid::Uuid::new_v4());
     let path = current.database().path().parent().unwrap().join(&name);
     let next = SourceStore::open(path, DatabaseConfig::default()).unwrap();
@@ -481,10 +475,7 @@ fn publish_catalog_change(connection: &(impl SourceWriteAccess + ?Sized), file: 
     )
     .unwrap();
     drop(next);
-    persistence_source::control::generation::bind_generation_if_current(
-        connection, &original, &name,
-    )
-    .unwrap();
+    persistence_source::control::bind_generation_if_current(connection, &original, &name).unwrap();
 }
 
 fn insert_partitioned_file(
@@ -492,12 +483,8 @@ fn insert_partitioned_file(
     file: FileEntry,
     partition: usize,
 ) {
-    persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
-        connection,
-        &[file],
-        partition,
-    )
-    .expect("insert partitioned native file catalog entry");
+    persistence_source::repositories::upsert_files_with_partition(connection, &[file], partition)
+        .expect("insert partitioned native file catalog entry");
 }
 
 fn file_entry(id: &str, path: &str, size: u64, encrypted: bool) -> FileEntry {
@@ -680,7 +667,7 @@ fn plugin_only_preparation_uses_partition_timezones_without_systemd_parsing() {
 
 #[test]
 fn empty_plugin_run_preserves_native_linux_catalog_metadata() {
-    use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
+    use persistence_source::repositories::SourceMetaRepo;
     let mut connection = source_connection();
     let previous = LinuxCatalogMetadata {
         kernel_image_versions: vec!["6.1.0".into()],
@@ -1403,9 +1390,8 @@ fn seekable_evtx_reparses_checkpoint_from_before_ntfs_valid_data_fix() {
         },
     )
     .unwrap();
-    let repository = persistence_source::repositories::analysis_scan_repo::AnalysisScanRepo::new(
-        &connection.connection,
-    );
+    let repository =
+        persistence_source::repositories::AnalysisScanRepo::new(&connection.connection);
     let mut previous = repository
         .list_complete_for_version(crate::analysis_service::ANALYSIS_EXTRACTOR_VERSION)
         .unwrap()
@@ -1585,7 +1571,7 @@ fn empty_candidate_run_skips_streamed_output_generation() {
     let source_dir = fixture._root.path().join("case/sources/source-linux");
     let build_prefix = format!(
         "{}analysis-",
-        persistence_source::store::test_fixtures::SOURCE_BUILD_DIRECTORY_PREFIX
+        persistence_source::test_fixtures::SOURCE_BUILD_DIRECTORY_PREFIX
     );
     let build_dirs = std::fs::read_dir(&source_dir)
         .expect("list the source directory")

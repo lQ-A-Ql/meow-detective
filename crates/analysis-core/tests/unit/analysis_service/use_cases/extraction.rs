@@ -1,6 +1,6 @@
 use super::*;
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::audit_repo::AuditRepo;
+use persistence_sqlite::repositories::AuditRepo;
 use std::sync::{atomic::AtomicBool, Arc};
 crate::native_source_test_support!();
 
@@ -94,7 +94,8 @@ fn progress_cancellation_observes_the_callers_live_token() {
     use domain::{
         DataSource, DataSourceKind, DataSourceProvenance, EntryType, FileEntry, FileEntryId,
     };
-    use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+    use persistence_sqlite::repositories::CaseRepo;
+    use persistence_sqlite::repositories::DataSourceRepo;
     use std::sync::atomic::Ordering;
 
     let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -141,7 +142,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
         .unwrap();
     let mut connection =
         persistence_source::SourceWriteSession::open_or_create(&case_root, &source_id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
     let entry = FileEntry {
@@ -166,7 +167,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
         changed_at: None,
         hash_sha256: None,
     };
-    persistence_source::repositories::file_repo::FileRepo::new(&connection)
+    persistence_source::repositories::FileRepo::new(&connection)
         .insert_batch(&[entry])
         .unwrap();
     let store = persistence_source::runtime::open_store_for_write(&connection)
@@ -181,7 +182,7 @@ fn progress_cancellation_observes_the_callers_live_token() {
     .unwrap();
     drop(store);
     test_support::mark_source_projection_complete(&connection, &source_id.0);
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case_conn)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(&case_conn)
         .bind(
             &case_id.0,
             &source_id.0,
@@ -193,11 +194,10 @@ fn progress_cancellation_observes_the_callers_live_token() {
             true,
         )
         .unwrap();
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case_conn)
-            .current(&case_id.0, &source_id.0)
-            .unwrap()
-            .0;
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&case_conn)
+        .current(&case_id.0, &source_id.0)
+        .unwrap()
+        .0;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
         &case_conn, &case_root, &reference,
     )

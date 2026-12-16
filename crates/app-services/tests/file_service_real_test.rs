@@ -8,7 +8,7 @@ use domain::file_catalog::FileRowsRequest;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
 use persistence_source::store::{PersistMode, ScanDirection};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::sync::Arc;
 use tempfile::TempDir;
 
@@ -40,14 +40,14 @@ fn publish_source(
         &"a".repeat(64),
     )
     .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source_id.0),
@@ -57,7 +57,7 @@ fn publish_source(
     );
     store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,
@@ -66,7 +66,7 @@ fn publish_source(
 }
 
 fn register_source(
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     source_id: &str,
     source_name: &str,
     evidence_dir: &std::path::Path,
@@ -90,14 +90,14 @@ fn register_source(
         .unwrap();
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(&active.case_root, &id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .unwrap();
     let fs = LogicalFsReader::open(evidence_dir, source_name)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
         .unwrap();
     file_service::enumerate_filesystem(&source_conn, &id, &fs).unwrap();
-    let size = persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
+    let size = persistence_source::repositories::FileRepo::new(&source_conn)
         .find_by_data_source(&id)
         .unwrap()
         .iter()
@@ -105,7 +105,7 @@ fn register_source(
         .sum();
     active
         .with_write::<_, persistence_sqlite::DbError>(|conn| {
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+            persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
                 .bind(
                     &active.meta.id.0,
                     &id.0,
@@ -123,7 +123,7 @@ fn register_source(
     id
 }
 
-fn import_fixture_directory(tmp: &TempDir) -> source_kernel::active_case::ActiveCase {
+fn import_fixture_directory(tmp: &TempDir) -> source_kernel::source_db::ActiveCase {
     let evidence_dir = tmp.path().join("evidence");
     std::fs::create_dir_all(evidence_dir.join("subdir")).unwrap();
     std::fs::create_dir_all(evidence_dir.join("emptydir")).unwrap();
@@ -141,7 +141,7 @@ fn import_fixture_directory(tmp: &TempDir) -> source_kernel::active_case::Active
     active
 }
 
-fn import_visibility_fixture_directory(tmp: &TempDir) -> source_kernel::active_case::ActiveCase {
+fn import_visibility_fixture_directory(tmp: &TempDir) -> source_kernel::source_db::ActiveCase {
     let evidence_dir = tmp.path().join("visibility-evidence");
     std::fs::create_dir_all(evidence_dir.join("visible-dir")).unwrap();
     std::fs::create_dir_all(evidence_dir.join("System Volume Information")).unwrap();
@@ -702,10 +702,9 @@ fn catalog_traversal_is_rejected_before_opening_file_handle() {
             let global_file_id = persistence_source::control::GlobalFileId::parse(
                 &domain::FileEntryId(file_id.clone()),
             )?;
-            let mut entry =
-                persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
-                    .find_by_id(&global_file_id.local_id)?
-                    .unwrap();
+            let mut entry = persistence_source::repositories::FileRepo::new(&source_conn)
+                .find_by_id(&global_file_id.local_id)?
+                .unwrap();
             entry.path = "../outside.txt".into();
             successor::replace_file(&source_conn, &entry);
             let file = file_service::get_file_metadata_for_case(

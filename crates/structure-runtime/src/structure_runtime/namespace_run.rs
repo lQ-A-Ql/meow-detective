@@ -7,13 +7,13 @@ use domain::structure::{
 use persistence_source::analysis_results::{
     AnalysisResultRef, AnalysisResultScope, SourcePageStorage,
 };
-use persistence_sqlite::repositories::structure_namespace_checkpoint_repo::{
-    NamespaceCheckpointRecord, StructureNamespaceCheckpointRepo,
-};
+use persistence_sqlite::repositories::NamespaceCheckpointRecord;
+use persistence_sqlite::repositories::StructureNamespaceCheckpointRepo;
 use serde::Serialize;
-use source_kernel::source_runtime::namespace_snapshot::{
-    FileNamespaceSnapshot, NamespaceCheckpoint, NamespaceSnapshotError, FILE_NAMESPACE_ORDERING_ID,
-};
+use source_kernel::source_runtime::FileNamespaceSnapshot;
+use source_kernel::source_runtime::NamespaceCheckpoint;
+use source_kernel::source_runtime::NamespaceSnapshotError;
+use source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID;
 
 mod page;
 
@@ -132,7 +132,7 @@ impl NamespaceRun {
             return Err(NamespaceRunError::InvalidCheckpoint);
         }
         self.last_output = Some(stored.reference);
-        let page: source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotPage =
+        let page: source_kernel::source_runtime::NamespaceSnapshotPage =
             serde_json::from_value(stored.output["page"].clone())?;
         if page.next_cursor != self.checkpoint.next_cursor
             || Some(&page.page_sha256) != self.checkpoint.last_page_sha256.as_ref()

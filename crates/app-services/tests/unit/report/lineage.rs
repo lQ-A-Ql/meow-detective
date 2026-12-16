@@ -1,8 +1,7 @@
 use super::*;
 use domain::evidence_lineage::{AssertionSemanticVersion, EvidenceKind, EvidenceRef};
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::EvidenceLineageRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 pub(super) fn report_facts(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
@@ -16,24 +15,22 @@ pub(super) fn register_report(
     selected: &ExportReportRequest,
     id: &str,
 ) {
-    persistence_sqlite::repositories::report_repo::ReportRepo::new(connection)
-        .insert(
-            &persistence_sqlite::repositories::report_repo::ReportRecord {
-                id: id.into(),
-                case_id: selected.case_id.clone(),
-                template_id: "structured-summary".into(),
-                file_name: format!("report-{id}.json"),
-                created_by: "test".into(),
-                status: "running".into(),
-                progress: Some(50),
-                created_at: chrono::Utc::now().to_rfc3339(),
-                request_json: serde_json::to_string(selected).unwrap(),
-                error_code: None,
-                error_message: None,
-                file_size: None,
-                sha256: None,
-            },
-        )
+    persistence_sqlite::repositories::ReportRepo::new(connection)
+        .insert(&persistence_sqlite::repositories::ReportRecord {
+            id: id.into(),
+            case_id: selected.case_id.clone(),
+            template_id: "structured-summary".into(),
+            file_name: format!("report-{id}.json"),
+            created_by: "test".into(),
+            status: "running".into(),
+            progress: Some(50),
+            created_at: chrono::Utc::now().to_rfc3339(),
+            request_json: serde_json::to_string(selected).unwrap(),
+            error_code: None,
+            error_message: None,
+            file_size: None,
+            sha256: None,
+        })
         .unwrap();
 }
 
@@ -55,7 +52,7 @@ fn unfinished_report_preserves_every_publication_table() {
     let mut lineage =
         super::super::lineage::ReportLineage::new(&active.case_root.join("reports"), &id).unwrap();
     let document = super::super::document::load(&context, Some((&id, &mut lineage))).unwrap();
-    let before = fixtures::publication_counts(&*connection).unwrap();
+    let before = fixtures::report_publication_counts(&*connection).unwrap();
     let rollback: Result<(), ReportError> = connection.with_immediate_tx(|tx| {
         lineage.publish(tx, &context, &id, 10, &"a".repeat(64), &document)?;
         Err(ReportError::Other(
@@ -63,7 +60,10 @@ fn unfinished_report_preserves_every_publication_table() {
         ))
     });
     assert!(rollback.is_err());
-    assert_eq!(fixtures::publication_counts(&*connection).unwrap(), before);
+    assert_eq!(
+        fixtures::report_publication_counts(&*connection).unwrap(),
+        before
+    );
     assert!(report_facts(&*connection, &id).is_empty());
 }
 
@@ -128,10 +128,7 @@ fn report_scope_freezes_only_actual_selected_artifacts_and_their_parent_files() 
         &source,
     )
     .unwrap();
-    let native =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &*connection,
-        )
+    let native = persistence_sqlite::repositories::StructureReceiptRepo::new(&*connection)
         .confirmed_snapshot(&active.meta.id.0, receipt.id())
         .unwrap()
         .unwrap();
@@ -214,9 +211,12 @@ fn source_revision_change_rejects_frozen_report_inputs_and_preserves_history() {
             &document,
         )
     });
-    assert!(matches!(result, Err(ReportError::Lineage(
-        persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::StaleRevision
-    ))));
+    assert!(matches!(
+        result,
+        Err(ReportError::Lineage(
+            persistence_sqlite::repositories::LineageRepoError::StaleRevision
+        ))
+    ));
     assert!(report_facts(&*connection, "changed-source").is_empty());
     let repo = EvidenceLineageRepo::new(&*connection);
     for fact in &historical {

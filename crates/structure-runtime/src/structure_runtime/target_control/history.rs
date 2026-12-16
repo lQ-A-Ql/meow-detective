@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{ActivityState, RunOwner, RunState, StructureResourcePolicy, TargetStatus};
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::{super::RuntimeError, TargetConsumers};
@@ -96,7 +97,7 @@ pub(super) fn retry_candidates(
 fn requires_retry(
     repository: &StructureRunRepo<'_>,
     owner: &RunOwner,
-    activity: &persistence_sqlite::repositories::structure_activity_repo::ActivityRecord,
+    activity: &persistence_sqlite::repositories::ActivityRecord,
 ) -> Result<bool, RuntimeError> {
     if activity.state != ActivityState::Succeeded
         || repository

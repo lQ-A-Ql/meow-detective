@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::provenance_assertion_repo::ProvenanceAssertionRecord;
+use persistence_sqlite::repositories::ProvenanceAssertionRecord;
 
 use super::SourceTopologyFacts;
 

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use domain::{DataSourceId, FileEntry, FileEntryId};
-use persistence_sqlite::connection::DbResult;
+use persistence_sqlite::DbResult;
 
 use super::{sort_entries, FileRepo, FileSortDirection, FileSortKey};
 
@@ -221,7 +221,7 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
         let snapshot = catalog.read_snapshot();
         let mut result = HashMap::new();
         for parent_id in parent_ids {
-            persistence_sqlite::read_operation::ensure_active()?;
+            persistence_sqlite::ensure_active()?;
             let count = catalog
                 .child_directory_count(&snapshot, &owner, Some(&parent_id.0), show_hidden)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;

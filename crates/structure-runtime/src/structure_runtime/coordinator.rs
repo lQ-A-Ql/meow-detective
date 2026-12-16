@@ -8,13 +8,12 @@ use domain::structure::{
     ActivityState, CancellationScope, RunOwner, SourceCaptureRef, StructureAttemptRef,
     StructureRequest, StructureSubmission, TargetFailure, TargetResult,
 };
-use persistence_sqlite::repositories::{
-    structure_activity_repo::ActivityRecord,
-    structure_run_repo::{RunActivityUpdate, StructureRunRepo},
-};
+use persistence_sqlite::repositories::ActivityRecord;
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use persistence_sqlite::CaseWriteSession;
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 
 use super::{
     frontier::{CapabilityEntry, CapabilityIndex, Frontier, PendingBindings},
@@ -26,10 +25,8 @@ pub struct RuntimeReport {
     pub run_id: String,
     pub activities: Vec<ActivityRecord>,
     pub unavailable_activities: BTreeMap<String, TargetFailure>,
-    pub publication_guards: BTreeMap<
-        (usize, Option<usize>),
-        source_kernel::source_runtime::publication_guard::SourcePublicationGuard,
-    >,
+    pub publication_guards:
+        BTreeMap<(usize, Option<usize>), source_kernel::source_runtime::SourcePublicationGuard>,
     pub activity_stages: BTreeMap<String, domain::structure::StructureStage>,
     pub target_results: Vec<TargetResult>,
     pub goal_results: Vec<domain::structure::StructureGoalResult>,
@@ -114,14 +111,13 @@ pub(crate) fn run_validated(
     let projection_memory = resources
         .projection_memory(start.cancel)
         .map_err(|error| super::proof_state::classify(error.into_io()))?;
-    let projection =
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-            &*start.connection,
-            &start.owner.key.case_id,
-            limit,
-            start.request.resource_policy.page_bytes as usize,
-        )
-        .map_err(crate::evidence_lineage::LineagePublicationError::from)?;
+    let projection = persistence_sqlite::repositories::ProjectionSession::new(
+        &*start.connection,
+        &start.owner.key.case_id,
+        limit,
+        start.request.resource_policy.page_bytes as usize,
+    )
+    .map_err(crate::evidence_lineage::LineagePublicationError::from)?;
     let mut runtime = Coordinator {
         authorized_captures: start
             .request
@@ -223,9 +219,8 @@ pub(super) struct Coordinator<'a> {
     pub(super) report_identity: super::goal_requirements::RequestIdentity<'a>,
     pub(super) resources: Arc<super::run_resources::RunResources>,
     pub(super) recovery: super::lineage_recovery::LineageRecovery,
-    pub(super) projection:
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession,
-    _projection_memory: Option<source_kernel::resource_budget::ResourcePermit>,
+    pub(super) projection: persistence_sqlite::repositories::ProjectionSession,
+    _projection_memory: Option<source_kernel::resources::ResourcePermit>,
 }
 
 #[cfg(test)]

@@ -5,13 +5,13 @@ mod fjall_projection;
 
 use app_services::search_service::publication;
 use domain::{evidence_lineage::GenerationRef, DataSourceId};
-use persistence_source::{
-    runtime::search_marker::{SearchProjectionMarker, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION},
-    store::{
-        test_fixtures::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope},
-        PersistMode,
-    },
-};
+use persistence_source::runtime::SearchProjectionMarker;
+use persistence_source::runtime::SEARCH_PROJECTION_MARKER_SCHEMA_VERSION;
+use persistence_source::store::PersistMode;
+use persistence_source::test_fixtures::encode_key;
+use persistence_source::test_fixtures::KeyPart;
+use persistence_source::test_fixtures::KeyspaceName;
+use persistence_source::test_fixtures::VersionedEnvelope;
 
 fn setup() -> file_search_case::SearchCase {
     let case = file_search_case::SearchCase::new();
@@ -127,10 +127,8 @@ fn retained_publication_detects_search_input_changes_without_catalog_count_chang
                 &DataSourceId("source".into()),
             )
             .unwrap();
-            persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&control)
-                .bump_revision(
-                    persistence_source::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
-                )
+            persistence_source::repositories::SourceMetaRepo::new(&control)
+                .bump_revision(persistence_source::repositories::SEARCH_INPUT_REVISION_KEY)
                 .unwrap();
             assert!(input.validate().is_err());
             Ok(())

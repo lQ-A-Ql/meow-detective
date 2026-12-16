@@ -228,11 +228,9 @@ fn a_real_member_removed_after_planning_records_the_failed_leaf_and_failed_outpu
     let cancel = AtomicBool::new(false);
     let (access, binding) = access(&native, &[range], &cancel);
     let observer = Arc::new(TraceObserver::new(binding));
-    let path = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-        &native.case.connection,
-    )
-    .source_path(&domain::DataSourceId(native.parents[0].source_id.clone()))
-    .unwrap();
+    let path = persistence_sqlite::repositories::DataSourceRepo::new(&native.case.connection)
+        .source_path(&domain::DataSourceId(native.parents[0].source_id.clone()))
+        .unwrap();
     *observer.remove_on_plan.lock().unwrap() = Some(path.into());
     let mut view = open_verified_view(access, &cancel).unwrap();
     assert!(view.bind_operation_trace(observer.clone()).unwrap());

@@ -177,8 +177,7 @@ fn evidence_set_manifest_hash_update_rewrites_digest_and_member_status() {
         member.source_path.to_string_lossy().as_ref(),
     )
     .unwrap();
-    let repo =
-        persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(&conn);
+    let repo = persistence_sqlite::repositories::LinuxImportSetRepo::new(&conn);
     register_linux_evidence_set_import(&conn, &domain::CaseId("case-manifest".into()), &plan)
         .unwrap();
     repo.bind_member_source(

@@ -2,7 +2,7 @@ use std::path::Path;
 
 use domain::file_catalog::FileRowsPage;
 use domain::{CaseId, DataSourceId, EntryType, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::{

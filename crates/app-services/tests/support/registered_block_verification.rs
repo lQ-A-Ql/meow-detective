@@ -5,8 +5,9 @@ use domain::structure::{
     SourceRevisionRef, StructureAttemptRef, VerificationReceipt,
 };
 use evidence_access::structure_access::{verify_registered_access, RegisteredAccessRequest};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-use source_kernel::source_runtime::verification::{VerificationBatch, VerificationBatchStats};
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use source_kernel::source_runtime::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatchStats;
 
 pub fn verify_range(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),

@@ -35,7 +35,7 @@ pub enum EvidenceTaskError {
     #[error(transparent)]
     ContentIndex(#[from] crate::content_index_service::ContentIndexError),
     #[error(transparent)]
-    Run(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    Run(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
     Nested(#[from] crate::nested_evidence_service::NestedEvidenceError),
     #[error(transparent)]
@@ -45,7 +45,7 @@ pub enum EvidenceTaskError {
     #[error(transparent)]
     Registration(#[from] source_kernel::task_runtime::TaskRegistrationError),
     #[error(transparent)]
-    Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
+    Binding(#[from] source_kernel::source_runtime::BindingError),
 }
 
 impl ServiceErrorCategory for EvidenceTaskError {

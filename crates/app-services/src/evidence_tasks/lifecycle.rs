@@ -4,10 +4,10 @@ use domain::{
     evidence_task::{EvidenceTask, EvidenceTaskResult},
     CaseId,
 };
-use persistence_sqlite::{
-    repositories::{evidence_task_repo::EvidenceTaskRepo, job_repo::JobRepo},
-    CaseReadAccess, CaseWriteSession,
-};
+use persistence_sqlite::repositories::EvidenceTaskRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteSession;
 
 pub fn get(
     connection: &(impl CaseReadAccess + ?Sized),
@@ -83,10 +83,7 @@ pub fn finish(
             if &task.input != input.identity() || input.request() != &request {
                 return Err(EvidenceTaskError::InputChanged);
             }
-            let run_owns_job =
-                persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-                    transaction,
-                )
+            let run_owns_job = persistence_sqlite::repositories::StructureRunRepo::new(transaction)
                 .find_by_job(task_id)?
                 .is_some();
             match result {

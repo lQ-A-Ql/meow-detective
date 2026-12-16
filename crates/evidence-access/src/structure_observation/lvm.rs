@@ -5,7 +5,7 @@ use domain::{
     },
     CaseId, StorageObjectKind,
 };
-use persistence_sqlite::repositories::storage_object_repo::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRecord;
 use sha2::{Digest, Sha256};
 
 use super::StructureObservationError;

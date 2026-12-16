@@ -37,7 +37,7 @@ impl ParallelEnumError {
     ) -> Option<crate::import_pipeline::error::CatalogBuildError> {
         use crate::import_pipeline::error::CatalogBuildError;
         use domain::error::{ErrorCategory, ServiceErrorCategory};
-        if let Some(error) = source_kernel::resource_budget::ResourceError::find(self) {
+        if let Some(error) = source_kernel::resources::ResourceError::find(self) {
             return Some(CatalogBuildError::Resource(*error));
         }
         match self.category() {

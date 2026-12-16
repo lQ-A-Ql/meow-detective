@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 
 use domain::evidence_lineage::ReceiptRef;
-use persistence_sqlite::repositories::{
-    source_capability_repo::SourceCapabilityRow, structure_receipt_repo::StructureReceiptRepo,
-};
+use persistence_sqlite::repositories::SourceCapabilityRow;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 
 use super::CapabilityServiceError;
 

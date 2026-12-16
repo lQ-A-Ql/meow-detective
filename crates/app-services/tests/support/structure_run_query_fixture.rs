@@ -12,14 +12,14 @@ use domain::{
     },
     CaseId, CaseMeta,
 };
-use persistence_sqlite::{
-    repositories::structure_run_repo::{
-        RunActivityRegistration, RunActivityUpdate, RunCheckpoint, RunRegistration,
-        StructureRunRepo,
-    },
-    CaseWriteAccess, CaseWriteSession,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::RunActivityRegistration;
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::RunCheckpoint;
+use persistence_sqlite::repositories::RunRegistration;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseWriteAccess;
+use persistence_sqlite::CaseWriteSession;
+use source_kernel::source_db::ActiveCase;
 use structure_runtime::structure_runtime::{ActivityDefinition, ActivitySubject};
 
 pub const PRIVATE_LOCATOR: &str = r"D:\private-evidence\user-secrets\disk.E01";
@@ -41,7 +41,7 @@ impl Fixture {
         let conn = CaseWriteSession::open_or_create(&directory.path().join("app.db")).unwrap();
         conn.run_migrations().unwrap();
         for id in ["case-a", "case-b"] {
-            persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+            persistence_sqlite::repositories::CaseRepo::new(&conn)
                 .create(&meta(id))
                 .unwrap();
         }
@@ -255,7 +255,7 @@ pub fn activity(
             "max": u64::MAX,
         }),
     };
-    let record = persistence_sqlite::repositories::structure_activity_repo::ActivityRecord {
+    let record = persistence_sqlite::repositories::ActivityRecord {
         case_id: owner.key.case_id.clone(),
         run_id: owner.activity_run_id().unwrap(),
         work_key: definition.key().unwrap(),

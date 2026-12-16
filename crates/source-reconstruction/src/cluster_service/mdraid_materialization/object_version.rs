@@ -6,10 +6,9 @@ use domain::{
     CaseId, DataSource, StorageObjectKind,
 };
 use evidence_access::mdraid::{MdRaidArrayPlan, MdRaidPlanError};
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-};
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRepo;
 
 const ADAPTER_VERSION: &str = "fs-lvm/mdraid-v3";
 const POLICY_VERSION: &str = "mdraid-policy-v1";

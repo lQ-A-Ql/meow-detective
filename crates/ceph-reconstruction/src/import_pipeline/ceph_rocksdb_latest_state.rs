@@ -1,11 +1,9 @@
 use std::collections::BTreeMap;
 
 use super::CephMetadataError;
-use persistence_source::repositories::{
-    ceph_bluestore_semantic_repo::CephBluestoreSemanticAggregate,
-    ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord,
-    ceph_rocksdb_repo::CephRocksdbAggregate,
-};
+use persistence_source::repositories::CephBluestoreSemanticAggregate;
+use persistence_source::repositories::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbLatestStateRecord;
 use rocksdb_wire::{
     KeyVersion, LatestStateError, LatestStateLimits, LatestStateRef, MergeOperator,
 };

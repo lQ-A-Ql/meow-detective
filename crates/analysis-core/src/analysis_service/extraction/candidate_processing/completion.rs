@@ -60,7 +60,7 @@ pub(super) fn log_scheduler_snapshot(
         active_or_queued = snapshot.in_flight_items,
         in_flight_bytes = snapshot.in_flight_bytes,
         worker_budget = policy.worker_count,
-        rss_mb = source_kernel::runtime_resources::current_rss_mb(),
+        rss_mb = source_kernel::resources::current_rss_mb(),
         "Analysis extraction scheduler heartbeat"
     );
 }

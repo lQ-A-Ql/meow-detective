@@ -1,11 +1,11 @@
 use chrono::Utc;
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::control::connections::try_begin_generation_gc;
-use persistence_source::control::opening::latest_source_schema_version;
-use persistence_source::control::paths::source_dir;
+use persistence_source::control::latest_source_schema_version;
+use persistence_source::control::source_dir;
+use persistence_source::control::try_begin_generation_gc;
 use persistence_source::{SourceReadSession, SourceWriteSession};
-use persistence_sqlite::repositories::case_repo::CaseRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadSession, CaseWriteSession, DbError};
 use std::path::PathBuf;
 

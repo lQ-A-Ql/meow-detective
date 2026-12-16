@@ -1,4 +1,4 @@
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use source_kernel::partition_probe::ImageFilesystemKind;
 
 use crate::file_service::FileServiceError;

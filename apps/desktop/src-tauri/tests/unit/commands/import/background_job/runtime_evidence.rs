@@ -7,14 +7,13 @@ use domain::{
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResult, AnalysisResultRef, AnalysisResultScope,
 };
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo,
-        structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-        structure_run_repo::{RunCheckpoint, RunPageRequest, StructureRunRepo},
-    },
-    CaseReadAccess,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::RunCheckpoint;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseReadAccess;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

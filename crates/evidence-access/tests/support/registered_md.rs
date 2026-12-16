@@ -9,18 +9,19 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use evidence_access::mdraid::{self, MdRaidArrayPlan, MdRaidDiscoveryMember};
-use persistence_source::{runtime::partition_marker::partition_projection_marker, store};
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo,
-    datasource_repo::DataSourceRepo,
-    processing_phase_repo::{
-        DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
-        ProcessingPhaseCompletion, ProcessingPhaseTransition,
-    },
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-    structure_view_attempt_repo::StructureViewAttemptRepo,
-};
+use persistence_source::runtime::partition_projection_marker;
+use persistence_source::store;
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseClaim;
+use persistence_sqlite::repositories::ProcessingPhaseCompletion;
+use persistence_sqlite::repositories::ProcessingPhaseTransition;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::repositories::StructureViewAttemptRepo;
 
 use crate::support::Fixture;
 
@@ -246,7 +247,7 @@ fn bind_version(
 pub(super) fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerprint: &str) {
     let control =
         persistence_source::control::open_source_db(fixture.root.path(), &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+    persistence_source::repositories::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&fixture.case_id, source)
         .unwrap();
     let phases = DataSourceProcessingPhaseRepo::new(&fixture.conn);
@@ -273,7 +274,7 @@ pub(super) fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerpri
     drop(store);
     super::support::registered_source::seal(&control, &source.id.0, attempt, fingerprint);
     let store = persistence_source::runtime::require_source_store(&control).unwrap();
-    let generation = persistence_source::control::generation::generation_name(&control).unwrap();
+    let generation = persistence_source::control::generation_name(&control).unwrap();
     let digest = store::read_source_generation_manifest_at_path(store.path(), &source.id.0)
         .unwrap()
         .immutable_data_digest;
@@ -316,7 +317,7 @@ pub(super) fn publish_metadata(fixture: &Fixture, source: &DataSource, fingerpri
             ),
         )
         .unwrap();
-    persistence_source::publication::catalog_publication::verify_registered_catalog(
+    persistence_source::publication::verify_registered_catalog(
         &fixture.conn,
         fixture.root.path(),
         &fixture.case_id,

@@ -10,10 +10,10 @@ use domain::structure::{
     canonical_identity, ActivityState, ByteRange, ConflictReason, RunState, StructureGoal,
     StructureSubmission, TargetFailure, TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use crate::structure_runtime::{
     registered_registry, registered_source_seed, run, source_scope_id, RuntimeStart,
@@ -52,7 +52,7 @@ fn revoked_retired_ranges_keep_historical_receipts_and_commit_partial_with_indep
     let revoked = Arc::new(AtomicBool::new(false));
     let flag = revoked.clone();
     let source = first.source.clone();
-    persistence_sqlite::test_fixtures::runtime::after_retired_target(
+    persistence_sqlite::test_fixtures::after_retired_target(
         &fixture.connection,
         &first_view,
         move || {

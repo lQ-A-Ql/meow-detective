@@ -1,5 +1,6 @@
 use domain::{graph_query::GraphProvenanceEntry, GraphEdge};
-use persistence_source::{repositories::graph_repo::GraphRepo, SourceReadAccess};
+use persistence_source::repositories::GraphRepo;
+use persistence_source::SourceReadAccess;
 use persistence_sqlite::CaseReadAccess;
 
 use super::GraphServiceError;
@@ -18,7 +19,7 @@ pub(super) fn case_provenance_chain(
     connection: &(impl CaseReadAccess + ?Sized),
     edge_id: &str,
 ) -> Result<Vec<GraphProvenanceEntry>, GraphServiceError> {
-    let edge = persistence_sqlite::repositories::graph_repo::GraphRepo::new(connection)
+    let edge = persistence_sqlite::repositories::GraphRepo::new(connection)
         .find_edge_by_id(edge_id)
         .map_err(|error| GraphServiceError::Other(format!("edge query: {error}")))?
         .ok_or_else(|| GraphServiceError::NotFound(format!("edge not found: {edge_id}")))?;

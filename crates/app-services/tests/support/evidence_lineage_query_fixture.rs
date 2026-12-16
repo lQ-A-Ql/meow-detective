@@ -16,19 +16,18 @@ use domain::{
     },
     structure::{ByteRange, SourceCaptureRef, StructureGoal, StructureSubmission, TargetSelector},
 };
-use persistence_sqlite::{
-    repositories::{
-        case_repo::CaseRepo,
-        evidence_lineage_repo::{
-            AdjacencyQuery, AssertionPublication, EvidenceLineageRepo, HeadExpectation,
-            LineagePageRequest,
-        },
-        structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-        structure_run_repo::{RunPageRequest, StructureRunRepo},
-    },
-    CaseWriteSession,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::AdjacencyQuery;
+use persistence_sqlite::repositories::AssertionPublication;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::HeadExpectation;
+use persistence_sqlite::repositories::LineagePageRequest;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseWriteSession;
+use source_kernel::source_db::ActiveCase;
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,
 };

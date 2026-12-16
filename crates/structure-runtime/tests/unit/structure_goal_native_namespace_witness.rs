@@ -4,7 +4,7 @@ use domain::structure::{
     canonical_identity, NamespaceFilter, StructureGoal, StructureSubmission, TargetSelector,
 };
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::super::super::{
     archived, completion::GoalContext, default_metadata, validate_analysis_profiles,

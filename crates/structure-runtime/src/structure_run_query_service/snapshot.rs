@@ -1,8 +1,9 @@
 use domain::structure::{canonical_identity_digest, RunKey};
 use domain::structure_query::{RunRequest, RunSummary};
-use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 use super::{Result, StructureRunQueryError};
 
@@ -72,7 +73,7 @@ pub(super) fn summary(
     )
     .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
     let result = RunSummary {
-        reference: source_kernel::structure_run_status::run_reference(&record),
+        reference: source_kernel::storage::run_reference(&record),
         attempt_number: record.attempt_number,
         event_sequence: record.event_sequence,
         query_version,

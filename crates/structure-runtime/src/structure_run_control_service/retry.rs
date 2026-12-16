@@ -5,13 +5,12 @@ use domain::{
     structure::RunReference,
     structure_query::{RetryRunRequest, RunRequest},
 };
-use persistence_sqlite::repositories::{
-    structure_lifecycle_repo::StructureLifecycleRepo,
-    structure_run_control_repo::{RunControlError, StructureRunControlRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunControlError;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseWriteTx;
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 use crate::structure_runtime::RuntimeCapabilityPort;
 
@@ -103,10 +102,10 @@ fn resume_completed(
     service: &StructureRunControlService,
     active: &ActiveCase,
     request: &RetryRunRequest,
-    scope: &persistence_sqlite::repositories::structure_run_control_repo::RunControlScope,
+    scope: &persistence_sqlite::repositories::RunControlScope,
     capabilities: &Arc<dyn RuntimeCapabilityPort>,
 ) -> Result<Option<RunReference>> {
-    use persistence_sqlite::repositories::structure_run_control_repo::RunControlScope;
+    use persistence_sqlite::repositories::RunControlScope;
     let resumed = {
         let connection = active
             .write_session()

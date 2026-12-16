@@ -1,17 +1,19 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{CancellationScope, RunOwner, StructureBootstrapSourceKind, TargetFailure};
-use persistence_sqlite::repositories::structure_run_control_repo::{
-    RunControlScope, StructureRunControlRepo,
-};
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureRunControlRepo;
 
 use crate::structure_intake_service::StructureIntakeServiceError;
 
 pub(super) fn admit(
     kind: StructureBootstrapSourceKind,
     cancel: &std::sync::atomic::AtomicBool,
-) -> Result<source_kernel::resource_budget::Workspace, super::StructureRunServiceError> {
-    use source_kernel::resource_budget::{current_pool, Resources, MIB, WORKSPACE_BYTES};
+) -> Result<source_kernel::resources::Workspace, super::StructureRunServiceError> {
+    use source_kernel::resources::current_pool;
+    use source_kernel::resources::Resources;
+    use source_kernel::resources::MIB;
+    use source_kernel::resources::WORKSPACE_BYTES;
     let reservation = match kind {
         StructureBootstrapSourceKind::E01File => Resources {
             bytes: 1024 * MIB,
@@ -21,7 +23,7 @@ pub(super) fn admit(
         StructureBootstrapSourceKind::RawFile
         | StructureBootstrapSourceKind::FlatVmdk
         | StructureBootstrapSourceKind::VirtualDiskFile => {
-            source_kernel::source_runtime::resources::raw_parse_request()
+            source_kernel::source_runtime::raw_parse_request()
         }
         _ => Resources {
             bytes: WORKSPACE_BYTES,
@@ -33,7 +35,7 @@ pub(super) fn admit(
     if kind == StructureBootstrapSourceKind::E01File
         && (available.bytes < reservation.bytes || available.metadata < reservation.metadata)
     {
-        source_kernel::e01_reader_cache::clear_e01_reader_cache();
+        source_kernel::resources::clear_e01_reader_cache();
     }
     pool.workspace_for(reservation, cancel)
         .map_err(crate::structure_runtime::run_resources::RunResourceError::from)
@@ -76,11 +78,11 @@ pub(super) fn fail_admission(
         return Err(error);
     };
     let input = &execution.definition.input;
-    if !persistence_sqlite::repositories::structure_intake_repo::StructureIntakeRepo::new(
-        execution.connection,
-    )
-    .claim(&input.case_id, &input.ticket_id, execution.owner_id)?
-    {
+    if !persistence_sqlite::repositories::StructureIntakeRepo::new(execution.connection).claim(
+        &input.case_id,
+        &input.ticket_id,
+        execution.owner_id,
+    )? {
         return Err(StructureIntakeServiceError::LostOwner.into());
     }
     Ok(crate::structure_intake_service::fail_structure_intake_observation(execution, failure)?)

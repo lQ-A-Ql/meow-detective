@@ -1,6 +1,6 @@
 use domain::Artifact;
 use persistence_fjall::{ArtifactRecordStore, SourceReadSnapshot, SourceStore};
-use persistence_sqlite::connection::DbResult;
+use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 use std::{ops::Deref, sync::Arc};
 mod analysis_outputs;

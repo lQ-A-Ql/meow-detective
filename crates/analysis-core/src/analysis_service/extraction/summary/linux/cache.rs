@@ -1,8 +1,8 @@
 use crate::analysis_service::error::AnalysisServiceError;
 use crate::analysis_service::AnalysisQuerySource;
 use domain::analysis_query::LinuxArtifactSummaryDto;
-use persistence_source::repositories::analysis_scan_repo::AnalysisScanRepo;
-use persistence_source::store::meta;
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_source::store as meta;
 use persistence_source::SourceWriteSession;
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -100,7 +100,7 @@ fn page_key(
 }
 
 fn source_id(conn: &dyn AnalysisQuerySource) -> Result<String, AnalysisServiceError> {
-    persistence_source::control::identity::source_id(&conn.connection())?
+    persistence_source::control::source_id(&conn.connection())?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))
 }
 

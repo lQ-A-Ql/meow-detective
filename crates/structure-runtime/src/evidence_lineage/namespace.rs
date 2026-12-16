@@ -7,8 +7,9 @@ use domain::evidence_lineage::{
     Confidence, EvidenceRef, EvidenceScope, LineageRelationKind, VerificationKind,
 };
 use domain::structure::TargetCoverage;
-use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
-use source_kernel::resource_budget::{current_pool, Resources};
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
+use source_kernel::resources::current_pool;
+use source_kernel::resources::Resources;
 
 use super::{
     definition::{append, Fact},

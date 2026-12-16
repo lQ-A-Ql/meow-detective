@@ -3,13 +3,12 @@ use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
 use domain::structure::{
     canonical_identity, NamespaceOrdering, NamespaceQuery, SourceRevisionRef, StructureAttemptRef,
 };
-use source_kernel::source_runtime::{
-    namespace_snapshot::{
-        FileNamespaceSnapshot, NamespaceSnapshotError, FILE_NAMESPACE_ORDERING_ID,
-        FILE_NAMESPACE_PROJECTION,
-    },
-    snapshot_analysis::{SnapshotAnalysisProof, SnapshotAnalysisSession},
-};
+use source_kernel::source_runtime::FileNamespaceSnapshot;
+use source_kernel::source_runtime::NamespaceSnapshotError;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisSession;
+use source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID;
+use source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION;
 
 const VERIFIER: &str = "sealed-namespace-catalog-v1";
 const POLICY: &str = "source-processing-v3";
@@ -38,7 +37,7 @@ pub fn validate_namespace_for_processing(
         page_size: 512,
         cursor: None,
     };
-    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    source_kernel::source_runtime::check_active(cancel, None)?;
     let namespace =
         FileNamespaceSnapshot::open(root, source.clone(), query, None, 4 * 1024 * 1024)?;
     let snapshot_id = namespace.snapshot_id().to_owned();
@@ -60,7 +59,7 @@ pub fn validate_namespace_for_processing(
         VERIFIER.into(),
         POLICY.into(),
     )?;
-    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    source_kernel::source_runtime::check_active(cancel, None)?;
     Ok(session.seal(&serde_json::json!({
         "targetId": target_id, "sourceRevision": source, "snapshotId": snapshot_id,
         "querySha256": query_sha256, "catalog": catalog,

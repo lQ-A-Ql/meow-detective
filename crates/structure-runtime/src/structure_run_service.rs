@@ -16,10 +16,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use domain::structure::{RunOwner, StructureRunError, StructureSubmissionError};
-use persistence_sqlite::repositories::{
-    structure_intake_repo::StructureIntakeError, structure_run_control_repo::RunControlError,
-    structure_run_repo::RunRepoError,
-};
+use persistence_sqlite::repositories::RunControlError;
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::StructureIntakeError;
 
 pub use execution::execute_structure_run;
 pub(crate) use execution::execute_validated_run;
@@ -68,15 +67,11 @@ pub enum StructureRunServiceError {
     #[error(transparent)]
     BootstrapActivity(#[from] domain::structure::BootstrapActivityError),
     #[error(transparent)]
-    RunInput(
-        #[from] persistence_sqlite::repositories::structure_run_input_repo::StructureRunInputError,
-    ),
+    RunInput(#[from] persistence_sqlite::repositories::StructureRunInputError),
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Receipt(
-        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
-    ),
+    Receipt(#[from] persistence_sqlite::repositories::StructureReceiptError),
     #[error(transparent)]
     Runtime(#[from] crate::structure_runtime::RuntimeError),
     #[error(transparent)]

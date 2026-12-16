@@ -1,10 +1,10 @@
 use app_services::case_service;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
-use persistence_source::repositories::{
-    datasource_repo::DataSourceRepo as SourceDataSourceRepo, file_repo::FileRepo,
-};
-use persistence_sqlite::repositories::{audit_repo::AuditRepo, datasource_repo::DataSourceRepo};
+use persistence_source::repositories::DataSourceRepo as SourceDataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use tempfile::TempDir;
 
 use super::support::with_raw_exfat_case_file;

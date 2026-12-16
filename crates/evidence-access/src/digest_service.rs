@@ -4,10 +4,10 @@ use crate::hash_service::EvidenceHashError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::evidence_task::{DigestAlgorithm, DigestScope, EvidenceDigest};
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::repositories::evidence_digest_repo::{
-    CapturedEvidenceDigest, EvidenceDigestRecord, EvidenceDigestRepo,
-};
+use persistence_sqlite::repositories::CapturedEvidenceDigest;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::EvidenceDigestRecord;
+use persistence_sqlite::repositories::EvidenceDigestRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadView, CaseWriteSession};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -151,7 +151,7 @@ pub fn calculate_evidence_digest_with_scope(
     algorithm: DigestAlgorithm,
     target: DigestTarget<'_>,
     execution: DigestExecution<'_>,
-    read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    read_scope: &source_kernel::source_runtime::SourceReadScope,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     calculate_with_scope(
         case_session,
@@ -174,7 +174,7 @@ fn calculate_with_scope(
     algorithm: DigestAlgorithm,
     target: DigestTarget<'_>,
     execution: DigestExecution<'_>,
-    read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+    read_scope: Option<&source_kernel::source_runtime::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     let context = DigestContext {
         connection: case_session.read(),
@@ -250,7 +250,7 @@ fn calculate_with_scope(
 
 fn publish_captured(
     session: &mut CaseWriteSession,
-    scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+    scope: Option<&source_kernel::source_runtime::SourceReadScope>,
     record: CapturedEvidenceDigest,
 ) -> Result<(), DigestServiceError> {
     let publish = |owner: &mut CaseWriteSession| {

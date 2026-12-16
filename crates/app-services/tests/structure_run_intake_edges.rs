@@ -14,11 +14,11 @@ use domain::structure::{
     SourceRevisionContent, StructureBootstrapResult, StructureBootstrapSourceKind,
     StructureInputRef, StructureIntakeRef, StructureSubmission, TargetFailure, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunActivityUpdate, RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_intake_service::{
     execute_structure_intake, prepare_structure_intake, PrepareStructureIntake,
     StructureIntakeExecution,
@@ -249,17 +249,13 @@ fn zero_length_raw_and_nonempty_raw_complete_in_the_same_run_with_actual_receipt
         .iter()
         .all(|result| result.status == TargetStatus::Verified && !result.evidence_ids.is_empty()));
     let receipts =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &run.fixture.connection,
-        );
+        persistence_sqlite::repositories::StructureReceiptRepo::new(&run.fixture.connection);
     for target in targets.entries {
         let stored = receipts
             .get_for_run(&run.owner, target.evidence_ids.first().unwrap())
             .unwrap()
             .unwrap();
-        let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-            verified,
-        ) = stored
+        let persistence_sqlite::repositories::StoredStructureReceipt::Range(verified) = stored
         else {
             panic!("an actual RAW target must retain a range receipt");
         };

@@ -38,7 +38,7 @@ pub enum NativeProcessingError {
     #[error(transparent)]
     Index(#[from] search::indexer::tantivy_writer::IndexError),
     #[error(transparent)]
-    Resource(#[from] source_kernel::resource_budget::ResourceError),
+    Resource(#[from] source_kernel::resources::ResourceError),
     #[error(transparent)]
     Search(#[from] crate::import_analysis::ImportAnalysisError),
     #[error(transparent)]

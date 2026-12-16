@@ -10,7 +10,10 @@ use domain::structure::ByteRange;
 use evidence_access::lvm::{
     mapping_discovery_count, open_lvm_volume_reader, plan_lvm_range, LvmRangePlan,
 };
-use source_kernel::resource_budget::{global_pool, ResourceError, Resources, MIB};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::Resources;
+use source_kernel::resources::MIB;
 
 #[test]
 fn warmed_native_lvm_mapping_keeps_exact_plan_under_occupied_memory_budget() {

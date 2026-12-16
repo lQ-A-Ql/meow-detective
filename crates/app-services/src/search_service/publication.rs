@@ -1,8 +1,9 @@
 use super::SearchError;
 use domain::{evidence_lineage::GenerationRef, DataSourceId};
-use persistence_source::{runtime::search_marker::SearchProjectionMarker, SourceReadSession};
+use persistence_source::runtime::SearchProjectionMarker;
+use persistence_source::SourceReadSession;
 use persistence_sqlite::CaseReadAccess;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 use std::path::Path;
 
 pub struct PublishedSearchInput {
@@ -24,7 +25,7 @@ impl PublishedSearchInput {
     }
 
     pub fn validate(&self) -> Result<(), SearchError> {
-        persistence_source::store::instrumentation::record_search_input_validation();
+        persistence_source::instrumentation::record_search_input_validation();
         self.scope.validate_full()?;
         if import_core::search_metadata_projection::input_revision(&self.control)?
             != self.marker.input_revision
@@ -40,7 +41,7 @@ pub fn resolve(
     root: &Path,
     source_id: &DataSourceId,
 ) -> Result<Option<PublishedSearchInput>, SearchError> {
-    persistence_source::store::instrumentation::record_search_input_resolution();
+    persistence_source::instrumentation::record_search_input_resolution();
     let path =
         persistence_source::control::registered_source_index_dir(connection, root, source_id)?;
     if !path.try_exists()? {
@@ -53,14 +54,10 @@ pub fn resolve(
         return Ok(None);
     };
     let case_id =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-            .case_id(source_id)?;
-    let (reference, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
-            .current(&case_id.0, &source_id.0)?;
-    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
-        root, &reference,
-    )?;
+        persistence_sqlite::repositories::DataSourceRepo::new(connection).case_id(source_id)?;
+    let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
+        .current(&case_id.0, &source_id.0)?;
+    let scope = source_kernel::source_runtime::acquire_published_scope(root, &reference)?;
     let control = persistence_source::control::open_registered_source_db_read_only(
         connection, root, source_id,
     )?;

@@ -1,7 +1,10 @@
 use evidence_access::file_service::catalog_walk::FilesystemFactory;
 use evidence_core::reader::{ReaderAllocationScope, ReaderResourceHold};
 use persistence_sqlite::{DbError, DbResult};
-use source_kernel::resource_budget::{global_pool, ResourceError, Resources, MIB};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::Resources;
+use source_kernel::resources::MIB;
 use std::{
     io,
     sync::{atomic::AtomicBool, Arc},

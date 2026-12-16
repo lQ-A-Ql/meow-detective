@@ -30,7 +30,7 @@ pub enum CatalogProjectionError {
 impl domain::error::ServiceErrorCategory for CatalogProjectionError {
     fn category(&self) -> domain::error::ErrorCategory {
         use domain::error::{ErrorCategory, ServiceErrorCategory};
-        if let Some(resource) = source_kernel::resource_budget::ResourceError::find(self) {
+        if let Some(resource) = source_kernel::resources::ResourceError::find(self) {
             return resource.category();
         }
         match self {
@@ -84,7 +84,7 @@ fn origin(
     connection: &(impl SourceReadAccess + ?Sized),
     source_id: &str,
 ) -> Result<SourceReadHandle, CatalogProjectionError> {
-    let owner = persistence_source::control::identity::source_id(connection)?;
+    let owner = persistence_source::control::source_id(connection)?;
     if owner.as_deref() != Some(source_id) {
         return Err(CatalogProjectionError::SourceOwnerMismatch);
     }
@@ -153,6 +153,6 @@ pub fn mark_catalog_projection_seeded(
     source: &ReadWriteSourceStorageHandle,
     source_id: &str,
 ) -> Result<(), CatalogProjectionError> {
-    persistence_source::store::meta::mark_catalog_projection_seeded(source, source_id)?;
+    persistence_source::store::mark_catalog_projection_seeded(source, source_id)?;
     Ok(())
 }

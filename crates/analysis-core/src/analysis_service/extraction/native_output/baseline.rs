@@ -11,7 +11,7 @@ pub(in crate::analysis_service::extraction) fn begin_streaming_from_baseline(
     progress: impl FnMut(SourceCloneProgress),
 ) -> Result<StreamingGeneration, AnalysisServiceError> {
     crate::analysis_service::cancellation::ensure_not_cancelled(cancel)?;
-    if persistence_source::control::identity::source_id(connection)?.as_deref() != Some(source_id) {
+    if persistence_source::control::source_id(connection)?.as_deref() != Some(source_id) {
         return Err(AnalysisServiceError::InvalidInput(
             "analysis output source differs".into(),
         ));
@@ -23,7 +23,7 @@ pub(in crate::analysis_service::extraction) fn begin_streaming_from_baseline(
         super::metadata::capture_current(connection, baseline.read_scope(), cancel)?;
     let staged = PendingGeneration::create(&layout, metadata)?;
     let (store, verified_clone) =
-        persistence_source::store::generation::clone_verified_generation_from_read_default(
+        persistence_source::store::clone_verified_generation_from_read_default(
             &source,
             baseline.snapshot(),
             source_id,

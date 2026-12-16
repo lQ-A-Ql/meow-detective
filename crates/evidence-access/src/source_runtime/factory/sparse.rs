@@ -31,12 +31,12 @@ pub(super) fn factory(path: &Path, cancel: &AtomicBool) -> io::Result<SharedRead
     drop(template);
     let metadata = Arc::new(
         parse
-            .shrink(crate::resource_budget::Resources {
+            .shrink(source_kernel::resources::Resources {
                 bytes: metadata_bytes,
                 metadata: metadata_bytes,
                 ..Default::default()
             })
-            .map_err(crate::resource_budget::ResourceError::into_io)?,
+            .map_err(source_kernel::resources::ResourceError::into_io)?,
     );
     let route = ResourceRoute::default();
     let opener_snapshot = snapshot.clone();
@@ -80,7 +80,7 @@ fn open_error(error: image_android::SparseImageError) -> io::Error {
     match error {
         image_android::SparseImageError::Io(error) => error,
         image_android::SparseImageError::MetadataLimit { required, limit } => {
-            crate::resource_budget::ResourceError::Limit {
+            source_kernel::resources::ResourceError::Limit {
                 resource: domain::structure::ResourceKind::Bytes,
                 required,
                 limit,

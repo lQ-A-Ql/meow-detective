@@ -16,14 +16,16 @@ use domain::structure::{
     ActivityState, ByteCoverage, ByteRange, ByteRangeSet, RunOwner, RunState, SourceCaptureRef,
     StructureGoal, StructureSubmission, TargetCoverage, TargetSelector, VerificationReceipt,
 };
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::{
-        AdjacencyQuery, AssertionPublication, EvidenceLineageRepo, HeadExpectation,
-        LineagePageRequest, LineageRepoError,
-    },
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::AdjacencyQuery;
+use persistence_sqlite::repositories::AssertionPublication;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::HeadExpectation;
+use persistence_sqlite::repositories::LineagePageRequest;
+use persistence_sqlite::repositories::LineageRepoError;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,
 };
@@ -220,9 +222,7 @@ fn actual_raw_range_producers_and_completed_targets_automatically_publish_lineag
         );
     }
     assert_eq!(
-        persistence_sqlite::test_fixtures::app_services::structure::topology::verified_range_link_count(
-            &fixture.connection,
-        ).unwrap(),
+        persistence_sqlite::test_fixtures::verified_range_link_count(&fixture.connection,).unwrap(),
         4
     );
     assert_eq!(

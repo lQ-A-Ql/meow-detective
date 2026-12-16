@@ -25,7 +25,7 @@ pub(super) fn recover_point_only_state(
         }
     }
     let spool_reader = spool.reader()?;
-    let pool = source_kernel::resource_budget::current_pool();
+    let pool = source_kernel::resources::current_pool();
     let mut parts = summaries
         .into_values()
         .collect::<Vec<_>>()

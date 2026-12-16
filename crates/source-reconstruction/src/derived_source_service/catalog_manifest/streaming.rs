@@ -12,7 +12,7 @@ pub(super) fn summarize(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
     data_source: DataSource,
 ) -> DerivedSourceResult<MaterializedRbdSource> {
-    let owner = persistence_source::control::identity::source_id(connection)?;
+    let owner = persistence_source::control::source_id(connection)?;
     if owner.as_deref() != Some(data_source.id.0.as_str()) {
         return Err(DerivedSourceError::InconsistentState(
             "catalog summary source owner mismatch".into(),
@@ -24,7 +24,7 @@ pub(super) fn summarize(
     let mut after = None;
     let mut accumulator = CatalogAccumulator::default();
     loop {
-        persistence_sqlite::read_operation::ensure_active()?;
+        persistence_sqlite::ensure_active()?;
         let page = catalog
             .list_by_id(&snapshot, &data_source.id.0, after.as_deref(), PAGE_ROWS)
             .map_err(storage_error)?;

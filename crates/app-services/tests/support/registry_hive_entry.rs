@@ -7,7 +7,7 @@ pub fn hive_entry(
     size: u64,
 ) {
     super::fixture::entry(conn, source, id, path, size);
-    persistence_source::repositories::artifact_repo::ArtifactRepo::new(conn)
+    persistence_source::repositories::ArtifactRepo::new(conn)
         .insert_batch(
             &[domain::Artifact {
                 id: domain::ArtifactId(format!("hive-artifact:{id}")),

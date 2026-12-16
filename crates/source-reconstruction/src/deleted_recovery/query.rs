@@ -5,9 +5,8 @@ use domain::{
     deleted_recovery::{DeletedRecoveryHashSearch, DeletedRecoveryPage, RecoveryHashAlgorithm},
     CaseId, DataSourceId,
 };
-use persistence_source::repositories::deleted_recovery_repo::{
-    DeletedRecoveryHashAlgorithm, DeletedRecoveryRepo,
-};
+use persistence_source::repositories::DeletedRecoveryHashAlgorithm;
+use persistence_source::repositories::DeletedRecoveryRepo;
 
 const HASH_SEARCH_LIMIT: u32 = 100;
 

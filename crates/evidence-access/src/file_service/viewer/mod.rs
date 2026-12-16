@@ -21,7 +21,6 @@ mod range_fs;
 mod text;
 mod validation;
 
-pub use crate::e01_reader_cache::{clear_e01_reader_cache, clear_e01_reader_cache_for_case};
 pub use document::document_preview_for_file;
 pub use handle::{get_file_path_for_entry, open_file_handle_real};
 pub use image::image_preview_for_file;
@@ -41,9 +40,10 @@ pub use range::{
 pub(crate) use range::{
     read_file_header_for_descriptor_with_context, read_file_header_with_context,
 };
+pub use source_kernel::resources::clear_e01_reader_cache;
+pub use source_kernel::resources::clear_e01_reader_cache_for_case;
 pub use text::text_preview_for_file;
 
-pub(crate) use crate::e01_reader_cache::open_e01_reader_cached;
 pub(crate) use descriptor::{descriptor_for_file_with_cache, preview_descriptor_for_case};
 pub(crate) use filesystem::{
     format_image_range_error, is_linux_filesystem_kind, mft_file_locator_from_entry_id,
@@ -73,6 +73,7 @@ pub(crate) use range_fs::{
     try_read_linux_image_range_for_descriptor, try_read_linux_image_range_for_entry,
     try_read_ntfs_image_range_for_descriptor, try_read_ntfs_image_range_for_entry,
 };
+pub(crate) use source_kernel::resources::open_e01_reader_cached;
 pub(crate) use validation::{validate_file_encryption_status, validate_readable_file_entry};
 
 #[cfg(test)]

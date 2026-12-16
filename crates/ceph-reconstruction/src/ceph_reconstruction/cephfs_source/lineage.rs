@@ -5,15 +5,16 @@ use domain::{
     CaseId, DataSource, DataSourceHashStatus, DataSourceId, DataSourceKind, DataSourcePlatform,
     DataSourceProvenance, DataSourceProvenanceStatus,
 };
-use persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepo;
-use persistence_sqlite::repositories::{
-    ceph_fs_lineage_repo::{
-        cephfs_lineage_fingerprint, CephFsDerivedLineageAggregate, CephFsDerivedLineageRecord,
-        CephFsDerivedLineageRepo, CephFsDerivedMapProvenanceRecord, CephFsDerivedPoolRecord,
-        CephFsDerivedPoolSourceRecord,
-    },
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-};
+use persistence_source::repositories::CephFsNamespaceRepo;
+use persistence_sqlite::repositories::cephfs_lineage_fingerprint;
+use persistence_sqlite::repositories::CephFsDerivedLineageAggregate;
+use persistence_sqlite::repositories::CephFsDerivedLineageRecord;
+use persistence_sqlite::repositories::CephFsDerivedLineageRepo;
+use persistence_sqlite::repositories::CephFsDerivedMapProvenanceRecord;
+use persistence_sqlite::repositories::CephFsDerivedPoolRecord;
+use persistence_sqlite::repositories::CephFsDerivedPoolSourceRecord;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceStorage;
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -133,8 +134,11 @@ pub(super) fn build_lineage(
             derived_data_source_id: data_source_id.0.clone(),
             parent_ceph_scope_id: ceph_scope_id.to_string(),
             parent_storage_object_id: super::super::cephfs_native_object_id(
-                ceph_scope_id, &descriptor.cluster_identity, descriptor.filesystem_id,
-            ).storage_object_id(),
+                ceph_scope_id,
+                &descriptor.cluster_identity,
+                descriptor.filesystem_id,
+            )
+            .storage_object_id(),
             cluster_identity: descriptor.cluster_identity.clone(),
             filesystem_identity: descriptor.identity.clone(),
             filesystem_id: descriptor.filesystem_id,
@@ -148,8 +152,10 @@ pub(super) fn build_lineage(
             namespace_projection_sha256: evidence.namespace_projection_sha256.to_string(),
             namespace_assembly_sha256: evidence.namespace_assembly_sha256.to_string(),
             source_capability: evidence.source_capability.as_str().to_string(),
-            namespace_schema_version: persistence_source::repositories::ceph_fs_namespace_repo::CEPHFS_NAMESPACE_SCHEMA_VERSION,
-            decoder_profile: persistence_source::repositories::ceph_fs_namespace_repo::CEPHFS_NAMESPACE_DECODER_PROFILE.to_string(),
+            namespace_schema_version:
+                persistence_source::repositories::CEPHFS_NAMESPACE_SCHEMA_VERSION,
+            decoder_profile: persistence_source::repositories::CEPHFS_NAMESPACE_DECODER_PROFILE
+                .to_string(),
             journal_boundary_sha256: evidence.journal_boundary_sha256.map(str::to_string),
             lineage_fingerprint: String::new(),
         },
@@ -260,13 +266,13 @@ pub(super) fn load_runtime(
         case_root,
         lineage: &aggregate,
     };
-    persistence_source::publication::catalog_publication::verify_publication(
+    persistence_source::publication::verify_publication(
         case_conn,
         case_root,
         &source,
         &catalog_fingerprint,
         case_id,
-        persistence_source::publication::catalog_publication::CatalogProjection::SourceOnly,
+        persistence_source::publication::CatalogProjection::SourceOnly,
         &validator,
     )
     .map_err(map_error)?;

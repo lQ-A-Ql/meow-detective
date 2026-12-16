@@ -5,9 +5,9 @@ use domain::analysis_query::{ReleaseGateEntryDto, ReleaseGateStatusDto, V3Govern
 use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use source_kernel::active_case::ActiveCase;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use source_kernel::source_db::ActiveCase;
 
 #[path = "support/query_identity.rs"]
 mod query_identity;
@@ -184,7 +184,7 @@ fn register_source(
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
             .expect("create source database");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .expect("store source-local metadata");
     let artifacts = families
@@ -224,14 +224,14 @@ fn publish_source(
         &"a".repeat(64),
     )
     .expect("publish source generation");
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
     .expect("encode projection key");
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source_id.0),
@@ -241,7 +241,7 @@ fn publish_source(
     );
     store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             persistence_source::store::PersistMode::SyncAll,

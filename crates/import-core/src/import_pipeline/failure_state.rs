@@ -1,8 +1,7 @@
 use super::error::CatalogBuildError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, linux_import_set_repo::LinuxImportSetRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
 
 pub(super) fn persist_failed_import(
     conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),

@@ -1,9 +1,8 @@
 use artifact_storage::{ArtifactStore, ObjectAddress};
 use persistence_source::store::RecoveryState;
-use persistence_sqlite::repositories::storage_control_repo::{
-    StorageControlRepo, StorageOperationState,
-};
-use persistence_sqlite::repositories::storage_recovery_repo::StorageRecoveryStatusRecord;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
+use persistence_sqlite::repositories::StorageRecoveryStatusRecord;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession, CaseWriteTx};
 use std::path::Path;
 use thiserror::Error;
@@ -222,7 +221,7 @@ fn repair_operation_in_transaction(
         Some(reason),
     )?;
     repo.insert_repair_event(
-        &persistence_sqlite::repositories::storage_control_repo::StorageRepairEventRecord {
+        &persistence_sqlite::repositories::StorageRepairEventRecord {
             event_id: Uuid::new_v4().to_string(),
             case_id: operation.case_id,
             source_id: operation.source_id,

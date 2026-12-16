@@ -1,14 +1,13 @@
 use domain::DataSourcePlatform;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase},
-};
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
 
 use super::fixture::Fixture;
 
 impl Fixture {
     pub fn set_platform(&self, platform: DataSourcePlatform) {
-        persistence_sqlite::test_fixtures::metadata::set_source_platform(
+        persistence_sqlite::test_fixtures::set_source_platform(
             &self.conn,
             &self.source().id,
             platform.as_storage_str(),

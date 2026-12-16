@@ -1,10 +1,8 @@
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::{
-    repositories::bitlocker_restore_intent_repo::{
-        BitLockerRestoreIntentRepo, BitLockerRestoreStatus,
-    },
+    repositories::{BitLockerRestoreIntentRepo, BitLockerRestoreStatus},
     runner,
-    test_fixtures::{insert_case, insert_source, metadata},
+    test_fixtures::{self as metadata, insert_case, insert_source},
     CaseWriteSession,
 };
 

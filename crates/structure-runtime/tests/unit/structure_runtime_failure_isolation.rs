@@ -7,10 +7,9 @@ use domain::structure::{
     canonical_identity, ActivityState, ByteRange, ConflictReason, StructureGoal, TargetFailure,
     TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{atomic::AtomicBool, Arc},
@@ -154,17 +153,11 @@ fn a_real_probe_revision_conflict_preserves_its_consumers_and_independent_receip
         .find(|target| target.target_id == request.targets[1].identity().unwrap())
         .unwrap();
     assert_eq!(independent.status, TargetStatus::Verified);
-    let receipt =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &fixture.connection,
-        )
+    let receipt = persistence_sqlite::repositories::StructureReceiptRepo::new(&fixture.connection)
         .get_for_run(&owner, independent.evidence_ids.iter().next().unwrap())
         .unwrap()
         .unwrap();
-    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-        receipt,
-    ) = receipt
-    else {
+    let persistence_sqlite::repositories::StoredStructureReceipt::Range(receipt) = receipt else {
         panic!("real range receipt");
     };
     assert_eq!(receipt.bytes_verified, 16);

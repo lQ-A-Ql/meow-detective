@@ -1,14 +1,16 @@
 use super::CephMetadataError;
 use ceph_wire::BlueStoreOmapKeyFamily;
-use persistence_source::repositories::{
-    ceph_bluestore_omap_repo::{
-        canonical_scope_identity, omap_aggregate_sha256, validate_replacement,
-        CephBluestoreOmapAggregate, CephBluestoreOmapScanRecord, CephBluestoreOmapScopeRecord,
-        CephBluestoreRbdDirectoryRecord, CephBluestoreRbdHeaderRecord,
-        BLUESTORE_OMAP_DECODE_PROFILE, BLUESTORE_OMAP_SCHEMA_VERSION,
-    },
-    ceph_bluestore_semantic_repo::CephBluestoreSemanticAggregate,
-};
+use persistence_source::repositories::canonical_scope_identity;
+use persistence_source::repositories::omap_aggregate_sha256;
+use persistence_source::repositories::validate_bluestore_omap_replacement as validate_replacement;
+use persistence_source::repositories::CephBluestoreOmapAggregate;
+use persistence_source::repositories::CephBluestoreOmapScanRecord;
+use persistence_source::repositories::CephBluestoreOmapScopeRecord;
+use persistence_source::repositories::CephBluestoreRbdDirectoryRecord;
+use persistence_source::repositories::CephBluestoreRbdHeaderRecord;
+use persistence_source::repositories::CephBluestoreSemanticAggregate;
+use persistence_source::repositories::BLUESTORE_OMAP_DECODE_PROFILE;
+use persistence_source::repositories::BLUESTORE_OMAP_SCHEMA_VERSION;
 
 use super::ceph_bluestore_omap::{
     BlueStoreOmapOwnerKind, BlueStoreOmapPoolScope, BlueStoreOmapScope, BlueStoreOmapSnapshot,

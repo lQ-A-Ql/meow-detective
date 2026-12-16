@@ -167,7 +167,7 @@ fn read_handle_gate_matches_writer_gate_without_an_artifact_directory() {
         runtime::{
             require_timeline_projection_complete, require_timeline_projection_complete_read,
         },
-        store::{generation::open_store_default, SourceReadSnapshot, SourceStore},
+        store::{open_store_default, SourceReadSnapshot, SourceStore},
     };
 
     fn outcome(result: Result<(), StorageRuntimeError>) -> (String, Option<String>) {

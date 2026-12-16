@@ -1,13 +1,12 @@
 use std::path::Path;
 
 use domain::{CaseId, DataSource, DataSourceId};
-use persistence_source::publication::catalog_publication::{
-    CatalogProjection, StructurePublicationAttempt, StructurePublicationError,
-    StructurePublicationValidator,
-};
-use persistence_sqlite::repositories::{
-    ceph_rbd_lineage_repo::CephRbdLineageRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::publication::CatalogProjection;
+use persistence_source::publication::StructurePublicationAttempt;
+use persistence_source::publication::StructurePublicationError;
+use persistence_source::publication::StructurePublicationValidator;
+use persistence_sqlite::repositories::CephRbdLineageRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::DerivedSourceError;
 use crate::derived_source_service::{
@@ -144,7 +143,7 @@ impl RbdPublicationValidator<'_> {
         let source_path = persistence_source::control::source_db_path(self.case_root, &source.id);
         if source_path.is_file() {
             let source_conn =
-                persistence_source::control::opening::open_source_database_read_only(&source_path)?;
+                persistence_source::control::open_source_database_read_only(&source_path)?;
             if load_current_source_summary(&source_conn, lineage_fingerprint, source.clone())
                 .map_err(map_derived_error)?
                 .is_none()
@@ -166,8 +165,8 @@ pub(super) fn publication_request<'a>(
     attempt: &'a dyn StructurePublicationAttempt,
     validator: &'a dyn StructurePublicationValidator,
     cancel: &'a std::sync::atomic::AtomicBool,
-) -> persistence_source::publication::catalog_publication::StructureBuildRequest<'a> {
-    persistence_source::publication::catalog_publication::StructureBuildRequest {
+) -> persistence_source::publication::StructureBuildRequest<'a> {
+    persistence_source::publication::StructureBuildRequest {
         case_conn,
         case_root,
         case_id,

@@ -1,6 +1,6 @@
 use super::*;
 
-fn active_case(parent: &std::path::Path, name: &str) -> source_kernel::active_case::ActiveCase {
+fn active_case(parent: &std::path::Path, name: &str) -> source_kernel::source_db::ActiveCase {
     app_services::case_service::create_case(parent, name, None).unwrap()
 }
 
@@ -20,7 +20,7 @@ fn active_case_operation_uses_the_captured_session_and_rejects_a_reopened_case()
             let connection = active.write_session().map_err(|error| {
                 CommandError::internal(format!("Case connection lock is unavailable: {error}"))
             })?;
-            let stored = persistence_sqlite::repositories::case_repo::CaseRepo::new(&*connection)
+            let stored = persistence_sqlite::repositories::CaseRepo::new(&*connection)
                 .find_by_id(&domain::CaseId(expected.case_id.clone()))
                 .map_err(CommandError::from_typed_service_error)?
                 .expect("captured case is present");

@@ -17,10 +17,11 @@ use std::{
 use domain::structure::{
     ByteRange, ByteRangeSet, ReadDemand, ReadIntent, ReadVerification, RunState, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_run_control_repo::{
-    RunControlError, RunControlScope, StructureRunControlRepo,
-};
-use source_kernel::source_runtime::verification::{VerificationBatch, VerificationRequest};
+use persistence_sqlite::repositories::RunControlError;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use source_kernel::source_runtime::VerificationBatch;
+use source_kernel::source_runtime::VerificationRequest;
 use structure_runtime::structure_runtime::target_control::{
     prepare_attempt_selection, ActivityCancellation, PersistedTargetControl,
 };
@@ -49,9 +50,7 @@ fn retry_selects_a_failed_target_and_its_original_input() {
         .target_results
         .iter()
         .any(|target| target.status == TargetStatus::Verified));
-    let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &targets.fixture.connection,
-    );
+    let runs = persistence_sqlite::repositories::StructureRunRepo::new(&targets.fixture.connection);
     let next = domain::structure::RunOwner {
         attempt_id: "retry-partial".into(),
         owner_id: "retry-owner".into(),
@@ -99,9 +98,7 @@ fn a_target_without_a_failure_is_not_accepted_as_an_explicit_retry_target() {
         .find(|result| result.target_id == targets.target_ids[1])
         .unwrap();
     assert_eq!(result.status, TargetStatus::Verified);
-    let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &targets.fixture.connection,
-    );
+    let runs = persistence_sqlite::repositories::StructureRunRepo::new(&targets.fixture.connection);
     let next = domain::structure::RunOwner {
         attempt_id: "retry-complete".into(),
         owner_id: "retry-owner".into(),
@@ -227,9 +224,8 @@ fn persisted_cancel_during_a_real_read_keeps_the_other_target_scope_usable() {
 
 #[test]
 fn a_cancelled_queued_attempt_can_select_one_unexecuted_original_target() {
-    use persistence_sqlite::repositories::{
-        job_repo::JobRepo, structure_run_repo::StructureRunRepo,
-    };
+    use persistence_sqlite::repositories::JobRepo;
+    use persistence_sqlite::repositories::StructureRunRepo;
     let targets = Targets::new();
     let job = JobRepo::new(&targets.fixture.connection)
         .create(&targets.fixture.case_id.0, "target retry")

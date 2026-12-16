@@ -1,6 +1,6 @@
 use crate::analysis_service::AnalysisServiceError;
 use domain::FileEntry;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 
 pub(super) struct PresentationCatalog {

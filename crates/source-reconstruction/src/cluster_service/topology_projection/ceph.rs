@@ -1,5 +1,5 @@
-use persistence_source::repositories::ceph_osd_repo::CephOsdRepo;
-use persistence_sqlite::repositories::storage_object_repo::StorageObjectRecord;
+use persistence_source::repositories::CephOsdRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
 
 use super::{
     helpers::{membership_record, scope_record},

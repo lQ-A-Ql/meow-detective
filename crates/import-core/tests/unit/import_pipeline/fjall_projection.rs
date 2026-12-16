@@ -6,15 +6,14 @@ use crate::{
     timeline_projection::{FILE_PROJECTION_KEY, GRAPH_PROJECTION_KEY},
 };
 use domain::DataSourcePlatform;
-use persistence_source::repositories::timeline_projection_repo::{
-    TimelineProjectionMetaState, TimelineProjectionRepo,
-};
-use persistence_source::store::{
-    test_fixtures::{KeyspaceName, WriteAction},
-    BatchReceiptState, PersistMode,
-};
+use persistence_source::repositories::TimelineProjectionMetaState;
+use persistence_source::repositories::TimelineProjectionRepo;
+use persistence_source::store::BatchReceiptState;
+use persistence_source::store::PersistMode;
+use persistence_source::test_fixtures::KeyspaceName;
+use persistence_source::test_fixtures::WriteAction;
 use persistence_source::SourceWriteSession;
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 #[test]
 fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
@@ -30,7 +29,7 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
         .join("sources")
         .join(&fixture.source.id.0)
         .join(&published.publication.generation)
-        .join(persistence_source::store::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE);
+        .join(persistence_source::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE);
     let manifest_bytes = std::fs::read(&manifest_path).unwrap();
     let mut control = SourceWriteSession::open_registered(
         &fixture.connection,
@@ -100,7 +99,7 @@ fn native_timeline_and_analysis_clone_preserve_the_published_catalog_receipt() {
         before
     );
     assert_eq!(
-        persistence_source::control::generation::generation_name(&control).unwrap(),
+        persistence_source::control::generation_name(&control).unwrap(),
         bound_generation
     );
     let current = persistence_source::runtime::open_source_read_only(

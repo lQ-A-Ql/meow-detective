@@ -6,7 +6,8 @@ use mcp_adapter::{
     execute_analysis_tool, execute_tool, tool_catalog, validate_settings,
     McpHostAnalysisQueryContext, McpHostQueryContext, McpHostServiceError,
 };
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::CaseReadAccess;
 use serde_json::json;
 

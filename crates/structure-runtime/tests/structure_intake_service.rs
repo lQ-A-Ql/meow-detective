@@ -1,4 +1,4 @@
-use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
+use persistence_source::repositories::SourceMetaRepo;
 use std::{
     collections::BTreeSet,
     fs::FileTimes,
@@ -18,12 +18,11 @@ use domain::{
     },
     CaseId, CaseMeta, DataSourceId, DataSourceKind,
 };
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeState;
 use structure_runtime::structure_intake_service::{
     execute_structure_intake, freeze_structure_intake, load_structure_intake_definition,
     prepare_structure_intake, scan_structure_intake, CapturedStructureIntake,
@@ -76,10 +75,10 @@ fn authorization_reports_busy_without_registering_or_reading_the_input() {
     let path = fixture.raw("busy-admission", b"authorized source bytes");
     let input = fixture.input();
     let submission = fixture.submission(std::slice::from_ref(&input));
-    let pool = source_kernel::resource_budget::global_pool();
+    let pool = source_kernel::resources::global_pool();
     let held = pool
         .acquire(
-            source_kernel::resource_budget::Resources {
+            source_kernel::resources::Resources {
                 bytes: pool.available().bytes,
                 ..Default::default()
             },
@@ -97,7 +96,7 @@ fn authorization_reports_busy_without_registering_or_reading_the_input() {
     .unwrap_err();
     assert!(matches!(
         &error,
-        StructureIntakeServiceError::Resource(source_kernel::resource_budget::ResourceError::Busy)
+        StructureIntakeServiceError::Resource(source_kernel::resources::ResourceError::Busy)
     ));
     let response = transport::CommandError::from_typed_service_error(
         structure_runtime::structure_import_service::StructureImportError::from(error),
@@ -480,11 +479,9 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
         .map(|entry| PathBuf::from(entry[0].as_str().unwrap()))
         .collect::<Vec<_>>();
     snapshot_paths.sort();
-    let physical = persistence_source::repositories::physical_content_repo::read_physical_content(
-        &control,
-        &result.capture.source,
-    )
-    .unwrap();
+    let physical =
+        persistence_source::repositories::read_physical_content(&control, &result.capture.source)
+            .unwrap();
     let binding = physical.binding;
     let manifest = physical.manifest;
     let mut backing_paths = binding.backing_paths.clone();
@@ -497,7 +494,7 @@ fn raw_observation_persists_metadata_receipt_and_native_bytes() {
     assert_eq!(content.logical_size, bytes.len() as u64);
     assert_eq!(content.metadata_identity(), metadata_identity);
     assert_eq!(
-        persistence_source::repositories::file_repo::FileRepo::new(&control)
+        persistence_source::repositories::FileRepo::new(&control)
             .count_all()
             .unwrap(),
         0
@@ -772,7 +769,7 @@ fn input_changed_after_scan_cannot_publish_observation_receipt() {
     let second =
         persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
             .unwrap();
-    persistence_sqlite::test_fixtures::runtime::set_case_notes(
+    persistence_sqlite::test_fixtures::set_case_notes(
         &second,
         &fixture.case_id.0,
         "independent write after scan",
@@ -1042,7 +1039,7 @@ fn explicit_write_transactions_are_rejected_by_prepare_and_scan() {
     let case_root = fixture.root.path().to_path_buf();
     let case_id = fixture.case_id.clone();
     let cancel = AtomicBool::new(false);
-    persistence_sqlite::test_fixtures::runtime::with_active_case_transaction(
+    persistence_sqlite::test_fixtures::with_active_case_transaction(
         &mut fixture.connection,
         |connection| {
             assert!(matches!(

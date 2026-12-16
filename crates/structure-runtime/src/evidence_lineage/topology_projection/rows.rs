@@ -1,15 +1,11 @@
-use persistence_sqlite::{
-    repositories::{
-        linux_topology_artifact_repo::LinuxTopologyArtifactRecord,
-        linux_topology_edge_repo::{LinuxTopologyEdgeRecord, LinuxTopologyEdgeRepo},
-        linux_topology_membership_repo::{
-            LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo,
-        },
-        linux_topology_scope_repo::LinuxTopologyScopeRecord,
-        topology_projection_repo::TopologyProjectionRepo,
-    },
-    CaseWriteTx,
-};
+use persistence_sqlite::repositories::LinuxTopologyArtifactRecord;
+use persistence_sqlite::repositories::LinuxTopologyEdgeRecord;
+use persistence_sqlite::repositories::LinuxTopologyEdgeRepo;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
+use persistence_sqlite::repositories::TopologyProjectionRepo;
+use persistence_sqlite::CaseWriteTx;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
 
 use super::super::{LineagePublicationError, LineagePublicationResult};

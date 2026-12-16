@@ -1,11 +1,9 @@
 use domain::structure::{SourceRevisionRef, StorageObjectVersion, StorageObjectVersionKind};
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-        storage_object_repo::StorageObjectRepo,
-    },
-    DbError, DbResult,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 
 pub fn for_revision(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),

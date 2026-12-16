@@ -116,7 +116,7 @@ fn report_merge_complete(
             elapsed_ms(elapsed),
             merged,
             rows_per_sec(merged, elapsed),
-            source_kernel::runtime_resources::current_rss_mb()
+            source_kernel::resources::current_rss_mb()
         ),
         ctx.cancel_requested(),
     );

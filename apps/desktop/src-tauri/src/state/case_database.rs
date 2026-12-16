@@ -9,14 +9,8 @@ use super::AppState;
 
 pub(crate) type CaseAccess = Arc<OwnedRwLockReadGuard<()>>;
 
-pub type SharedCaseReadPool = Arc<
-    Mutex<
-        Option<(
-            std::path::PathBuf,
-            Arc<persistence_sqlite::read_pool::ReadOnlyDbPool>,
-        )>,
-    >,
->;
+pub type SharedCaseReadPool =
+    Arc<Mutex<Option<(std::path::PathBuf, Arc<persistence_sqlite::ReadOnlyDbPool>)>>>;
 
 pub struct CaseWriteConnection {
     // Drop the database handle before releasing case access.
@@ -157,7 +151,7 @@ impl AppState {
     fn read_pool_for(
         &self,
         db_path: &std::path::Path,
-    ) -> Result<Arc<persistence_sqlite::read_pool::ReadOnlyDbPool>, CommandError> {
+    ) -> Result<Arc<persistence_sqlite::ReadOnlyDbPool>, CommandError> {
         {
             let pool = self
                 .read_pool
@@ -169,7 +163,7 @@ impl AppState {
         }
         // Opening SQLite/r2d2 can block. Keep it outside the registry lock.
         let candidate = Arc::new(
-            persistence_sqlite::read_pool::ReadOnlyDbPool::open(db_path)
+            persistence_sqlite::ReadOnlyDbPool::open(db_path)
                 .map_err(CommandError::from_typed_service_error)?,
         );
         let mut pool = self

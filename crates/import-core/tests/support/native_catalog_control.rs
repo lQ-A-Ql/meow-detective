@@ -1,8 +1,8 @@
 use super::*;
-use persistence_sqlite::repositories::storage_control_repo::{
-    StorageControlRepo, StorageOperationState,
-};
-use source_kernel::resource_budget::{global_pool, Resources};
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
+use source_kernel::resources::global_pool;
+use source_kernel::resources::Resources;
 
 #[test]
 fn expired_deadline_leaves_cancel_clear_and_does_not_open_source_storage() {
@@ -54,7 +54,7 @@ fn enumeration_admission_busy_leaves_the_source_retryable_until_capacity_is_rele
     let error = build_native_catalog(fixture.request(fixture.observe())).unwrap_err();
     assert!(matches!(
         error,
-        NativeCatalogError::Resource(source_kernel::resource_budget::ResourceError::Busy)
+        NativeCatalogError::Resource(source_kernel::resources::ResourceError::Busy)
     ));
     let operation_id = import_core::native_catalog_service::source_import_operation_id(
         &fixture.source.id,

@@ -1,17 +1,17 @@
 use std::path::Path;
 
 use domain::{CaseId, DataSource, DataSourceId};
-use persistence_source::publication::catalog_publication::{
-    CatalogProjection, StructureBuildRequest, StructurePublicationAttempt,
-    StructurePublicationError, StructurePublicationValidator,
-};
-use persistence_sqlite::{
-    repositories::{
-        ceph_fs_lineage_repo::{CephFsDerivedLineageAggregate, CephFsDerivedLineageRepo},
-        source_revision_repo::SourceRevisionRepo,
-    },
-    CaseReadView, CaseWriteSession, CaseWriteTx,
-};
+use persistence_source::publication::CatalogProjection;
+use persistence_source::publication::StructureBuildRequest;
+use persistence_source::publication::StructurePublicationAttempt;
+use persistence_source::publication::StructurePublicationError;
+use persistence_source::publication::StructurePublicationValidator;
+use persistence_sqlite::repositories::CephFsDerivedLineageAggregate;
+use persistence_sqlite::repositories::CephFsDerivedLineageRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::CaseReadView;
+use persistence_sqlite::CaseWriteSession;
+use persistence_sqlite::CaseWriteTx;
 
 use super::{
     catalog::{

@@ -145,9 +145,8 @@ fn indexed_fragmented_scenario_is_reproducible_and_preserves_catalog_and_bytes()
 #[test]
 fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
     use app_services::timeline_service::{self, TimelineQuery};
-    use persistence_source::repositories::source_meta_repo::{
-        SourceMetaRepo, TIMELINE_CURSOR_REVISION_KEY,
-    };
+    use persistence_source::repositories::SourceMetaRepo;
+    use persistence_source::repositories::TIMELINE_CURSOR_REVISION_KEY;
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("full.raw");
     std::fs::write(&path, fixture::image(32)).unwrap();
@@ -203,7 +202,7 @@ fn actual_import_search_preview_extraction_and_projection_retry_are_stable() {
             }
             assert_eq!(
                 ids.len() as u64,
-                persistence_source::repositories::timeline_repo::TimelineRepo::new(conn)
+                persistence_source::repositories::TimelineRepo::new(conn)
                     .count()
                     .unwrap()
             );

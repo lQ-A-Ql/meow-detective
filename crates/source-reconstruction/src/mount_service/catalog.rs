@@ -5,9 +5,9 @@ use evidence_core::FileSystemReader;
 use evidence_mount::{
     DirectoryPage, MountError, MountFileHandle, MountFileSystem, MountNode, MountPath,
 };
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadSession;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::cache::{MountMetadataCache, DEFAULT_METADATA_CACHE_ENTRIES};
 use super::directory_cache::{

@@ -1,5 +1,6 @@
 use super::{admission_io, LeafAdmissionError};
-use source_kernel::resource_budget::{ResourceError, ResourceKind};
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourceKind;
 use std::io::ErrorKind;
 
 #[test]

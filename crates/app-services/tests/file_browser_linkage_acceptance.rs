@@ -2,7 +2,7 @@ use app_services::case_service;
 use domain::file_catalog::{FileJumpContext, FileJumpRequest, FileRowsPage, FileRowsRequest};
 use domain::{CaseId, DataSourceId, EntryType};
 use evidence_access::file_service;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use serde_json::{json, Value};
 use source_kernel::source_db;
 use std::{collections::BTreeSet, io::Write, path::Path};

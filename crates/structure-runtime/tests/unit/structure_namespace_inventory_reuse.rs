@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{ActivityState, RunOwner, RunState, StructureGoal, StructureSubmission};
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use crate::structure_runtime::{
     native_catalog::{published_source_seed, register_published_catalog},

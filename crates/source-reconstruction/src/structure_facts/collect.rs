@@ -1,8 +1,10 @@
 use domain::{structure::StructureNodeKind, CaseId, DataSource, EntryType, FileEntry};
 use evidence_access::file_service::{read_file_bytes_for_case, SourceReadContext};
-use persistence_source::repositories::ceph_osd_repo::CephOsdRepo;
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
-use persistence_sqlite::{repositories::source_revision_repo::SourceRevisionRepo, DbError};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::CephOsdRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::DbError;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 

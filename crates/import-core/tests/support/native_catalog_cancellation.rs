@@ -1,13 +1,11 @@
 use std::sync::atomic::AtomicU64;
 
 use import_core::native_catalog_service::ImportEventSink;
-use persistence_source::store::{
-    test_fixtures::{SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE},
-    SourceBuildLayout,
-};
-use persistence_sqlite::repositories::storage_control_repo::{
-    StorageControlRepo, StorageOperationState,
-};
+use persistence_source::store::SourceBuildLayout;
+use persistence_source::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE;
+use persistence_source::test_fixtures::SOURCE_GENERATION_SEAL_FILE;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
 
 use super::*;
 
@@ -126,7 +124,7 @@ fn catalog_rows(fixture: &Fixture) -> u64 {
     let source =
         persistence_source::control::open_source_db(fixture.root.path(), &fixture.source.id)
             .unwrap();
-    persistence_source::repositories::file_repo::FileRepo::new(&source)
+    persistence_source::repositories::FileRepo::new(&source)
         .count_by_data_source(&fixture.source.id)
         .unwrap()
 }
@@ -192,7 +190,7 @@ fn cancellation_after_verification_prevents_moving_the_generation_to_its_final_p
         persistence_source::control::open_source_db(fixture.root.path(), &fixture.source.id)
             .unwrap();
     assert_eq!(
-        persistence_source::control::generation::generation_name(&source).unwrap(),
+        persistence_source::control::generation_name(&source).unwrap(),
         format!("source.fjall.build.{}", fixture.job.0)
     );
 }

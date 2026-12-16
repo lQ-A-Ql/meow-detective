@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use domain::{structure::RunReference, structure_query::RunRequest};
-use source_kernel::{active_case::ActiveCase, task_runtime::TaskScope};
+use source_kernel::source_db::ActiveCase;
+use source_kernel::task_runtime::TaskScope;
 
 use crate::structure_runtime::RuntimeCapabilityPort;
 

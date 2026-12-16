@@ -4,14 +4,12 @@ use domain::{
     structure::{canonical_identity, RevisionReadLease, SourceRevisionRef},
     CaseId, DataSourceId,
 };
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::CaseReadAccess;
-use persistence_sqlite::{
-    repositories::{
-        source_capability_repo::SourceCapabilityRepo, source_revision_repo::SourceRevisionRepo,
-        structure_receipt_repo::StructureReceiptRepo,
-    },
-    DbError, DbResult,
-};
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 use std::cell::Cell;
 
 pub(crate) struct ResultReadIdentity {
@@ -86,7 +84,7 @@ impl ResultReadIdentity {
         let generation =
             result_generation(&source, &storage_generation, record_revision, collection)?;
         let catalog_generation =
-            source_kernel::source_runtime::read_scope::catalog_generation(&source, &native)?;
+            source_kernel::source_runtime::catalog_generation(&source, &native)?;
         let artifact_generation = result_generation(
             &source,
             &storage_generation,

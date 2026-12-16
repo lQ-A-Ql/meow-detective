@@ -4,10 +4,12 @@ use std::sync::{
 };
 
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    PreparedProjectionBatch, VerifiedLineagePage,
-};
-use source_kernel::resource_budget::{current_pool, ResourceError, ResourcePermit, Resources};
+use persistence_sqlite::repositories::PreparedProjectionBatch;
+use persistence_sqlite::repositories::VerifiedLineagePage;
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 
 use super::{
     page_storage, projection_pipeline, record_batch::ComputeLanes, LineageManifest,

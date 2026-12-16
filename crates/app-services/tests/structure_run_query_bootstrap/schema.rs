@@ -1,7 +1,7 @@
 use domain::structure::{RunOwner, RunState, StructureSubmission};
-use persistence_sqlite::repositories::structure_run_repo::{
-    RunActivity, RunPageRequest, StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 use serde_json::{json, Value};
 
 use super::{
@@ -148,7 +148,11 @@ fn insert_malformed_definition(
     let mut writer =
         persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))
             .unwrap();
-    persistence_sqlite::test_fixtures::app_services::structure::query::insert_malformed_activity_definition(
-        &mut writer, owner, original, definition,
-    ).unwrap();
+    persistence_sqlite::test_fixtures::insert_malformed_activity_definition(
+        &mut writer,
+        owner,
+        original,
+        definition,
+    )
+    .unwrap();
 }

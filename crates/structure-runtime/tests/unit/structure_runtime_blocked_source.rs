@@ -11,7 +11,7 @@ use domain::structure::{
     TargetFailure, TargetStatus,
 };
 use persistence_sqlite::CaseReadAccess as _;
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 use std::{
     collections::BTreeMap,
     sync::{atomic::AtomicBool, Arc},
@@ -52,14 +52,13 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
         &submission,
     )
     .unwrap();
-    let projection =
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-            &fixture.connection,
-            &fixture.case_id.0,
-            request.resource_policy.active_work_items as usize,
-            request.resource_policy.page_bytes as usize,
-        )
-        .unwrap();
+    let projection = persistence_sqlite::repositories::ProjectionSession::new(
+        &fixture.connection,
+        &fixture.case_id.0,
+        request.resource_policy.active_work_items as usize,
+        request.resource_policy.page_bytes as usize,
+    )
+    .unwrap();
     let mut runtime = Coordinator {
         recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
@@ -222,39 +221,31 @@ fn an_actual_unavailable_parent_blocks_its_registered_successor_and_retains_inde
         .iter()
         .find(|target| target.status == TargetStatus::Verified)
         .unwrap();
-    let stored =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &fixture.connection,
-        )
+    let stored = persistence_sqlite::repositories::StructureReceiptRepo::new(&fixture.connection)
         .get_for_run(&owner, independent.evidence_ids.iter().next().unwrap())
         .unwrap()
         .unwrap();
-    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-        receipt,
-    ) = stored
-    else {
+    let persistence_sqlite::repositories::StoredStructureReceipt::Range(receipt) = stored else {
         panic!("independent range receipt");
     };
     assert_eq!(
         receipt.output_sha256,
         infrastructure::hashing::sha256_bytes(other_bytes)
     );
-    let saved = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &fixture.connection,
-    )
-    .get_activity(&owner.key, &owner.attempt_id, &successor)
-    .unwrap()
-    .unwrap();
+    let saved = persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection)
+        .get_activity(&owner.key, &owner.attempt_id, &successor)
+        .unwrap()
+        .unwrap();
     assert_eq!(saved.registration.activity, *required);
 }
 
 #[test]
 fn pending_canonical_publication_defers_sibling_cpu_without_losing_progress() {
-    use persistence_sqlite::repositories::{
-        evidence_lineage_repo::EvidenceLineageRepo, ledger_repo::LedgerRepo,
-    };
-    use persistence_sqlite::test_fixtures::runtime::{canonical_lineage_snapshot, runtime_rows};
-    use source_kernel::resource_budget::Resources;
+    use persistence_sqlite::repositories::EvidenceLineageRepo;
+    use persistence_sqlite::repositories::LedgerRepo;
+    use persistence_sqlite::test_fixtures::canonical_lineage_snapshot;
+    use persistence_sqlite::test_fixtures::runtime_rows;
+    use source_kernel::resources::Resources;
 
     let mut fixture = Fixture::new();
     let capture = fixture.source(
@@ -290,14 +281,13 @@ fn pending_canonical_publication_defers_sibling_cpu_without_losing_progress() {
         &submission,
     )
     .unwrap();
-    let projection =
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-            &fixture.connection,
-            &fixture.case_id.0,
-            request.resource_policy.active_work_items as usize,
-            request.resource_policy.page_bytes as usize,
-        )
-        .unwrap();
+    let projection = persistence_sqlite::repositories::ProjectionSession::new(
+        &fixture.connection,
+        &fixture.case_id.0,
+        request.resource_policy.active_work_items as usize,
+        request.resource_policy.page_bytes as usize,
+    )
+    .unwrap();
     let mut runtime = Coordinator {
         recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
@@ -493,10 +483,8 @@ fn pending_canonical_publication_defers_sibling_cpu_without_losing_progress() {
     assert!(completed.progress.cursor.is_none());
     assert_eq!(completed.claim, claimed.claim);
     assert_eq!(
-        persistence_sqlite::test_fixtures::runtime::canonical_fact_count(
-            &*runtime.start.connection
-        )
-        .unwrap(),
+        persistence_sqlite::test_fixtures::canonical_fact_count(&*runtime.start.connection)
+            .unwrap(),
         fact_count as i64
     );
     assert!(

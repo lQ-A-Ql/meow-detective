@@ -1,7 +1,7 @@
 use app_services::bitlocker_service::BitLockerKeyStore;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;

@@ -1,4 +1,4 @@
-use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
+use persistence_source::repositories::SourceMetaRepo;
 #[path = "../../structure-runtime/tests/support/structure_case_fixture.rs"]
 mod fixture;
 #[path = "../../structure-runtime/tests/support/structure_runtime_request.rs"]
@@ -12,12 +12,12 @@ use domain::structure::{
     StructureBootstrapResult, StructureBootstrapSourceKind, StructureInputRef, StructureIntakeRef,
     StructureSubmission, TargetFailure,
 };
-use persistence_sqlite::repositories::{
-    structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunActivityUpdate, StructureRunRepo},
-};
-use source_kernel::source_runtime::lease::SourcePublicationLease;
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeState;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_runtime::SourcePublicationLease;
 use structure_runtime::structure_intake_service::{
     execute_structure_intake, freeze_structure_intake, prepare_structure_intake,
     scan_structure_intake, CapturedStructureIntake, PrepareStructureIntake,

@@ -15,10 +15,9 @@ use import_core::{
     import_precheck::prepare_import_source_config_with_kind,
     native_catalog_service::{build_native_catalog, CatalogInputPolicy, NativeCatalogRequest},
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseReadAccess;
 use structure_runtime::structure_runtime::{
     native_catalog::{published_source_seed, register_published_catalog},
@@ -67,17 +66,12 @@ fn unlocked_catalog_analysis_uses_registered_readers_and_confirms_result() {
     .unwrap();
     assert!(matches!(state, RunState::Succeeded | RunState::Partial));
     let capability =
-        persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
-            &fixture.connection,
-        )
-        .get(&fixture.case.0, &fixture.source.id.0, "artifacts")
-        .unwrap()
-        .unwrap();
+        persistence_sqlite::repositories::SourceCapabilityRepo::new(&fixture.connection)
+            .get(&fixture.case.0, &fixture.source.id.0, "artifacts")
+            .unwrap()
+            .unwrap();
     let receipt_id = capability.result_receipt_id.as_deref().unwrap();
-    let receipt =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &fixture.connection,
-        )
+    let receipt = persistence_sqlite::repositories::StructureReceiptRepo::new(&fixture.connection)
         .confirmed_snapshot(&fixture.case.0, receipt_id)
         .unwrap()
         .unwrap();
@@ -156,7 +150,7 @@ impl Fixture {
             )
             .unwrap();
         let control = persistence_source::control::open_source_db(root.path(), &source.id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+        persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
         content::persist_registered_content(&control, &revision, &content).unwrap();
@@ -556,7 +550,7 @@ fn unlocked_ntfs_catalog_uses_common_activity_new_generation_and_preserves_recei
         .list_activities(
             &locked_owner.key,
             &locked_owner.attempt_id,
-            persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
+            persistence_sqlite::repositories::RunPageRequest::default(),
         )
         .unwrap();
     assert_eq!(locked.entries.len(), 1);

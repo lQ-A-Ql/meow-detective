@@ -4,7 +4,7 @@ use std::{
 };
 
 use import_core::native_catalog_service::ImportEventSink;
-use persistence_sqlite::repositories::case_repo::CaseRepo;
+use persistence_sqlite::repositories::CaseRepo;
 
 pub struct CatalogWriter {
     pub database: PathBuf,

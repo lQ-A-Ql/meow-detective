@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 use thiserror::Error;
 
-use persistence_sqlite::connection::DbError;
+use persistence_sqlite::DbError;
 
 pub use digest::{cephfs_namespace_projection_digest, cephfs_namespace_projection_sha256};
 pub use records::{

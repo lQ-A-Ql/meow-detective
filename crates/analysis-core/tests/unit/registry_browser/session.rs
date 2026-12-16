@@ -6,10 +6,9 @@ use domain::{
         RegistryHiveOpenRequest, RegistryHiveSession, RegistryHiveView, RegistrySearchRequest,
     },
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::{
     path::PathBuf,
@@ -74,7 +73,7 @@ impl Fixture {
             .unwrap();
         let source_conn =
             persistence_source::SourceWriteSession::open_or_create(&root, &source.id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+        persistence_source::repositories::DataSourceRepo::new(&source_conn)
             .upsert_source_local_metadata(&case.id, &source)
             .unwrap();
         FileRepo::new(&source_conn)
@@ -181,7 +180,7 @@ impl Fixture {
     fn log_scope(
         &self,
     ) -> (
-        source_kernel::source_runtime::read_scope::SourceReadScope,
+        source_kernel::source_runtime::SourceReadScope,
         Vec<crate::registry_browser_service::companion_logs::LogSource>,
     ) {
         let source = SourceRevisionRepo::new(&self.conn)

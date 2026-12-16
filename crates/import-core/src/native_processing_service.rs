@@ -22,7 +22,7 @@ pub(crate) mod timeline;
 use std::{path::Path, sync::atomic::AtomicBool, sync::Arc};
 
 use domain::structure::SourceCaptureRef;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 use crate::import_analysis::ImportAnalysisMode;
 
@@ -52,7 +52,7 @@ pub enum NativeProcessingKind {
 
 impl NativeProcessingKind {
     pub fn producer_policy(self) -> &'static str {
-        use persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase;
+        use persistence_sqlite::repositories::ProcessingPhase;
         let phase = match self {
             Self::Graph => ProcessingPhase::Graph,
             Self::Platform => ProcessingPhase::Platform,
@@ -85,7 +85,7 @@ pub struct NativeProcessingRequest<'a> {
     pub capture: SourceCaptureRef,
     pub scope: SourceReadScope,
     pub cancel: Arc<AtomicBool>,
-    pub run_budget: source_kernel::resource_budget::ResourcePool,
+    pub run_budget: source_kernel::resources::ResourcePool,
     pub kind: NativeProcessingKind,
     pub analysis_mode: ImportAnalysisMode,
     pub projection_policy: TimelineProjectionPolicy,

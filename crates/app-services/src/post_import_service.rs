@@ -81,17 +81,15 @@ pub enum PostImportError {
     #[error(transparent)]
     Submission(#[from] structure_runtime::structure_import_service::StructureImportError),
     #[error(transparent)]
-    RunStorage(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    RunStorage(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
-    Control(#[from] persistence_sqlite::repositories::structure_run_control_repo::RunControlError),
+    Control(#[from] persistence_sqlite::repositories::RunControlError),
     #[error(transparent)]
     RunControl(#[from] structure_runtime::structure_run_control_service::StructureRunControlError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
-    Receipt(
-        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
-    ),
+    Receipt(#[from] persistence_sqlite::repositories::StructureReceiptError),
     #[error(transparent)]
     ProcessingOutput(#[from] persistence_source::analysis_results::AnalysisResultError),
     #[error(transparent)]

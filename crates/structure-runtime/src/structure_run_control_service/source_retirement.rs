@@ -1,8 +1,7 @@
 use domain::{structure::RunState, JobId};
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseWriteSession;
 use std::path::Path;
 

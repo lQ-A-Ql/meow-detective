@@ -1,7 +1,7 @@
 use domain::evidence_lineage::{LineageEntry, LineagePage, LineagePageSizing, LineageReadRequest};
 use domain::{evidence_lineage::EvidenceRef, structure::canonical_identity_digest};
-use persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo;
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use source_kernel::source_db::ActiveCase;
 
 use super::{
     cursor::Continuation, page, projection, EvidenceLineageQueryError as Error,

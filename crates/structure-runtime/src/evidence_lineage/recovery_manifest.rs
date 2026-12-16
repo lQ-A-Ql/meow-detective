@@ -1,6 +1,5 @@
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, ProjectionIntent,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::ProjectionIntent;
 
 use super::{
     manifest::{self, LineageCheckpoint},

@@ -1,5 +1,5 @@
 use domain::structure::{ByteRangeSet, VerificationReceipt};
-use source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotPage;
+use source_kernel::source_runtime::NamespaceSnapshotPage;
 
 use super::{super::RuntimeError, namespace_result::NativeNamespaceResult};
 

@@ -2,7 +2,7 @@
 
 use analysis_core::analysis_service::{EvidenceCandidate, ExtractionOutcome};
 use domain::{DataSourceId, FileEntry};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_sqlite::{DbError, DbResult};
 
 pub fn candidate(

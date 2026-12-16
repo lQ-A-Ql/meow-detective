@@ -18,10 +18,11 @@ use domain::{
     DataSourcePlatform, DataSourceProvenance, FileEntryId, TimelineEvent, TimelineEventId,
 };
 use evidence_access::file_service::FileServiceError;
-use persistence_source::repositories::{
-    analysis_scan_repo::AnalysisScanRepo, artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo,
-};
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::TimelineRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
 
 use super::{run_analysis_extraction, run_analysis_extraction_with_cancel, SourceFixture};

@@ -5,7 +5,7 @@ pub(crate) fn recover_pending(
     state: &AppState,
     active: &ActiveCaseSnapshot,
 ) -> Result<(), CommandError> {
-    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+    let connection = source_kernel::source_db::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let pending = app_services::mcp_task_service::pending_dispatches(&connection, &active.case_id)
         .map_err(CommandError::from_typed_service_error)?;

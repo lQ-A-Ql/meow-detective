@@ -23,23 +23,28 @@ use domain::{
 use persistence_source::analysis_results::{
     write_analysis_result_with_scope, AnalysisResultError, AnalysisResultScope, SourcePageStorage,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    evidence_lineage_repo::{
-        AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineageRepoError,
-        ProjectionRequest, MAX_LINEAGE_RECORD_BYTES,
-    },
-    ledger_repo::LedgerRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_activity_repo::ActivityRecord,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
-    structure_run_repo::{
-        RunActivityRegistration, RunActivityUpdate, RunRegistration, StructureRunRepo,
-    },
-};
+use persistence_sqlite::repositories::ActivityRecord;
+use persistence_sqlite::repositories::AssertionPublication;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::HeadExpectation;
+use persistence_sqlite::repositories::LedgerRepo;
+use persistence_sqlite::repositories::LineageRepoError;
+use persistence_sqlite::repositories::ProjectionRequest;
+use persistence_sqlite::repositories::RunActivityRegistration;
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::RunRegistration;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureReceiptScope;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::repositories::MAX_LINEAGE_RECORD_BYTES;
 use persistence_sqlite::CaseWriteSession;
 use serde_json::json;
-use source_kernel::resource_budget::{ResourceError, ResourcePool, Resources};
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
 
 use super::super::{
     definition::{self, Fact},
@@ -124,7 +129,7 @@ fn build_scenario(
         .insert_with_storage(&case_id, &data_source, &storage)
         .unwrap();
     let control = persistence_source::control::open_source_db(dir.path(), &data_source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+    persistence_source::repositories::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&case_id, &data_source)
         .unwrap();
     let captured = evidence_access::source_runtime::content::capture(
@@ -427,14 +432,14 @@ fn build_scenario(
     }
 }
 
-type DbSnapshot = persistence_sqlite::test_fixtures::runtime::CanonicalLineageSnapshot;
+type DbSnapshot = persistence_sqlite::test_fixtures::CanonicalLineageSnapshot;
 
 fn snapshot_db(conn: &CaseWriteSession) -> DbSnapshot {
-    persistence_sqlite::test_fixtures::runtime::canonical_lineage_snapshot(conn).unwrap()
+    persistence_sqlite::test_fixtures::canonical_lineage_snapshot(conn).unwrap()
 }
 
 fn fact_count(conn: &CaseWriteSession) -> i64 {
-    persistence_sqlite::test_fixtures::runtime::canonical_fact_count(conn).unwrap()
+    persistence_sqlite::test_fixtures::canonical_fact_count(conn).unwrap()
 }
 
 #[test]
@@ -582,9 +587,9 @@ fn current_group_write_failure_rolls_back_page_keeps_cursor_and_rereads() {
     let mut scenario = build_scenario("group-write-fail", policy.clone(), 96, false);
     let before = pool.snapshot().0;
     // Fail on the 20th fact insert (inside group 1, after group 0 inserted 16 rows).
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &scenario.conn,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::SecondFactGroupWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::SecondFactGroupWrite,
         true,
     )
     .unwrap();
@@ -604,9 +609,9 @@ fn current_group_write_failure_rolls_back_page_keeps_cursor_and_rereads() {
     assert_eq!(fact_count(&reader), 0);
     assert_eq!(scenario.recovered.completed_pages, 0);
     assert_eq!(pool.snapshot().0, before);
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &scenario.conn,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::SecondFactGroupWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::SecondFactGroupWrite,
         false,
     )
     .unwrap();
@@ -674,9 +679,9 @@ fn commit_failure_rolls_back_page_preserves_cursor_and_recovers() {
     let policy = default_policy(4, 48, 1024 * 1024);
     let mut scenario = build_scenario("commit-fail", policy.clone(), 96, false);
     let before = pool.snapshot().0;
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &scenario.conn,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::PageProgressCommit,
+        persistence_sqlite::test_fixtures::RuntimeFault::PageProgressCommit,
         true,
     )
     .unwrap();
@@ -696,9 +701,9 @@ fn commit_failure_rolls_back_page_preserves_cursor_and_recovers() {
     assert_eq!(fact_count(&reader), 0);
     assert_eq!(scenario.recovered.completed_pages, 0);
     assert_eq!(pool.snapshot().0, before);
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &scenario.conn,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::PageProgressCommit,
+        persistence_sqlite::test_fixtures::RuntimeFault::PageProgressCommit,
         false,
     )
     .unwrap();
@@ -728,14 +733,11 @@ fn cancellation_mid_page_rolls_back_and_releases_all_resources() {
     let cancel_hook = Arc::clone(&cancel);
     let inserts = Arc::new(AtomicUsize::new(0));
     let inserts_hook = Arc::clone(&inserts);
-    persistence_sqlite::test_fixtures::runtime::observe_assertion_inserts(
-        &mut scenario.conn,
-        move || {
-            if inserts_hook.fetch_add(1, Ordering::Relaxed) + 1 == 16 {
-                cancel_hook.store(true, Ordering::Release);
-            }
-        },
-    )
+    persistence_sqlite::test_fixtures::observe_assertion_inserts(&mut scenario.conn, move || {
+        if inserts_hook.fetch_add(1, Ordering::Relaxed) + 1 == 16 {
+            cancel_hook.store(true, Ordering::Release);
+        }
+    })
     .unwrap();
     assert!(drain(
         &mut scenario.conn,
@@ -752,8 +754,7 @@ fn cancellation_mid_page_rolls_back_and_releases_all_resources() {
     assert_eq!(fact_count(&reader), 0);
     assert_eq!(scenario.recovered.completed_pages, 0);
     assert_eq!(pool.snapshot().0, before);
-    persistence_sqlite::test_fixtures::runtime::clear_assertion_insert_observer(&mut scenario.conn)
-        .unwrap();
+    persistence_sqlite::test_fixtures::clear_assertion_insert_observer(&mut scenario.conn).unwrap();
     cancel.store(false, Ordering::Release);
     let report = drain(
         &mut scenario.conn,
@@ -843,20 +844,17 @@ fn write_transaction_acquires_zero_new_page_bytes_across_groups() {
     let bytes_ref = Arc::clone(&observed_bytes);
     let max_ref = Arc::clone(&observed_max);
     let pool_hook = pool.clone();
-    persistence_sqlite::test_fixtures::runtime::observe_assertion_inserts(
-        &mut scenario.conn,
-        move || {
-            let current = pool_hook.snapshot().0.bytes as usize;
-            let prev = bytes_ref.swap(current, Ordering::Relaxed);
-            max_ref.fetch_max(current, Ordering::Relaxed);
-            if prev != 0 {
-                assert!(
-                    current <= prev,
-                    "page bytes grew during write transaction: {prev} -> {current}"
-                );
-            }
-        },
-    )
+    persistence_sqlite::test_fixtures::observe_assertion_inserts(&mut scenario.conn, move || {
+        let current = pool_hook.snapshot().0.bytes as usize;
+        let prev = bytes_ref.swap(current, Ordering::Relaxed);
+        max_ref.fetch_max(current, Ordering::Relaxed);
+        if prev != 0 {
+            assert!(
+                current <= prev,
+                "page bytes grew during write transaction: {prev} -> {current}"
+            );
+        }
+    })
     .unwrap();
     let cancel = AtomicBool::new(false);
     let report = drain(

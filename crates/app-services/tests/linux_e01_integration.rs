@@ -31,9 +31,9 @@ use image_e01::E01Reader;
 use import_core::native_catalog_service::{
     format_partition_record_root_name, format_partition_root_name,
 };
-use persistence_source::test_fixtures::app_services::linux_e01 as linux_fixture;
+use persistence_source::test_fixtures as linux_fixture;
 use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteSession};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
 use source_reconstruction::cluster_service::{
     discover_linux_evidence_set_mdraid, open_mdraid_reader, plan_linux_evidence_set_import,
@@ -1125,7 +1125,7 @@ fn create_linux_test_data_source(conn: &SourceWriteSession, case_id: &str, ds_id
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(conn)
+    persistence_source::repositories::DataSourceRepo::new(conn)
         .upsert_source_local_metadata(&CaseId(case_id.to_string()), &source)
         .unwrap();
 }
@@ -1196,7 +1196,7 @@ fn setup_linux_fixture_case(case_id: &str, ds_id: &DataSourceId) -> LinuxFixture
         &AtomicBool::new(false),
     )
     .unwrap();
-    let revision = persistence_sqlite::test_fixtures::app_services::linux_e01::register_source(
+    let revision = persistence_sqlite::test_fixtures::register_source(
         &mut case_connection,
         &domain::CaseMeta {
             id: case.clone(),
@@ -1466,7 +1466,7 @@ fn count_entries_containing(
     needle: &str,
 ) -> i64 {
     assert_eq!(
-        persistence_source::control::identity::source_id(conn)
+        persistence_source::control::source_id(conn)
             .unwrap()
             .as_deref(),
         Some(ds_id.0.as_str())
@@ -1480,7 +1480,7 @@ fn count_root_entries_named(
     name: &str,
 ) -> i64 {
     assert_eq!(
-        persistence_source::control::identity::source_id(conn)
+        persistence_source::control::source_id(conn)
             .unwrap()
             .as_deref(),
         Some(ds_id.0.as_str())
@@ -1490,12 +1490,12 @@ fn count_root_entries_named(
 
 fn total_file_entries(conn: &(impl SourceReadAccess + ?Sized), ds_id: &DataSourceId) -> i64 {
     assert_eq!(
-        persistence_source::control::identity::source_id(conn)
+        persistence_source::control::source_id(conn)
             .unwrap()
             .as_deref(),
         Some(ds_id.0.as_str())
     );
-    linux_fixture::catalog_counts(conn).unwrap().visible as i64
+    linux_fixture::linux_catalog_counts(conn).unwrap().visible as i64
 }
 
 fn partition_placeholder_entries(
@@ -1503,12 +1503,14 @@ fn partition_placeholder_entries(
     ds_id: &DataSourceId,
 ) -> i64 {
     assert_eq!(
-        persistence_source::control::identity::source_id(conn)
+        persistence_source::control::source_id(conn)
             .unwrap()
             .as_deref(),
         Some(ds_id.0.as_str())
     );
-    linux_fixture::catalog_counts(conn).unwrap().placeholder as i64
+    linux_fixture::linux_catalog_counts(conn)
+        .unwrap()
+        .placeholder as i64
 }
 
 fn normalize_linux_path_suffix(path: &str) -> String {
@@ -1529,7 +1531,7 @@ fn find_linux_file_entry(
     linux_path: &str,
 ) -> Option<LinuxPathEntry> {
     assert_eq!(
-        persistence_source::control::identity::source_id(conn)
+        persistence_source::control::source_id(conn)
             .unwrap()
             .as_deref(),
         Some(ds_id.0.as_str())
@@ -1549,7 +1551,7 @@ fn find_largest_linux_file_entry(
     min_size: u64,
 ) -> LinuxPathEntry {
     assert_eq!(
-        persistence_source::control::identity::source_id(conn)
+        persistence_source::control::source_id(conn)
             .unwrap()
             .as_deref(),
         Some(ds_id.0.as_str())
@@ -1720,14 +1722,16 @@ fn assert_full_image_partition_root_contract(
         .iter()
         .filter(|partition| partition.status == "supported")
         .count();
-    let visible_roots = linux_fixture::catalog_counts(conn).unwrap().visible_roots;
+    let visible_roots = linux_fixture::linux_catalog_counts(conn)
+        .unwrap()
+        .visible_roots;
     assert_eq!(
         visible_roots as usize, supported_partitions,
         "each supported imported partition should have one visible catalog root"
     );
 
     let placeholders = partition_placeholder_entries(conn, ds_id);
-    let all_entries = linux_fixture::catalog_counts(conn).unwrap().all as i64;
+    let all_entries = linux_fixture::linux_catalog_counts(conn).unwrap().all as i64;
     assert_eq!(
         all_entries,
         total_entries + placeholders,
@@ -3752,7 +3756,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
     let cancel = Arc::new(AtomicBool::new(false));
     let job_id = active
         .with_write(|conn| {
-            persistence_sqlite::repositories::job_repo::JobRepo::new(conn)
+            persistence_sqlite::repositories::JobRepo::new(conn)
                 .create(&active.meta.id.0, "PVE host import")
         })
         .unwrap();
@@ -3803,7 +3807,7 @@ fn pve_cluster_representative_host_imports_tree_and_previews_by_file_id() {
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?
             .connection;
-            let catalog = linux_fixture::catalog_counts(&source_conn)?;
+            let catalog = linux_fixture::linux_catalog_counts(&source_conn)?;
             let file_count = catalog.file_count;
             let dir_count = catalog.dir_count;
             let total_size = catalog.total_file_bytes;

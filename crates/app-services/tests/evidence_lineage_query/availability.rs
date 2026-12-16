@@ -3,11 +3,12 @@ use super::fixture;
 use domain::evidence_lineage::{
     AssertionSemanticVersion, EvidenceRef, ExecutionEvidenceLink, LineageEntry, UnavailableReason,
 };
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineageRepoError,
-};
-use persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt;
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::AssertionPublication;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::HeadExpectation;
+use persistence_sqlite::repositories::LineageRepoError;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::evidence_lineage_service::EvidenceLineageService;
 
 #[test]

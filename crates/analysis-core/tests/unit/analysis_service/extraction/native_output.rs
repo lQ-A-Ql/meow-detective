@@ -3,7 +3,7 @@ use crate::analysis_service::extraction::state::{
 };
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId, TimelineEvent, TimelineEventId};
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use persistence_source::store::{
     ArtifactRecordStore, PersistMode, SourceStore, TimelineRecordStore,
 };
@@ -26,7 +26,7 @@ fn setup() -> (tempfile::TempDir, SourceWriteSession, SourceStore) {
     let case_root = root.path().join("case");
     let source_dir = case_root.join("sources").join("source-1");
     std::fs::create_dir_all(&source_dir).unwrap();
-    let connection = persistence_source::control::opening::open_source_database(
+    let connection = persistence_source::control::open_source_database(
         &source_dir.join("source.db"),
         "source-1",
     )
@@ -39,7 +39,7 @@ fn setup() -> (tempfile::TempDir, SourceWriteSession, SourceStore) {
     let artifacts = ArtifactRecordStore::from_source_store(store.clone());
     artifacts
         .upsert(
-            &persistence_source::repositories::artifact_repo::artifact_record(
+            &persistence_source::repositories::artifact_record(
                 &artifact("old", "old", "linux.web.old"),
                 "source-1",
             ),
@@ -49,7 +49,7 @@ fn setup() -> (tempfile::TempDir, SourceWriteSession, SourceStore) {
     let timeline = TimelineRecordStore::from_source_store(store.clone());
     timeline
         .upsert(
-            &persistence_source::repositories::timeline_repo::timeline_record(
+            &persistence_source::repositories::timeline_record(
                 &event("old-event", "old", "linux.web.old"),
                 "source-1",
             ),
@@ -120,7 +120,7 @@ fn publication_and_projection_request_commit_together() {
     let result = connection.with_immediate_tx(|transaction| {
         publication = Some(staged.bind(transaction)?);
         assert_eq!(
-            persistence_source::publication::case_projection::requested(transaction)?.as_deref(),
+            persistence_source::publication::case_projection_requested(transaction)?.as_deref(),
             Some(staged.name())
         );
         Err::<(), crate::analysis_service::AnalysisServiceError>(
@@ -133,7 +133,7 @@ fn publication_and_projection_request_commit_together() {
     ));
     drop(publication);
     assert!(
-        persistence_source::publication::case_projection::requested(&connection)
+        persistence_source::publication::case_projection_requested(&connection)
             .unwrap()
             .is_none()
     );
@@ -149,7 +149,7 @@ fn publication_and_projection_request_commit_together() {
     drop(publication);
     staged.commit();
     assert_eq!(
-        persistence_source::publication::case_projection::requested(&connection)
+        persistence_source::publication::case_projection_requested(&connection)
             .unwrap()
             .as_deref(),
         Some(staged.name())
@@ -322,7 +322,7 @@ fn read_summary(store: &SourceStore) -> domain::report::ReportSourceSummary {
     store
         .read_envelope(
             &store.database().read_snapshot(),
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             &crate::analysis_service::report_summary::summary_key("source-1").unwrap(),
         )
         .unwrap()
@@ -336,9 +336,8 @@ fn checkpoint_and_linux_catalog_commit_advance_one_analysis_revision() {
     use crate::analysis_service::{
         candidates::LinuxCatalogMetadata, extraction::state::ExtractionState,
     };
-    use persistence_source::repositories::analysis_scan_repo::{
-        AnalysisScanRepo, CleanAnalysisCandidateScan,
-    };
+    use persistence_source::repositories::AnalysisScanRepo;
+    use persistence_source::repositories::CleanAnalysisCandidateScan;
 
     let (_root, mut connection, _source) = setup();
     let before = AnalysisScanRepo::new(&connection).revision().unwrap();
@@ -388,7 +387,7 @@ fn cancellation_during_clone_removes_build_and_preserves_published_records() {
     let published = ArtifactRecordStore::from_source_store(source.clone());
     let records = (0..5_000)
         .map(|index| {
-            persistence_source::repositories::artifact_repo::artifact_record(
+            persistence_source::repositories::artifact_record(
                 &artifact(&format!("extra-{index}"), "old", "linux.web.old"),
                 "source-1",
             )
@@ -463,7 +462,7 @@ fn replacement_reads_only_selected_source_objects_and_preserves_published_data()
     let (_root, connection, source) = setup();
     let records = (0..2_000)
         .map(|index| {
-            persistence_source::repositories::artifact_repo::artifact_record(
+            persistence_source::repositories::artifact_record(
                 &artifact(
                     &format!("unrelated-{index}"),
                     &format!("object-{index}"),
@@ -477,10 +476,10 @@ fn replacement_reads_only_selected_source_objects_and_preserves_published_data()
     published
         .upsert_batch(&records, PersistMode::SyncAll)
         .unwrap();
-    persistence_source::store::instrumentation::enable();
+    persistence_source::instrumentation::enable();
     let generation =
         super::begin_streaming(&connection, "source-1", &AtomicBool::new(false), |_| {}).unwrap();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::reset();
     generation
         .complete_replacements(
             &[AnalysisOutputReplacement {
@@ -490,7 +489,7 @@ fn replacement_reads_only_selected_source_objects_and_preserves_published_data()
             &AtomicBool::new(false),
         )
         .unwrap();
-    let counters = persistence_source::store::instrumentation::snapshot();
+    let counters = persistence_source::instrumentation::snapshot();
     assert!(
         counters.scan_entries < 20,
         "replacement scanned unrelated objects: {counters:?}"
@@ -621,11 +620,11 @@ fn plugin_failure_preserves_only_its_own_previous_producer() {
     originals
         .upsert_batch(
             &[
-                persistence_source::repositories::artifact_repo::artifact_record(
+                persistence_source::repositories::artifact_record(
                     &artifact("plugin-a-old", "plugins", "plugin.a"),
                     "source-1",
                 ),
-                persistence_source::repositories::artifact_repo::artifact_record(
+                persistence_source::repositories::artifact_record(
                     &artifact("plugin-b-old", "plugins", "plugin.b"),
                     "source-1",
                 ),

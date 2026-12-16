@@ -7,14 +7,15 @@ use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     EntryType, FileEntry, FileEntryId, TimelineEvent, TimelineEventId,
 };
-use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
-};
-use persistence_source::store::{
-    test_fixtures::VersionedEnvelope, CatalogEntryType, FileEntryRecord, PersistMode,
-    TimelineRecord,
-};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::TimelineRepo;
+use persistence_source::store::CatalogEntryType;
+use persistence_source::store::FileEntryRecord;
+use persistence_source::store::PersistMode;
+use persistence_source::store::TimelineRecord;
+use persistence_source::test_fixtures::VersionedEnvelope;
+use persistence_sqlite::repositories::DataSourceRepo;
 use source_kernel::source_db;
 
 #[path = "support/query_identity.rs"]
@@ -184,8 +185,11 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
         .with_write(|case_conn| -> persistence_sqlite::DbResult<_> {
             register_source(case_conn, &active, "importing", "linux", "importing", true)?;
             let source_id = DataSourceId("importing".to_string());
-            let source_conn =
-                persistence_source::SourceWriteSession::open_registered(case_conn, &active.case_root, &source_id)?;
+            let source_conn = persistence_source::SourceWriteSession::open_registered(
+                case_conn,
+                &active.case_root,
+                &source_id,
+            )?;
             FileRepo::new(&source_conn).insert_batch(&[FileEntry {
                 id: FileEntryId("file-1".to_string()),
                 parent_id: None,
@@ -244,15 +248,24 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
 
             let file_ref = domain::evidence_lineage::EvidenceRef::file(
                 domain::evidence_lineage::GenerationRef::new(
-                    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-                        .current(&active.meta.id.0, &source_id.0)?.0,
+                    persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
+                        .current(&active.meta.id.0, &source_id.0)?
+                        .0,
                     "unavailable-projection",
-                ).unwrap(), domain::FileEntryId("file-1".into()),
-            ).unwrap();
+                )
+                .unwrap(),
+                domain::FileEntryId("file-1".into()),
+            )
+            .unwrap();
             let file_error = app_services::evidence::EvidenceService::new(
-                std::sync::Arc::new(evidence_access::file_service::PreviewRuntimeRegistry::default()),
-                std::sync::Arc::new(evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default()),
-            ).open(
+                std::sync::Arc::new(
+                    evidence_access::file_service::PreviewRuntimeRegistry::default(),
+                ),
+                std::sync::Arc::new(
+                    evidence_access::bitlocker_runtime::BitLockerUnlockRegistry::default(),
+                ),
+            )
+            .open(
                 case_conn,
                 &active.case_root,
                 &active.meta.id,
@@ -266,11 +279,15 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
                 &active.meta.id,
                 &domain::evidence_lineage::EvidenceRef::artifact(
                     domain::evidence_lineage::GenerationRef::new(
-                        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-                            .current(&active.meta.id.0, &source_id.0)?.0,
+                        persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
+                            .current(&active.meta.id.0, &source_id.0)?
+                            .0,
                         "unavailable-projection",
-                    ).unwrap(), domain::ArtifactId("artifact-1".into()),
-                ).unwrap(),
+                    )
+                    .unwrap(),
+                    domain::ArtifactId("artifact-1".into()),
+                )
+                .unwrap(),
             )
             .expect_err("artifact detail must reject importing source");
             let timeline_error = timeline_service::get_timeline_event_by_id_for_case(
@@ -279,11 +296,15 @@ fn scoped_reads_reject_importing_source_even_when_source_database_contains_rows(
                 &active.meta.id,
                 &domain::evidence_lineage::EvidenceRef::timeline(
                     domain::evidence_lineage::GenerationRef::new(
-                        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-                            .current(&active.meta.id.0, &source_id.0)?.0,
+                        persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
+                            .current(&active.meta.id.0, &source_id.0)?
+                            .0,
                         "unavailable-projection",
-                    ).unwrap(), domain::TimelineEventId("event-1".into()),
-                ).unwrap(),
+                    )
+                    .unwrap(),
+                    domain::TimelineEventId("event-1".into()),
+                )
+                .unwrap(),
             )
             .expect_err("timeline detail must reject importing source");
 
@@ -596,7 +617,7 @@ fn catalog_record(id: &str) -> FileEntryRecord {
 
 fn unsupported_ready_source_error(
     case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     source_id: &DataSourceId,
 ) -> source_db::ReadySourceError {
     match source_db::open_ready_source_by_id(
@@ -612,7 +633,7 @@ fn unsupported_ready_source_error(
 
 fn register_source(
     case_conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     id: &str,
     platform: &str,
     import_state: &str,
@@ -635,7 +656,7 @@ fn register_source(
     if create_database {
         let source_conn =
             persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)?;
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+        persistence_source::repositories::DataSourceRepo::new(&source_conn)
             .upsert_source_local_metadata(&active.meta.id, &source)?;
         if import_state == "ready" {
             publish_source(&source_conn, &source.id);
@@ -667,9 +688,9 @@ fn publish_source(
         &"a".repeat(64),
     )
     .expect("publish source generation");
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
@@ -684,7 +705,7 @@ fn publish_source(
     );
     store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,

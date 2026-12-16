@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use domain::structure::{StructureGoal, StructureGoalResult, TargetFailure, TargetResult};
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 use serde::{Deserialize, Serialize};
 
 use super::{RuntimeError, RuntimeReport, RuntimeStart};
@@ -18,7 +19,7 @@ pub(super) fn persist(
     start: &mut RuntimeStart<'_>,
     key: &str,
     output: &WindowOutput,
-    guards: Vec<source_kernel::source_runtime::publication_guard::SourcePublicationGuard>,
+    guards: Vec<source_kernel::source_runtime::SourcePublicationGuard>,
 ) -> Result<(), RuntimeError> {
     let payload = serde_json::to_value(output)?;
     super::analysis::validate_output_budget(&payload, start.request.resource_policy.page_bytes)?;
@@ -36,7 +37,7 @@ pub(super) fn persist(
     if guards.is_empty() {
         operation(start.connection)
     } else {
-        source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+        source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
             start.connection,
             guards,
             operation,

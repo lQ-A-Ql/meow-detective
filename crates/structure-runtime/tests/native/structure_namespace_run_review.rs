@@ -6,19 +6,15 @@ use domain::structure::{
     NamespaceOrdering, NamespaceQuery, SourceCaptureRef, SourceRevisionRef, StructureAttemptRef,
 };
 use persistence_source::analysis_results::read_analysis_result;
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_namespace_checkpoint_repo::{
-        NamespaceCheckpointRecord, NamespacePageCommit, StructureNamespaceCheckpointRepo,
-    },
-};
-use source_kernel::source_runtime::{
-    namespace_snapshot::{
-        FileNamespaceSnapshot, FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
-    },
-    read_scope::SourceReadScope,
-    SourcePublicationLease,
-};
+use persistence_sqlite::repositories::NamespaceCheckpointRecord;
+use persistence_sqlite::repositories::NamespacePageCommit;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureNamespaceCheckpointRepo;
+use source_kernel::source_runtime::FileNamespaceSnapshot;
+use source_kernel::source_runtime::SourcePublicationLease;
+use source_kernel::source_runtime::SourceReadScope;
+use source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID;
+use source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION;
 use structure_runtime::structure_runtime::{
     NamespaceRun, NamespaceRunError, NamespaceRunMode, NamespaceRunRequest,
 };
@@ -112,7 +108,7 @@ fn snapshot_fence_keeps_its_scope_after_proof_drop_and_rejects_revoked_sqlite_co
         proof.validate().unwrap();
         let guards = vec![proof.publication_guard()];
         let mut original = None;
-        let error = source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+        let error = source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
             &mut fixture.connection,
             guards,
             |connection| {
@@ -123,7 +119,7 @@ fn snapshot_fence_keeps_its_scope_after_proof_drop_and_rejects_revoked_sqlite_co
                 publication.validate().unwrap();
                 connection.with_immediate_tx(|transaction| {
                     assert_eq!(
-                        persistence_sqlite::test_fixtures::runtime::set_case_notes(
+                        persistence_sqlite::test_fixtures::set_case_notes(
                             transaction,
                             &fixture.case_id.0,
                             "namespace hook valid"
@@ -134,16 +130,14 @@ fn snapshot_fence_keeps_its_scope_after_proof_drop_and_rejects_revoked_sqlite_co
                 })?;
                 proof.validate().unwrap();
                 publication.validate().unwrap();
-                original = persistence_sqlite::test_fixtures::runtime::case_notes(
-                    &*connection,
-                    &fixture.case_id.0,
-                )
-                .unwrap();
+                original =
+                    persistence_sqlite::test_fixtures::case_notes(&*connection, &fixture.case_id.0)
+                        .unwrap();
                 assert_eq!(original.as_deref(), Some("namespace hook valid"));
                 drop(proof);
                 connection.with_immediate_tx(|transaction| {
                     assert_eq!(
-                        persistence_sqlite::test_fixtures::runtime::set_case_notes(
+                        persistence_sqlite::test_fixtures::set_case_notes(
                             transaction,
                             &fixture.case_id.0,
                             "namespace review pending"
@@ -169,16 +163,16 @@ fn snapshot_fence_keeps_its_scope_after_proof_drop_and_rejects_revoked_sqlite_co
         let structure_runtime::structure_runtime::RuntimeError::Database(error) = error else {
             panic!("expected rejected commit")
         };
-        assert!(persistence_sqlite::test_fixtures::runtime::is_commit_rejected(&error));
+        assert!(persistence_sqlite::test_fixtures::is_commit_rejected(
+            &error
+        ));
         assert!(!fixture.connection.in_transaction());
-        let after = persistence_sqlite::test_fixtures::runtime::case_notes(
-            &fixture.connection,
-            &fixture.case_id.0,
-        )
-        .unwrap();
+        let after =
+            persistence_sqlite::test_fixtures::case_notes(&fixture.connection, &fixture.case_id.0)
+                .unwrap();
         assert_eq!(after, original);
         assert_eq!(
-            persistence_sqlite::test_fixtures::runtime::set_case_notes(
+            persistence_sqlite::test_fixtures::set_case_notes(
                 &fixture.connection,
                 &fixture.case_id.0,
                 "namespace hook released"

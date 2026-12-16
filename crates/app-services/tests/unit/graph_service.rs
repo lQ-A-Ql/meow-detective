@@ -3,7 +3,7 @@ use super::{query::provenance_chain as get_provenance_chain, snapshot::get_graph
 crate::native_source_test_support!();
 use domain::graph_query::ListGraphNodesRequest;
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
-use persistence_source::repositories::graph_repo::GraphRepo;
+use persistence_source::repositories::GraphRepo;
 
 fn setup_case_db() -> test_support::NativeSourceFixture {
     test_support::NativeSourceFixture::new("source-1", "case-1")
@@ -186,7 +186,7 @@ fn provenance_chain_with_correlation_provenance() {
         "source_rule_id": "path-match",
         "extraction_timestamp": "2026-12-05T00:00:00Z",
     });
-    persistence_source::test_fixtures::app_services::unit::set_graph_edge_provenance(
+    persistence_source::test_fixtures::set_graph_edge_provenance(
         &conn.connection,
         "e1",
         &metadata.to_string(),
@@ -205,7 +205,7 @@ fn provenance_chain_with_correlation_provenance() {
 #[test]
 fn provenance_without_parser_does_not_scan_source_artifacts() {
     let conn = test_support::NativeSourceFixture::new("source-1", "case-1");
-    persistence_source::repositories::artifact_repo::ArtifactRepo::new(&conn.connection)
+    persistence_source::repositories::ArtifactRepo::new(&conn.connection)
         .insert_batch(
             &[domain::Artifact {
                 id: domain::ArtifactId("artifact-1".into()),
@@ -235,13 +235,13 @@ fn provenance_without_parser_does_not_scan_source_artifacts() {
     edge.provenance = Some("timeline:FILE_MODIFIED".into());
     repo.insert_edges_batch(&[edge]).unwrap();
 
-    persistence_source::store::instrumentation::enable();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::enable();
+    persistence_source::instrumentation::reset();
     let chain = get_provenance_chain(&conn.connection, "e1").unwrap();
     assert_eq!(chain.len(), 1);
     assert!(chain[0].source_parser.is_none());
     assert_eq!(
-        persistence_source::store::instrumentation::snapshot().scan_calls,
+        persistence_source::instrumentation::snapshot().scan_calls,
         0
     );
 }
@@ -264,12 +264,8 @@ fn provenance_rejects_corrupt_json_and_invalid_producer_fields() {
     )])
     .unwrap();
     for raw in ["{", r#"{"parser_version":5}"#, r#"{"schema_version":2}"#] {
-        persistence_source::test_fixtures::app_services::unit::set_graph_edge_provenance(
-            &conn.connection,
-            "edge",
-            raw,
-        )
-        .unwrap();
+        persistence_source::test_fixtures::set_graph_edge_provenance(&conn.connection, "edge", raw)
+            .unwrap();
         assert!(matches!(
             get_provenance_chain(&conn.connection, "edge"),
             Err(GraphServiceError::Provenance(_))

@@ -63,7 +63,7 @@ fn read_background_task(
             None,
         )));
     }
-    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+    let connection = source_kernel::source_db::open_existing_case_db(&active.db_path())
         .map_err(|_| TaskExit::Error(ErrorData::internal_error("任务状态不可用", None)))?;
     if task_key == "jobId" || task_key == "id" {
         let snapshot =
@@ -97,7 +97,7 @@ fn cancel_background_task(state: &AppState, case: &CaseContext, task_id: &str) {
     if active.case_id != case.case_id || active.session_id != case.session_id {
         return;
     }
-    if let Ok(connection) = source_kernel::connection::open_existing_case_db(&active.db_path()) {
+    if let Ok(connection) = source_kernel::source_db::open_existing_case_db(&active.db_path()) {
         let _ = app_services::job_service::request_cancellation(
             &connection,
             &domain::JobId(task_id.to_owned()),

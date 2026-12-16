@@ -16,7 +16,8 @@ use domain::{
     structure::RunReference,
     structure_query::{CancelRunRequest, PlanRunRequest, RetryRunRequest, RunRequest, RunSummary},
 };
-use source_kernel::{active_case::ActiveCase, task_runtime::TaskManager};
+use source_kernel::source_db::ActiveCase;
+use source_kernel::task_runtime::TaskManager;
 
 use crate::structure_runtime::RuntimeCapabilityPort;
 

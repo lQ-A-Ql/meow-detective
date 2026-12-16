@@ -11,11 +11,12 @@ use domain::structure::{
     canonical_identity, ActivityState, ConflictReason, RunOwner, StructureRequest,
     StructureSubmission, TargetFailure, TargetResult, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunActivity, RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use serde::{Deserialize, Serialize};
 use structure_runtime::structure_runtime::{
     native_catalog::{published_source_seed, register_published_catalog, NativeNamespaceResult},
@@ -266,7 +267,7 @@ fn assert_running_read_recovery(change_definition: bool) {
     assert!(running.checkpoint.is_none());
     if change_definition {
         assert!(
-            persistence_sqlite::test_fixtures::runtime::attempt_activity_target_size_change(
+            persistence_sqlite::test_fixtures::attempt_activity_target_size_change(
                 &fixture.connection,
                 &scenario.owner,
                 &running.registration.activity.work_key
@@ -376,7 +377,7 @@ fn interrupt_running_read(scenario: &Scenario, namespace: bool) {
                 namespace_checkpoint(&connection, &owner)
                     .is_some_and(|checkpoint| checkpoint.next_page >= 4 && !checkpoint.eof)
             } else {
-                persistence_sqlite::test_fixtures::runtime::has_running_activity(
+                persistence_sqlite::test_fixtures::has_running_activity(
                     &connection,
                     &owner.key.case_id,
                     &owner.activity_run_id().unwrap(),
@@ -395,17 +396,18 @@ fn interrupt_running_read(scenario: &Scenario, namespace: bool) {
 fn namespace_checkpoint(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     owner: &RunOwner,
-) -> Option<persistence_sqlite::repositories::structure_namespace_checkpoint_repo::NamespaceCheckpointRecord>{
+) -> Option<persistence_sqlite::repositories::NamespaceCheckpointRecord> {
     let run = owner.activity_run_id().unwrap();
-    let target = persistence_sqlite::test_fixtures::runtime::namespace_checkpoint_target(
+    let target = persistence_sqlite::test_fixtures::namespace_checkpoint_target(
         connection,
         &owner.key.case_id,
         &run,
     )
     .unwrap();
     target.and_then(|target| {
-        persistence_sqlite::repositories::structure_namespace_checkpoint_repo::StructureNamespaceCheckpointRepo::new(connection)
-            .get(&owner.key.case_id, &run, &target).unwrap()
+        persistence_sqlite::repositories::StructureNamespaceCheckpointRepo::new(connection)
+            .get(&owner.key.case_id, &run, &target)
+            .unwrap()
     })
 }
 
@@ -418,7 +420,7 @@ fn run_persisted_runtime_in_a_separate_process() {
         persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
     let interruption = std::env::var("FORENSICS_RUNTIME_RECOVERY_INTERRUPT").unwrap();
     if interruption == "after-parent" {
-        persistence_sqlite::test_fixtures::runtime::exit_after_parent_commit(
+        persistence_sqlite::test_fixtures::exit_after_parent_commit(
             &connection,
             &scenario.interrupted_view,
             73,

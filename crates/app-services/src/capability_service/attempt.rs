@@ -3,7 +3,8 @@ use domain::capability::{
     CapabilityAttempt, CapabilityKind, CapabilityProgress, CapabilityState, SourceCapability,
 };
 use domain::structure::RunState;
-use persistence_sqlite::repositories::{job_repo::JobRepo, structure_run_repo::StructureRunRepo};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 pub(super) fn attach(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),

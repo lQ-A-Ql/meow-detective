@@ -1,7 +1,7 @@
 use super::{bind_source_view, ResumeIdentityError, SOURCE_VIEW_KEY};
 use domain::{DataSourceId, DataSourceKind, EntryType, FileEntry, FileEntryId};
 use evidence_access::source_runtime::open_factory;
-use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
+use persistence_source::repositories::SourceMetaRepo;
 
 fn setup() -> (
     tempfile::TempDir,
@@ -97,7 +97,7 @@ fn unbound_existing_staging_is_never_adopted_as_a_verified_snapshot() {
 #[test]
 fn nonempty_unbound_catalog_cannot_bypass_the_staging_identity_check() {
     let (temp, conn, path) = setup();
-    persistence_source::repositories::file_repo::FileRepo::new(&conn)
+    persistence_source::repositories::FileRepo::new(&conn)
         .insert_batch(&[
             FileEntry {
                 id: FileEntryId("root".into()),

@@ -153,8 +153,8 @@ fn finish(
     if let Err(error) = &outcome {
         if !matches!(error, NativeCatalogError::Published(_))
             && matches!(
-                source_kernel::resource_budget::ResourceError::find(error),
-                Some(source_kernel::resource_budget::ResourceError::Busy)
+                source_kernel::resources::ResourceError::find(error),
+                Some(source_kernel::resources::ResourceError::Busy)
             )
         {
             return outcome;

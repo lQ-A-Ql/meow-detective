@@ -1,5 +1,6 @@
 use domain::structure::{RunKey, RunOwner, RunState, StructureSubmission};
-use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::{

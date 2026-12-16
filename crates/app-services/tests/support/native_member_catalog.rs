@@ -7,7 +7,7 @@ use import_core::{
         build_native_catalog, CatalogBuildResult, CatalogInputPolicy, NativeCatalogRequest,
     },
 };
-use persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
 
 pub fn build(
     connection: &mut persistence_sqlite::CaseWriteSession,

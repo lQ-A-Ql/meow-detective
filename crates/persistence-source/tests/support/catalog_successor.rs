@@ -1,18 +1,14 @@
-use persistence_source::{
-    control::generation,
-    runtime,
-    store::{self, test_fixtures},
-};
+use persistence_source::{control, runtime, store, test_fixtures};
 use std::sync::atomic::AtomicBool;
 
 pub fn publish(
     connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     edit: impl FnOnce(&store::SourceStore),
 ) -> String {
-    let source = persistence_source::control::identity::source_id(connection)
+    let source = persistence_source::control::source_id(connection)
         .unwrap()
         .unwrap();
-    let parent = generation::generation_name(connection).unwrap();
+    let parent = control::generation_name(connection).unwrap();
     let store = runtime::open_store_for_write(connection).unwrap().unwrap();
     let attempt = uuid::Uuid::new_v4().to_string();
     let name = format!("source.fjall.build.{attempt}");
@@ -57,7 +53,7 @@ pub fn publish(
     )
     .unwrap();
     drop(target);
-    generation::bind_generation_if_current(connection, &parent, &name).unwrap();
+    control::bind_generation_if_current(connection, &parent, &name).unwrap();
     digest
 }
 
@@ -69,7 +65,7 @@ pub fn replace_file(
     publish(connection, |target| {
         store::CatalogRecordStore::from_source_store(target.clone())
             .upsert(
-                &persistence_source::repositories::file_repo::file_record(entry),
+                &persistence_source::repositories::file_record(entry),
                 store::PersistMode::SyncAll,
             )
             .unwrap();

@@ -10,7 +10,7 @@ use domain::{
     file_catalog::{FileChildrenPage, FileTreeNode},
 };
 use domain::{EntryType, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 
 use crate::partition_query_service::PartitionQueryRepo as PartitionRepo;

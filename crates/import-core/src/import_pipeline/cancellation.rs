@@ -1,5 +1,5 @@
 use domain::import::CancellationState;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 use super::ImportEventSink;
 

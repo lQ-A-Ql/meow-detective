@@ -4,10 +4,9 @@ use domain::{
     evidence_lineage::{EvidenceRef, GenerationRef},
     structure::{ActivitySubject, RunOwner, TargetResult},
 };
-use persistence_sqlite::repositories::structure_receipt_repo::{
-    StoredStructureReceipt, StructureReceiptRepo,
-};
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use crate::structure_runtime::ActivityDefinition;

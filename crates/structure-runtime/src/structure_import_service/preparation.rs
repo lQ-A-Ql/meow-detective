@@ -10,9 +10,8 @@ use domain::{
     DataSourceKind,
 };
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{StructureImportError, StructureImportRequest};
 
@@ -93,11 +92,9 @@ fn input(
         }
         if config.kind == DataSourceKind::NestedRange {
             let stored =
-                persistence_sqlite::repositories::structure_intake_repo::StructureIntakeRepo::new(
-                    request.connection,
-                )
-                .find(&request.case_id.0, &intake.ticket_id)
-                .map_err(crate::structure_intake_service::StructureIntakeServiceError::from)?;
+                persistence_sqlite::repositories::StructureIntakeRepo::new(request.connection)
+                    .find(&request.case_id.0, &intake.ticket_id)
+                    .map_err(crate::structure_intake_service::StructureIntakeServiceError::from)?;
             if let Some(stored) = stored {
                 if stored.input != intake {
                     return Err(StructureImportError::InputSettings);
@@ -165,10 +162,10 @@ fn source_options(
 
 fn resource_policy() -> StructureResourcePolicy {
     StructureResourcePolicy {
-        bytes: 1536 * source_kernel::resource_budget::MIB,
+        bytes: 1536 * source_kernel::resources::MIB,
         readers: u32::MAX,
         handles: u32::MAX,
-        cpu: source_kernel::resource_budget::default_cpu_budget() as u32,
+        cpu: source_kernel::resources::default_cpu_budget() as u32,
         io_domains: u32::MAX,
         priority: ReadPriority::Normal,
         deadline_unix_ms: None,

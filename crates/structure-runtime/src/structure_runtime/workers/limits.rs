@@ -1,5 +1,5 @@
 use domain::structure::StructureRequest;
-use source_kernel::resource_budget;
+use source_kernel::resources as resource_budget;
 
 use super::RuntimeError;
 

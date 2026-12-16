@@ -11,13 +11,12 @@ use domain::structure::{
     NamespaceFilter, NamespaceOrdering, NamespaceQuery, ReadPriority, StructureAttemptRef,
     StructureResourcePolicy,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::namespace_snapshot::{
-    FileNamespaceSnapshot, FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
-};
+use source_kernel::source_runtime::FileNamespaceSnapshot;
+use source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID;
+use source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION;
 use source_reconstruction::cluster_service;
 use structure_runtime::structure_runtime::{
     namespace_file_verifier::NamespaceFileVerifier, NamespaceRun, NamespaceRunMode,
@@ -115,18 +114,17 @@ fn native_4097_nonempty_files_import_page_select_and_read_against_restored_oracl
         );
         assert_eq!(catalog.counts.failed, 0);
     }
-    let inputs =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
-            .find_by_case(&case.meta.id)
-            .unwrap()
-            .iter()
-            .map(|source| {
-                SourceRevisionRepo::new(&*connection)
-                    .current(&case.meta.id.0, &source.id.0)
-                    .unwrap()
-                    .0
-            })
-            .collect::<Vec<_>>();
+    let inputs = persistence_sqlite::repositories::DataSourceRepo::new(&*connection)
+        .find_by_case(&case.meta.id)
+        .unwrap()
+        .iter()
+        .map(|source| {
+            SourceRevisionRepo::new(&*connection)
+                .current(&case.meta.id.0, &source.id.0)
+                .unwrap()
+                .0
+        })
+        .collect::<Vec<_>>();
     let source = cluster_service::materialize_btrfs_pool(
         &mut connection,
         &case.case_root,

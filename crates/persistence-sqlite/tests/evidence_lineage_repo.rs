@@ -17,25 +17,14 @@ use domain::{CaseId, DataSourceId};
 use lineage_fixtures::LineageRows;
 use persistence_sqlite::{
     repositories::{
-        case_repo::CaseRepo,
-        datasource_repo::DataSourceRepo,
-        evidence_lineage_repo::{
-            AdjacencyQuery, AssertionPublication, EvidenceLineageRepo, HeadExpectation,
-            LineagePageRequest, LineageRepoError, ProjectionProgress, ProjectionRequest,
-            ProjectionState,
-        },
-        ledger_repo::LedgerRepo,
-        source_revision_repo::SourceRevisionRepo,
-        storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-        structure_activity_repo::ActivityRecord,
-        structure_receipt_repo::{
-            StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope,
-        },
-        structure_run_repo::{
-            RunActivityRegistration, RunActivityUpdate, RunRegistration, StructureRunRepo,
-        },
+        ActivityRecord, AdjacencyQuery, AssertionPublication, CaseRepo, DataSourceRepo,
+        EvidenceLineageRepo, HeadExpectation, LedgerRepo, LineagePageRequest, LineageRepoError,
+        ProjectionProgress, ProjectionRequest, ProjectionState, RunActivityRegistration,
+        RunActivityUpdate, RunRegistration, SourceRevisionRepo, StorageObjectRecord,
+        StorageObjectRepo, StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope,
+        StructureRunRepo,
     },
-    test_fixtures::{insert_case, insert_source, lineage as lineage_fixtures},
+    test_fixtures::{self as lineage_fixtures, insert_case, insert_source},
     CaseReadAccess, CaseReadSession, CaseWriteAccess, CaseWriteSession, CaseWriteTx, DbError,
 };
 use serde_json::json;
@@ -112,7 +101,7 @@ impl Fixture {
     fn publish(
         &self,
         version: &AssertionSemanticVersion,
-    ) -> persistence_sqlite::repositories::evidence_lineage_repo::AssertionPublicationResult {
+    ) -> persistence_sqlite::repositories::AssertionPublicationResult {
         self.repo()
             .publish(&publication(
                 version,
@@ -424,7 +413,7 @@ fn metadata_receipt_with_checkpoint(
                 runs.save_checkpoint_in_transaction(
                     owner,
                     &work_key,
-                    &persistence_sqlite::repositories::structure_run_repo::RunCheckpoint {
+                    &persistence_sqlite::repositories::RunCheckpoint {
                         checkpoint_id: receipt.id.clone(),
                         payload: json!({
                             "nativeKind":kind,

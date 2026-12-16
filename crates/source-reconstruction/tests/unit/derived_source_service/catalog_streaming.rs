@@ -16,7 +16,7 @@ fn source(id: &str) -> DataSource {
 fn catalog_stream_summary_exceeds_one_hundred_thousand_rows() {
     let fixture = NativeSourceFixture::new("catalog-stream-large", "case-1");
     let source = source(&fixture.source_id);
-    let repo = persistence_source::repositories::file_repo::FileRepo::new(&fixture.connection);
+    let repo = persistence_source::repositories::FileRepo::new(&fixture.connection);
     repo.insert_batch(&[catalog_dir(&source, "root", None, "", "root")])
         .unwrap();
     let files = 100_005u64;
@@ -50,13 +50,12 @@ fn catalog_stream_digest_is_stable_and_tracks_parent_metadata() {
         catalog_file(&source, "z-file", "root", "same/path", "first"),
         catalog_file(&source, "a-file", "root", "same/path", "second"),
     ];
-    let repo = persistence_source::repositories::file_repo::FileRepo::new(&fixture.connection);
+    let repo = persistence_source::repositories::FileRepo::new(&fixture.connection);
     repo.insert_batch(&rows).unwrap();
     let first =
         catalog_manifest::summarize_source_connection(&fixture.connection, source.clone()).unwrap();
     let reordered = NativeSourceFixture::new(&fixture.source_id, "case-1");
-    let reordered_repo =
-        persistence_source::repositories::file_repo::FileRepo::new(&reordered.connection);
+    let reordered_repo = persistence_source::repositories::FileRepo::new(&reordered.connection);
     for entry in rows.into_iter().rev() {
         reordered_repo.insert_batch(&[entry]).unwrap();
     }
@@ -65,7 +64,7 @@ fn catalog_stream_digest_is_stable_and_tracks_parent_metadata() {
         catalog_manifest::summarize_source_connection(&reordered.connection, source.clone())
             .unwrap();
     assert_eq!(first.catalog_digest, repeated.catalog_digest);
-    persistence_source::repositories::catalog_file_repo::update_catalog_parent(
+    persistence_source::repositories::update_catalog_parent(
         &fixture.connection,
         "a-file",
         Some("other".into()),
@@ -80,7 +79,7 @@ fn catalog_stream_digest_is_stable_and_tracks_parent_metadata() {
     let renamed =
         catalog_manifest::summarize_source_connection(&fixture.connection, source.clone()).unwrap();
     assert_ne!(moved.catalog_digest, renamed.catalog_digest);
-    persistence_source::repositories::catalog_file_repo::update_catalog_parent(
+    persistence_source::repositories::update_catalog_parent(
         &fixture.connection,
         "a-file",
         Some("missing".into()),

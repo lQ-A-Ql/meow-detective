@@ -1,4 +1,4 @@
-use persistence_source::repositories::ceph_bluestore_semantic_repo::CephBluestoreObjectInventoryEntry;
+use persistence_source::repositories::CephBluestoreObjectInventoryEntry;
 use sha2::{Digest, Sha256};
 
 pub(super) fn object_record_sha256(

@@ -1,7 +1,8 @@
-use persistence_source::repositories::deleted_recovery_repo::{
-    DeletedRecoveryAggregate, DeletedRecoveryRecord, RecoveryIssueRecord, RecoveryRangeRecord,
-    RecoveryScanRecord,
-};
+use persistence_source::repositories::DeletedRecoveryAggregate;
+use persistence_source::repositories::DeletedRecoveryRecord;
+use persistence_source::repositories::RecoveryIssueRecord;
+use persistence_source::repositories::RecoveryRangeRecord;
+use persistence_source::repositories::RecoveryScanRecord;
 
 use super::identity::{sha256_hex, stable_id};
 use super::source::RecoveryTarget;

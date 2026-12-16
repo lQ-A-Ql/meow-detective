@@ -1,10 +1,13 @@
 use artifact_storage::ArtifactStore;
-use persistence_sqlite::repositories::storage_control_repo::StorageControlRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
 use persistence_sqlite::CaseWriteSession;
-use source_kernel::artifact_storage_service::{
-    create_reference, read_object, release_reference, write_file, write_object,
-    ArtifactReferenceRequest, ArtifactStorageServiceError,
-};
+use source_kernel::storage::create_reference;
+use source_kernel::storage::read_object;
+use source_kernel::storage::release_reference;
+use source_kernel::storage::write_file;
+use source_kernel::storage::write_object;
+use source_kernel::storage::ArtifactReferenceRequest;
+use source_kernel::storage::ArtifactStorageServiceError;
 use tempfile::tempdir;
 
 fn database() -> CaseWriteSession {
@@ -65,7 +68,11 @@ fn writes_registers_references_reads_and_releases() {
         b"artifact bytes"
     );
     release_reference(&connection, "case-1", &reference.reference_id).unwrap();
-    let released = persistence_sqlite::test_fixtures::app_services::integration::case_state::released_artifact_reference_at(&connection, &reference.reference_id).unwrap();
+    let released = persistence_sqlite::test_fixtures::released_artifact_reference_at(
+        &connection,
+        &reference.reference_id,
+    )
+    .unwrap();
     assert!(released.is_some());
 }
 

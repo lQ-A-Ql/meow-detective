@@ -17,7 +17,7 @@ pub enum SearchError {
     #[error("unsupported: {0}")]
     Unsupported(String),
     #[error(transparent)]
-    Resources(#[from] source_kernel::resource_budget::ResourceError),
+    Resources(#[from] source_kernel::resources::ResourceError),
     #[error("{0}")]
     Other(String),
 }

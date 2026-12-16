@@ -1,5 +1,5 @@
 use persistence_sqlite::{
-    repositories::notebook_repo::{InvestigationStep, NotebookRepo},
+    repositories::{InvestigationStep, NotebookRepo},
     test_fixtures::insert_case,
     CaseWriteSession,
 };

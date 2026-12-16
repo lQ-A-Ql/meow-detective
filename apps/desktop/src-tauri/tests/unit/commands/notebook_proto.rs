@@ -1,11 +1,9 @@
 use domain::{CaseId, CaseMeta};
-use persistence_sqlite::{
-    repositories::{
-        case_repo::CaseRepo,
-        notebook_repo::{InvestigationStep, NotebookRepo, StepFilters},
-    },
-    CaseWriteSession,
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::InvestigationStep;
+use persistence_sqlite::repositories::NotebookRepo;
+use persistence_sqlite::repositories::StepFilters;
+use persistence_sqlite::CaseWriteSession;
 use prost::Message;
 use tauri::ipc::InvokeBody;
 use transport::proto::meow::notebook::v1 as wire;

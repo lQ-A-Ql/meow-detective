@@ -10,8 +10,9 @@ use evidence_core::FileSystemReader;
 use import_core::{
     import_analysis::ImportAnalysisMode, import_precheck, native_catalog_service::ImportProfiler,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 #[path = "unified_import_fixture.rs"]
 mod unified_import;
@@ -102,7 +103,7 @@ pub fn assert_directory(image: &Path, name: &str, require_children: bool) {
                 .find(|entry| {
                     entry.entry_type == EntryType::Directory
                         && entry.name.eq_ignore_ascii_case(name)
-                        && persistence_source::repositories::catalog_file_repo::partition_index(
+                        && persistence_source::repositories::partition_index(
                             &ready.connection,
                             &entry.id.0,
                         )

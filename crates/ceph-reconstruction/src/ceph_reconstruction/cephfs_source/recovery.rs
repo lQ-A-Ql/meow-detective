@@ -1,17 +1,14 @@
 use std::path::Path;
 
 use domain::DataSource;
-use persistence_source::{
-    repositories::ceph_fs_namespace_repo::CephFsNamespaceRepo, SourceReadSession,
-};
-use persistence_sqlite::{
-    repositories::{
-        ceph_fs_lineage_repo::CephFsDerivedLineageAggregate,
-        datasource_repo::DataSourceRepo,
-        processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase},
-    },
-    CaseReadAccess, CaseWriteSession,
-};
+use persistence_source::repositories::CephFsNamespaceRepo;
+use persistence_source::SourceReadSession;
+use persistence_sqlite::repositories::CephFsDerivedLineageAggregate;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteSession;
 
 use super::{
     catalog::{catalog_input_fingerprint, claim_catalog, CatalogAttempt, CatalogClaim},
@@ -55,13 +52,13 @@ pub(super) fn recover_published_source(
     };
     match claim {
         CatalogClaim::Ready => {
-            persistence_source::publication::catalog_publication::verify_publication(
+            persistence_source::publication::verify_publication(
                 case_conn,
                 case_root,
                 source,
                 &fingerprint,
                 &case_id,
-                persistence_source::publication::catalog_publication::CatalogProjection::SourceOnly,
+                persistence_source::publication::CatalogProjection::SourceOnly,
                 &validator,
             )
             .map_err(map_error)?;
@@ -82,9 +79,7 @@ pub(super) fn recover_published_source(
                 &validator,
                 cancel,
             );
-            match persistence_source::publication::catalog_publication::recover_prepared_publication(
-                &mut request,
-            ) {
+            match persistence_source::publication::recover_prepared_publication(&mut request) {
                 Ok(true) => {}
                 Ok(false) => {
                     return Err(CephFsSourceError::InconsistentState(
@@ -114,10 +109,8 @@ fn restore_catalog_files(
     if claim.attempt_id.as_deref() != Some(attempt.attempt_id.as_str()) {
         return Err(CephFsSourceError::ProcessingBusy);
     }
-    persistence_source::publication::catalog_publication::restore_prepared_build(
-        conn, case_root, &source.id, &claim,
-    )
-    .map_err(map_error)?;
+    persistence_source::publication::restore_prepared_build(conn, case_root, &source.id, &claim)
+        .map_err(map_error)?;
     Ok(attempt)
 }
 

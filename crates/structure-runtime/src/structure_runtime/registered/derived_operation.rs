@@ -2,7 +2,7 @@ use domain::structure::{
     canonical_identity_digest, CapabilityIntegrity, CapabilityKind, ConflictReason,
     SourceCaptureRef, StructureGoal, StructureStage, TargetSelector, VersionSelection,
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::{
     ActivityDefinition, ActivityOutput, BindingContext, BindingDecision, BindingPage,

@@ -72,7 +72,7 @@ pub enum BitLockerCatalogError {
     #[error(transparent)]
     Staging(#[from] crate::staging::StagingError),
     #[error(transparent)]
-    Namespace(#[from] source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotError),
+    Namespace(#[from] source_kernel::source_runtime::NamespaceSnapshotError),
 }
 
 pub(super) fn active(
@@ -92,9 +92,8 @@ pub(super) fn require_capture(
     connection: &(impl CaseReadAccess + ?Sized),
     capture: &SourceCaptureRef,
 ) -> Result<(), BitLockerCatalogError> {
-    use persistence_sqlite::repositories::{
-        datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    };
+    use persistence_sqlite::repositories::DataSourceRepo;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
     let id = domain::DataSourceId(capture.source.source_id.clone());
     if DataSourceRepo::new(connection).case_id(&id)?.0 != capture.source.case_id {
         return Err(BitLockerCatalogError::Identity);

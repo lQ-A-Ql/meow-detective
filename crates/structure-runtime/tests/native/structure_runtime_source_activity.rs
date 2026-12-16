@@ -9,10 +9,10 @@ use domain::structure::{
     ActivityState, ConflictReason, MetadataFailure, RunState, SourceCaptureRef, TargetFailure,
     TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     native_discovery::{native_source_seed, register_native_discovery},
     registered_registry, run, source_scope_id, ActivityDefinition, ActivitySubject,
@@ -282,7 +282,7 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
     let source = revoked.source.clone();
     let query =
         persistence_sqlite::CaseReadSession::open(&fixture.root.path().join("app.db")).unwrap();
-    persistence_sqlite::test_fixtures::runtime::on_completed_receipt_read(
+    persistence_sqlite::test_fixtures::on_completed_receipt_read(
         &mut fixture.connection,
         query,
         6,
@@ -311,10 +311,8 @@ fn revoked_completed_source_preserves_historical_receipts_and_independent_curren
         seeds,
         vec![],
     );
-    persistence_sqlite::test_fixtures::runtime::clear_receipt_read_observer(
-        &mut fixture.connection,
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::clear_receipt_read_observer(&mut fixture.connection)
+        .unwrap();
     let report = outcome.unwrap();
     assert!(
         revocation.load(Ordering::Acquire),

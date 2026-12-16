@@ -13,11 +13,16 @@ use domain::structure::{
     OrderingRequirement, RunKey, RunOwner, RunRequestEnvelope, RunState, StructureRequest,
     StructureStage, StructureSubmission, TargetCoverage, TargetSelector, WorkIdentity,
 };
-use persistence_sqlite::repositories::structure_run_repo::{
-    RunBindingProgress, RunPageRequest, RunRegistration, RunRepoError, StructureRunRepo,
-    MAX_DEPENDENCIES, MAX_RECORD_BYTES, MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES,
-    MAX_REGISTRATION_DEPENDENCIES,
-};
+use persistence_sqlite::repositories::RunBindingProgress;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::RunRegistration;
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::repositories::MAX_DEPENDENCIES;
+use persistence_sqlite::repositories::MAX_RECORD_BYTES;
+use persistence_sqlite::repositories::MAX_REGISTRATION_BATCH;
+use persistence_sqlite::repositories::MAX_REGISTRATION_BYTES;
+use persistence_sqlite::repositories::MAX_REGISTRATION_DEPENDENCIES;
 
 use super::{register, ActivityDag, RuntimeError, RuntimeStart};
 use crate::structure_runtime::{
@@ -131,8 +136,7 @@ fn persist(
 fn count_commits(fixture: &mut Fixture) -> Arc<AtomicUsize> {
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
-    persistence_sqlite::test_fixtures::runtime::observe_commits(&mut fixture.connection, observed)
-        .unwrap();
+    persistence_sqlite::test_fixtures::observe_commits(&mut fixture.connection, observed).unwrap();
     count
 }
 
@@ -165,11 +169,13 @@ fn a_dependency_chain_crosses_registration_batches_in_one_commit() {
             .unwrap();
         let mut registered = BTreeSet::new();
         for event in events.entries {
-            if let persistence_sqlite::repositories::structure_run_repo::RunEvent::ActivityRegistered {
-                work_key,
-            } = event.event
+            if let persistence_sqlite::repositories::RunEvent::ActivityRegistered { work_key } =
+                event.event
             {
-                assert!(repository.dependencies(&owner.key, &work_key).unwrap().is_subset(&registered));
+                assert!(repository
+                    .dependencies(&owner.key, &work_key)
+                    .unwrap()
+                    .is_subset(&registered));
                 registered.insert(work_key);
             }
         }
@@ -183,11 +189,9 @@ fn a_dependency_chain_crosses_registration_batches_in_one_commit() {
         repository.get(&owner.key).unwrap().unwrap().event_sequence,
         sequence
     );
-    let count: usize = persistence_sqlite::test_fixtures::runtime::run_activity_link_count(
-        &fixture.connection,
-        &owner,
-    )
-    .unwrap();
+    let count: usize =
+        persistence_sqlite::test_fixtures::run_activity_link_count(&fixture.connection, &owner)
+            .unwrap();
     assert_eq!(count, definitions.len());
 }
 
@@ -256,11 +260,9 @@ fn dependency_budget_batches_children_with_original_parents_in_one_commit() {
     for child in &children {
         assert_eq!(repository.dependencies(&owner.key, child).unwrap(), parents);
     }
-    let links: usize = persistence_sqlite::test_fixtures::runtime::run_activity_link_count(
-        &fixture.connection,
-        &owner,
-    )
-    .unwrap();
+    let links: usize =
+        persistence_sqlite::test_fixtures::run_activity_link_count(&fixture.connection, &owner)
+            .unwrap();
     assert_eq!(links, parents.len() + children.len());
 }
 
@@ -373,9 +375,8 @@ fn a_parent_missing_from_the_current_attempt_is_not_silently_accepted() {
 
 #[test]
 fn binding_progress_failure_reverts_every_registration_batch_and_work_member() {
-    use persistence_sqlite::repositories::structure_run_control_repo::{
-        RunAttemptSelection, StructureRunControlRepo,
-    };
+    use persistence_sqlite::repositories::RunAttemptSelection;
+    use persistence_sqlite::repositories::StructureRunControlRepo;
 
     let mut fixture = Fixture::new();
     let (request, owner) = running(&mut fixture);
@@ -416,9 +417,9 @@ fn binding_progress_failure_reverts_every_registration_batch_and_work_member() {
         .get(&owner.key)
         .unwrap()
         .unwrap();
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &fixture.connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::BindingProgressWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::BindingProgressWrite,
         true,
     )
     .unwrap();
@@ -427,7 +428,9 @@ fn binding_progress_failure_reverts_every_registration_batch_and_work_member() {
     let RuntimeError::RunStorage(RunRepoError::Database(error)) = error else {
         panic!("the binding insert must report its actual constraint error");
     };
-    assert!(persistence_sqlite::test_fixtures::runtime::is_constraint_failure(&error));
+    assert!(persistence_sqlite::test_fixtures::is_constraint_failure(
+        &error
+    ));
     assert!(error.to_string().contains("binding progress rejected"));
     assert_eq!(commits.load(Ordering::SeqCst), 0);
     assert!(!fixture.connection.in_transaction());
@@ -438,8 +441,7 @@ fn binding_progress_failure_reverts_every_registration_batch_and_work_member() {
             .unwrap(),
         before,
     );
-    let rows =
-        persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection).unwrap();
+    let rows = persistence_sqlite::test_fixtures::runtime_rows(&fixture.connection).unwrap();
     assert_eq!(
         (
             rows.activities,
@@ -455,9 +457,9 @@ fn binding_progress_failure_reverts_every_registration_batch_and_work_member() {
         .unwrap()
         .work_keys
         .is_empty());
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &fixture.connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::BindingProgressWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::BindingProgressWrite,
         false,
     )
     .unwrap();

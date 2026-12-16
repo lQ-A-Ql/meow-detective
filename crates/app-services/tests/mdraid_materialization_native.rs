@@ -7,7 +7,7 @@ use app_services::case_service;
 use domain::DataSourceKind;
 use evidence_access::file_service;
 use evidence_access::mdraid::MdRaidDiscoveryMember;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use sha2::{Digest, Sha256};
 use source_reconstruction::cluster_service;
 
@@ -80,7 +80,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     let case = case_service::create_case(workspace.path(), "Native MD filesystem", None).unwrap();
     let mut connection = case.write_session().unwrap();
     let inputs = register_inputs(&*connection, &case.meta.id, &plans[0], "physical");
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
+    persistence_sqlite::repositories::DataSourceRepo::new(&*connection)
         .insert_with_storage(
             &case.meta.id,
             &domain::DataSource {
@@ -160,11 +160,10 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     )
     .unwrap();
     assert_eq!(source.id, repeated.id);
-    let version =
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&*connection)
-            .version_for_source(&case.meta.id.0, &source.id.0)
-            .unwrap()
-            .unwrap();
+    let version = persistence_sqlite::repositories::StorageObjectRepo::new(&*connection)
+        .version_for_source(&case.meta.id.0, &source.id.0)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         version.mapping_sha256,
         evidence_access::mdraid::mdraid_array_fingerprint(&plans[0]).unwrap()
@@ -176,36 +175,28 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
             events: plans[0].members[0].superblock.events,
         }]
     );
-    let object =
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&*connection)
-            .find(&version.storage_object_id)
-            .unwrap()
-            .unwrap();
+    let object = persistence_sqlite::repositories::StorageObjectRepo::new(&*connection)
+        .find(&version.storage_object_id)
+        .unwrap()
+        .unwrap();
     assert_eq!(object.object_kind, "md_raid");
     assert_eq!(
         version.acquisition_ids,
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection
-        )
-        .acquisition_ids(&version.parent_source_revisions)
-        .unwrap()
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+            .acquisition_ids(&version.parent_source_revisions)
+            .unwrap()
     );
     let view_attempt =
-        persistence_sqlite::repositories::structure_view_attempt_repo::StructureViewAttemptRepo::new(
-            &*connection,
-        )
-        .find(&case.meta.id.0, &source.id.0)
-        .unwrap()
-        .unwrap();
+        persistence_sqlite::repositories::StructureViewAttemptRepo::new(&*connection)
+            .find(&case.meta.id.0, &source.id.0)
+            .unwrap()
+            .unwrap();
     assert_eq!(view_attempt.input_fingerprint, version.mapping_sha256);
     assert_eq!(view_attempt.generation, "source.fjall");
     assert!(!view_attempt.attempt_id.is_empty());
     assert!(!view_attempt.owner_id.is_empty());
     assert_eq!(view_attempt.receipt.len(), 64);
-    let source_revision =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection,
-        )
+    let source_revision = persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &source.id.0)
         .unwrap()
         .0;
@@ -238,10 +229,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     for parent in &version.parent_source_revisions {
         assert!(ordinary.dependency_revisions.contains(parent));
     }
-    let (_, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection,
-        )
+    let (_, content) = persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &source.id.0)
         .unwrap();
     let (deep, deep_stats) = registered_block_verification::verify_range(
@@ -314,19 +302,15 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     assert_ne!(source.id, independent.id);
     assert_eq!(source.source_path, independent.source_path);
     assert_eq!(
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection
-        )
-        .inputs(&case.meta.id.0, &source.id.0)
-        .unwrap(),
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+            .inputs(&case.meta.id.0, &source.id.0)
+            .unwrap(),
         inputs
     );
     assert_eq!(
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection
-        )
-        .inputs(&case.meta.id.0, &independent.id.0)
-        .unwrap(),
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+            .inputs(&case.meta.id.0, &independent.id.0)
+            .unwrap(),
         independent_inputs
     );
     assert_eq!(
@@ -419,19 +403,19 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
             .unwrap(),
         expected[..1024],
     );
-    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+    persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
         &source.id.0,
-        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::PreparedPublication,
+        persistence_sqlite::test_fixtures::CatalogFault::PreparedPublication,
     )
     .unwrap();
-    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+    persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
         &source.id.0,
-        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::RunningExpiredPhase,
+        persistence_sqlite::test_fixtures::CatalogFault::RunningExpiredPhase,
     )
     .unwrap();
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
+    persistence_sqlite::repositories::DataSourceRepo::new(&*connection)
         .update_import_state(&source.id, "pending", None)
         .unwrap();
     cluster_service::materialize_mdraid_source_catalog(
@@ -441,13 +425,11 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     )
     .unwrap();
     assert_eq!(
-        persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo::new(
-            &*connection,
-        )
-        .find(&source.id)
-        .unwrap()
-        .unwrap()
-        .state,
+        persistence_sqlite::repositories::CatalogPublicationRepo::new(&*connection,)
+            .find(&source.id)
+            .unwrap()
+            .unwrap()
+            .state,
         "published",
     );
     let cancelled = std::sync::atomic::AtomicBool::new(true);
@@ -467,11 +449,14 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         &source.id,
         &std::sync::Arc::new(AtomicBool::new(false)),
     );
-    let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&*connection)
-        .list_for_data_source(&source.id).unwrap();
+    let processing =
+        persistence_sqlite::repositories::DataSourceProcessingPhaseRepo::new(&*connection)
+            .list_for_data_source(&source.id)
+            .unwrap();
     assert_eq!(processing.len(), 1);
-    assert!(processing.iter().all(|phase| phase.state
-        == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready));
+    assert!(processing
+        .iter()
+        .all(|phase| phase.state == persistence_sqlite::repositories::ProcessingPhaseState::Ready));
     cluster_service::materialize_mdraid_source_catalog(
         &mut connection,
         &case.case_root,
@@ -507,16 +492,13 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         Err(evidence_access::mdraid::MdRaidPlanError::Io(_)),
     ));
     let updated = cluster_service::discover_linux_evidence_set_mdraid(&members).unwrap();
-    let old_inputs =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection,
-        )
+    let old_inputs = persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
         .inputs(&case.meta.id.0, &source.id.0)
         .unwrap();
     let changed_parent = old_inputs
         .iter()
         .find(|input| {
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
+            persistence_sqlite::repositories::DataSourceRepo::new(&*connection)
                 .find_by_case(&case.meta.id)
                 .unwrap()
                 .iter()
@@ -527,10 +509,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
                 })
         })
         .unwrap();
-    let (_, mut content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection,
-        )
+    let (_, mut content) = persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
         .current(&case.meta.id.0, &changed_parent.source_id)
         .unwrap();
     content.metadata_identity = Some(
@@ -545,15 +524,13 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
             .unwrap()
             .metadata_identity(),
     );
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*connection)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
         .bind(&case.meta.id.0, &changed_parent.source_id, &content, true)
         .unwrap();
     assert!(
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection
-        )
-        .require_current_inputs(&case.meta.id.0, &source.id.0)
-        .is_err()
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+            .require_current_inputs(&case.meta.id.0, &source.id.0)
+            .is_err()
     );
     assert!(
         evidence_access::structure_access::plan_registered_md_mapping(
@@ -564,7 +541,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         )
         .is_err()
     );
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*connection)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
         .require_current_inputs(&case.meta.id.0, &independent.id.0)
         .unwrap();
     assert!(
@@ -583,12 +560,10 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
     let replacement_inputs = inputs
         .iter()
         .map(|input| {
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                &*connection,
-            )
-            .current(&case.meta.id.0, &input.source_id)
-            .unwrap()
-            .0
+            persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+                .current(&case.meta.id.0, &input.source_id)
+                .unwrap()
+                .0
         })
         .collect::<Vec<_>>();
     let replacement = cluster_service::materialize_mdraid_array(
@@ -605,8 +580,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         std::fs::read(&source.source_path).unwrap(),
         descriptor_bytes
     );
-    let object_repo =
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&*connection);
+    let object_repo = persistence_sqlite::repositories::StorageObjectRepo::new(&*connection);
     let original_version = object_repo
         .version_for_source(&case.meta.id.0, &source.id.0)
         .unwrap()
@@ -628,11 +602,9 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         2
     );
     let (_, output_revision) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection,
-        )
-        .current(&case.meta.id.0, &replacement.id.0)
-        .unwrap();
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+            .current(&case.meta.id.0, &replacement.id.0)
+            .unwrap();
     assert_eq!(
         output_revision.metadata_identity.as_deref(),
         Some(replacement_version.id.0.as_str())
@@ -642,7 +614,7 @@ fn exercise_native_catalog(fixture: &str, member_prefix: &str, sources_per_membe
         domain::structure::DigestVerification::Recorded
     );
     assert_eq!(
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
+        persistence_sqlite::repositories::DataSourceRepo::new(&*connection)
             .find_by_case(&case.meta.id)
             .unwrap()
             .len(),
@@ -667,26 +639,25 @@ fn register_inputs(
             imported_at: chrono::Utc::now(),
             provenance: Default::default(),
         };
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+        persistence_sqlite::repositories::DataSourceRepo::new(conn)
             .insert_with_storage(
                 case_id,
                 &source,
                 &persistence_source::control::source_storage(&source.id.0, None, None),
             )
             .unwrap();
-        let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-                .bind(
-                    &case_id.0,
-                    &source.id.0,
-                    &domain::structure::SourceRevisionContent::observed(
-                        domain::structure::AcquisitionId(acquisition.to_owned()),
-                        content.logical_size,
-                        Some(content.metadata_identity()),
-                    ),
-                    true,
-                )
-                .unwrap();
+        let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+            .bind(
+                &case_id.0,
+                &source.id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId(acquisition.to_owned()),
+                    content.logical_size,
+                    Some(content.metadata_identity()),
+                ),
+                true,
+            )
+            .unwrap();
         let root = persistence_sqlite::CaseReadAccess::database_path(conn)
             .unwrap()
             .parent()

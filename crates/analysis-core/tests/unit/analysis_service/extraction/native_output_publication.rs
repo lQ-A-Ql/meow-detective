@@ -1,6 +1,9 @@
 use std::{sync::Arc, thread};
 
-use persistence_source::store::test_fixtures::{encode_key, KeyPart, KeyspaceName, WriteAction};
+use persistence_source::test_fixtures::encode_key;
+use persistence_source::test_fixtures::KeyPart;
+use persistence_source::test_fixtures::KeyspaceName;
+use persistence_source::test_fixtures::WriteAction;
 
 use super::*;
 use crate::analysis_service::extraction::{
@@ -80,7 +83,7 @@ fn publication_rejects_same_generation_metadata_updates_deletions_and_insertions
             _ => unreachable!(),
         }
         assert!(
-            persistence_source::publication::case_projection::requested(&connection)
+            persistence_source::publication::case_projection_requested(&connection)
                 .unwrap()
                 .is_none()
         );
@@ -104,11 +107,11 @@ fn publication_keeps_the_metadata_fence_through_the_control_transaction() {
     let expected = staged.name().to_owned();
     commit_analysis_control(&mut connection, &mut ExtractionState::new(&[]), staged).unwrap();
     assert_eq!(
-        persistence_source::control::generation::generation_name(&connection).unwrap(),
+        persistence_source::control::generation_name(&connection).unwrap(),
         expected
     );
     assert_eq!(
-        persistence_source::publication::case_projection::requested(&connection)
+        persistence_source::publication::case_projection_requested(&connection)
             .unwrap()
             .as_deref(),
         Some(expected.as_str())
@@ -181,8 +184,8 @@ fn sealed_generation_reuses_the_live_database_through_publication_and_counting()
     let staged = generation.seal(&cancel, |_, _| {}).unwrap();
     let path = staged.source_store().database().path().to_owned();
     let mut state = ExtractionState::new(&[]);
-    persistence_source::store::instrumentation::enable();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::enable();
+    persistence_source::instrumentation::reset();
     let published = commit_analysis_control(&mut connection, &mut state, staged).unwrap();
     let count = crate::analysis_service::extraction::output_persistence::output_artifact_count(
         &connection,
@@ -190,8 +193,8 @@ fn sealed_generation_reuses_the_live_database_through_publication_and_counting()
     )
     .unwrap();
     let current = persistence_source::runtime::require_source_store(&connection).unwrap();
-    let counters = persistence_source::store::instrumentation::snapshot();
-    persistence_source::store::instrumentation::disable();
+    let counters = persistence_source::instrumentation::snapshot();
+    persistence_source::instrumentation::disable();
     assert_eq!(counters.database_opens, 0);
     assert_eq!(count, 2);
     assert_eq!(ArtifactRepo::new(&connection).count().unwrap(), 2);

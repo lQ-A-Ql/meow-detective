@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use domain::structure::{ActivityState, StructureGoalFailure, TargetFailure, TargetStatus};
-use persistence_sqlite::repositories::structure_activity_repo::StructureActivityRepo;
+use persistence_sqlite::repositories::StructureActivityRepo;
 
 use super::{report::ReportContext, ActivityDag, RuntimeError, RuntimeReport, RuntimeStart};
 

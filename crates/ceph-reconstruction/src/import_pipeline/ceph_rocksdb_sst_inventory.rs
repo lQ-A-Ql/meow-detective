@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 
 use super::CephMetadataError;
-use persistence_source::repositories::ceph_rocksdb_sst_repo::CephRocksdbSstRecord;
+use persistence_source::repositories::CephRocksdbSstRecord;
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_rocksdb_sharding::RocksdbShardingDefinition;

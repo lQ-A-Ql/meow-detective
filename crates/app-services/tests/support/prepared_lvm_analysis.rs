@@ -1,7 +1,7 @@
 use domain::{CaseId, DataSourceId};
 use evidence_access::file_service;
-use persistence_source::repositories::file_repo::FileRepo;
-use source_kernel::connection;
+use persistence_source::repositories::FileRepo;
+use source_kernel::source_db as connection;
 use std::{io::Read, path::Path, sync::Arc};
 
 pub fn verify(
@@ -41,9 +41,10 @@ pub fn verify(
                     .unwrap()
                     .unwrap();
                 let reference =
-                    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                        &case_connection,
-                    ).current(&case.0, &source.0).unwrap().0;
+                    persistence_sqlite::repositories::SourceRevisionRepo::new(&case_connection)
+                        .current(&case.0, &source.0)
+                        .unwrap()
+                        .0;
                 let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
                     &case_connection,
                     root,

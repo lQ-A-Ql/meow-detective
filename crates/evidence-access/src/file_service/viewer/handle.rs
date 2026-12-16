@@ -7,7 +7,7 @@ use crate::file_service::viewer::{
 use crate::file_service::{metadata::lookup::mime_for_entry, FileServiceError};
 use domain::evidence_io::{FileHandleInfo, FilePreviewKind};
 use domain::FileEntryId;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 use std::path::PathBuf;
 

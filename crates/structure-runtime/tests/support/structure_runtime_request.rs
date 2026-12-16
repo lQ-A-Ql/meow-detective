@@ -15,7 +15,7 @@ impl super::Fixture {
             goals: BTreeSet::from([StructureGoal::Inventory]),
             analysis_profiles: BTreeSet::new(),
             resource_policy: StructureResourcePolicy {
-                bytes: source_kernel::resource_budget::GLOBAL_BYTES,
+                bytes: source_kernel::resources::GLOBAL_BYTES,
                 readers: 2,
                 handles: 64,
                 cpu: 2,

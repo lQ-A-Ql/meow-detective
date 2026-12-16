@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use domain::{DataSourceKind, DataSourcePlatform};
 use image_e01::E01Reader;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 fn sample_path() -> PathBuf {
     std::env::var_os("FORENSICS_LINUX_E01_FIXTURE")

@@ -3,12 +3,10 @@ use domain::infrastructure_graph::{
     InfrastructureGraphNode as Node, InfrastructureNetworkFact as Fact,
 };
 use domain::CaseId;
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo, linux_topology_scope_repo::LinuxTopologyScopeRepo,
-    },
-    CaseReadAccess, DbResult,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::DbResult;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -61,12 +59,18 @@ pub(super) fn append(
             None,
         );
     }
-    for (host, source) in persistence_sqlite::repositories::infrastructure_network_fact_repo::InfrastructureNetworkFactRepo::new(conn).list_host_sources(&case.0)? {
+    for (host, source) in persistence_sqlite::repositories::InfrastructureNetworkFactRepo::new(conn)
+        .list_host_sources(&case.0)?
+    {
         let name = names.get(&source).map_or(source.as_str(), String::as_str);
         graph.node(&host, "environment", "os_instance", name, &source, None);
         graph.edges.push(Edge {
-            source_id: host, target_id: format!("data-source:{source}"), relation_kind: "evidence_from".into(),
-            confidence: "observed".into(), provenance_json: "{}".into(), evidence: Vec::new(),
+            source_id: host,
+            target_id: format!("data-source:{source}"),
+            relation_kind: "evidence_from".into(),
+            confidence: "observed".into(),
+            provenance_json: "{}".into(),
+            evidence: Vec::new(),
         });
     }
     for fact in facts {

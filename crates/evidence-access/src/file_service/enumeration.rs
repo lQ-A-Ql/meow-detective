@@ -93,7 +93,7 @@ fn enumerate(
     options: EnumerationOptions<'_>,
     store: persistence_source::store::SourceStore,
 ) -> DbResult<EnumerationStats> {
-    if persistence_source::control::identity::source_id(conn)?.as_deref() != Some(&source.0) {
+    if persistence_source::control::source_id(conn)?.as_deref() != Some(&source.0) {
         return Err(DbError::System(
             "Enumeration source identity mismatch".into(),
         ));
@@ -139,14 +139,14 @@ fn enumerate(
             repository
                 .replace_subtree_streamed(
                     &source.0,
-                    &persistence_source::repositories::file_repo::file_record(&root),
+                    &persistence_source::repositories::file_record(&root),
                     0,
                     persistence_source::store::PersistMode::SyncAll,
                     || {
                         walker.next_batch().map(|batch| {
                             batch.map(|rows| {
                                 rows.iter()
-                                    .map(persistence_source::repositories::file_repo::file_record)
+                                    .map(persistence_source::repositories::file_record)
                                     .collect()
                             })
                         })

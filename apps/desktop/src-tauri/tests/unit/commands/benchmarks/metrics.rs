@@ -1,4 +1,5 @@
-use persistence_source::store::instrumentation::{ProcessMeasurement, StorageCounters};
+use persistence_source::instrumentation::ProcessMeasurement;
+use persistence_source::instrumentation::StorageCounters;
 use std::time::Instant;
 
 use super::{config::RunConfig, memory::MemorySampler};
@@ -51,11 +52,11 @@ pub(super) fn measure(
     for _ in 0..config.runs {
         let measurement = ProcessMeasurement::start().expect("exclusive benchmark measurement");
         let memory = MemorySampler::start();
-        let process_start = source_kernel::runtime_resources::ProcessCounterSnapshot::capture();
+        let process_start = source_kernel::resources::ProcessCounterSnapshot::capture();
         let started = Instant::now();
         let logical = operation();
         let elapsed = started.elapsed();
-        let process_end = source_kernel::runtime_resources::ProcessCounterSnapshot::capture();
+        let process_end = source_kernel::resources::ProcessCounterSnapshot::capture();
         let memory = memory.finish();
         let storage = measurement.snapshot();
         drop(measurement);

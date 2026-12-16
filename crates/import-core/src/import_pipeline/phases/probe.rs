@@ -187,14 +187,14 @@ fn report_probe(
             elapsed_ms(elapsed),
             probe.partitions.len(),
             probe.candidates.len(),
-            source_kernel::runtime_resources::current_rss_mb()
+            source_kernel::resources::current_rss_mb()
         )
     } else {
         format!(
             "Probe complete: phase={phase} elapsedMs={} candidates={} rssMb={}",
             elapsed_ms(elapsed),
             probe.candidates.len(),
-            source_kernel::runtime_resources::current_rss_mb()
+            source_kernel::resources::current_rss_mb()
         )
     };
     emit_phase_profile(

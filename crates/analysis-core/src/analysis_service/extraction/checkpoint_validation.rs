@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
-use persistence_source::repositories::analysis_scan_repo::{
-    AnalysisScanRepo, CompleteAnalysisCandidateScan,
-};
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::CompleteAnalysisCandidateScan;
+use persistence_source::repositories::TimelineRepo;
 
 use super::output_digest::OutputDigestAccumulator;
 use crate::analysis_service::{

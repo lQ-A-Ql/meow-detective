@@ -1,10 +1,9 @@
 use std::path::Path;
 
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind};
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use persistence_sqlite::{CaseReadAccess, CaseReadView};
 

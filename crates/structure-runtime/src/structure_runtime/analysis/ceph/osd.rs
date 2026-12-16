@@ -1,14 +1,14 @@
 use domain::structure::{CapabilityKind, EvidenceRequirement, MetadataFailure, SourceRevisionRef};
-use persistence_source::repositories::{
-    ceph_osd_repo::{CephOsdInventoryRecord, CephOsdRepo},
-    ceph_rocksdb_latest_state_repo::{
-        self, CephRocksdbLatestStateRecord, CephRocksdbLatestStateRepo,
-    },
-    ceph_rocksdb_repo::{
-        CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbLiveSstRecord,
-        CephRocksdbManifestRecord, CephRocksdbRepo,
-    },
-};
+use persistence_source::repositories as ceph_rocksdb_latest_state_repo;
+use persistence_source::repositories::CephOsdInventoryRecord;
+use persistence_source::repositories::CephOsdRepo;
+use persistence_source::repositories::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbColumnFamilyRecord;
+use persistence_source::repositories::CephRocksdbLatestStateRecord;
+use persistence_source::repositories::CephRocksdbLatestStateRepo;
+use persistence_source::repositories::CephRocksdbLiveSstRecord;
+use persistence_source::repositories::CephRocksdbManifestRecord;
+use persistence_source::repositories::CephRocksdbRepo;
 use persistence_source::SourceReadAccess;
 use serde_json::{json, Value};
 
@@ -47,7 +47,9 @@ pub(super) fn analyze(
         require_aggregate_owner(&aggregate, inventory, source)?;
         let latest = CephRocksdbLatestStateRepo::new(connection).find(&inventory.id)?;
         if !latest.is_empty() {
-            ceph_rocksdb_latest_state_repo::validate_replacement(&aggregate, &latest)?;
+            ceph_rocksdb_latest_state_repo::validate_rocksdb_latest_state_replacement(
+                &aggregate, &latest,
+            )?;
         }
         output.push(json!({
             "inventory": inventory_summary(inventory),

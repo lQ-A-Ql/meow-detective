@@ -6,7 +6,8 @@ use domain::analysis_query::{
 };
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::store::{ParserRecord, ParserRecordStore, PersistMode, ScanDirection};
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -83,7 +84,7 @@ impl Fixture {
             .unwrap();
         let source_connection =
             persistence_source::SourceWriteSession::open_or_create(&root, &source.id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
+        persistence_source::repositories::DataSourceRepo::new(&source_connection)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
         drop(source_connection);

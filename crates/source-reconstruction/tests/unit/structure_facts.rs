@@ -41,12 +41,11 @@ fn unavailable_fact_schema_preserves_the_database_error() {
             persistence_sqlite::DbError::Sqlite(_)
         )),
     ));
-    let missing =
-        persistence_sqlite::test_fixtures::reconstruction::missing_required_row_error(&writer);
+    let missing = persistence_sqlite::test_fixtures::missing_required_row_error(&writer);
     assert!(matches!(
         StructureFactError::from(missing),
         StructureFactError::Database(error)
-            if persistence_sqlite::test_fixtures::reconstruction::is_missing_required_row_error(&error),
+            if persistence_sqlite::test_fixtures::is_missing_required_row_error(&error),
     ));
 }
 
@@ -130,9 +129,7 @@ fn shared_collection_acquisition_does_not_merge_independent_cluster_sources() {
             source,
             &[("etc/kubernetes/resources.json", bytes.as_slice())],
         );
-        let repo = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &fixture.connection,
-        );
+        let repo = persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.connection);
         let (_, mut revision) = repo.current(&fixture.case_id.0, source).unwrap();
         revision.acquisition_id = domain::structure::AcquisitionId("same-collection".into());
         repo.bind(&fixture.case_id.0, source, &revision, true)
@@ -423,9 +420,7 @@ fn hardware_uuid_without_corroboration_cannot_merge_collection_members() {
                 b"699ead5e-5739-4a12-b3a9-61ca15bbad1f",
             )],
         );
-        let repo = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &fixture.connection,
-        );
+        let repo = persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.connection);
         let (_, mut revision) = repo.current(&fixture.case_id.0, source).unwrap();
         revision.acquisition_id = domain::structure::AcquisitionId("same-collection".into());
         repo.bind(&fixture.case_id.0, source, &revision, true)

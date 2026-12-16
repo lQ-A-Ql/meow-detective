@@ -6,7 +6,8 @@ pub fn proof_failure(error: &io::Error) -> Option<TargetFailure> {
     use evidence_access::{
         source_runtime::content::ContentError, structure_access::TargetAccessError,
     };
-    use source_kernel::source_runtime::{lease::SourceInvalidated, range_view::RangeReadError};
+    use source_kernel::source_runtime::RangeReadError;
+    use source_kernel::source_runtime::SourceInvalidated;
     if let Some(failure) = resource_failure(error) {
         return Some(failure);
     }
@@ -93,7 +94,7 @@ pub fn proof_failure(error: &io::Error) -> Option<TargetFailure> {
 }
 
 pub(super) fn resource_failure(error: &(dyn Error + 'static)) -> Option<TargetFailure> {
-    use source_kernel::resource_budget::ResourceError;
+    use source_kernel::resources::ResourceError;
     match ResourceError::find(error) {
         Some(ResourceError::DeadlineExceeded) => Some(TargetFailure::DeadlineExceeded),
         Some(ResourceError::Limit {
@@ -111,11 +112,11 @@ pub(super) fn resource_failure(error: &(dyn Error + 'static)) -> Option<TargetFa
 
 pub(super) fn classify(error: io::Error) -> super::RuntimeError {
     if matches!(
-        source_kernel::resource_budget::ResourceError::find(&error),
-        Some(source_kernel::resource_budget::ResourceError::Busy)
+        source_kernel::resources::ResourceError::find(&error),
+        Some(source_kernel::resources::ResourceError::Busy)
     ) {
         return super::run_resources::RunResourceError::Admission(
-            source_kernel::resource_budget::ResourceError::Busy,
+            source_kernel::resources::ResourceError::Busy,
         )
         .into();
     }
@@ -129,7 +130,7 @@ pub(super) fn is_admission_busy(error: &super::RuntimeError) -> bool {
     matches!(
         error,
         super::RuntimeError::Resources(super::run_resources::RunResourceError::Admission(
-            source_kernel::resource_budget::ResourceError::Busy
+            source_kernel::resources::ResourceError::Busy
         ))
     )
 }

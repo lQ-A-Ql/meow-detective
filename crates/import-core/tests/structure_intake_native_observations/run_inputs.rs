@@ -2,12 +2,12 @@ use domain::structure::{
     ActivityState, BootstrapActivityDefinition, RunKey, RunOwner, RunRequestEnvelope, RunState,
     StructureBootstrapObservationReceipt,
 };
-use persistence_sqlite::repositories::{
-    structure_run_input_repo::{
-        RunInputSourceReceipt, StructureRunInputError, StructureRunInputRepo,
-    },
-    structure_run_repo::{RunActivityUpdate, RunRegistration, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::RunInputSourceReceipt;
+use persistence_sqlite::repositories::RunRegistration;
+use persistence_sqlite::repositories::StructureRunInputError;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::*;
 
@@ -37,7 +37,7 @@ fn register_run(
         engine_version: "native-bootstrap-test-v1".into(),
         policy_version: "native-bootstrap-test-v1".into(),
         job_id: Some(
-            persistence_sqlite::repositories::job_repo::JobRepo::new(&fixture.connection)
+            persistence_sqlite::repositories::JobRepo::new(&fixture.connection)
                 .create(&fixture.case.0, "Native observation run input")
                 .unwrap()
                 .0,
@@ -128,10 +128,9 @@ fn original_source_receipt(
     if source.source_id()?.as_deref() != Some(source_id.as_str()) {
         return Err(StructureRunInputError::Authorization);
     }
-    let receipt_json =
-        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&source)
-            .read(key)?
-            .ok_or(StructureRunInputError::StaleCapture)?;
+    let receipt_json = persistence_source::repositories::SourceMetaRepo::new(&source)
+        .read(key)?
+        .ok_or(StructureRunInputError::StaleCapture)?;
     Ok(Some(RunInputSourceReceipt {
         source_id: source_id.clone(),
         receipt_json,
@@ -152,15 +151,11 @@ fn actual_observation_preserves_producer_and_historical_revision_in_run_input_st
     let (result, _) = fixture.complete(&definition);
     let (owner, activity) = register_run(&fixture, &definition);
     let controls =
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            &fixture.connection,
-        );
+        persistence_sqlite::repositories::StructureRunControlRepo::new(&fixture.connection);
     assert!(controls.bootstrap_aliases(&owner).unwrap().is_empty());
     assert!(record(&mut fixture, &owner, &activity, &result).unwrap());
     let controls =
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            &fixture.connection,
-        );
+        persistence_sqlite::repositories::StructureRunControlRepo::new(&fixture.connection);
     let aliases = std::collections::BTreeMap::from([(
         activity.input_subject_id.clone(),
         domain::structure::canonical_identity("source-capture-v1", result.capture().unwrap())
@@ -204,11 +199,9 @@ fn actual_observation_preserves_producer_and_historical_revision_in_run_input_st
     assert_eq!(historical.result.capture(), Some(capture));
     assert_eq!(historical.result, result);
     assert_eq!(
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            &reopened,
-        )
-        .bootstrap_aliases(&owner)
-        .unwrap(),
+        persistence_sqlite::repositories::StructureRunControlRepo::new(&reopened,)
+            .bootstrap_aliases(&owner)
+            .unwrap(),
         aliases
     );
 }
@@ -255,9 +248,8 @@ fn recomputed_observation_cannot_replace_the_original_native_revision_and_receip
 
 #[test]
 fn observed_intake_retry_selection_accepts_only_its_actual_capture_alias_for_cancellation() {
-    use persistence_sqlite::repositories::structure_run_control_repo::{
-        RunControlScope, StructureRunControlRepo,
-    };
+    use persistence_sqlite::repositories::RunControlScope;
+    use persistence_sqlite::repositories::StructureRunControlRepo;
     let mut fixture = Fixture::new();
     let path = fixture.root.path().join("selected-native-source");
     std::fs::create_dir(&path).unwrap();
@@ -300,9 +292,7 @@ fn observed_intake_retry_selection_accepts_only_its_actual_capture_alias_for_can
     assert_eq!(controls.bootstrap_aliases(&next).unwrap(), aliases);
     assert!(matches!(
         controls.bootstrap_aliases(&previous),
-        Err(
-            persistence_sqlite::repositories::structure_run_control_repo::RunControlError::LostOwner
-        )
+        Err(persistence_sqlite::repositories::RunControlError::LostOwner)
     ));
     let cancellation = RunControlScope::Targets {
         target_ids: BTreeSet::from([source_id]),
@@ -319,9 +309,9 @@ fn observed_intake_retry_selection_accepts_only_its_actual_capture_alias_for_can
 
 #[test]
 fn an_input_selection_keeps_its_fixed_root_when_bootstrap_later_records_the_actual_capture() {
-    use persistence_sqlite::repositories::structure_run_control_repo::{
-        RunAttemptSelection, RunControlScope, StructureRunControlRepo,
-    };
+    use persistence_sqlite::repositories::RunAttemptSelection;
+    use persistence_sqlite::repositories::RunControlScope;
+    use persistence_sqlite::repositories::StructureRunControlRepo;
     let mut fixture = Fixture::new();
     let path = fixture.root.path().join("late-selected-native-source");
     std::fs::create_dir(&path).unwrap();

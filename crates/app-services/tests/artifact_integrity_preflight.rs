@@ -3,9 +3,8 @@ use app_services::{
     storage_recovery_service::{scan_case, scan_case_preflight, RecoveryDisposition},
 };
 use artifact_storage::ArtifactStore;
-use persistence_sqlite::repositories::storage_control_repo::{
-    ArtifactObjectRecord, StorageControlRepo,
-};
+use persistence_sqlite::repositories::ArtifactObjectRecord;
+use persistence_sqlite::repositories::StorageControlRepo;
 use std::{
     io::{Read, Write},
     time::Instant,

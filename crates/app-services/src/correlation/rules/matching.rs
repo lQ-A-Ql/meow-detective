@@ -50,7 +50,7 @@ pub(crate) fn find_best_file_by_name<'a>(
 }
 
 pub(crate) fn normalize_path(value: &str) -> String {
-    persistence_source::store::instrumentation::record_path_normalization();
+    persistence_source::instrumentation::record_path_normalization();
     let trimmed = value
         .trim()
         .trim_matches('"')

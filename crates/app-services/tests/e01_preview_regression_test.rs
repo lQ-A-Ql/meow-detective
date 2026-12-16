@@ -13,8 +13,8 @@ use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::filesystem::FileSystemReader;
 use image_e01::E01Reader;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -40,7 +40,7 @@ fn liuyang_path() -> PathBuf {
 
 /// Full setup: probe E01 → store partitions → MFT enumerate → preview.
 /// Returns (tmp_dir, active_case, actual_data_source_id)
-fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::ActiveCase, String) {
+fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::source_db::ActiveCase, String) {
     let tmp = TempDir::new().unwrap();
     let active =
         case_service::create_case(&tmp.path().join("cases"), "preview-test", Some("tester"))
@@ -65,7 +65,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
             DataSourceRepo::new(conn)
                 .update_import_state(&ds.id, "ready", None)
                 .map_err(|e| persistence_sqlite::DbError::System(format!("ready: {e}")))?;
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &ds)
                 .map_err(|e| {
                     persistence_sqlite::DbError::System(format!("source metadata: {e}"))
@@ -142,8 +142,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
 
             // 5. MFT enumerate (public API from file_service)
             // Need to re-fetch the data source to get the UUID-based ID
-            let ds_repo =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn);
+            let ds_repo = persistence_sqlite::repositories::DataSourceRepo::new(conn);
             let stored_ds = ds_repo
                 .find_by_case(&case_id)
                 .map_err(|e| persistence_sqlite::DbError::System(format!("find ds: {e}")))?
@@ -174,7 +173,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
     (tmp, active, ds_id_result)
 }
 
-fn preview_and_assert(active: &source_kernel::active_case::ActiveCase, ds_id: &str, label: &str) {
+fn preview_and_assert(active: &source_kernel::source_db::ActiveCase, ds_id: &str, label: &str) {
     active
         .with_write::<_, persistence_sqlite::DbError>(|_conn| {
             let source_conn = persistence_source::SourceWriteSession::open_or_create(
@@ -212,7 +211,7 @@ fn preview_and_assert(active: &source_kernel::active_case::ActiveCase, ds_id: &s
         .unwrap();
 }
 
-fn preview_chinese_path(active: &source_kernel::active_case::ActiveCase, ds_id: &str, label: &str) {
+fn preview_chinese_path(active: &source_kernel::source_db::ActiveCase, ds_id: &str, label: &str) {
     active
         .with_write::<_, persistence_sqlite::DbError>(|_conn| {
             let source_conn = persistence_source::SourceWriteSession::open_or_create(
@@ -257,7 +256,7 @@ fn preview_chinese_path(active: &source_kernel::active_case::ActiveCase, ds_id: 
 }
 
 fn preview_large_7z_head_range(
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     ds_id: &str,
     label: &str,
 ) {
@@ -349,7 +348,7 @@ fn is_liuyang_attribute_list_7z_target(file: &domain::FileEntry) -> bool {
     file.id.0 == "mft:128026" || file.id.0.ends_with(":128026")
 }
 
-fn preview_liuyang_attribute_list_7z(active: &source_kernel::active_case::ActiveCase, ds_id: &str) {
+fn preview_liuyang_attribute_list_7z(active: &source_kernel::source_db::ActiveCase, ds_id: &str) {
     active
         .with_write::<_, persistence_sqlite::DbError>(|_conn| {
             let source_conn = persistence_source::SourceWriteSession::open_or_create(
@@ -557,7 +556,7 @@ fn liuyang_seeded_app_services_inode_128026_reads_open_and_ranges() {
                 &data_source_id,
             )
             .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(
                     &case_id,
                     &domain::DataSource {

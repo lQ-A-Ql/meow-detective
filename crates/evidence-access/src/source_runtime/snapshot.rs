@@ -5,7 +5,7 @@
 //! USNs do not prove journal continuity or content immutability. FAT/exFAT has no
 //! persistent change sequence; content verification remains a read-scope concern.
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::read_scope::physical_file_observation;
+use source_kernel::source_runtime::physical_file_observation;
 use std::{io, path::PathBuf, time::SystemTime};
 
 type SnapshotMember = (PathBuf, u64, SystemTime, Option<SystemTime>, Vec<u8>);

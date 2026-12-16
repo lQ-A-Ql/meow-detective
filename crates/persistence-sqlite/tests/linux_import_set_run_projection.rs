@@ -1,13 +1,10 @@
 use persistence_sqlite::{
-    repositories::linux_import_set_repo::{LinuxImportSetRecord, LinuxImportSetRepo},
+    repositories::{LinuxImportSetRecord, LinuxImportSetRepo},
     test_fixtures::{
-        insert_case,
-        structure::legacy::{
-            apply_import_set_run_state_projection, delete_projection_import_set,
-            delete_projection_registered_source, foreign_key_violation_count,
-            import_set_projection_metadata, install_legacy_import_set_projection,
-            run_remaining_case_migrations,
-        },
+        apply_import_set_run_state_projection, delete_projection_import_set,
+        delete_projection_registered_source, foreign_key_violation_count,
+        import_set_projection_metadata, insert_case, install_legacy_import_set_projection,
+        run_remaining_case_migrations,
     },
     CaseReadAccess, CaseWriteSession,
 };

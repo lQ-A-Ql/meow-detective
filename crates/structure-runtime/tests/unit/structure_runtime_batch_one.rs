@@ -1,6 +1,6 @@
 use super::catalog_fixture;
 use crate as structure_runtime;
-use persistence_sqlite::test_fixtures::runtime;
+use persistence_sqlite::test_fixtures as runtime;
 #[path = "../support/native_catalog_writer.rs"]
 mod catalog_writer;
 use super::runs;
@@ -90,7 +90,7 @@ fn native_catalog_worker_allows_case_writes_during_actual_filesystem_enumeration
         .iter()
         .any(|path| path.ends_with("REPORT/DATA/VALUES.BIN")));
     let observer = persistence_sqlite::CaseReadSession::open(&writer.database).unwrap();
-    let case = persistence_sqlite::repositories::case_repo::CaseRepo::new(&observer)
+    let case = persistence_sqlite::repositories::CaseRepo::new(&observer)
         .find_by_id(&fixture.case_id)
         .unwrap()
         .unwrap();
@@ -142,13 +142,11 @@ fn catalog_binding_limit_preserves_exact_bytes_without_registering_an_activity()
         })
     );
     assert!(
-        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-            &fixture.connection,
-        )
-        .list_activities(&owner.key, &owner.attempt_id, Default::default())
-        .unwrap()
-        .entries
-        .is_empty()
+        persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection,)
+            .list_activities(&owner.key, &owner.attempt_id, Default::default())
+            .unwrap()
+            .entries
+            .is_empty()
     );
     assert!(!fixture.cancel.load(Ordering::Acquire));
     assert!(report.native_results.is_empty());
@@ -366,21 +364,17 @@ fn publication_control(cancel_run: bool) {
     }
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
-    persistence_sqlite::test_fixtures::runtime::after_activity_success(
-        &fixture.connection,
-        move |_| {
-            observed.fetch_add(1, Ordering::AcqRel);
-            if cancel_run {
-                token.store(true, Ordering::Release);
-            } else {
-                let remaining =
-                    deadline.saturating_sub(chrono::Utc::now().timestamp_millis() as u64);
-                std::thread::sleep(std::time::Duration::from_millis(remaining + 2));
-            }
+    persistence_sqlite::test_fixtures::after_activity_success(&fixture.connection, move |_| {
+        observed.fetch_add(1, Ordering::AcqRel);
+        if cancel_run {
+            token.store(true, Ordering::Release);
+        } else {
+            let remaining = deadline.saturating_sub(chrono::Utc::now().timestamp_millis() as u64);
+            std::thread::sleep(std::time::Duration::from_millis(remaining + 2));
+        }
 
-            Ok(())
-        },
-    )
+        Ok(())
+    })
     .unwrap();
     let seed = registered_source_seed(
         &fixture.connection,
@@ -429,17 +423,16 @@ fn publication_control(cancel_run: bool) {
     let rows = runtime::runtime_rows(&observer).unwrap();
     assert_eq!(rows.receipt_bodies, 0);
     assert_eq!(rows.checkpoints, 0);
-    let events =
-        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&observer)
-            .list_events(
-                &owner.key,
-                persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
-            )
-            .unwrap();
+    let events = persistence_sqlite::repositories::StructureRunRepo::new(&observer)
+        .list_events(
+            &owner.key,
+            persistence_sqlite::repositories::RunPageRequest::default(),
+        )
+        .unwrap();
     assert!(events.next_cursor.is_none());
     assert!(events.entries.iter().all(|record| !matches!(
         record.event,
-        persistence_sqlite::repositories::structure_run_repo::RunEvent::ActivityStateChanged {
+        persistence_sqlite::repositories::RunEvent::ActivityStateChanged {
             state: ActivityState::Succeeded,
             ..
         }

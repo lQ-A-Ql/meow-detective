@@ -47,7 +47,7 @@ pub(crate) fn open_existing(path: &Path) -> DbResult<Connection> {
 }
 
 pub(crate) fn open_read_only(path: &Path) -> DbResult<Connection> {
-    persistence_sqlite::read_operation::ensure_active()?;
+    persistence_sqlite::ensure_active()?;
     if !path.exists() {
         return Err(DbError::Io(std::io::Error::new(
             std::io::ErrorKind::NotFound,
@@ -56,20 +56,17 @@ pub(crate) fn open_read_only(path: &Path) -> DbResult<Connection> {
     }
     let mut conn = open_database(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.execute_batch("PRAGMA query_only=ON; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=30000;")?;
-    conn.progress_handler(
-        1000,
-        Some(|| persistence_sqlite::read_operation::ensure_active().is_err()),
-    )?;
+    conn.progress_handler(1000, Some(|| persistence_sqlite::ensure_active().is_err()))?;
     conn.busy_handler(Some(read_busy))?;
     Ok(conn)
 }
 
 fn read_busy(attempt: i32) -> bool {
-    if attempt >= 6000 || persistence_sqlite::read_operation::ensure_active().is_err() {
+    if attempt >= 6000 || persistence_sqlite::ensure_active().is_err() {
         return false;
     }
     std::thread::sleep(std::time::Duration::from_millis(5));
-    persistence_sqlite::read_operation::ensure_active().is_ok()
+    persistence_sqlite::ensure_active().is_ok()
 }
 
 fn configure_write(conn: &Connection) -> DbResult<()> {

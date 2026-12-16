@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::structure_intake_repo::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeRepo;
 use structure_runtime::structure_import_service::{
     submit_import_job, ImportJobRequest, StructureImportError,
 };
@@ -21,9 +21,8 @@ fn an_import_job_authorizes_its_ticket_and_run_in_the_same_transaction() {
         .unwrap();
     assert_eq!(ticket.input, *intake);
     assert_eq!(ticket.request_sha256, submission.fingerprint().unwrap());
-    let counts = persistence_sqlite::test_fixtures::app_services::structure::import::authorized_import_counts(
-        &fixture.connection,
-    ).unwrap();
+    let counts =
+        persistence_sqlite::test_fixtures::authorized_import_counts(&fixture.connection).unwrap();
     assert_eq!(counts, (1, 1, 1, 1));
     assert!(!fixture.connection.in_transaction());
 }
@@ -32,9 +31,8 @@ fn an_import_job_authorizes_its_ticket_and_run_in_the_same_transaction() {
 fn a_rejected_import_run_preserves_atomic_job_and_ticket_creation() {
     let mut fixture = Fixture::new();
     assert!(submit_job(&mut fixture, &"a".repeat(513)).is_err());
-    let counts = persistence_sqlite::test_fixtures::app_services::structure::import::authorized_import_counts(
-        &fixture.connection,
-    ).unwrap();
+    let counts =
+        persistence_sqlite::test_fixtures::authorized_import_counts(&fixture.connection).unwrap();
     assert_eq!(counts, (0, 0, 0, 0));
     assert!(!fixture.connection.in_transaction());
 }
@@ -42,7 +40,7 @@ fn a_rejected_import_run_preserves_atomic_job_and_ticket_creation() {
 #[test]
 fn public_import_submission_rejects_an_existing_caller_transaction() {
     let mut fixture = Fixture::new();
-    persistence_sqlite::test_fixtures::runtime::with_active_case_transaction::<
+    persistence_sqlite::test_fixtures::with_active_case_transaction::<
         _,
         persistence_sqlite::DbError,
     >(&mut fixture.connection, |session| {
@@ -72,8 +70,7 @@ fn public_import_submission_rejects_an_existing_caller_transaction() {
 fn submit_job(
     fixture: &mut Fixture,
     key: &str,
-) -> Result<persistence_sqlite::repositories::structure_run_repo::RunCreation, StructureImportError>
-{
+) -> Result<persistence_sqlite::repositories::RunCreation, StructureImportError> {
     let bytes = b"actual RAW input authorized in the import job transaction";
     let source = fixture.root.path().join("transaction-source.raw");
     std::fs::write(&source, bytes).unwrap();

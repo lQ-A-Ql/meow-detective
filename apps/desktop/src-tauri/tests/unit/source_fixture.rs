@@ -3,13 +3,13 @@ pub(crate) fn seal_source(
     connection: &mut persistence_source::SourceWriteSession,
     source_id: &domain::DataSourceId,
 ) -> persistence_sqlite::DbResult<()> {
-    use persistence_source::store::{
-        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
-        PersistMode,
-    };
-    let case_id = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*case)
-        .case_id(source_id)?;
-    let sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*case);
+    use persistence_source::store::PersistMode;
+    use persistence_source::test_fixtures::KeyPart;
+    use persistence_source::test_fixtures::KeyspaceName;
+    use persistence_source::test_fixtures::VersionedEnvelope;
+    let case_id =
+        persistence_sqlite::repositories::DataSourceRepo::new(&*case).case_id(source_id)?;
+    let sources = persistence_sqlite::repositories::DataSourceRepo::new(&*case);
     let kind = sources.source_kind(source_id)?;
     let content = if matches!(
         kind,
@@ -30,7 +30,7 @@ pub(crate) fn seal_source(
         content.logical_size
     } else {
         let mut size = 0;
-        persistence_source::repositories::file_repo::FileRepo::new(&*connection).visit_all(
+        persistence_source::repositories::FileRepo::new(&*connection).visit_all(
             Some(&source_id.0),
             |entry| {
                 size += entry.size.unwrap_or_default();
@@ -39,18 +39,16 @@ pub(crate) fn seal_source(
         )?;
         size
     };
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*case)
-            .bind(
-                &case_id.0,
-                &source_id.0,
-                &domain::structure::SourceRevisionContent::observed(
-                    domain::structure::AcquisitionId::new("desktop-fixture").unwrap(),
-                    size,
-                    content.as_ref().map(|content| content.metadata_identity()),
-                ),
-                true,
-            )?;
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&*case).bind(
+        &case_id.0,
+        &source_id.0,
+        &domain::structure::SourceRevisionContent::observed(
+            domain::structure::AcquisitionId::new("desktop-fixture").unwrap(),
+            size,
+            content.as_ref().map(|content| content.metadata_identity()),
+        ),
+        true,
+    )?;
     if let Some(content) = &content {
         evidence_access::source_runtime::content::persist_registered_content(
             connection, &reference, content,
@@ -58,7 +56,7 @@ pub(crate) fn seal_source(
     }
     let source = persistence_source::runtime::open_source_for_build(connection, source_id)
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
         &[KeyPart::Text(source_id.0.clone())],
     )

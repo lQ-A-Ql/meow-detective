@@ -1,4 +1,6 @@
-use source_kernel::task_runtime::{process_owner, TaskManager, TaskPriority, TaskScope};
+use source_kernel::task_runtime::{
+    current_owner, owner_is_running, TaskManager, TaskPriority, TaskScope,
+};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
@@ -212,8 +214,8 @@ fn retirement_drains_queued_parallel_work_without_starting_it() {
 
 #[test]
 fn process_owner_child() {
-    let owner = process_owner::current_owner().unwrap();
-    assert!(process_owner::owner_is_running(&owner).unwrap());
+    let owner = current_owner().unwrap();
+    assert!(owner_is_running(&owner).unwrap());
     if let Some(path) = std::env::var_os("MEOW_TEST_PROCESS_OWNER_OUTPUT") {
         std::fs::write(path, owner).unwrap();
     }
@@ -230,5 +232,5 @@ fn exited_process_owner_is_not_considered_live() {
         .unwrap();
     assert!(status.success());
     let owner = std::fs::read_to_string(output).unwrap();
-    assert!(!process_owner::owner_is_running(&owner).unwrap());
+    assert!(!owner_is_running(&owner).unwrap());
 }

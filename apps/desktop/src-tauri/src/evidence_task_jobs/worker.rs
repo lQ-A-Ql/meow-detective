@@ -29,7 +29,7 @@ pub(super) fn run(
     ctx: Arc<TaskContext>,
     cancel: Arc<AtomicBool>,
 ) -> crate::state::task_manager::TaskResult {
-    let mut conn = source_kernel::connection::open_existing_case_db(&ctx.db_path)
+    let mut conn = source_kernel::source_db::open_existing_case_db(&ctx.db_path)
         .map_err(|error| error.to_string())?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         execute(&ctx, &mut conn, &cancel)
@@ -107,7 +107,7 @@ fn execute(
     ctx.plan
         .input
         .validate(conn, &ctx.root, &ctx.case, &ctx.plan.request)?;
-    if !persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo::new(conn)
+    if !persistence_sqlite::repositories::McpTaskBindingRepo::new(conn)
         .start_job(&domain::JobId(ctx.plan.task.task_id.clone()))?
     {
         return Err(EvidenceTaskError::Cancelled);
@@ -119,7 +119,7 @@ fn execute(
             return;
         }
         *last = Instant::now();
-        if let Ok(mut conn) = source_kernel::connection::open_existing_case_db(&ctx.db_path) {
+        if let Ok(mut conn) = source_kernel::source_db::open_existing_case_db(&ctx.db_path) {
             if let Ok(percent) =
                 evidence_tasks::progress(&mut conn, &ctx.case, &ctx.plan.task.task_id, bytes, total)
             {
@@ -326,12 +326,11 @@ fn nested_source(
 ) -> Result<
     (
         domain::DataSource,
-        persistence_sqlite::repositories::datasource_repo::DataSourceStorage,
+        persistence_sqlite::repositories::DataSourceStorage,
     ),
     EvidenceTaskError,
 > {
-    let repository =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection);
+    let repository = persistence_sqlite::repositories::DataSourceRepo::new(connection);
     let source = repository
         .find_by_case(&context.case)?
         .into_iter()

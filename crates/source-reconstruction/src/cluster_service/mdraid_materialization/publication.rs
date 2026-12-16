@@ -3,10 +3,10 @@ use std::path::Path;
 use domain::{CaseId, DataSource};
 use evidence_access::mdraid::{mdraid_array_fingerprint, MdRaidPlanError};
 
-use persistence_source::publication::catalog_publication as structure_publication;
-use persistence_source::publication::catalog_publication::{
-    CatalogProjection, StructurePublicationError, StructurePublicationValidator,
-};
+use persistence_source::publication as structure_publication;
+use persistence_source::publication::CatalogProjection;
+use persistence_source::publication::StructurePublicationError;
+use persistence_source::publication::StructurePublicationValidator;
 
 pub(super) struct MdRaidValidator;
 
@@ -36,8 +36,8 @@ pub(super) fn verify_publication(
     source: &DataSource,
     fingerprint: &str,
 ) -> Result<(), MdRaidPlanError> {
-    let case_id = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
-        .case_id(&source.id)?;
+    let case_id =
+        persistence_sqlite::repositories::DataSourceRepo::new(&conn).case_id(&source.id)?;
     let validator = MdRaidValidator;
     structure_publication::verify_publication(
         conn,

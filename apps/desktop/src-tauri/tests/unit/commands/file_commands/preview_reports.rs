@@ -1,9 +1,8 @@
 use app_services::evidence::EvidenceService;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::repositories::{
-    datasource_repo::DataSourceRepo as SourceDataSourceRepo, file_repo::FileRepo,
-};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::DataSourceRepo as SourceDataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use prost::Message;
 use std::sync::Arc;
 use transport::preview::{image as image_codec, steg as steg_codec};

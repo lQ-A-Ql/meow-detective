@@ -32,10 +32,10 @@ fn run_search_index_phase_with_page_size(
             "Invalid metadata page size".into(),
         ));
     }
-    let _budget = source_kernel::resource_budget::pool_for(options.publication_lease.as_ref())
+    let _budget = source_kernel::resources::pool_for(options.publication_lease.as_ref())
         .wait_for(
-            source_kernel::resource_budget::Resources {
-                bytes: 128 * source_kernel::resource_budget::MIB,
+            source_kernel::resources::Resources {
+                bytes: 128 * source_kernel::resources::MIB,
                 ..Default::default()
             },
             &options.cancel_token,
@@ -43,8 +43,7 @@ fn run_search_index_phase_with_page_size(
         .map_err(|e| ImportAnalysisError::Io(e.into_io()))?;
     reconcile_index_generation(&options.index_dir)?;
     ensure_not_cancelled(&options)?;
-    let connection =
-        persistence_source::control::opening::open_source_database_read_only(&options.db_path)?;
+    let connection = persistence_source::control::open_source_database_read_only(&options.db_path)?;
     options.scope.validate_full()?;
     let projection = MetadataProjection::new(&options.scope, search_input_revision(&connection)?)?;
     projection
@@ -102,8 +101,7 @@ fn write_search_marker(
     generation: &str,
     schema_version: u32,
 ) -> Result<(), ImportAnalysisError> {
-    let connection =
-        persistence_source::control::opening::open_source_database_read_only(&options.db_path)?;
+    let connection = persistence_source::control::open_source_database_read_only(&options.db_path)?;
     crate::search_metadata_projection::publish_generation(
         &connection,
         &options.scope,

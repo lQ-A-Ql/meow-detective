@@ -7,11 +7,10 @@ use std::{
 
 use domain::digest::DigestResultsRequest;
 use domain::structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent};
-use persistence_sqlite::repositories::{
-    evidence_digest_repo::{CapturedEvidenceDigest, EvidenceDigestRepo},
-    evidence_lineage_repo::EvidenceLineageRepo,
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::CapturedEvidenceDigest;
+use persistence_sqlite::repositories::EvidenceDigestRepo;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::*;
 
@@ -111,10 +110,8 @@ impl Fixture {
 
     fn assert_no_results(&self) {
         assert!(self.records().is_empty());
-        let assertions = persistence_sqlite::test_fixtures::provenance::assertion_version_count(
-            &self.connection,
-        )
-        .unwrap();
+        let assertions =
+            persistence_sqlite::test_fixtures::assertion_version_count(&self.connection).unwrap();
         assert_eq!(assertions, 0);
     }
 }
@@ -364,10 +361,8 @@ fn preserved_size_and_mtime_rewrites_during_hashing_cannot_publish_capture_prove
 #[test]
 fn failed_projection_write_does_not_leave_an_immutable_capture_assertion() {
     let mut fixture = Fixture::new();
-    persistence_sqlite::test_fixtures::provenance::reject_digest_projection_writes(
-        &fixture.connection,
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::reject_digest_projection_writes(&fixture.connection)
+        .unwrap();
     assert!(matches!(
         fixture.calculate(DigestScope::LogicalDisk),
         Err(DigestServiceError::Database(_)),

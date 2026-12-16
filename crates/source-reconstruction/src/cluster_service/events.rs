@@ -188,7 +188,7 @@ fn source_ids(
     case_id: &CaseId,
     import_set_id: &str,
 ) -> Result<Vec<String>> {
-    if persistence_sqlite::repositories::linux_cluster_query_repo::LinuxClusterQueryRepo::new(conn)
+    if persistence_sqlite::repositories::LinuxClusterQueryRepo::new(conn)
         .import_set(case_id, import_set_id)?
         .is_none()
     {

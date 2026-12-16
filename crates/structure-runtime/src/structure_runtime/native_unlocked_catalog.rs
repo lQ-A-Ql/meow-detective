@@ -8,7 +8,7 @@ use import_core::bitlocker_catalog_service::{
     BitLockerCatalogSelection,
 };
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::{frontier::CapabilityEntry, ActivityDefinition, RuntimeError};
 

@@ -27,16 +27,17 @@ use evidence_access::structure_access::{
     open_verified_view, plan_registered_access, verify_registered_access, RegisteredAccessRequest,
 };
 use evidence_core::EvidenceReader;
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::{
-    lease::{invalidate_case, invalidate_source},
-    read_scope::SourceReadScope,
-    verification::{VerificationBatch, VerificationRequest},
-    SourcePublicationLease,
-};
+use source_kernel::source_runtime::invalidate_case;
+use source_kernel::source_runtime::invalidate_source;
+use source_kernel::source_runtime::SourcePublicationLease;
+use source_kernel::source_runtime::SourceReadScope;
+use source_kernel::source_runtime::VerificationBatch;
+use source_kernel::source_runtime::VerificationRequest;
 use support::registered_source::{bytes, seal};
 use support::{attempt, demand, Fixture};
 
@@ -233,10 +234,7 @@ fn registered_range_verification_completes_with_one_cpu_permit() {
     ) {
         return;
     }
-    assert_eq!(
-        source_kernel::resource_budget::global_pool().limits().cpu,
-        1
-    );
+    assert_eq!(source_kernel::resources::global_pool().limits().cpu, 1);
     let fixture = Fixture::new();
     let bytes = bytes();
     let source = fixture.source("single-cpu-verification", &bytes, &[]);
@@ -269,13 +267,7 @@ fn registered_range_verification_completes_with_one_cpu_permit() {
     )
     .unwrap();
     assert_eq!(proof.receipt().bytes_verified, bytes.len() as u64);
-    assert_eq!(
-        source_kernel::resource_budget::global_pool()
-            .snapshot()
-            .0
-            .cpu,
-        0
-    );
+    assert_eq!(source_kernel::resources::global_pool().snapshot().0.cpu, 0);
 }
 
 #[test]
@@ -437,9 +429,9 @@ fn changed_catalog_generation_rejects_old_readers_without_affecting_other_source
     successor::publish(&control, |store| {
         store
             .write_envelope(
-                persistence_source::store::test_fixtures::KeyspaceName::CatalogRecords,
+                persistence_source::test_fixtures::KeyspaceName::CatalogRecords,
                 b"changed-catalog".to_vec(),
-                &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                &persistence_source::test_fixtures::VersionedEnvelope::new(
                     "catalog_record",
                     1,
                     "changed",
@@ -471,9 +463,9 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
         successor::publish(&control, |store| {
             store
                 .write_envelope(
-                    persistence_source::store::test_fixtures::KeyspaceName::CatalogRecords,
+                    persistence_source::test_fixtures::KeyspaceName::CatalogRecords,
                     b"changed-catalog".to_vec(),
-                    &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                    &persistence_source::test_fixtures::VersionedEnvelope::new(
                         "catalog_record",
                         1,
                         "changed",
@@ -526,7 +518,7 @@ fn grouped_publication_retains_each_verification_window_failure_after_receipts_a
         let mut writer =
             CaseWriteSession::open_existing(&fixture.root.path().join("app.db")).unwrap();
         let result: Result<(), Box<dyn std::error::Error>> =
-            source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+            source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
                 &mut writer,
                 guards.clone(),
                 |writer| {
@@ -837,7 +829,7 @@ fn verified_physical_inputs_remain_readable_without_a_filesystem_catalog() {
     let fixture = Fixture::new();
     let bytes = bytes();
     let source = fixture.source("physical", &bytes, &[]);
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.conn)
+    persistence_sqlite::repositories::DataSourceRepo::new(&fixture.conn)
         .update_import_state(&domain::DataSourceId("physical".into()), "pending", None)
         .unwrap();
     let scope = evidence_access::structure_access::acquire_registered_scope(
@@ -846,7 +838,7 @@ fn verified_physical_inputs_remain_readable_without_a_filesystem_catalog() {
         &source,
     )
     .unwrap();
-    let binding = source_kernel::source_runtime::read_scope::binding_for_scope(&scope);
+    let binding = source_kernel::source_runtime::binding_for_scope(&scope);
     let batch = VerificationBatch::new(Some(attempt())).unwrap();
     let proof = verify_registered_access(
         &fixture.conn,
@@ -902,7 +894,7 @@ fn borrowed_e01_reader_survives_metadata_cache_eviction_and_releases_its_owner_l
         factory.clone(),
     );
     let mut reader = runtime.open_reader().unwrap();
-    source_kernel::e01_reader_cache::evict_e01_plans_for_case(&fixture.case_id.0);
+    source_kernel::resources::evict_e01_plans_for_case(&fixture.case_id.0);
     drop(runtime);
     drop(factory);
     let mut actual = vec![0; bytes.len()];
@@ -910,7 +902,7 @@ fn borrowed_e01_reader_survives_metadata_cache_eviction_and_releases_its_owner_l
     assert_eq!(actual, bytes);
     invalidate_case(&fixture.case_id.0);
     assert!(reader.seek(SeekFrom::Start(0)).is_err());
-    source_kernel::e01_reader_cache::clear_e01_reader_cache_for_case(&fixture.case_id.0);
+    source_kernel::resources::clear_e01_reader_cache_for_case(&fixture.case_id.0);
 }
 
 #[test]
@@ -940,10 +932,7 @@ fn an_exhausted_range_view_still_checks_invalidation_on_empty_reads_and_eof_seek
 fn one_deep_window_verifies_shared_physical_dependencies_once_for_multiple_targets() {
     let fixture = Fixture::new();
     let array = registered_md::array(&fixture);
-    let dependencies =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &fixture.conn,
-        )
+    let dependencies = persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.conn)
         .dependency_revisions(&array.source)
         .unwrap();
     assert_eq!(dependencies.len(), 3);

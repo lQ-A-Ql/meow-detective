@@ -1,18 +1,16 @@
 #[path = "support/evidence_case.rs"]
 mod evidence_case;
 
-use persistence_source::{
-    repositories::{
-        analysis_scan_repo::{
-            AnalysisScanRepo, CleanAnalysisCandidateScan, CompleteAnalysisCandidateScan,
-            DiagnosticAnalysisCandidateScan,
-        },
-        source_meta_repo::SourceMetaRepo,
-    },
-    store::{
-        ArtifactRecord, ArtifactRecordStore, PersistMode, TimelineRecord, TimelineRecordStore,
-    },
-};
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_source::repositories::CleanAnalysisCandidateScan;
+use persistence_source::repositories::CompleteAnalysisCandidateScan;
+use persistence_source::repositories::DiagnosticAnalysisCandidateScan;
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::store::ArtifactRecord;
+use persistence_source::store::ArtifactRecordStore;
+use persistence_source::store::PersistMode;
+use persistence_source::store::TimelineRecord;
+use persistence_source::store::TimelineRecordStore;
 
 #[test]
 fn extraction_trial_reset_preserves_catalog_and_historical_generation() {
@@ -78,8 +76,7 @@ fn extraction_trial_reset_preserves_catalog_and_historical_generation() {
         1
     );
 
-    persistence_source::test_fixtures::app_services::support::reset_analysis_trial(&mut source)
-        .unwrap();
+    persistence_source::test_fixtures::reset_analysis_trial(&mut source).unwrap();
     assert_ne!(source.generation_name().unwrap(), old_name);
     let current = persistence_source::runtime::require_source_store(&source).unwrap();
     assert_eq!(
@@ -112,8 +109,7 @@ fn extraction_trial_reset_preserves_catalog_and_historical_generation() {
         1
     );
     let revision = AnalysisScanRepo::new(&source).revision().unwrap();
-    persistence_source::test_fixtures::app_services::support::reset_analysis_trial(&mut source)
-        .unwrap();
+    persistence_source::test_fixtures::reset_analysis_trial(&mut source).unwrap();
     assert_empty(&source);
     assert!(AnalysisScanRepo::new(&source).revision().unwrap() > revision);
 }
@@ -152,9 +148,10 @@ fn seed_outputs(source: &persistence_source::SourceWriteSession) {
             PersistMode::SyncAll,
         )
         .unwrap();
-    use persistence_source::store::test_fixtures::{
-        encode_key, KeyPart, KeyspaceName, VersionedEnvelope,
-    };
+    use persistence_source::test_fixtures::encode_key;
+    use persistence_source::test_fixtures::KeyPart;
+    use persistence_source::test_fixtures::KeyspaceName;
+    use persistence_source::test_fixtures::VersionedEnvelope;
     store
         .write_envelope(
             KeyspaceName::Meta,
@@ -234,7 +231,9 @@ fn assert_empty(source: &persistence_source::SourceWriteSession) {
         .list_complete_for_version("v1")
         .unwrap()
         .is_empty());
-    use persistence_source::store::test_fixtures::{encode_key, KeyPart, KeyspaceName};
+    use persistence_source::test_fixtures::encode_key;
+    use persistence_source::test_fixtures::KeyPart;
+    use persistence_source::test_fixtures::KeyspaceName;
     assert!(current
         .read_envelope(
             &snapshot,

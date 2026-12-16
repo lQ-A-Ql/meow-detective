@@ -2,7 +2,8 @@ use super::scheduler::{emit, CaseProjectionRuntime, CaseProjectionScheduleError,
 use super::{CaseProjectionBuildReport, CaseProjectionError, CaseProjectionJobOutcome};
 use crate::post_import_service::CAPABILITY_TASK_GROUP_PREFIX;
 use import_core::application_events::JobChange;
-use persistence_sqlite::{repositories::job_repo::JobRepo, CaseWriteSession};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::CaseWriteSession;
 use std::{
     path::Path,
     sync::{
@@ -19,7 +20,7 @@ pub(super) fn run(
     requests: &Mutex<Requests>,
     cancel: &AtomicBool,
 ) -> Result<(), CaseProjectionScheduleError> {
-    let mut conn = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let mut conn = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     let repo = JobRepo::new(&conn);
     if !repo.start(job)? {
         return Ok(());
@@ -81,10 +82,10 @@ fn build_latest(
             .lock()
             .map_err(|error| std::io::Error::other(error.to_string()))?
             .epoch;
-        let _budget = source_kernel::resource_budget::global_pool()
+        let _budget = source_kernel::resources::global_pool()
             .acquire(
-                source_kernel::resource_budget::Resources {
-                    bytes: 384 * source_kernel::resource_budget::MIB,
+                source_kernel::resources::Resources {
+                    bytes: 384 * source_kernel::resources::MIB,
                     workers: 1,
                     cpu: 1,
                     ..Default::default()
@@ -92,10 +93,7 @@ fn build_latest(
                 Some(cancel),
             )
             .map_err(|error| {
-                if matches!(
-                    error,
-                    source_kernel::resource_budget::ResourceError::Cancelled
-                ) {
+                if matches!(error, source_kernel::resources::ResourceError::Cancelled) {
                     CaseProjectionError::Cancelled
                 } else {
                     CaseProjectionError::Runtime(error.into_io())

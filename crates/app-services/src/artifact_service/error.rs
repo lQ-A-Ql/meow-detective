@@ -5,7 +5,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum ArtifactServiceError {
     #[error(transparent)]
-    Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
+    Binding(#[from] source_kernel::source_runtime::BindingError),
     #[error(transparent)]
     Session(#[from] evidence_access::file_service::EvidenceSessionError),
     #[error("{0}")]

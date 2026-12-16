@@ -1,13 +1,13 @@
 use domain::DataSourceId;
 pub use persistence_source::store::PartitionRecord;
 use persistence_source::{SourceReadAccess, SourceReadView, SourceWriteAccess};
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo,
-        storage_control_repo::{StorageControlRepo, StorageOperationState},
-    },
-    CaseReadAccess, CaseReadView, DbError, DbResult,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseReadView;
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 use std::path::{Path, PathBuf};
 
 pub struct PartitionQueryRepo<'a> {
@@ -90,7 +90,7 @@ fn source_partition_records(
     connection: &(impl SourceReadAccess + ?Sized),
     source_id: &str,
 ) -> DbResult<Option<Vec<PartitionRecord>>> {
-    if persistence_source::control::identity::source_id(connection)?.as_deref() != Some(source_id) {
+    if persistence_source::control::source_id(connection)?.as_deref() != Some(source_id) {
         return Err(DbError::System(
             "Source partition owner does not match the request".into(),
         ));

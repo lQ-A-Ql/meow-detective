@@ -1,8 +1,8 @@
 use super::CephMetadataError;
-use persistence_source::repositories::ceph_rocksdb_repo::{
-    CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbLiveSstRecord,
-    CephRocksdbManifestRecord,
-};
+use persistence_source::repositories::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbColumnFamilyRecord;
+use persistence_source::repositories::CephRocksdbLiveSstRecord;
+use persistence_source::repositories::CephRocksdbManifestRecord;
 use rocksdb_wire::{ColumnFamilyState, LiveFile, ManifestSnapshot, NewFileFormat};
 
 use super::ceph_rocksdb_control_files::RocksdbControlFiles;

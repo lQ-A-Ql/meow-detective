@@ -4,11 +4,10 @@ use domain::structure::{
     CapabilityIntegrity, CapabilityRef, NamespaceCoverage, SourceCaptureRef, TargetCoverage,
     TargetResult, TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_namespace_checkpoint_repo::{
-    NamespaceCheckpointRecord, StructureNamespaceCheckpointRepo,
-};
+use persistence_sqlite::repositories::NamespaceCheckpointRecord;
+use persistence_sqlite::repositories::StructureNamespaceCheckpointRepo;
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::super::{frontier::CapabilityEntry, ActivityDefinition, RuntimeError};
 

@@ -1,4 +1,5 @@
-use source_kernel::e01_reader_cache::{clear_e01_reader_cache, open_e01_reader_cached};
+use source_kernel::resources::clear_e01_reader_cache;
+use source_kernel::resources::open_e01_reader_cached;
 use std::io::{Read, Seek, SeekFrom};
 
 #[test]

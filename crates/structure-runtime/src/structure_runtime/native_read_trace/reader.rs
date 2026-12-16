@@ -1,12 +1,13 @@
 use std::{ops::Deref, path::Path, sync::Arc};
 
 use domain::structure::{NativeReadTraceBinding, ReadOperationPlan, VerificationReceipt};
-use persistence_source::{
-    analysis_results::{ReadOnlySourcePageStorage, SourcePageStorage},
-    store::meta_records::MetaRecord,
-};
+use persistence_source::analysis_results::ReadOnlySourcePageStorage;
+use persistence_source::analysis_results::SourcePageStorage;
+use persistence_source::store::MetaRecord;
 
-use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 
 use super::{
     records::{

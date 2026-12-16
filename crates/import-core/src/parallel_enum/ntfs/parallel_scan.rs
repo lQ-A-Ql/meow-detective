@@ -20,11 +20,7 @@ pub(super) fn collect_batches(
 ) -> Result<(), ParallelEnumError> {
     let scope = factory.and_then(EvidenceReaderFactory::reader_scope);
     let window_bytes = scope.map_or_else(
-        || {
-            source_kernel::resource_budget::global_pool()
-                .available()
-                .bytes
-        },
+        || source_kernel::resources::global_pool().available().bytes,
         |scope| scope.available_work_bytes(),
     );
     collect_batches_with_budget(
@@ -86,7 +82,7 @@ pub(super) fn collect_batches_with_budget(
         .map(|scan| (scan, profile.fork()))
         .collect();
     let window = OrderedMftWindow::new(workers);
-    let pool = source_kernel::resource_budget::current_pool();
+    let pool = source_kernel::resources::current_pool();
     let mut start = 0;
     while start < total {
         ParallelEnumError::check_active(cancel, deadline_unix_ms)?;
@@ -147,7 +143,8 @@ fn reserve_wave(
     cancel: &AtomicBool,
     deadline_unix_ms: Option<u64>,
 ) -> Result<WaveReservation, ParallelEnumError> {
-    use source_kernel::resource_budget::{global_pool, Resources};
+    use source_kernel::resources::global_pool;
+    use source_kernel::resources::Resources;
     let scope = factory.and_then(|f| f.reader_scope());
     let acquire =
         |bytes,
@@ -170,7 +167,7 @@ fn reserve_wave(
                     std::sync::Arc::new(p)
                         as std::sync::Arc<dyn evidence_core::reader::ReaderResourceHold>
                 })
-                .map_err(source_kernel::resource_budget::ResourceError::into_io)
+                .map_err(source_kernel::resources::ResourceError::into_io)
         };
     let per_record = 3 * u64::from(scan.record_size())
         + 2 * std::mem::size_of::<fs_ntfs::mft_scanner::MftRecord>() as u64;

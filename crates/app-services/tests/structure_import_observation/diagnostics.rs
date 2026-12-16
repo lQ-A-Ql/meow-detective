@@ -12,7 +12,7 @@ pub(super) fn execution_failed(
         .list_activities(
             &owner.key,
             &owner.attempt_id,
-            persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
+            persistence_sqlite::repositories::RunPageRequest::default(),
         )
         .map(|page| {
             page.entries
@@ -48,7 +48,7 @@ fn unreadable_native_directory_persists_gap_and_keeps_independent_file() {
     use domain::{structure::RunState, DataSourceKind};
     use evidence_core::{FileSystemReader, LogicalFsReader};
     use import_core::native_catalog_service::published_catalog_result;
-    use persistence_sqlite::repositories::job_repo::JobRepo;
+    use persistence_sqlite::repositories::JobRepo;
     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
 
     let mut fixture = Fixture::new();
@@ -142,7 +142,7 @@ fn assert_catalog_gap(
     failure: &str,
 ) {
     use domain::DataSourceId;
-    use persistence_source::repositories::file_repo::FileRepo;
+    use persistence_source::repositories::FileRepo;
 
     let source_id = &catalog.capture.source.source_id;
     let native =
@@ -200,10 +200,9 @@ fn assert_saved_catalog_checkpoint(
     use persistence_source::analysis_results::{
         read_analysis_result_with_scope, AnalysisResultScope,
     };
-    use persistence_sqlite::repositories::{
-        structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-        structure_run_repo::RunPageRequest,
-    };
+    use persistence_sqlite::repositories::RunPageRequest;
+    use persistence_sqlite::repositories::StoredStructureReceipt;
+    use persistence_sqlite::repositories::StructureReceiptRepo;
 
     let owner = &run.run.registration.owner;
     let repository = StructureRunRepo::new(&fixture.connection);

@@ -3,15 +3,15 @@ use domain::{
     query_page::{ResultOrigin, ResultPublication},
     CaseId, DataSourceId, DataSourcePlatform,
 };
-use persistence_source::{
-    analysis_results::{read_analysis_result, AnalysisResultError},
-    repositories::artifact_repo::ArtifactRepo,
-    runtime::{ReadOnlySourceStorageHandle, StorageRuntimeError},
-    store::SourceReadSnapshot,
-};
+use persistence_source::analysis_results::read_analysis_result;
+use persistence_source::analysis_results::AnalysisResultError;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use persistence_source::runtime::StorageRuntimeError;
+use persistence_source::store::SourceReadSnapshot;
 use persistence_source::{SourceReadAccess, SourceReadSession, SourceReadView};
-use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
-use persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::{io, path::Path};
 
@@ -25,7 +25,7 @@ pub(crate) struct AnalysisResultRead {
     pub(crate) connection: SourceReadSession,
     pub(crate) platform: DataSourcePlatform,
     pub(crate) handle: ReadOnlySourceStorageHandle,
-    pub(crate) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    pub(crate) scope: source_kernel::source_runtime::SourceReadScope,
     pub(crate) snapshot: SourceReadSnapshot,
     receipt: ReceiptRef,
     record_generation: GenerationRef,
@@ -128,7 +128,7 @@ impl AnalysisResultRead {
             | StorageRuntimeError::SourceClosing(_) => AnalysisServiceError::ResultRetired,
             error => AnalysisServiceError::Other(error.to_string()),
         })?;
-        let scope = source_kernel::source_runtime::read_scope::SourceReadScope::acquire_published_generation(
+        let scope = source_kernel::source_runtime::SourceReadScope::acquire_published_generation(
             case_root,
             source,
             &confirmed.dependency_revisions,
@@ -184,9 +184,8 @@ impl AnalysisResultRead {
         &self,
         case_conn: &(impl CaseReadAccess + ?Sized),
         case_root: &Path,
-    ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, AnalysisServiceError>
-    {
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+    ) -> Result<source_kernel::source_runtime::SourceReadScope, AnalysisServiceError> {
+        persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
             .require_current(self.scope.source())
             .map_err(|error| match error {
                 persistence_sqlite::DbError::SourceRevisionChanged => {
@@ -194,17 +193,15 @@ impl AnalysisResultRead {
                 }
                 error => error.into(),
             })?;
-        let name = persistence_source::control::generation::generation_name(&self.connection)?;
+        let name = persistence_source::control::generation_name(&self.connection)?;
         let handle = persistence_source::runtime::open_source_generation_read_only(
             case_root,
             &self.scope.source().source_id,
             &name,
         )
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
-        let catalog = source_kernel::source_runtime::read_scope::catalog_generation(
-            self.scope.source(),
-            &handle,
-        )?;
+        let catalog =
+            source_kernel::source_runtime::catalog_generation(self.scope.source(), &handle)?;
         if catalog.generation() != self.scope.generation_identity() {
             return Err(AnalysisServiceError::ResultRetired);
         }
@@ -249,7 +246,7 @@ impl AnalysisQuerySource for AnalysisResultRead {
     }
 
     fn read_summary_cache(&self, key: &[u8]) -> Result<Option<Vec<u8>>, AnalysisServiceError> {
-        persistence_source::store::meta::read_summary_cache_raw(
+        persistence_source::store::read_summary_cache_raw(
             &self.handle.read_handle(),
             &self.snapshot,
             key,

@@ -10,7 +10,7 @@ use evidence_access::structure_access::{
     verify_registered_access_with_scope, RegisteredAccessRequest, RegisteredPreparedPlan,
     TargetAccessError,
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::{
     frontier::CapabilityEntry, ActivityDefinition, ActivityOutput, BindingContext, BindingDecision,
@@ -240,10 +240,7 @@ pub(super) fn verify_range(
     range: ByteRange,
     adapter_version: &str,
     prepared: Option<RegisteredPreparedPlan>,
-) -> Result<
-    std::sync::Arc<source_kernel::source_runtime::verification::ValidatedReceipt>,
-    RuntimeError,
-> {
+) -> Result<std::sync::Arc<source_kernel::source_runtime::ValidatedReceipt>, RuntimeError> {
     let (current, source) = SourceRevisionRepo::new(&context.connection)
         .current(&parameters.source.case_id, &parameters.source.source_id)?;
     if current != parameters.source || parameters.target_size != source.logical_size {
@@ -280,10 +277,8 @@ pub(super) fn verify_range(
         file_id: None,
     };
     if prepared.is_none() {
-        let kind = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-            &context.connection,
-        )
-        .source_kind(&domain::DataSourceId(parameters.source.source_id.clone()))?;
+        let kind = persistence_sqlite::repositories::DataSourceRepo::new(&context.connection)
+            .source_kind(&domain::DataSourceId(parameters.source.source_id.clone()))?;
         if kind != domain::DataSourceKind::CephRbd {
             return Err(RuntimeError::InvalidDefinition);
         }
@@ -327,7 +322,7 @@ pub(super) fn range_output(
     activity: &ActivityDefinition,
     parameters: RegisteredParameters,
     range: ByteRange,
-    proof: std::sync::Arc<source_kernel::source_runtime::verification::ValidatedReceipt>,
+    proof: std::sync::Arc<source_kernel::source_runtime::ValidatedReceipt>,
     integrity: CapabilityIntegrity,
 ) -> Result<ActivityOutput, RuntimeError> {
     let coverage = TargetCoverage::Bytes(ByteCoverage {

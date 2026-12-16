@@ -9,14 +9,13 @@ use domain::{
     DataSourceKind,
 };
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    linux_cluster_query_repo::LinuxClusterQueryRepo,
-    linux_import_set_repo::LinuxImportSetRepo,
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::LinuxClusterQueryRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use source_reconstruction::cluster_service;
 use structure_runtime::{
     structure_import_service::{
@@ -88,7 +87,7 @@ fn native_lvm_collection_queues_and_finishes_its_independent_source() {
             .unwrap(),
         DataSourceKind::LvmLogicalVolume
     );
-    persistence_source::publication::catalog_publication::verify_registered_catalog(
+    persistence_source::publication::verify_registered_catalog(
         &*connection,
         &case.case_root,
         &case.meta.id,
@@ -187,7 +186,7 @@ fn collection_member_failures_and_cancellation_publish_their_actual_outcomes() {
             );
             if !cancelled && index >= removed {
                 let source = domain::DataSourceId(member.data_source_id.clone().unwrap());
-                persistence_source::publication::catalog_publication::verify_registered_catalog(
+                persistence_source::publication::verify_registered_catalog(
                     &*connection,
                     &case.case_root,
                     &case.meta.id,

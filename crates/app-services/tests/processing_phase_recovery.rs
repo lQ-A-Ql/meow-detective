@@ -1,8 +1,9 @@
 use domain::DataSourceId;
-use persistence_sqlite::repositories::processing_phase_repo::{
-    DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim, ProcessingPhaseState,
-};
-use source_kernel::processing_phase_service::recover_interrupted_processing_phases;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseClaim;
+use persistence_sqlite::repositories::ProcessingPhaseState;
+use source_kernel::storage::recover_interrupted_processing_phases;
 
 const FINGERPRINT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -21,7 +22,7 @@ fn case_recovery_fails_expired_running_processing_phases() {
         created_at: now,
         updated_at: now,
     };
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&connection)
+    persistence_sqlite::repositories::CaseRepo::new(&connection)
         .create(&case)
         .unwrap();
     let source = domain::DataSource {
@@ -33,7 +34,7 @@ fn case_recovery_fails_expired_running_processing_phases() {
         provenance: domain::DataSourceProvenance::unknown(),
     };
     let storage = persistence_source::control::source_storage("rbd-source", Some("linux"), None);
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_sqlite::repositories::DataSourceRepo::new(&connection)
         .insert_with_storage(&case.id, &source, &storage)
         .unwrap();
 
@@ -49,7 +50,7 @@ fn case_recovery_fails_expired_running_processing_phases() {
         )
         .expect("claim artifacts phase");
     assert!(matches!(claim, ProcessingPhaseClaim::Acquired(_)));
-    persistence_sqlite::test_fixtures::structure::processing::expire_processing_phase_lease(
+    persistence_sqlite::test_fixtures::structure_expire_processing_phase_lease(
         &connection,
         &source_id,
         ProcessingPhase::Artifacts,

@@ -1,9 +1,8 @@
 use domain::structure_query::{ReceiptRequest, StructureReceipt, StructureReceiptBody};
-use persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt;
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::StructureReceiptRepo, structure_run_repo::StructureRunRepo,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
 
 use super::{snapshot, Result, StructureRunQueryError};
 

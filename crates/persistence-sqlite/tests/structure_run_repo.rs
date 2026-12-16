@@ -12,19 +12,14 @@ use domain::structure::{
 };
 use persistence_sqlite::{
     repositories::{
-        structure_activity_repo::{ActivityRecord, StructureActivityRepo},
-        structure_run_repo::{
-            RunActivityRegistration, RunActivityUpdate, RunCheckpoint, RunEvent, RunPageCursor,
-            RunPageRequest, RunRegistration, RunRepoError, StructureRunRepo,
-        },
+        ActivityRecord, RunActivityRegistration, RunActivityUpdate, RunCheckpoint, RunEvent,
+        RunPageCursor, RunPageRequest, RunRegistration, RunRepoError, StructureActivityRepo,
+        StructureRunRepo,
     },
     test_fixtures::{
-        insert_case,
-        structure::run::{
-            attempt_storage_corruption, case_run_event_count, delete_run_case, insert_import_job,
-            registered_run_count, repeat_run_schema_migrations, run_schema_status,
-            set_submission_busy_timeout, RunStorageCorruption,
-        },
+        attempt_storage_corruption, case_run_event_count, delete_run_case, insert_case,
+        insert_import_job, registered_run_count, repeat_run_schema_migrations, run_schema_status,
+        set_submission_busy_timeout, RunStorageCorruption,
     },
     CaseWriteAccess, CaseWriteSession,
 };
@@ -113,7 +108,7 @@ fn running(conn: &impl CaseWriteAccess) -> RunOwner {
 
 #[test]
 fn retry_input_query_selects_only_target_ancestors_and_repeated_work_members_are_idempotent() {
-    use persistence_sqlite::repositories::structure_run_control_repo::{
+    use persistence_sqlite::repositories::{
         RunAttemptSelection, RunControlError, StructureRunControlRepo,
     };
 

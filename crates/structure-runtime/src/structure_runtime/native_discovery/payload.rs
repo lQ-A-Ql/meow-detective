@@ -4,7 +4,7 @@ use domain::structure::{
     ActivitySubject, CapabilityRef, NativeObservation, SourceCaptureRef, StorageObjectVersion,
 };
 use evidence_access::{btrfs_pool::BtrfsPoolPlan, lvm::LvmVolumePlan, mdraid::MdRaidArrayPlan};
-use persistence_sqlite::repositories::catalog_publication_repo::CatalogPublication;
+use persistence_sqlite::repositories::CatalogPublication;
 use serde::{Deserialize, Serialize};
 
 use super::super::{frontier::CapabilityEntry, RuntimeError};

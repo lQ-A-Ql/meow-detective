@@ -1,6 +1,6 @@
 use super::*;
 use domain::FileEntryId;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 
 struct Source {
     connection: persistence_source::SourceWriteSession,
@@ -14,7 +14,7 @@ fn source() -> Source {
     let root = tempfile::tempdir_in(workspace).unwrap();
     let path = root.path().join("case/sources/evtx-source/source.db");
     let connection =
-        persistence_source::control::opening::open_source_database(&path, "evtx-source").unwrap();
+        persistence_source::control::open_source_database(&path, "evtx-source").unwrap();
     let metadata = domain::DataSource {
         id: domain::DataSourceId("evtx-source".into()),
         name: "EVTX".into(),
@@ -25,7 +25,7 @@ fn source() -> Source {
             .with_timezone(&chrono::Utc),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&domain::CaseId("case".into()), &metadata)
         .unwrap();
     let store = persistence_source::runtime::open_store_for_write(&connection)
@@ -38,14 +38,14 @@ fn source() -> Source {
         &"a".repeat(64),
     )
     .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             "evtx-source".into(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         "projection:evtx-source",
@@ -55,7 +55,7 @@ fn source() -> Source {
     );
     store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             persistence_source::store::PersistMode::SyncAll,

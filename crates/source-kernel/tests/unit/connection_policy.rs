@@ -3,7 +3,7 @@ use persistence_source::control::{self as source_db};
 use persistence_source::publication::{
     finalize_source_build_db, open_fresh_source_build_db, publish_source_build_db,
 };
-use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
+use persistence_source::repositories::SourceMetaRepo;
 use persistence_source::staging::StagingSession;
 use persistence_source::{SourceReadAccess, SourceReadSession};
 

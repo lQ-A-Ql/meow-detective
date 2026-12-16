@@ -7,14 +7,10 @@ use domain::{
 };
 use persistence_sqlite::{
     repositories::{
-        evidence_lineage_repo::{
-            AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineageRepoError,
-            LineageRepoResult,
-        },
-        provenance_assertion_repo::{ProvenanceAssertionRecord, ProvenanceAssertionRepo},
-        source_revision_repo::SourceRevisionRepo,
+        AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineageRepoError,
+        LineageRepoResult, ProvenanceAssertionRecord, ProvenanceAssertionRepo, SourceRevisionRepo,
     },
-    test_fixtures::{insert_case, insert_source, provenance},
+    test_fixtures::{self as provenance, insert_case, insert_source},
     CaseReadAccess, CaseReadSession, CaseWriteSession, CaseWriteTx,
 };
 

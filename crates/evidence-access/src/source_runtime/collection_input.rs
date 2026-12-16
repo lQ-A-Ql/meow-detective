@@ -85,9 +85,8 @@ impl CollectionInput {
     ) -> Result<(), ContentError> {
         match self {
             Self::PhysicalManifest(content) => {
-                use persistence_sqlite::repositories::{
-                    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-                };
+                use persistence_sqlite::repositories::DataSourceRepo;
+                use persistence_sqlite::repositories::SourceRevisionRepo;
                 content.validate()?;
                 let repo = SourceRevisionRepo::new(connection);
                 repo.require_current(source).map_err(database_error)?;

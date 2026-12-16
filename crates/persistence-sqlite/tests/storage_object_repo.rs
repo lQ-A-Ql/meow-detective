@@ -1,5 +1,5 @@
 use persistence_sqlite::{
-    repositories::storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
+    repositories::{StorageObjectRecord, StorageObjectRepo},
     test_fixtures::insert_case,
     CaseWriteSession,
 };

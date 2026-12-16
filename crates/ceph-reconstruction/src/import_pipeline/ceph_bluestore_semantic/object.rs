@@ -7,10 +7,12 @@ use ceph_wire::{
     BlueStoreKeySpace, BlueStoreObjectId, BlueStoreObjectKey, BlueStoreObjectRecord,
     BlueStoreOnodeHeader, BlueStoreOnodeTail, BlueStoreSemanticLimits,
 };
-use persistence_source::repositories::ceph_bluestore_semantic_repo::{
-    CephBluestoreBlobRecord, CephBluestoreChecksumChunkRecord, CephBluestoreLogicalExtentRecord,
-    CephBluestoreObjectRecord, CephBluestoreOnodeShardRecord, CephBluestorePhysicalExtentRecord,
-};
+use persistence_source::repositories::CephBluestoreBlobRecord;
+use persistence_source::repositories::CephBluestoreChecksumChunkRecord;
+use persistence_source::repositories::CephBluestoreLogicalExtentRecord;
+use persistence_source::repositories::CephBluestoreObjectRecord;
+use persistence_source::repositories::CephBluestoreOnodeShardRecord;
+use persistence_source::repositories::CephBluestorePhysicalExtentRecord;
 
 pub(super) struct PendingObject {
     object: BlueStoreObjectId,

@@ -73,15 +73,15 @@ fn measure(
     workers: usize,
 ) {
     let barrier = Barrier::new(workers + 1);
-    let process = source_kernel::runtime_resources::ProcessCounterSnapshot::capture();
+    let process = source_kernel::resources::ProcessCounterSnapshot::capture();
     let started = Instant::now();
     std::thread::scope(|scope| {
         let handles = (0..workers)
             .map(|worker| {
                 let barrier = &barrier;
                 scope.spawn(move || {
-                    persistence_source::store::instrumentation::enable();
-                    persistence_source::store::instrumentation::reset();
+                    persistence_source::instrumentation::enable();
+                    persistence_source::instrumentation::reset();
                     barrier.wait();
                     for _ in 0..3 {
                         for index in (worker..candidates.len()).step_by(workers) {
@@ -94,7 +94,7 @@ fn measure(
                             assert_eq!(bytes, expected[index], "{}", file.path);
                         }
                     }
-                    let counters = persistence_source::store::instrumentation::snapshot();
+                    let counters = persistence_source::instrumentation::snapshot();
                     assert_eq!(counters.written_actions, 0);
                     counters
                 })
@@ -109,7 +109,7 @@ fn measure(
     });
     let elapsed = started.elapsed();
     let usage = process.usage_until(
-        source_kernel::runtime_resources::ProcessCounterSnapshot::capture(),
+        source_kernel::resources::ProcessCounterSnapshot::capture(),
         elapsed,
     );
     let mut filesystem = evidence_core::FileSystemReadMetrics::default();

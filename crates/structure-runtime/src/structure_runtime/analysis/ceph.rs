@@ -6,14 +6,13 @@ use domain::structure::{
     CancellationScope, CapabilityKind, ConflictReason, EvidenceRequirement, MetadataFailure,
     SourceRevisionRef,
 };
-use persistence_source::repositories::ceph_fs_namespace_repo::{
-    CephFsNamespaceRepo, CephFsNamespaceRepoError, CEPHFS_NAMESPACE_DECODER_PROFILE,
-    CEPHFS_NAMESPACE_SCHEMA_VERSION,
-};
-use persistence_sqlite::{
-    repositories::{datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo},
-    DbError,
-};
+use persistence_source::repositories::CephFsNamespaceRepo;
+use persistence_source::repositories::CephFsNamespaceRepoError;
+use persistence_source::repositories::CEPHFS_NAMESPACE_DECODER_PROFILE;
+use persistence_source::repositories::CEPHFS_NAMESPACE_SCHEMA_VERSION;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::DbError;
 
 use serde_json::{json, Value};
 
@@ -120,7 +119,7 @@ fn open_control(
         }
         error => RuntimeError::Database(error),
     })?;
-    if persistence_source::control::identity::source_id(&control)?.as_deref()
+    if persistence_source::control::source_id(&control)?.as_deref()
         != Some(source.source_id.as_str())
     {
         return Err(RuntimeError::corrupt(

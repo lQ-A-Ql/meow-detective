@@ -11,15 +11,13 @@ use std::{
 
 use domain::structure::{AcquisitionId, SourceRevisionContent};
 use evidence_core::RawImageReader;
-use persistence_source::{
-    store::{self, test_fixtures},
-    SourceReadAccess,
-};
-use persistence_sqlite::{
-    repositories::source_revision_repo::SourceRevisionRepo,
-    test_fixtures::source_kernel::replace_registered_source_path, CaseReadAccess,
-};
-use source_kernel::source_runtime::{read_scope::SourceReadScope, SourceInvalidated};
+use persistence_source::store;
+use persistence_source::test_fixtures;
+use persistence_source::SourceReadAccess;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::test_fixtures::replace_registered_source_path;
+use persistence_sqlite::CaseReadAccess;
+use source_kernel::source_runtime::{SourceInvalidated, SourceReadScope};
 
 use fixture::Fixture;
 
@@ -65,8 +63,7 @@ fn clone_generation(fixture: &Fixture, name: &str) -> PathBuf {
     )
     .unwrap();
     receipt.seal(&cloned, name, &cancel).unwrap();
-    persistence_source::control::generation::bind_generation_if_current(&control, &previous, name)
-        .unwrap();
+    persistence_source::control::bind_generation_if_current(&control, &previous, name).unwrap();
     target
 }
 
@@ -89,7 +86,7 @@ fn publish_changed_catalog(fixture: &Fixture, name: &str) {
     changed.data_source_id = domain::DataSourceId(fixture.source.source_id.clone());
     store::CatalogRecordStore::from_source_store(successor.clone())
         .upsert(
-            &persistence_source::repositories::file_repo::file_record(&changed),
+            &persistence_source::repositories::file_record(&changed),
             store::PersistMode::SyncAll,
         )
         .unwrap();
@@ -125,8 +122,7 @@ fn publish_changed_catalog(fixture: &Fixture, name: &str) {
     )
     .unwrap();
     store::pin_verified_immutable_catalog(&successor, source_id, &cancel).unwrap();
-    persistence_source::control::generation::bind_generation_if_current(&control, &previous, name)
-        .unwrap();
+    persistence_source::control::bind_generation_if_current(&control, &previous, name).unwrap();
 }
 
 #[test]
@@ -305,12 +301,10 @@ fn exact_control_reader_remains_on_its_captured_generation_after_rebinding() {
                 .to_str(),
             Some(captured.as_str()),
         );
-        assert!(
-            persistence_source::repositories::file_repo::FileRepo::new(pinned)
-                .find_by_id(&domain::FileEntryId("entry-000000".into()))
-                .unwrap()
-                .is_some()
-        );
+        assert!(persistence_source::repositories::FileRepo::new(pinned)
+            .find_by_id(&domain::FileEntryId("entry-000000".into()))
+            .unwrap()
+            .is_some());
     }
 }
 
@@ -349,7 +343,7 @@ fn published_generation_scope_remains_bound_after_the_source_revision_changes() 
     )
     .unwrap();
     receipt.seal(&successor, "published-read", &cancel).unwrap();
-    persistence_source::control::generation::bind_generation_if_current(
+    persistence_source::control::bind_generation_if_current(
         &control,
         &generation,
         "source.fjall.build.published-read",
@@ -449,7 +443,7 @@ fn eof_and_seek_still_reject_revoked_direct_streams() {
         .wrap(Box::new(RawImageReader::open(&path).unwrap()))
         .unwrap();
     reader.seek(SeekFrom::End(0)).unwrap();
-    source_kernel::source_runtime::lease::invalidate_source(
+    source_kernel::source_runtime::invalidate_source(
         &fixture.source.case_id,
         &fixture.source.source_id,
     );

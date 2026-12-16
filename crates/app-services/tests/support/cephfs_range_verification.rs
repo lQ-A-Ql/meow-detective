@@ -7,7 +7,7 @@ use evidence_access::structure_access::{
     verify_registered_access, RegisteredAccessRequest, RegisteredFileSession,
     CEPHFS_FILE_TARGET_PREFIX,
 };
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 
 fn file_request(
     source: &SourceRevisionRef,
@@ -91,12 +91,10 @@ fn cephfs_structure_execution_verifies_actual_file_bytes_and_records_complete_co
     assert_eq!(receipt.attempt, attempt);
     assert!(receipt.ranges.is_full());
     assert_eq!(receipt.ranges.covered_bytes(), FILE_CONTENT.len() as u64);
-    let version = persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(
-        &fixture.case_conn,
-    )
-    .version_for_source(&fixture.case_id.0, &source.data_source.id.0)
-    .unwrap()
-    .unwrap();
+    let version = persistence_sqlite::repositories::StorageObjectRepo::new(&fixture.case_conn)
+        .version_for_source(&fixture.case_id.0, &source.data_source.id.0)
+        .unwrap()
+        .unwrap();
     assert_eq!(receipt.adapter_version, version.adapter_version);
     let repeated = verify_registered_access(
         &fixture.case_conn,

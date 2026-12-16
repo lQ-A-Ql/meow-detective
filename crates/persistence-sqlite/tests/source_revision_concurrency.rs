@@ -1,7 +1,7 @@
 use domain::structure::{AcquisitionId, SourceRevisionContent};
 use persistence_sqlite::{
-    repositories::{job_repo::JobRepo, source_revision_repo::SourceRevisionRepo},
-    test_fixtures::{concurrency::on_next_transaction_start, insert_case, insert_source},
+    repositories::{JobRepo, SourceRevisionRepo},
+    test_fixtures::{insert_case, insert_source, on_next_transaction_start},
     CaseReadSession, CaseWriteSession, DbError,
 };
 use std::{path::PathBuf, sync::mpsc, time::Duration};

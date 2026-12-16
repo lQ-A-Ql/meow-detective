@@ -6,7 +6,7 @@ use domain::registry_browser::*;
 use evidence_access::datasource_service::{detect_image_filesystem, ImageFilesystemKind};
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use sha2::{Digest, Sha256};
 use std::{io::Read, path::PathBuf, sync::Arc, time::Instant};
 
@@ -87,7 +87,7 @@ fn registry_browser_reads_real_hives_and_hot_navigation_preserves_source_bytes()
         }
         assert!(present.len()>=6);
         let (keyspace, key, marker) =
-            persistence_source::runtime::partition_marker::partition_projection_marker(
+            persistence_source::runtime::partition_projection_marker(
                 "sample-source",
             )
             .unwrap();

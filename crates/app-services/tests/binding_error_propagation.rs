@@ -2,7 +2,7 @@ use app_services::{
     artifact_service::ArtifactServiceError, evidence::FileServiceError,
     v3_governance_service::V3GovernanceError,
 };
-use source_kernel::source_runtime::read_scope::BindingError;
+use source_kernel::source_runtime::BindingError;
 use transport::CommandError;
 
 #[test]

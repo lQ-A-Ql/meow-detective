@@ -6,11 +6,10 @@ use domain::{
     evidence_lineage::{EvidenceRef, LineageEntry, ReceiptRef},
     structure::RunState,
 };
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::EvidenceLineageRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::{
     evidence_lineage_service::EvidenceLineageService,
     structure_run_service::{execute_structure_run, StructureRunExecution},
@@ -130,7 +129,5 @@ fn real_target_query_resolves_its_original_receipt_and_paged_readonly_source_ass
     assert!(request.cursor.is_none());
     assert!(counts.iter().all(|count| *count > 0), "{counts:?}");
     let reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-    persistence_sqlite::test_fixtures::app_services::structure::query::assert_case_notes_write_rejected(
-        &reader,
-    ).unwrap();
+    persistence_sqlite::test_fixtures::assert_case_notes_write_rejected(&reader).unwrap();
 }

@@ -179,10 +179,7 @@ fn select_namespace(
     presence: &CephFsPresenceAssessment,
     namespaces: &[NativeInputBinding],
 ) -> Result<NativeInputBinding, RuntimeError> {
-    let repository =
-        persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRepo::new(
-            connection,
-        );
+    let repository = persistence_sqlite::repositories::CephFsDerivedLineageRepo::new(connection);
     let mut selected = Vec::new();
     for input in namespaces {
         let Some(lineage) = repository.find_by_data_source(&input.capture.source.source_id)? else {
@@ -235,7 +232,7 @@ fn require_presence(
     let id = domain::DataSourceId(evidence.capture.source.source_id.clone());
     let control =
         persistence_source::control::open_registered_source_db_read_only(connection, root, &id)?;
-    let source = persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+    let source = persistence_source::repositories::DataSourceRepo::new(&control)
         .find_by_case(&domain::CaseId(evidence.capture.source.case_id.clone()))?
         .into_iter()
         .find(|source| source.id == id)

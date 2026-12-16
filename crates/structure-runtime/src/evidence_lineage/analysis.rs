@@ -8,9 +8,8 @@ use persistence_source::{
     runtime::{open_source_read_only, StorageRuntimeError},
     store::{ArtifactRecord, StorageError},
 };
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, SnapshotExecutionEvidence,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 
 use super::{
     definition::{append, Fact},
@@ -39,7 +38,7 @@ pub(super) fn prepare(
                 &result.source_revision,
                 &baseline.receipt_id,
             )?;
-            let confirmed = persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(connection)
+            let confirmed = persistence_sqlite::repositories::StructureReceiptRepo::new(connection)
                 .confirmed_snapshot(&result.source_revision.case_id, &baseline.receipt_id)?
                 .ok_or(LineagePublicationError::Binding)?;
             if stored.reference != baseline || stored.receipt != confirmed {
@@ -107,15 +106,15 @@ fn artifacts(
     let snapshot = native.snapshot();
     let catalog = native.catalog_handle(&result.source_revision.source_id)?;
     let catalog_snapshot = catalog.snapshot();
-    let version = source_kernel::source_runtime::object_version::for_revision(
+    let version = source_kernel::source_runtime::object_version_for_revision(
         connection,
         &result.source_revision,
     )?;
     let mut cursor = None;
     loop {
         evidence_core::reader::check_read_control(cancel, prepared.deadline_unix_ms())?;
-        let _page_memory = source_kernel::resource_budget::current_pool().acquire(
-            source_kernel::resource_budget::Resources {
+        let _page_memory = source_kernel::resources::current_pool().acquire(
+            source_kernel::resources::Resources {
                 bytes: prepared
                     .page_bytes()
                     .checked_mul(3)
@@ -135,7 +134,7 @@ fn artifacts(
             .map_err(|error| match error {
                 StorageRuntimeError::Source(StorageError::ReadPageLimit { bytes, limit }) => {
                     LineagePublicationError::Resource(
-                        source_kernel::resource_budget::ResourceError::Limit {
+                        source_kernel::resources::ResourceError::Limit {
                             resource: domain::structure::ResourceKind::Bytes,
                             required: bytes as u64,
                             limit: limit as u64,

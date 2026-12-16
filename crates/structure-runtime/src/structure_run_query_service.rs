@@ -18,7 +18,7 @@ use domain::structure_query::{
     ReceiptRequest, RunEvent, RunInput, RunInputRequest, RunPage, RunPageRequest, RunPageSizing,
     RunRequest, RunSummary, StructureActivity, StructureReceipt, StructureTarget,
 };
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 pub use error::StructureRunQueryError;
 

@@ -7,10 +7,9 @@ use domain::structure::{
     ByteRange, NativeReadContinuation, NativeReadPlanExpansion, NativeReadPlanRef, ReadOperation,
     ReadOperationPlan, SourceRevisionRef,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::{
     plan_registered_block_mapping, project_mapping, RegisteredBlockMapping, RegisteredMappingError,
@@ -32,7 +31,7 @@ pub(in crate::structure_access) struct PreparedReadPlan {
     scope: SourceReadScope,
     pub(in crate::structure_access) content: Option<PreparedContent>,
     body: PreparedBody,
-    _metadata: source_kernel::resource_budget::ResourcePermit,
+    _metadata: source_kernel::resources::ResourcePermit,
 }
 
 enum PreparedBody {
@@ -94,7 +93,7 @@ pub(in crate::structure_access) fn prepare(
     content: Option<PreparedContent>,
     cancel: &AtomicBool,
 ) -> Result<PreparedReadPlan, RegisteredMappingError> {
-    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    source_kernel::source_runtime::check_active(cancel, None)?;
     let revisions = SourceRevisionRepo::new(connection);
     revisions.require_current(source)?;
     let (_, revision) = revisions.current(&source.case_id, &source.source_id)?;
@@ -103,7 +102,7 @@ pub(in crate::structure_access) fn prepare(
         .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
     if kind == domain::DataSourceKind::CephRbd {
         let version =
-            source_kernel::source_runtime::object_version::for_revision(connection, source)?
+            source_kernel::source_runtime::object_version_for_revision(connection, source)?
                 .ok_or(RegisteredMappingError::MissingVersion)?;
         return observed(connection, scope, source, range, &version.mapping_sha256);
     }
@@ -176,9 +175,9 @@ fn retained(
         .and_then(|bytes| bytes.checked_mul(2))
         .and_then(|bytes| bytes.checked_add(4096))
         .ok_or(RegisteredMappingError::Overflow)? as u64;
-    let metadata = source_kernel::resource_budget::current_pool()
+    let metadata = source_kernel::resources::current_pool()
         .acquire(
-            source_kernel::resource_budget::Resources {
+            source_kernel::resources::Resources {
                 bytes,
                 metadata: bytes,
                 ..Default::default()
@@ -206,11 +205,11 @@ pub(in crate::structure_access) fn observed(
     let revisions = SourceRevisionRepo::new(connection);
     revisions.require_current(source)?;
     let (_, revision) = revisions.current(&source.case_id, &source.source_id)?;
-    let version = source_kernel::source_runtime::object_version::for_revision(connection, source)?
+    let version = source_kernel::source_runtime::object_version_for_revision(connection, source)?
         .ok_or(RegisteredMappingError::MissingVersion)?;
     let capture = domain::structure::SourceCaptureRef::new(source.clone(), revision.acquisition_id)
         .map_err(|_| RegisteredMappingError::Changed)?;
-    let plan = source_kernel::source_runtime::native_proof::plan(capture, &version, target, range)?;
+    let plan = source_kernel::source_runtime::native_proof_plan(capture, &version, target, range)?;
     retained(scope, source, Arc::new(plan), PreparedBody::Observed, None)
 }
 
@@ -362,7 +361,7 @@ pub fn expand_registered_read_operations(
     let range = ByteRange::new(continuation.next_start, length)?;
     let page = prepared.page(connection, root, range, cancel)?;
     scope.validate_full()?;
-    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    source_kernel::source_runtime::check_active(cancel, None)?;
     Ok(RegisteredReadPlanPage {
         plan: page.plan.as_ref().clone(),
         continuation: page.expansion.and_then(|expansion| expansion.continuation),

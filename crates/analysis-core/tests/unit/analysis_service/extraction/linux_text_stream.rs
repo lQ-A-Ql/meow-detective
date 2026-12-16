@@ -72,7 +72,7 @@ fn file_backed_plain_and_gzip_logs_publish_every_line_after_ten_thousand() {
         assert_eq!(result.artifact_count, 12002);
         assert!(result.warnings.is_empty());
         assert_eq!(
-            persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source.connection)
+            persistence_source::repositories::ArtifactRepo::new(&source.connection)
                 .count()
                 .unwrap(),
             0
@@ -86,13 +86,12 @@ fn file_backed_plain_and_gzip_logs_publish_every_line_after_ten_thousand() {
         drop(publication);
         staged.commit();
         assert_eq!(
-            persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source.connection)
+            persistence_source::repositories::ArtifactRepo::new(&source.connection)
                 .count()
                 .unwrap(),
             12002
         );
-        let records =
-            persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source.connection);
+        let records = persistence_source::repositories::ArtifactRepo::new(&source.connection);
         let mut tail = false;
         let mut octets = false;
         records
@@ -155,7 +154,7 @@ fn truncated_input_cannot_publish_streamed_outputs() {
     .is_err());
     drop(generation);
     assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source.connection)
+        persistence_source::repositories::ArtifactRepo::new(&source.connection)
             .count()
             .unwrap(),
         0

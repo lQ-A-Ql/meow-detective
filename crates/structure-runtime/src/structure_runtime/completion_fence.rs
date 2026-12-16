@@ -1,11 +1,12 @@
 use domain::structure::{ActivityState, ResourceKind, RunOwner, TargetStatus};
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
-    structure_run_repo::{RunActivityUpdate, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureReceiptScope;
+use persistence_sqlite::repositories::StructureRunRepo;
 
-use source_kernel::resource_budget::Workspace;
+use source_kernel::resources::Workspace;
 
 use super::{
     coordinator::Coordinator, frontier::FrontierError, investigation_task::PendingInvestigation,
@@ -21,7 +22,7 @@ impl<'case> Coordinator<'case> {
         permit: Workspace,
         prepared: super::workers::PreparedCompletion,
     ) -> Result<Box<PendingPublication>, RuntimeError> {
-        source_kernel::source_runtime::range_view::check_active(
+        source_kernel::source_runtime::check_active(
             self.start.cancel,
             self.start.request.resource_policy.deadline_unix_ms,
         )
@@ -356,7 +357,7 @@ fn commit_success(
     expected: ActivityState,
     output: &mut ActivityOutput,
     inputs: &[std::sync::Arc<super::ActivityProof>],
-    checkpoint: &persistence_sqlite::repositories::structure_run_repo::RunCheckpoint,
+    checkpoint: &persistence_sqlite::repositories::RunCheckpoint,
     lineage: Option<&crate::evidence_lineage::PreparedLineage>,
 ) -> Result<(), RuntimeError> {
     let guards = inputs
@@ -367,7 +368,7 @@ fn commit_success(
     let owner = start.owner;
     let request = start.request;
     let cancel = start.cancel;
-    let outcome = source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+    let outcome = source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
         start.connection,
         guards.clone(),
         |connection| {
@@ -417,7 +418,7 @@ fn commit_success(
                     analysis.publish_processing(transaction, owner)?;
                 }
                 require_owner(owner, &request.case_id, output)?;
-                source_kernel::source_runtime::range_view::check_active(
+                source_kernel::source_runtime::check_active(
                     cancel,
                     request.resource_policy.deadline_unix_ms,
                 )

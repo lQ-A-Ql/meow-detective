@@ -8,10 +8,9 @@ use domain::structure::{
     StructureGoal, StructureRequest, StructureSubmission, TargetFailure, TargetSelector,
     TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     registered_registry, registered_source_seed, run, source_scope_id, CapabilityEntry,
     RuntimeReport, RuntimeStart,
@@ -26,10 +25,10 @@ fn range_consumer_requires_its_own_published_capability_and_receipt() {
         EvidenceRef, EvidenceScope, ExecutionEvidenceLink, ReceiptRef, VerificationClaim,
         VerificationKind,
     };
-    use persistence_sqlite::repositories::{
-        evidence_lineage_repo::{EvidenceLineageRepo, LineageRepoError},
-        structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    };
+    use persistence_sqlite::repositories::EvidenceLineageRepo;
+    use persistence_sqlite::repositories::LineageRepoError;
+    use persistence_sqlite::repositories::StoredStructureReceipt;
+    use persistence_sqlite::repositories::StructureReceiptRepo;
 
     let mut fixture = fixture::Fixture::new();
     let capture = fixture.source("range-owner", b"verified range");
@@ -84,7 +83,7 @@ fn range_consumer_requires_its_own_published_capability_and_receipt() {
      -> Result<(), persistence_sqlite::DbError> {
         if remove {
             assert_eq!(
-                persistence_sqlite::test_fixtures::runtime::remove_run_capability(
+                persistence_sqlite::test_fixtures::remove_run_capability(
                     &*transaction,
                     &owner,
                     consumer.input_capability_ids.first().unwrap(),

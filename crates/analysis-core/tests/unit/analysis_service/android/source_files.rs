@@ -39,8 +39,8 @@ fn input_selection_reuses_catalog_and_preserves_suffix_priority_and_shortest_pat
     ]);
     fixture.seal();
     let _store = persistence_source::runtime::require_source_store(&fixture.connection).unwrap();
-    persistence_source::store::instrumentation::enable();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::enable();
+    persistence_source::instrumentation::reset();
     let files = SourceFiles::load(&fixture.connection).unwrap();
     for _ in 0..3 {
         let chosen = files
@@ -57,6 +57,6 @@ fn input_selection_reuses_catalog_and_preserves_suffix_priority_and_shortest_pat
         );
         assert!(files.find_first_candidate(&["missing"]).is_none());
     }
-    let counters = persistence_source::store::instrumentation::snapshot();
+    let counters = persistence_source::instrumentation::snapshot();
     assert_eq!(counters.scan_entries, 5, "{counters:?}");
 }

@@ -1,10 +1,9 @@
 use analysis_core::analysis_service::report_summary::ReportSummaryAccumulator;
 use domain::report::{ReportDocument, ReportSource, ReportSourceSummary};
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
-use persistence_sqlite::repositories::datasource_repo::DataSourceStorage;
-use source_kernel::source_runtime::{
-    read_scope::SourceReadScope, snapshot_analysis::acquire_published_scope,
-};
+use persistence_sqlite::repositories::DataSourceStorage;
+use source_kernel::source_runtime::acquire_published_scope;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::{lineage::ReportLineage, selection::SelectedAnalysis, ReportError, ReportReadContext};
 
@@ -83,7 +82,7 @@ fn read_source(
         lineage.begin_source(
             &context.connection,
             scope.clone(),
-            source_kernel::source_runtime::object_version::for_revision(
+            source_kernel::source_runtime::object_version_for_revision(
                 &context.connection,
                 revision,
             )?,
@@ -123,11 +122,10 @@ fn summarize(
     {
         return Err(ReportError::AnalysisChanged);
     }
-    let mut verification =
-        persistence_sqlite::repositories::evidence_lineage_repo::AnalysisRecordSetVerifier::artifacts(
-            &analysis.receipt,
-            &serde_json::to_value(&analysis.processing)?,
-        )?;
+    let mut verification = persistence_sqlite::repositories::AnalysisRecordSetVerifier::artifacts(
+        &analysis.receipt,
+        &serde_json::to_value(&analysis.processing)?,
+    )?;
     let catalog = handle
         .catalog_handle(source)
         .map_err(std::io::Error::other)?;
@@ -135,15 +133,15 @@ fn summarize(
     handle
         .require_projection_complete(&snapshot, source)
         .map_err(std::io::Error::other)?;
-    let _memory = source_kernel::resource_budget::current_pool()
+    let _memory = source_kernel::resources::current_pool()
         .acquire(
-            source_kernel::resource_budget::Resources {
+            source_kernel::resources::Resources {
                 bytes: 12 * 1024 * 1024,
                 ..Default::default()
             },
             Some(context.cancel),
         )
-        .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+        .map_err(source_kernel::resources::ResourceError::into_io)?;
     let mut accumulator = ReportSummaryAccumulator::default();
     let mut cursor = None;
     let selected = &context.request.scope;
@@ -177,9 +175,10 @@ fn summarize(
                         .map_err(std::io::Error::other)?
                         .is_none()
                     {
-                        return Err(persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::Binding(
+                        return Err(persistence_sqlite::repositories::LineageRepoError::Binding(
                             "report artifact source file",
-                        ).into());
+                        )
+                        .into());
                     }
                 }
                 records.push(record);

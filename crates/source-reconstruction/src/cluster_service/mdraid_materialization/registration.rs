@@ -9,7 +9,7 @@ use evidence_access::mdraid::{
     mdraid_array_fingerprint, open_mdraid_reader, write_mdraid_descriptor, MdRaidArrayPlan,
     MdRaidPlanError,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 pub(super) fn source_id(
     plan: &MdRaidArrayPlan,
@@ -49,8 +49,11 @@ pub(super) fn register_mdraid_array(
         if persisted != *plan {
             return Err(MdRaidPlanError::InvalidPublication);
         }
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .bind_inputs(&case_id.0, &existing.id.0, inputs)?;
+        persistence_sqlite::repositories::SourceRevisionRepo::new(conn).bind_inputs(
+            &case_id.0,
+            &existing.id.0,
+            inputs,
+        )?;
         super::object_version::bind(
             conn,
             case_id,
@@ -94,10 +97,11 @@ pub(super) fn register_mdraid_array(
                 Some("mdraid".to_string()),
             ),
         )?;
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            transaction,
-        )
-        .bind_inputs(&case_id.0, &source.id.0, inputs)?;
+        persistence_sqlite::repositories::SourceRevisionRepo::new(transaction).bind_inputs(
+            &case_id.0,
+            &source.id.0,
+            inputs,
+        )?;
         super::object_version::bind(
             transaction,
             case_id,

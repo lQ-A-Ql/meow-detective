@@ -13,7 +13,7 @@ pub enum AnalysisError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Run(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    Run(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
     Import(#[from] structure_runtime::structure_import_service::StructureImportError),
     #[error(transparent)]

@@ -1,4 +1,4 @@
-use persistence_source::repositories::deleted_recovery_repo::RecoveryRangeRecord;
+use persistence_source::repositories::RecoveryRangeRecord;
 use sha2::{Digest, Sha256};
 
 use super::content::{

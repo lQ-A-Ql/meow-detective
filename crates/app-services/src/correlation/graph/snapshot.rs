@@ -11,7 +11,7 @@ use crate::artifact_service::artifact_to_row;
 use chrono::Utc;
 use domain::analysis_query::{CorrelationEdge, CorrelationNode, CorrelationSnapshot};
 use domain::{artifact_query::ArtifactRow, timeline::query::TimelineRow};
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use persistence_source::SourceReadAccess;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,7 +20,7 @@ use std::sync::atomic::AtomicBool;
 pub fn get_correlation_snapshot(
     conn: &(impl persistence_source::SourceWriteAccess + ?Sized),
 ) -> Result<CorrelationSnapshot, CorrelationError> {
-    if persistence_source::control::identity::source_id(conn)?.is_none() {
+    if persistence_source::control::source_id(conn)?.is_none() {
         return compute_correlation_snapshot(conn);
     }
     let Some(case_id) = resolve_case_id(conn)? else {
@@ -38,7 +38,7 @@ pub fn get_correlation_snapshot(
 pub fn get_correlation_snapshot_read_only(
     conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<CorrelationSnapshot, CorrelationError> {
-    if persistence_source::control::identity::source_id(conn)?.is_none() {
+    if persistence_source::control::source_id(conn)?.is_none() {
         return compute_correlation_snapshot_read_only(conn);
     }
     if let Some(case_id) = resolve_case_id(conn)? {
@@ -161,7 +161,7 @@ fn compute_correlation_snapshot_read_only(
 fn load_artifacts(
     conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<Vec<ArtifactRow>, CorrelationError> {
-    if persistence_source::control::identity::source_id(conn)?.is_none() {
+    if persistence_source::control::source_id(conn)?.is_none() {
         return Ok(Vec::new());
     }
     let rows = ArtifactRepo::new(conn)
@@ -176,7 +176,7 @@ fn load_artifacts(
 fn load_timelines(
     conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<Vec<TimelineRow>, CorrelationError> {
-    if persistence_source::control::identity::source_id(conn)?.is_none() {
+    if persistence_source::control::source_id(conn)?.is_none() {
         return Ok(Vec::new());
     }
     crate::timeline_service::query_timeline(conn, 0, MAX_CORRELATION_TIMELINE_ROWS)

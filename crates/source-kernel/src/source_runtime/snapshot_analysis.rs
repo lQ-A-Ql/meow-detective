@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, io, path::Path};
 
 use domain::structure::{SnapshotAnalysisReceipt, SourceRevisionRef, StructureAttemptRef};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 

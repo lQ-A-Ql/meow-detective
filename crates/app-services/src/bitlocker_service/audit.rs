@@ -1,7 +1,6 @@
-use persistence_sqlite::{
-    repositories::audit_repo::{AuditAction, AuditRepo},
-    CaseWriteAccess,
-};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::CaseWriteAccess;
 
 pub(crate) struct BitLockerAudit<'a> {
     pub case_id: &'a str,

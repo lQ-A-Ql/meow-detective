@@ -23,7 +23,7 @@ pub(crate) fn start(
     request
         .validate(&case.0)
         .map_err(|error| CommandError::invalid_input(error.to_string()))?;
-    let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+    let mut connection = source_kernel::source_db::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let registry = registry_input(&state, &connection, &active, &request)?;
     let plan = evidence_tasks::plan(&mut connection, &active.case_root, &case, request, registry)
@@ -76,7 +76,7 @@ pub(crate) fn launch(
         ));
     }
     let db_path = active.db_path();
-    let mut connection = source_kernel::connection::open_existing_case_db(&db_path)
+    let mut connection = source_kernel::source_db::open_existing_case_db(&db_path)
         .map_err(CommandError::from_typed_service_error)?;
     let task = plan.task.clone();
     if !plan.launch || state.task_manager().is_running(&task.task_id) {
@@ -138,7 +138,7 @@ pub(crate) fn cancel(
     let database = active.db_path();
     let _access = active._access;
     let case = &active.meta.id;
-    let mut connection = source_kernel::connection::open_existing_case_db(&database)
+    let mut connection = source_kernel::source_db::open_existing_case_db(&database)
         .map_err(CommandError::from_typed_service_error)?;
     let task = evidence_tasks::get(&connection, case, id)
         .map_err(CommandError::from_typed_service_error)?;

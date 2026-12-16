@@ -33,9 +33,9 @@ pub(super) fn namespace_error(error: NamespaceRunError) -> RuntimeError {
 }
 
 pub(super) fn snapshot_error(
-    error: source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotError,
+    error: source_kernel::source_runtime::NamespaceSnapshotError,
 ) -> RuntimeError {
-    use source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotError;
+    use source_kernel::source_runtime::NamespaceSnapshotError;
     match error {
         NamespaceSnapshotError::Scope(error) | NamespaceSnapshotError::CheckpointIo(error) => {
             super::super::proof_state::classify(error)

@@ -1,11 +1,11 @@
 use domain::{structure::SourceCaptureRef, DataSourceId};
-use persistence_source::{
-    repositories::source_meta_repo::SourceMetaRepo,
-    runtime::ReadOnlySourceStorageHandle,
-    store::meta,
-    store::{PersistMode, SourceGenerationManifest},
-    SourceReadAccess, SourceWriteAccess,
-};
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::runtime::ReadOnlySourceStorageHandle;
+use persistence_source::store as meta;
+use persistence_source::store::PersistMode;
+use persistence_source::store::SourceGenerationManifest;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceWriteAccess;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession, CaseWriteTx};
 use serde::{Deserialize, Serialize};
 use source_kernel::source_runtime::SourcePublicationLease;
@@ -92,10 +92,7 @@ pub(super) fn publish(
                 super::active(cancel, None)?;
                 validate(transaction)?;
                 super::require_capture(transaction, &record.identity.capture)?;
-                let storage =
-                    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-                        transaction,
-                    )
+                let storage = persistence_sqlite::repositories::DataSourceRepo::new(transaction)
                     .find_storage(&id)?
                     .ok_or(BitLockerCatalogError::Identity)?;
                 if storage.platform != record.platform {
@@ -112,7 +109,7 @@ pub(super) fn publish(
                             error => BitLockerCatalogError::Generation(error),
                         },
                     )?;
-                    persistence_source::control::generation::bind_generation_if_current(
+                    persistence_source::control::bind_generation_if_current(
                         source_transaction,
                         &record.parent_generation,
                         &record.generation,
@@ -205,7 +202,7 @@ pub fn validate_bitlocker_catalog(
     result.identity.validate()?;
     let capture = &result.identity.capture;
     super::require_capture(case, capture)?;
-    let storage = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(case)
+    let storage = persistence_sqlite::repositories::DataSourceRepo::new(case)
         .find_storage(&DataSourceId(capture.source.source_id.clone()))?
         .ok_or(BitLockerCatalogError::Identity)?;
     if storage.platform != result.platform {

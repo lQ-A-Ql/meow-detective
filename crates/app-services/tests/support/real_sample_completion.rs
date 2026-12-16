@@ -1,9 +1,9 @@
 use domain::structure::{
     ActivityState, RunState, StructureGoal, StructureGoalFailure, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_run_repo::{
-    RunPageRequest, RunRecord, StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::StructureRunRepo;
 use serde_json::{json, Value};
 use std::path::Path;
 

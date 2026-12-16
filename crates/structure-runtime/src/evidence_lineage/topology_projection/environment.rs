@@ -1,6 +1,5 @@
-use persistence_sqlite::{
-    repositories::topology_projection_repo::TopologyProjectionRepo, CaseWriteTx,
-};
+use persistence_sqlite::repositories::TopologyProjectionRepo;
+use persistence_sqlite::CaseWriteTx;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
 
 use super::super::{LineagePublicationError, LineagePublicationResult};

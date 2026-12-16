@@ -1,4 +1,4 @@
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use structure_runtime::structure_run_query_service::{
     StructureRunQueryError, StructureRunQueryService,
 };

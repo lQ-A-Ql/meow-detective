@@ -7,9 +7,8 @@ use import_core::{
     native_catalog_service::source_import_operation_id,
     step_recorder::{record_step, CaseStepInput},
 };
-use persistence_sqlite::repositories::storage_control_repo::{
-    StorageControlRepo, StorageOperationState,
-};
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
 
 use super::{StructureRunExecution, StructureRunServiceError};
 
@@ -18,7 +17,7 @@ pub(super) fn finish(
     submission: &StructureSubmission,
     job_id: Option<&str>,
     started: Instant,
-    process: Option<source_kernel::runtime_resources::ProcessCounterSnapshot>,
+    process: Option<source_kernel::resources::ProcessCounterSnapshot>,
     mut outcome: Result<RunState, StructureRunServiceError>,
 ) -> Result<RunState, StructureRunServiceError> {
     let Some(options) = &submission.import_options else {
@@ -39,7 +38,7 @@ pub(super) fn finish(
         let usage = process
             .expect("profiled import workflow retains its initial process counters")
             .usage_until(
-                source_kernel::runtime_resources::ProcessCounterSnapshot::capture(),
+                source_kernel::resources::ProcessCounterSnapshot::capture(),
                 elapsed,
             );
         profiler.record_workflow(elapsed, state, usage);

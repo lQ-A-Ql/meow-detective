@@ -3,8 +3,8 @@ use domain::{CaseId, DataSourceId, FileEntry};
 use evidence_access::{
     bitlocker_runtime::BitLockerUnlockRegistry, file_service::PreviewRuntimeRegistry,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use source_kernel::source_db;
 use std::{path::Path, sync::Arc};
 
@@ -58,7 +58,7 @@ impl RegistryBrowserContext<'_> {
     }
     pub(super) fn fingerprint(
         &self,
-        scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+        scope: &source_kernel::source_runtime::SourceReadScope,
     ) -> Result<String, RegistryBrowserError> {
         let generation = self
             .preview

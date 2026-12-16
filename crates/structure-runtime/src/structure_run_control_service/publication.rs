@@ -1,9 +1,8 @@
 use std::path::Path;
 
 use domain::structure::{RunOwner, RunState, StructureSubmission};
-use persistence_sqlite::repositories::structure_lifecycle_repo::{
-    AttemptOutcome, StructureLifecycleRepo,
-};
+use persistence_sqlite::repositories::AttemptOutcome;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
 use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 use sha2::{Digest, Sha256};
 

@@ -87,7 +87,7 @@ fn execute<P>(
 ) -> Result<ActivityOutput, RuntimeError> {
     let _resource_scope = item.resource_pool.as_ref().map_or_else(
         || context.resources.enter(),
-        source_kernel::resource_budget::ResourcePool::enter,
+        source_kernel::resources::ResourcePool::enter,
     );
     if connection.is_none() {
         *connection = Some(persistence_sqlite::CaseReadSession::open(

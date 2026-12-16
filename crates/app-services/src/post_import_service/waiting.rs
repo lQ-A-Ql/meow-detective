@@ -5,7 +5,8 @@ use std::{
 };
 
 use domain::structure::RunState;
-use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{PostImportError, PostImportRuntime};
 
@@ -27,7 +28,7 @@ pub(super) fn wait(
         }
         let _ = runtime.tasks.wait_task(task, Duration::from_millis(250));
     }
-    let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     let attempt = StructureRunRepo::new(&connection)
         .get_attempt(run.key(), &run.registration.owner.attempt_id)?
         .ok_or(PostImportError::Interrupted)?;

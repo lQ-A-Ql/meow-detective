@@ -1,8 +1,6 @@
-use persistence_sqlite::repositories::{
-    linux_topology_edge_repo::LinuxTopologyEdgeRecord,
-    linux_topology_membership_repo::LinuxTopologyMembershipRecord,
-    linux_topology_scope_repo::LinuxTopologyScopeRecord,
-};
+use persistence_sqlite::repositories::LinuxTopologyEdgeRecord;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
+use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
 
 use crate::cluster_service::{TopologyEdgeKind, TopologyMemberRole, TopologyScopeKind};
 

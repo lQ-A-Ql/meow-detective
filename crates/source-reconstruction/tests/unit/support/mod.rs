@@ -23,21 +23,19 @@ macro_rules! native_source_test_support {
                     let database_path = source_dir.join("source.db");
                     let connection = SourceWriteSession::open_at_path(&database_path, source_id)
                         .expect("open native source database");
-                    persistence_source::repositories::datasource_repo::DataSourceRepo::new(
-                        &connection,
-                    )
-                    .upsert_source_local_metadata(
-                        &domain::CaseId(case_id.to_owned()),
-                        &domain::DataSource {
-                            id: domain::DataSourceId(source_id.to_owned()),
-                            name: source_id.to_owned(),
-                            kind: domain::DataSourceKind::LogicalDirectory,
-                            source_path: "evidence".into(),
-                            imported_at: "2026-01-01T00:00:00Z".parse().unwrap(),
-                            provenance: domain::DataSourceProvenance::unknown(),
-                        },
-                    )
-                    .expect("register native source");
+                    persistence_source::repositories::DataSourceRepo::new(&connection)
+                        .upsert_source_local_metadata(
+                            &domain::CaseId(case_id.to_owned()),
+                            &domain::DataSource {
+                                id: domain::DataSourceId(source_id.to_owned()),
+                                name: source_id.to_owned(),
+                                kind: domain::DataSourceKind::LogicalDirectory,
+                                source_path: "evidence".into(),
+                                imported_at: "2026-01-01T00:00:00Z".parse().unwrap(),
+                                provenance: domain::DataSourceProvenance::unknown(),
+                            },
+                        )
+                        .expect("register native source");
                     let fixture = Self {
                         _root: root,
                         connection,
@@ -74,14 +72,14 @@ macro_rules! native_source_test_support {
                 let store = persistence_source::runtime::open_store_for_write(connection)
                     .expect("open native source store")
                     .expect("configured native source store");
-                let key = persistence_source::store::test_fixtures::encode_key(
+                let key = persistence_source::test_fixtures::encode_key(
                     "projection",
-                    &[persistence_source::store::test_fixtures::KeyPart::Text(
+                    &[persistence_source::test_fixtures::KeyPart::Text(
                         source_id.to_owned(),
                     )],
                 )
                 .expect("encode projection key");
-                let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{source_id}"),
@@ -91,7 +89,7 @@ macro_rules! native_source_test_support {
                 );
                 store
                     .write_envelope(
-                        persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                        persistence_source::test_fixtures::KeyspaceName::Meta,
                         key,
                         &marker,
                         persistence_source::store::PersistMode::SyncAll,

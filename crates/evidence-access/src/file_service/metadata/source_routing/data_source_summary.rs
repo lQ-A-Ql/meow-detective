@@ -2,8 +2,8 @@ use std::path::Path;
 
 use domain::source_query::{DataSourcePartition, DataSourceSummary, LinuxRootMount};
 use domain::{CaseId, DataSource, DataSourceId};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use crate::file_service::{
@@ -167,13 +167,12 @@ fn source_inventory(
     } else {
         open_source_for_data_source(case_conn, case_root, case_id, &source.id)?
     };
-    let revision =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-            .current(&case_id.0, &source.id.0)?
-            .0;
+    let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
+        .current(&case_id.0, &source.id.0)?
+        .0;
     let scope =
         crate::source_runtime::content::acquire_catalog_scope(case_conn, case_root, &revision)?;
-    let capture = source_kernel::source_runtime::read_scope::binding_for_scope(&scope)
+    let capture = source_kernel::source_runtime::binding_for_scope(&scope)
         .capture()
         .clone();
     let file_count = FileRepo::new(&source_conn)

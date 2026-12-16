@@ -217,7 +217,7 @@ fn sqlite_stage_failure_restores_empty_staging() {
     let path = temp.path().join("stage-error.raw");
     std::fs::write(&path, fixture::image(96)).unwrap();
     let conn = StagingSession::open_partition(temp.path(), "db-source", 1).unwrap();
-    fixtures::ntfs::reject_fact_inserts(&conn).unwrap();
+    fixtures::reject_fact_inserts(&conn).unwrap();
     drop(conn);
     let work = deferred(&path, DataSourceKind::Raw);
     let result = enumerate_single_partition(
@@ -237,7 +237,7 @@ fn sqlite_stage_failure_restores_empty_staging() {
 fn completion_marker_failure_is_a_partition_failure() {
     let temp = tempfile::TempDir::new().unwrap();
     let conn = StagingSession::open_partition(temp.path(), "completion-source", 0).unwrap();
-    fixtures::ntfs::reject_completion(&conn).unwrap();
+    fixtures::reject_completion(&conn).unwrap();
     drop(conn);
     let work = fake_partitions(1, 3, Duration::ZERO).pop().unwrap();
     let profiler = ImportProfiler::default();

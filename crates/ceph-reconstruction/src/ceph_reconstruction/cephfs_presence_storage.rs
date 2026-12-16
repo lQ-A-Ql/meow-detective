@@ -1,7 +1,7 @@
 use domain::DataSourceId;
-use persistence_source::{
-    repositories::source_meta_repo::SourceMetaRepo, SourceAccessMode, SourceReadAccess,
-};
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::SourceAccessMode;
+use persistence_source::SourceReadAccess;
 use serde::de::DeserializeOwned;
 
 use super::cephfs_presence::{

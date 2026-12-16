@@ -22,7 +22,7 @@ struct Device {
     reader: Mutex<fs_lvm::mdraid::MdRaidReader>,
     info: ReaderInfo,
     snapshot: crate::source_runtime::snapshot::SourceSnapshot,
-    _permit: source_kernel::resource_budget::ResourcePermit,
+    _permit: source_kernel::resources::ResourcePermit,
 }
 
 impl PreparedMdRaidFilesystem {
@@ -30,15 +30,15 @@ impl PreparedMdRaidFilesystem {
         let descriptor =
             crate::source_runtime::snapshot::SourceSnapshot::capture(&[path.to_path_buf()])?;
         let plan = super::read_mdraid_descriptor(path)?;
-        let permit = source_kernel::resource_budget::global_pool()
+        let permit = source_kernel::resources::global_pool()
             .acquire(
-                source_kernel::resource_budget::Resources {
+                source_kernel::resources::Resources {
                     bytes: super::mdraid_reader_content_bytes(&plan),
                     ..Default::default()
                 },
                 None,
             )
-            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+            .map_err(source_kernel::resources::ResourceError::into_io)?;
         let mut reader = super::open_mdraid_reader(&plan, cancel)?;
         let probe = super::filesystem::probe_reader(&mut reader, path)?;
         let info = reader.info().clone();

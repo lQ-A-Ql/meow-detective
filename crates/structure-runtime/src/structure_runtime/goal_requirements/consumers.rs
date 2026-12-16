@@ -1,5 +1,5 @@
 use domain::structure::{CapabilityRef, TargetCoverage, TargetSelector};
-use source_kernel::source_runtime::namespace_snapshot::FILE_NAMESPACE_PROJECTION;
+use source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION;
 
 use super::super::{ActivityDefinition, RuntimeError};
 

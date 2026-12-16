@@ -6,10 +6,10 @@ use super::path_safety::{
 };
 use super::paths::{canonical_source_db_rel_path, source_db_path};
 use domain::DataSourceId;
-use persistence_sqlite::{
-    repositories::datasource_repo::{DataSourceRepo, DataSourceStorage},
-    DbError, DbResult,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceStorage;
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 

@@ -72,7 +72,7 @@ impl CatalogMerge {
                     let Some(row) = rows.next()? else {
                         break;
                     };
-                    persistence_sqlite::read_operation::ensure_active()?;
+                    persistence_sqlite::ensure_active()?;
                     let mut record = record(row, source_id, partition)?;
                     if let Some(group) = orphan_group(&record, &root.id) {
                         if emitted_groups.insert(group.key) {

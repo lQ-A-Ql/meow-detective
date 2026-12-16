@@ -1,5 +1,5 @@
 use domain::structure::RunReference;
-use persistence_sqlite::repositories::structure_run_repo::RunRecord;
+use persistence_sqlite::repositories::RunRecord;
 
 pub fn run_reference(record: &RunRecord) -> RunReference {
     let owner = &record.registration.owner;

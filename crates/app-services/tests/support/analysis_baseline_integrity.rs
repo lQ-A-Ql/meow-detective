@@ -4,7 +4,7 @@ use domain::structure::RunState;
 use persistence_source::store::{
     ArtifactRecordStore, PersistMode, ScanDirection, SourceStore, TimelineRecordStore,
 };
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use structure_runtime::{
     structure_import_service::{
         submit_structure_processing, NativeProcessingSelection, StructureProcessingRequest,
@@ -68,10 +68,8 @@ pub fn confirmed_native_case() -> PluginCase {
 
 fn confirmed_store(fixture: &PluginCase) -> std::sync::Arc<SourceStore> {
     let (_, confirmed) = fixture.confirmed();
-    let source_directory = persistence_source::control::paths::source_dir(
-        &fixture.active.case_root,
-        &fixture.source_id(),
-    );
+    let source_directory =
+        persistence_source::control::source_dir(&fixture.active.case_root, &fixture.source_id());
     let runtime = persistence_source::runtime::ReadWriteStorageRuntime::open(
         source_directory.join(confirmed.manifest.generation),
     )
@@ -138,7 +136,7 @@ pub fn modify_timeline(fixture: &PluginCase) {
 }
 
 pub fn generation_names(fixture: &PluginCase) -> BTreeSet<String> {
-    std::fs::read_dir(persistence_source::control::paths::source_dir(
+    std::fs::read_dir(persistence_source::control::source_dir(
         &fixture.active.case_root,
         &fixture.source_id(),
     ))

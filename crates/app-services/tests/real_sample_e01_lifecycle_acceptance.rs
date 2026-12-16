@@ -8,10 +8,11 @@ use domain::{DataSourceId, DataSourcePlatform};
 use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::control as source_db;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use serde::Serialize;
 use serde_json::{json, Value};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
@@ -353,7 +354,7 @@ fn run_import(
                 capabilities: &capabilities,
             },
         )?;
-        let current = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(connection)
+        let current = persistence_sqlite::repositories::StructureRunRepo::new(connection)
             .get(&imported.owner.key).unwrap().unwrap();
         let completion = completion::require_confirmed_completion(connection, &active.case_root, &current);
         let counts = imported.job;
@@ -362,7 +363,7 @@ fn run_import(
         let source = sources.iter().find(|source| source.id == selected).unwrap();
         let storage = DataSourceRepo::new(connection).find_storage(&source.id)?.unwrap();
         let source_conn = persistence_source::SourceReadSession::open_registered(connection, &active.case_root, &source.id)?;
-        let owner = persistence_source::control::identity::source_id(&source_conn)?.unwrap();
+        let owner = persistence_source::control::source_id(&source_conn)?.unwrap();
         assert_eq!(owner, source.id.0, "source storage owner mismatch");
         let source_path = source_db::source_db_path(&active.case_root, &source.id);
         assert!(source_path.starts_with(active.case_root.join("sources")));
@@ -496,14 +497,14 @@ impl RssSampler {
     fn start() -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
-        let start_mib = source_kernel::runtime_resources::current_rss_mb();
+        let start_mib = source_kernel::resources::current_rss_mb();
         let worker = thread::spawn(move || {
             let mut peak = start_mib;
             while !worker_stop.load(Ordering::Acquire) {
-                peak = peak.max(source_kernel::runtime_resources::current_rss_mb());
+                peak = peak.max(source_kernel::resources::current_rss_mb());
                 thread::sleep(Duration::from_millis(2));
             }
-            peak.max(source_kernel::runtime_resources::current_rss_mb())
+            peak.max(source_kernel::resources::current_rss_mb())
         });
         Self {
             stop,
@@ -513,12 +514,12 @@ impl RssSampler {
     }
 
     fn finish(mut self) -> Value {
-        let end_mib = source_kernel::runtime_resources::current_rss_mb();
+        let end_mib = source_kernel::resources::current_rss_mb();
         self.stop.store(true, Ordering::Release);
         let peak = self.worker.take().unwrap().join().unwrap();
         json!({"rssAtStartMiB":self.start_mib,"rssAtEndMiB":end_mib,"sampledPeakRssMiB":peak.max(end_mib),
             "peakDeltaMiB":peak.max(end_mib).saturating_sub(self.start_mib),"sampleIntervalMs":2,
-            "processLifetimePeakRssMiB":source_kernel::runtime_resources::peak_rss_mb()})
+            "processLifetimePeakRssMiB":source_kernel::resources::peak_rss_mb()})
     }
 }
 

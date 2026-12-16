@@ -5,9 +5,8 @@ use import_core::bitlocker_catalog_service::{
     build_unlocked_catalog, BitLockerCatalogError, BitLockerCatalogRequest,
     BitLockerCatalogSelection,
 };
-use source_kernel::source_runtime::{
-    snapshot_analysis::SnapshotAnalysisSession, SourcePublicationLease,
-};
+use source_kernel::source_runtime::SnapshotAnalysisSession;
+use source_kernel::source_runtime::SourcePublicationLease;
 use structure_runtime::structure_runtime::{
     native_unlocked_catalog::{
         catalog_error, UnlockedCatalogParameters, UnlockedCatalogResult, UNLOCKED_CATALOG_ROLE,

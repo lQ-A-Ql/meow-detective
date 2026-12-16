@@ -10,7 +10,7 @@ use domain::{
     evidence_task::{EvidenceTaskResult, EvidenceTaskState},
     registry_browser::RegistryHiveCloseRequest,
 };
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 use super::{cancel, launch};
 use fixture::Fixture;

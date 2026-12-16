@@ -4,8 +4,7 @@ pub fn seal(
 ) {
     let handle = persistence_source::runtime::open_source_for_build(connection, source_id).unwrap();
     let (keyspace, key, marker) =
-        persistence_source::runtime::partition_marker::partition_projection_marker(&source_id.0)
-            .unwrap();
+        persistence_source::runtime::partition_projection_marker(&source_id.0).unwrap();
     let receipt = handle
         .write_envelope(
             keyspace,

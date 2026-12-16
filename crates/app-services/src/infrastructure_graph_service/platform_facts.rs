@@ -1,6 +1,6 @@
 use domain::{CaseId, DataSourceId};
-use persistence_source::repositories::infrastructure_network_fact_repo::InfrastructureNetworkConfigRow as ConfigRow;
-use persistence_sqlite::repositories::infrastructure_network_fact_repo::InfrastructureNetworkFactRecord as Fact;
+use persistence_source::repositories::InfrastructureNetworkConfigRow as ConfigRow;
+use persistence_sqlite::repositories::InfrastructureNetworkFactRecord as Fact;
 
 const PARSER_ID: &str = "linux.platform.identity.v1";
 

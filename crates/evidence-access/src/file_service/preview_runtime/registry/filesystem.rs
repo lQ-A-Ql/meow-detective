@@ -97,7 +97,7 @@ fn build_shared_filesystem(
 ) -> Result<SharedPreparedFilesystem, FileServiceError> {
     let filesystem = open_derived_filesystem(runtime, candidate)?;
     let catalog_fingerprint =
-        crate::derived_source_catalog::catalog_fingerprint(runtime.lineage_fingerprint());
+        source_kernel::storage::catalog_fingerprint(runtime.lineage_fingerprint());
     let locator_scope = derived_filesystem_locator_scope(&catalog_fingerprint, candidate)?;
     restore_filesystem_locators(
         source_conn,

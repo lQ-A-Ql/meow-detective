@@ -12,7 +12,9 @@ use evidence_core::reader::{
     NativeReadTraceSink,
 };
 
-use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 
 use super::{
     records::{NativeTraceOutcome, NativeTraceRecord},

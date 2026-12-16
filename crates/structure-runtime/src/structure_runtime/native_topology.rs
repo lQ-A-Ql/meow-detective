@@ -4,7 +4,7 @@ use domain::structure::{
     canonical_identity_digest, ActivitySubject, CapabilityKind, OrderingRequirement,
     SourceCaptureRef, StructureStage, WorkIdentity,
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -108,7 +108,7 @@ impl StructureOperation for TopologyOperation {
             return Err(RuntimeError::InvalidDefinition);
         }
         context.require_running_activity(&context.connection, activity)?;
-        let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+        let scope = source_kernel::source_runtime::acquire_published_scope(
             context.case_root,
             &capture.source,
         )
@@ -202,10 +202,8 @@ fn projection_scope(
     let mut selected: Option<(String, u32)> = None;
     for source in &revisions {
         let members =
-            persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
-                &context.connection,
-            )
-            .topology_members(&source.case_id, &source.source_id)?;
+            persistence_sqlite::repositories::LinuxImportSetRepo::new(&context.connection)
+                .topology_members(&source.case_id, &source.source_id)?;
         for (projection, index) in members {
             match &mut selected {
                 Some((existing, member_index)) if existing == &projection => {

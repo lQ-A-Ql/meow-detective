@@ -29,17 +29,16 @@ fn extract_native(path: &str, bytes: &[u8]) -> (FileEntryId, VecSink) {
         .unwrap();
     assert_eq!(result.counts.retryable_failures, 0);
     let connection = fixture.source_connection();
-    let entry = persistence_source::repositories::file_repo::FileRepo::new(&connection)
+    let entry = persistence_source::repositories::FileRepo::new(&connection)
         .find_by_partition_and_path(&fixture.source().id, 0, path)
         .unwrap()
         .unwrap();
-    let artifacts = persistence_source::repositories::artifact_repo::ArtifactRepo::new(&connection)
+    let artifacts = persistence_source::repositories::ArtifactRepo::new(&connection)
         .list_by_family(None)
         .unwrap();
-    let timeline_events =
-        persistence_source::repositories::timeline_repo::TimelineRepo::new(&connection)
-            .query_filtered(0, 100, None, None, None)
-            .unwrap();
+    let timeline_events = persistence_source::repositories::TimelineRepo::new(&connection)
+        .query_filtered(0, 100, None, None, None)
+        .unwrap();
     (
         entry.id,
         VecSink {

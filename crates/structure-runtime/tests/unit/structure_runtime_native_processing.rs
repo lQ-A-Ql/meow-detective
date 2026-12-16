@@ -443,13 +443,13 @@ fn explicit_namespace_targets_keep_complete_results_when_unrelated_linux_process
         case_conn: &mut fixture.connection,
         case_root: fixture.root.path(),
         capture: capture.clone(),
-        scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+        scope: source_kernel::source_runtime::acquire_published_scope(
             fixture.root.path(),
             &capture.source,
         )
         .unwrap(),
         cancel: fixture.cancel.clone(),
-        run_budget: source_kernel::resource_budget::current_pool(),
+        run_budget: source_kernel::resources::current_pool(),
         kind: NativeProcessingKind::Artifacts,
         analysis_mode: ImportAnalysisMode::MetadataOnly,
         projection_policy: Default::default(),

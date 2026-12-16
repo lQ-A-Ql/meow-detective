@@ -2,10 +2,9 @@ use std::path::PathBuf;
 
 use domain::mount::MountStatus as MountStatusDto;
 use domain::{DataSourceId, DataSourceKind};
-use persistence_sqlite::repositories::{
-    audit_repo::{AuditAction, AuditRepo},
-    datasource_repo::DataSourceRepo,
-};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::source_validation::{validate_source_identity, validate_source_kind};
 use super::MountServiceError;

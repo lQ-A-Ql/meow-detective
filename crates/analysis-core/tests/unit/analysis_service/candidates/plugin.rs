@@ -53,7 +53,7 @@ fn insert_file(
     path: &str,
     name: &str,
 ) {
-    persistence_source::repositories::file_repo::FileRepo::new(conn)
+    persistence_source::repositories::FileRepo::new(conn)
         .insert_batch(&[domain::FileEntry {
             id: domain::FileEntryId(id.into()),
             parent_id: None,

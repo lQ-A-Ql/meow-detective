@@ -36,7 +36,7 @@ fn report_catalog_ready(
             stats.file_count,
             stats.dir_count,
             stats.warnings.len(),
-            source_kernel::runtime_resources::current_rss_mb()
+            source_kernel::resources::current_rss_mb()
         ),
     )
 }

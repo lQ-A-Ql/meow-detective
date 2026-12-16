@@ -6,9 +6,9 @@ use domain::{
     },
     report::{lineage_logical_key, ReportArtifactWitness},
 };
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, ReportPublication, ReportSourceBinding,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::ReportPublication;
+use persistence_sqlite::repositories::ReportSourceBinding;
 
 struct Materials {
     binding: ReportSourceBinding,
@@ -154,7 +154,7 @@ fn materials(context: &ReportReadContext<'_>, id: &str) -> Materials {
 }
 
 fn counts(connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized)) -> [u64; 7] {
-    fixtures::publication_counts(connection).unwrap()
+    fixtures::report_publication_counts(connection).unwrap()
 }
 
 #[test]
@@ -194,122 +194,135 @@ fn report_owner_rejects_changed_pages_predecessors_totals_and_incomplete_publica
             materials.binding.records += 1;
         }
         let before = counts(&*connection);
-        let rollback: Result<(), persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError> = connection.with_immediate_tx(|tx| {
-        let mut owner =
-            ReportPublication::begin(tx, &active.meta.id.0, &id, vec![materials.binding]).unwrap();
-        let result = if matches!(
-            corruption,
-            "missing-artifact" | "missing-file" | "duplicate-witness" | "foreign-file"
-        ) {
-            let mut definition = materials.pages[0].definition().clone();
-            match corruption {
-                "missing-artifact" => {
-                    definition.fixed_inputs.retain(|input| {
-                        input.kind() != domain::evidence_lineage::EvidenceKind::Artifact
-                    });
-                }
-                "missing-file" => {
-                    definition.fixed_inputs.retain(|input| {
-                        input.kind() != domain::evidence_lineage::EvidenceKind::File
-                    });
-                }
-                "duplicate-witness" => {
-                    let witness = definition.payload["records"][0].clone();
-                    definition.payload["records"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(witness);
-                }
-                "foreign-file" => {
-                    definition.fixed_inputs.push(
-                        EvidenceRef::file(
-                            GenerationRef::new(selected_source(&materials.pages[0]), "unadmitted")
-                                .unwrap(),
-                            domain::FileEntryId("foreign-file".into()),
-                        )
-                        .unwrap(),
-                    );
-                }
-                _ => unreachable!(),
-            }
-            owner
-                .publish_page(&AssertionSemanticVersion::new(definition).unwrap())
-                .map(|_| ())
-        } else if corruption == "skip-page" {
-            owner.publish_page(&materials.pages[1]).map(|_| ())
-        } else if corruption == "wrong-predecessor" {
-            let owner = owner.publish_page(&materials.pages[0]).unwrap();
-            let mut definition = materials.pages[1].definition().clone();
-            let predecessor = materials.pages[0].identity();
-            definition
-                .fixed_inputs
-                .retain(|input| input.assertion_identity() != Some(predecessor));
-            owner
-                .publish_page(&AssertionSemanticVersion::new(definition).unwrap())
-                .map(|_| ())
-        } else if corruption == "unfinished" {
-            owner
-                .publish_page(&materials.pages[0])
-                .unwrap()
-                .finish()
-                .map(|_| ())
-        } else if corruption == "unknown-write" {
-            persistence_sqlite::repositories::report_repo::ReportRepo::new(tx)
-                .update_status(&id, "running", Some(90))
-                .unwrap();
-            owner.publish_page(&materials.pages[0]).map(|_| ())
-        } else {
-            for page in &materials.pages {
-                if corruption == "missing-last-page"
-                    && page.identity() == materials.pages.last().unwrap().identity()
-                {
-                    break;
-                }
-                owner = owner.publish_page(page).unwrap();
-            }
-            match owner.publish_source(&materials.group) {
-                Err(error) => Err(error),
-                Ok(owner) => {
-                    if matches!(
-                        corruption,
-                        "wrong-source-count"
-                            | "wrong-format"
-                            | "wrong-document-digest"
-                            | "wrong-final-group"
-                    ) {
-                        let mut definition = materials.root.definition().clone();
-                        match corruption {
-                            "wrong-source-count" => definition.payload["inputSources"] = 2.into(),
-                            "wrong-format" => definition.payload["format"] = "html".into(),
-                            "wrong-document-digest" => {
-                                definition.payload["documentSha256"] = "changed".into()
-                            }
-                            "wrong-final-group" => {
-                                definition.fixed_inputs = vec![EvidenceRef::assertion(
-                                    materials.pages.last().unwrap().identity().clone(),
-                                )
-                                .unwrap()]
-                            }
-                            _ => unreachable!(),
+        let rollback: Result<(), persistence_sqlite::repositories::LineageRepoError> = connection
+            .with_immediate_tx(|tx| {
+                let mut owner =
+                    ReportPublication::begin(tx, &active.meta.id.0, &id, vec![materials.binding])
+                        .unwrap();
+                let result = if matches!(
+                    corruption,
+                    "missing-artifact" | "missing-file" | "duplicate-witness" | "foreign-file"
+                ) {
+                    let mut definition = materials.pages[0].definition().clone();
+                    match corruption {
+                        "missing-artifact" => {
+                            definition.fixed_inputs.retain(|input| {
+                                input.kind() != domain::evidence_lineage::EvidenceKind::Artifact
+                            });
                         }
-                        assert!(
-                            owner
-                                .publish_document(
-                                    &AssertionSemanticVersion::new(definition).unwrap(),
+                        "missing-file" => {
+                            definition.fixed_inputs.retain(|input| {
+                                input.kind() != domain::evidence_lineage::EvidenceKind::File
+                            });
+                        }
+                        "duplicate-witness" => {
+                            let witness = definition.payload["records"][0].clone();
+                            definition.payload["records"]
+                                .as_array_mut()
+                                .unwrap()
+                                .push(witness);
+                        }
+                        "foreign-file" => {
+                            definition.fixed_inputs.push(
+                                EvidenceRef::file(
+                                    GenerationRef::new(
+                                        selected_source(&materials.pages[0]),
+                                        "unadmitted",
+                                    )
+                                    .unwrap(),
+                                    domain::FileEntryId("foreign-file".into()),
                                 )
-                                .is_err(),
-                            "{corruption}"
-                        );
-                        return Err(persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::Binding("deliberate rollback"));
+                                .unwrap(),
+                            );
+                        }
+                        _ => unreachable!(),
                     }
-                    let owner = owner.publish_document(&materials.root).unwrap();
-                    owner.publish_document(&materials.root).map(|_| ())
-                }
-            }
-        };
-        assert!(result.is_err(), "{corruption}");
-        Err(persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::Binding("deliberate rollback"))
-        });
+                    owner
+                        .publish_page(&AssertionSemanticVersion::new(definition).unwrap())
+                        .map(|_| ())
+                } else if corruption == "skip-page" {
+                    owner.publish_page(&materials.pages[1]).map(|_| ())
+                } else if corruption == "wrong-predecessor" {
+                    let owner = owner.publish_page(&materials.pages[0]).unwrap();
+                    let mut definition = materials.pages[1].definition().clone();
+                    let predecessor = materials.pages[0].identity();
+                    definition
+                        .fixed_inputs
+                        .retain(|input| input.assertion_identity() != Some(predecessor));
+                    owner
+                        .publish_page(&AssertionSemanticVersion::new(definition).unwrap())
+                        .map(|_| ())
+                } else if corruption == "unfinished" {
+                    owner
+                        .publish_page(&materials.pages[0])
+                        .unwrap()
+                        .finish()
+                        .map(|_| ())
+                } else if corruption == "unknown-write" {
+                    persistence_sqlite::repositories::ReportRepo::new(tx)
+                        .update_status(&id, "running", Some(90))
+                        .unwrap();
+                    owner.publish_page(&materials.pages[0]).map(|_| ())
+                } else {
+                    for page in &materials.pages {
+                        if corruption == "missing-last-page"
+                            && page.identity() == materials.pages.last().unwrap().identity()
+                        {
+                            break;
+                        }
+                        owner = owner.publish_page(page).unwrap();
+                    }
+                    match owner.publish_source(&materials.group) {
+                        Err(error) => Err(error),
+                        Ok(owner) => {
+                            if matches!(
+                                corruption,
+                                "wrong-source-count"
+                                    | "wrong-format"
+                                    | "wrong-document-digest"
+                                    | "wrong-final-group"
+                            ) {
+                                let mut definition = materials.root.definition().clone();
+                                match corruption {
+                                    "wrong-source-count" => {
+                                        definition.payload["inputSources"] = 2.into()
+                                    }
+                                    "wrong-format" => definition.payload["format"] = "html".into(),
+                                    "wrong-document-digest" => {
+                                        definition.payload["documentSha256"] = "changed".into()
+                                    }
+                                    "wrong-final-group" => {
+                                        definition.fixed_inputs = vec![EvidenceRef::assertion(
+                                            materials.pages.last().unwrap().identity().clone(),
+                                        )
+                                        .unwrap()]
+                                    }
+                                    _ => unreachable!(),
+                                }
+                                assert!(
+                                    owner
+                                        .publish_document(
+                                            &AssertionSemanticVersion::new(definition).unwrap(),
+                                        )
+                                        .is_err(),
+                                    "{corruption}"
+                                );
+                                return Err(
+                                    persistence_sqlite::repositories::LineageRepoError::Binding(
+                                        "deliberate rollback",
+                                    ),
+                                );
+                            }
+                            let owner = owner.publish_document(&materials.root).unwrap();
+                            owner.publish_document(&materials.root).map(|_| ())
+                        }
+                    }
+                };
+                assert!(result.is_err(), "{corruption}");
+                Err(persistence_sqlite::repositories::LineageRepoError::Binding(
+                    "deliberate rollback",
+                ))
+            });
         assert!(rollback.is_err());
         assert_eq!(counts(&*connection), before, "{corruption}");
     }
@@ -336,7 +349,7 @@ fn empty_case_report_completes_without_source_roots() {
     assert_eq!(exported.status, ReportStatusDto::Completed);
     assert!(super::lineage::report_facts(&*connection, &exported.id).is_empty());
     assert!(
-        persistence_sqlite::repositories::ledger_repo::LedgerRepo::new(&*connection)
+        persistence_sqlite::repositories::LedgerRepo::new(&*connection)
             .verify(Some(&active.meta.id.0))
             .unwrap()
             .valid

@@ -1,5 +1,5 @@
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::linux_topology_artifact_repo::LinuxTopologyArtifactRecord;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::LinuxTopologyArtifactRecord;
 
 use super::{
     helpers::{edge_record, membership_record, scope_record},

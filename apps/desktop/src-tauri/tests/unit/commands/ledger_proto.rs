@@ -1,5 +1,6 @@
 use domain::{verify_merkle_proof, MerkleProof, MerkleProofStep};
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
 use prost::Message;
 use tauri::ipc::InvokeBody;
 use transport::proto::meow::ledger::v1 as wire;

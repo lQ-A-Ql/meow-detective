@@ -3,7 +3,10 @@ use std::sync::atomic::AtomicBool;
 use domain::structure::{ResourceKind, StructureResourcePolicy};
 use persistence_source::analysis_results::{ReadOnlySourcePageStorage, SourcePageStorage};
 use serde_json::value::RawValue;
-use source_kernel::resource_budget::{current_pool, ResourceError, ResourcePermit, Resources};
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 
 use super::{
     encoded_fact::EncodedLineageFact,

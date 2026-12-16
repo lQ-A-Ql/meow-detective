@@ -2,14 +2,14 @@ use super::{
     config::RunConfig,
     metrics::{measure, ScenarioCounters},
 };
-use persistence_source::store::{
-    seal_source_generation_with_control,
-    test_fixtures::{
-        clone_verified_generation_with_control, DatabaseConfig, KeyspaceName, ScanBounds,
-        WriteAction,
-    },
-    PersistMode, SourceStore,
-};
+use persistence_source::store::seal_source_generation_with_control;
+use persistence_source::store::PersistMode;
+use persistence_source::store::SourceStore;
+use persistence_source::test_fixtures::clone_verified_generation_with_control;
+use persistence_source::test_fixtures::DatabaseConfig;
+use persistence_source::test_fixtures::KeyspaceName;
+use persistence_source::test_fixtures::ScanBounds;
+use persistence_source::test_fixtures::WriteAction;
 
 pub(super) fn run(config: &RunConfig) -> serde_json::Value {
     let root = tempfile::tempdir().unwrap();

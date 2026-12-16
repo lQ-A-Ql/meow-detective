@@ -12,10 +12,9 @@ use import_core::{
     import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
     native_catalog_service::published_catalog_result,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo, structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::{
     evidence_lineage_service::EvidenceLineageService,
     structure_import_service::{submit_structure_import, StructureImportRequest},
@@ -148,7 +147,7 @@ fn actual_directory_namespace_query_preserves_published_snapshot_and_verified_eo
 
 fn published(
     fixture: &Fixture,
-    run: &persistence_sqlite::repositories::structure_run_repo::RunCreation,
+    run: &persistence_sqlite::repositories::RunCreation,
 ) -> import_core::native_catalog_service::CatalogBuildResult {
     let submission: StructureSubmission =
         serde_json::from_value(run.run.registration.request.payload.clone()).unwrap();

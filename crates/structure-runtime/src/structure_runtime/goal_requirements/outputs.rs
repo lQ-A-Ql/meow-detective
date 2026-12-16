@@ -39,7 +39,7 @@ pub(super) fn fail(
 }
 
 pub(super) fn record(
-    activity: &persistence_sqlite::repositories::structure_activity_repo::ActivityRecord,
+    activity: &persistence_sqlite::repositories::ActivityRecord,
     unavailable: Option<&TargetFailure>,
     result: &mut StructureGoalResult,
 ) -> Result<(), RuntimeError> {

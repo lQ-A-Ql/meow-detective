@@ -1,7 +1,8 @@
 use std::sync::atomic::AtomicBool;
 
-use persistence_source::store::{self, test_fixtures};
-use source_kernel::source_runtime::namespace_snapshot::FileNamespaceSnapshot;
+use persistence_source::store;
+use persistence_source::test_fixtures;
+use source_kernel::source_runtime::FileNamespaceSnapshot;
 
 use super::{query, Fixture, PAGE_BYTES};
 
@@ -18,7 +19,7 @@ fn open(fixture: &Fixture) -> FileNamespaceSnapshot {
 
 fn publish_analysis_clone(fixture: &Fixture, name: &str) -> store::SourceGenerationManifest {
     let control = fixture.control();
-    let previous = persistence_source::control::generation::generation_name(&control).unwrap();
+    let previous = persistence_source::control::generation_name(&control).unwrap();
     let source = control.require_store().unwrap();
     let target = source.database().path().parent().unwrap().join(name);
     let cancel = AtomicBool::new(false);
@@ -35,8 +36,7 @@ fn publish_analysis_clone(fixture: &Fixture, name: &str) -> store::SourceGenerat
     receipt.seal(&cloned, name, &cancel).unwrap();
     let manifest =
         store::read_source_generation_manifest(&cloned, &fixture.source.source_id).unwrap();
-    persistence_source::control::generation::bind_generation_if_current(&control, &previous, name)
-        .unwrap();
+    persistence_source::control::bind_generation_if_current(&control, &previous, name).unwrap();
     manifest
 }
 

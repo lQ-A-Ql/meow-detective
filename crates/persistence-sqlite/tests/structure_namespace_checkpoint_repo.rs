@@ -5,12 +5,9 @@ use std::{
 
 use persistence_sqlite::{
     repositories::{
-        case_repo::CaseRepo,
-        structure_namespace_checkpoint_repo::{
-            NamespaceCheckpointRecord, NamespacePageCommit, StructureNamespaceCheckpointRepo,
-        },
+        CaseRepo, NamespaceCheckpointRecord, NamespacePageCommit, StructureNamespaceCheckpointRepo,
     },
-    test_fixtures::{insert_case, structure::activity},
+    test_fixtures::{self as activity, insert_case},
     CaseAccessMode, CaseWriteAccess, CaseWriteSession, DbError,
 };
 use serde_json::json;

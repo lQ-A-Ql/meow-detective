@@ -31,7 +31,7 @@ use std::sync::Arc;
 use domain::emulation::{
     EmulationFsVolumeState, EmulationLinuxBypassMethod, EmulationLinuxBypassStatus,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use sha2::{Digest, Sha256};
 
 #[path = "support/unified_import_fixture.rs"]
@@ -131,7 +131,7 @@ fn xfs_log_repair_and_materialization() {
                 domain::DataSourcePlatform::Linux,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let job_id = persistence_sqlite::repositories::job_repo::JobRepo::new(case_conn)
+            let job_id = persistence_sqlite::repositories::JobRepo::new(case_conn)
                 .create(&active.meta.id.0, "xfs log repair import")?;
             let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
             unified_import::execute(

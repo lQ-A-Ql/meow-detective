@@ -15,18 +15,18 @@ use std::{
 use evidence_access::structure_access::{
     open_verified_view, plan_registered_access, RegisteredAccessRequest,
 };
-use source_kernel::{
-    resource_budget::{global_pool, Resources},
-    source_runtime::{leaf_admission::global_leaf_admission, leaf_cache::global_leaf_cache},
-};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::Resources;
+use source_kernel::source_runtime::global_leaf_admission;
+use source_kernel::source_runtime::global_leaf_cache;
 use support::{demand, Fixture};
 
 #[test]
 fn frozen_e01_supplies_analysis_readers_after_discovery_under_the_same_budget() {
     use domain::structure::SourceCaptureRef;
     use evidence_access::datasource_service::FrozenCollectionSource;
-    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-    use source_kernel::resource_budget::MIB;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
+    use source_kernel::resources::MIB;
 
     let fixture = Fixture::new();
     let (source, expected, path) = fixture.segmented_e01_source("analysis-segments");
@@ -43,9 +43,8 @@ fn frozen_e01_supplies_analysis_readers_after_discovery_under_the_same_budget() 
     let frozen =
         FrozenCollectionSource::registered(&fixture.conn, fixture.root.path(), &capture, &cancel)
             .unwrap();
-    let plan =
-        source_kernel::e01_reader_cache::acquire_analysis_plan(&path, &fixture.case_id.0, &cancel)
-            .unwrap();
+    let plan = source_kernel::resources::acquire_analysis_plan(&path, &fixture.case_id.0, &cancel)
+        .unwrap();
     let reservation = evidence_access::file_service::source_read_session_reservation();
     let _buffers = pool
         .acquire(
@@ -58,7 +57,7 @@ fn frozen_e01_supplies_analysis_readers_after_discovery_under_the_same_budget() 
         )
         .unwrap();
     drop(frozen);
-    source_kernel::e01_reader_cache::evict_e01_plans_for_case(&fixture.case_id.0);
+    source_kernel::resources::evict_e01_plans_for_case(&fixture.case_id.0);
     let metadata = pool.snapshot().0.metadata;
     let mut reader = source_kernel::open_e01_reader_cached(&path, &fixture.case_id.0).unwrap();
     assert_eq!(pool.snapshot().0.metadata, metadata);
@@ -121,7 +120,7 @@ fn segmented_e01_keeps_borrowed_reader_and_buffer_permits_until_the_last_owner_r
     let acquired = pool.snapshot().0;
     assert!(acquired.readers > 0);
     assert!(acquired.handles >= 4);
-    source_kernel::e01_reader_cache::evict_e01_plans_for_case(&fixture.case_id.0);
+    source_kernel::resources::evict_e01_plans_for_case(&fixture.case_id.0);
     assert_eq!(pool.snapshot().0.readers, acquired.readers);
     reader.seek(SeekFrom::Start(1024 * 1024 + 13)).unwrap();
     let mut sample = [0; 4096];

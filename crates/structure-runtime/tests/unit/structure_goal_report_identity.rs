@@ -9,7 +9,7 @@ use std::{
 use domain::structure::{
     canonical_identity, ByteRange, StructureGoal, StructureSubmission, TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{ReportIdentity, RequestIdentity};
 use crate::{

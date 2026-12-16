@@ -10,10 +10,10 @@ use evidence_access::digest_service;
 use evidence_access::file_service;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use persistence_source::control as source_db;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, evidence_digest_repo::EvidenceDigestRepo, job_repo::JobRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::EvidenceDigestRepo;
+use persistence_sqlite::repositories::JobRepo;
 use std::sync::{atomic::AtomicBool, Arc};
 
 #[path = "support/unified_import_fixture.rs"]
@@ -70,7 +70,10 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
                 .into_iter()
                 .find(|file| file.name == "payload.txt")
                 .unwrap();
-            let before = persistence_source::test_fixtures::app_services::integration::case_state::verified_generation_manifest(&source_connection, &source_id.0)
+            let before = persistence_source::test_fixtures::verified_generation_manifest(
+                &source_connection,
+                &source_id.0,
+            )
             .unwrap();
             let global = source_db::GlobalFileId::new(source_id.clone(), file.id.clone())
                 .encode()
@@ -128,7 +131,10 @@ fn file_digests_are_persisted_without_changing_the_sealed_catalog() {
             .unwrap();
             let row = page.rows.iter().find(|row| row.id == global).unwrap();
             assert_eq!(row.hash_sha256.as_deref(), Some(digest.value.as_str()));
-            let after = persistence_source::test_fixtures::app_services::integration::case_state::verified_generation_manifest(&source_connection, &source_id.0)
+            let after = persistence_source::test_fixtures::verified_generation_manifest(
+                &source_connection,
+                &source_id.0,
+            )
             .unwrap();
             assert_eq!(before, after);
             assert!(FileRepo::new(&source_connection)

@@ -65,7 +65,7 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
         show_hidden: bool,
         order: Option<(FileSortKey, FileSortDirection)>,
     ) -> DbResult<CatalogBrowsePage> {
-        persistence_sqlite::read_operation::ensure_active()?;
+        persistence_sqlite::ensure_active()?;
         let owner = crate::detail::source_id_raw(self.conn)?
             .ok_or_else(|| DbError::System("source identity is missing".into()))?;
         let store = crate::runtime::require_source_store_from_access_raw(&self.access)?;

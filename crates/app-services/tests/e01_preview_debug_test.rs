@@ -11,7 +11,7 @@ use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -35,7 +35,7 @@ fn liuyang_path() -> PathBuf {
 }
 
 /// Full setup: attach → probe → store partitions → MFT enumerate → merge
-fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::ActiveCase, String) {
+fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::source_db::ActiveCase, String) {
     let tmp = TempDir::new().unwrap();
     let active = case_service::create_case(&tmp.path().join("cases"), "debug-test", Some("tester"))
         .expect("create_case failed");
@@ -55,10 +55,10 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
             let mut source_conn =
                 persistence_source::SourceWriteSession::open_or_create(&active.case_root, &ds.id)
                     .map_err(|e| persistence_sqlite::DbError::System(format!("source db: {e}")))?;
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+            persistence_sqlite::repositories::DataSourceRepo::new(conn)
                 .update_import_state(&ds.id, "ready", None)
                 .map_err(|e| persistence_sqlite::DbError::System(format!("ready: {e}")))?;
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &ds)
                 .map_err(|e| {
                     persistence_sqlite::DbError::System(format!("source metadata: {e}"))
@@ -99,8 +99,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
             );
 
             // Fetch UUID-based data source ID
-            let ds_repo =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn);
+            let ds_repo = persistence_sqlite::repositories::DataSourceRepo::new(conn);
             let stored_ds = ds_repo
                 .find_by_case(&case_id)
                 .map_err(|e| persistence_sqlite::DbError::System(format!("find ds: {e}")))?
@@ -130,7 +129,7 @@ fn setup(e01_path: &std::path::Path) -> (TempDir, source_kernel::active_case::Ac
 
 /// Read first 16 bytes of a file and verify against expected magic bytes.
 fn assert_file_magic(
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     ds_id: &str,
     path_pattern: &str,
     expected_magic: &[u8],

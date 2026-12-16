@@ -66,11 +66,11 @@ fn deferred_commit_failure_keeps_previous_rows_and_unpublished_counts() {
     std::fs::write(&path, ntfs_fixture::image(96)).unwrap();
     let cancel = AtomicBool::new(false);
     run(&mut stage, &path, "old", 1, &cancel, None).unwrap();
-    fixtures::ntfs::fail_commit_after_record(&stage, 16).unwrap();
+    fixtures::fail_commit_after_record(&stage, 16).unwrap();
     assert!(run(&mut stage, &path, "failed", 2, &cancel, None).is_err());
     assert!(stage.is_autocommit());
     assert_source(&stage, "old", 1, 82);
-    fixtures::ntfs::clear_commit_failure(&stage).unwrap();
+    fixtures::clear_commit_failure(&stage).unwrap();
     let retry = run(&mut stage, &path, "retry", 3, &cancel, None).unwrap();
     assert_eq!(retry.file_count + retry.dir_count, 82);
     assert_source(&stage, "retry", 3, 82);
@@ -83,16 +83,16 @@ fn controlled_disk_full_rolls_back_then_allows_retry() {
     std::fs::write(&small, ntfs_fixture::image(96)).unwrap();
     let cancel = AtomicBool::new(false);
     run(&mut stage, &small, "old", 1, &cancel, None).unwrap();
-    fixtures::ntfs::limit_additional_pages(&stage, 2).unwrap();
+    fixtures::limit_additional_pages(&stage, 2).unwrap();
     let big = temp.path().join("big.raw");
     std::fs::write(&big, ntfs_fixture::image(20_001)).unwrap();
     let failure = run(&mut stage, &big, "full", 2, &cancel, None).unwrap_err();
     assert!(
-        matches!(failure, ParallelEnumError::Staging(ref error) if fixtures::ntfs::is_disk_full(error))
+        matches!(failure, ParallelEnumError::Staging(ref error) if fixtures::is_disk_full(error))
     );
     assert!(stage.is_autocommit());
     assert_source(&stage, "old", 1, 82);
-    fixtures::ntfs::restore_page_limit(&stage).unwrap();
+    fixtures::restore_page_limit(&stage).unwrap();
     run(&mut stage, &small, "retry", 3, &cancel, None).unwrap();
     assert_source(&stage, "retry", 3, 82);
 }

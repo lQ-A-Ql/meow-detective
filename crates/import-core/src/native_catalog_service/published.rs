@@ -1,13 +1,12 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::{structure::SourceCaptureRef, DataSourceId};
-use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    storage_control_repo::{StorageControlRepo, StorageOperationState},
-};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
+use source_kernel::source_runtime::SourceReadScope;
 
 use crate::import_pipeline::context::ImportJobContext;
 
@@ -169,10 +168,7 @@ pub fn recover_catalog_handoffs(
     case_id: &str,
     cancel: &AtomicBool,
 ) -> Result<u32, NativeCatalogError> {
-    let handoffs =
-        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
-            connection,
-        )
+    let handoffs = persistence_sqlite::repositories::StructureLifecycleRepo::new(connection)
         .list_prepared_source_catalog_handoffs(case_id, 128)?;
     let mut recovered = 0;
     for stored in handoffs {
@@ -248,20 +244,18 @@ pub fn recover_catalog_handoffs(
         .map_err(source_kernel::source_db::ReadySourceError::into_db_error)?;
         save_result(case_root, &mut source.connection, &result, cancel)?;
         validate_published_catalog_result(&result, connection, case_root, cancel)?;
-        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
-            connection,
-        )
-        .mark_source_catalog_handoff_published(
-            &id.0,
-            &result.publication.operation_id,
-            &result.publication.attempt_id,
-        )?;
+        persistence_sqlite::repositories::StructureLifecycleRepo::new(connection)
+            .mark_source_catalog_handoff_published(
+                &id.0,
+                &result.publication.operation_id,
+                &result.publication.attempt_id,
+            )?;
         recovered += 1;
     }
     Ok(recovered)
 }
 
 fn check_active(cancel: &AtomicBool) -> Result<(), NativeCatalogError> {
-    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    source_kernel::source_runtime::check_active(cancel, None)?;
     Ok(())
 }

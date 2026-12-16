@@ -2,10 +2,9 @@ use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool, sync::Arc
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{structure::RunState, CaseId, DataSourceId};
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::{
     structure_import_service::{
         submit_structure_processing, NativeProcessingSelection, StructureProcessingRequest,
@@ -20,10 +19,9 @@ pub fn execute(
     source: &DataSourceId,
     cancel: &Arc<AtomicBool>,
 ) {
-    let (revision, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
-            .current(&case.0, &source.0)
-            .unwrap();
+    let (revision, content) = persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
+        .current(&case.0, &source.0)
+        .unwrap();
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     let job = JobRepo::new(connection)

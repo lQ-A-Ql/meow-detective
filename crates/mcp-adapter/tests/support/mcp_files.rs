@@ -12,11 +12,11 @@ use mcp_adapter::{
     McpHostServiceError,
 };
 use persistence_source::control::GlobalFileId;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceWriteSession;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use serde_json::Value;
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 fn write_red_pixel_png(path: &std::path::Path) {
     let file = std::fs::File::create(path).unwrap();
@@ -66,7 +66,7 @@ impl Fixture {
             .insert_with_storage(&case.meta.id, &source, &storage)
             .unwrap();
         let conn = SourceWriteSession::open_or_create(&case.case_root, &source.id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+        persistence_source::repositories::DataSourceRepo::new(&conn)
             .upsert_source_local_metadata(&case.meta.id, &source)
             .unwrap();
         let filesystem =
@@ -75,33 +75,31 @@ impl Fixture {
         let entries = FileRepo::new(&conn)
             .find_by_data_source(&source.id)
             .unwrap();
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*case.write_session().unwrap(),
-        )
-        .bind(
-            &case.meta.id.0,
-            &source.id.0,
-            &domain::structure::SourceRevisionContent::observed(
-                domain::structure::AcquisitionId::new("mcp-file-fixture").unwrap(),
-                entries.iter().filter_map(|entry| entry.size).sum(),
-                None,
-            ),
-            true,
-        )
-        .unwrap();
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&*case.write_session().unwrap())
+            .bind(
+                &case.meta.id.0,
+                &source.id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("mcp-file-fixture").unwrap(),
+                    entries.iter().filter_map(|entry| entry.size).sum(),
+                    None,
+                ),
+                true,
+            )
+            .unwrap();
         let store = conn.open_store_for_write().unwrap().unwrap();
-        let key = persistence_source::store::test_fixtures::encode_key(
+        let key = persistence_source::test_fixtures::encode_key(
             "projection",
-            &[persistence_source::store::test_fixtures::KeyPart::Text(
+            &[persistence_source::test_fixtures::KeyPart::Text(
                 source.id.0.clone(),
             )],
         )
         .unwrap();
         let receipt = store
             .write_envelope(
-                persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                persistence_source::test_fixtures::KeyspaceName::Meta,
                 key,
-                &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                &persistence_source::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{}", source.id.0),

@@ -3,8 +3,8 @@ use super::common::{
     EvidenceDiscovery, EvidencePathPattern,
 };
 use crate::analysis_service::error::AnalysisServiceError;
-use persistence_source::repositories::analysis_scan_repo::AnalysisScanRepo;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -70,7 +70,7 @@ pub(crate) fn collect_linux_artifact_catalog(
 fn collect_linux_artifact_catalog_from_checkpoints(
     conn: &(impl SourceReadAccess + ?Sized),
 ) -> Result<Option<LinuxArtifactCatalogSummary>, AnalysisServiceError> {
-    let metadata = persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(conn)
+    let metadata = persistence_source::repositories::SourceMetaRepo::new(conn)
         .read(LINUX_CATALOG_METADATA_KEY)?
         .map(|value| serde_json::from_str::<LinuxCatalogMetadata>(&value))
         .transpose()

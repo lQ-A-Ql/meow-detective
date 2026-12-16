@@ -4,9 +4,8 @@ use domain::{
     structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent},
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use crate::fixture::Fixture;
 
@@ -84,7 +83,7 @@ pub fn source_profile(fixture: &mut Fixture, profile: &str, count: usize) -> Sou
             let control =
                 persistence_source::control::open_source_db(fixture.root.path(), &source.id)
                     .unwrap();
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+            persistence_source::repositories::DataSourceRepo::new(&control)
                 .upsert_source_local_metadata(&fixture.case_id, &source)
                 .unwrap();
             evidence_access::source_runtime::content::persist_registered_content(

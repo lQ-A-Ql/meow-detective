@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use domain::structure::{ActivityState, TargetResult};
-use persistence_sqlite::repositories::structure_activity_repo::StructureActivityRepo;
+use persistence_sqlite::repositories::StructureActivityRepo;
 
 use super::{
     ActivityDag, ActivityProof, LayerAnalysisResult, RuntimeError, RuntimeReport, RuntimeStart,

@@ -9,10 +9,9 @@ use domain::structure::{
     ByteRange, NativeReadPlanRef, StructureGoal, StructureSubmission, TargetSelector, TargetStatus,
 };
 use evidence_access::structure_access::plan_registered_read_operations;
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     registered_registry, registered_source_seed, run, source_scope_id, RuntimeStart,
 };
@@ -131,7 +130,7 @@ fn production_activity_checkpoint_and_receipt_keep_the_queried_plan_and_root() {
 
 #[test]
 fn tracing_policy_rejects_a_reader_that_cannot_record_its_selected_plan() {
-    use source_kernel::source_runtime::verification::VerificationRequest;
+    use source_kernel::source_runtime::VerificationRequest;
 
     let fixture = fixture::Fixture::new();
     let bytes = b"actual raw evidence bytes";
@@ -210,7 +209,7 @@ fn serial_and_pipelined_reads_seal_identical_real_bytes_and_release_resources() 
             resources
                 .pool()
                 .acquire(
-                    source_kernel::resource_budget::Resources {
+                    source_kernel::resources::Resources {
                         workers: cpu as u64,
                         ..Default::default()
                     },
@@ -251,7 +250,7 @@ fn serial_and_pipelined_reads_seal_identical_real_bytes_and_release_resources() 
             );
             assert_eq!(counts.logical_leaf_bytes, bytes.len() as u64);
         }
-        source_kernel::source_runtime::leaf_cache::global_leaf_cache()
+        source_kernel::source_runtime::global_leaf_cache()
             .clear_key(&fixture.case_id.0, None)
             .unwrap();
         assert_eq!(resources.pool().snapshot().0, before);
@@ -267,7 +266,7 @@ fn serial_and_pipelined_reads_seal_identical_real_bytes_and_release_resources() 
         drop(held);
         assert_eq!(
             resources.pool().snapshot().0,
-            source_kernel::resource_budget::Resources::default()
+            source_kernel::resources::Resources::default()
         );
     }
 }

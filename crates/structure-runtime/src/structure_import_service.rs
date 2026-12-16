@@ -10,8 +10,8 @@ use std::path::Path;
 
 use domain::{CaseId, JobId};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
-use persistence_sqlite::repositories::structure_run_repo::RunCreation;
-use source_kernel::resource_budget::ResourceError;
+use persistence_sqlite::repositories::RunCreation;
+use source_kernel::resources::ResourceError;
 use source_reconstruction::cluster_service::LinuxEvidenceSetImportPlan;
 
 use crate::structure_intake_service::StructureIntakeServiceError;
@@ -65,7 +65,7 @@ pub enum StructureImportError {
     #[error(transparent)]
     Identity(#[from] domain::structure::CanonicalIdentityError),
     #[error(transparent)]
-    RunStorage(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    RunStorage(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]

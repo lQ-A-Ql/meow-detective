@@ -5,12 +5,11 @@ use crate::analysis_service::extraction::{
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
 };
-use persistence_source::{
-    repositories::{
-        analysis_scan_repo::AnalysisScanRepo, datasource_repo::DataSourceRepo, file_repo::FileRepo,
-    },
-    SourceWriteAccess, SourceWriteSession,
-};
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_source::repositories::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::SourceWriteAccess;
+use persistence_source::SourceWriteSession;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -60,7 +59,7 @@ impl Fixture {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        let connection = persistence_source::control::opening::open_source_database(
+        let connection = persistence_source::control::open_source_database(
             &root.path().join("case/sources/registry-source/source.db"),
             &source.id.0,
         )
@@ -142,14 +141,14 @@ impl Fixture {
 }
 
 fn seal(connection: &impl SourceWriteAccess, source_id: &str) {
-    use persistence_source::store::{
-        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
-        PersistMode,
-    };
+    use persistence_source::store::PersistMode;
+    use persistence_source::test_fixtures::KeyPart;
+    use persistence_source::test_fixtures::KeyspaceName;
+    use persistence_source::test_fixtures::VersionedEnvelope;
     let store = persistence_source::runtime::open_store_for_write(connection)
         .unwrap()
         .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
         &[KeyPart::Text(source_id.into())],
     )

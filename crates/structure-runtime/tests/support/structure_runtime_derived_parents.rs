@@ -1,4 +1,4 @@
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 impl super::native::NativeDerived {
     pub fn parent_bytes(&self) -> u64 {

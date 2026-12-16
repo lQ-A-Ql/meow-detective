@@ -3,7 +3,8 @@ use domain::analysis_query::AnalysisParseStatusDto;
 use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntryId,
 };
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 crate::native_source_test_support!();
 
 struct Fixture {
@@ -51,7 +52,7 @@ impl Fixture {
             .unwrap();
         let source =
             persistence_source::control::open_source_db(root.path(), &data_source.id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source)
+        persistence_source::repositories::DataSourceRepo::new(&source)
             .upsert_source_local_metadata(&case_id, &data_source)
             .unwrap();
         Self { root, case, source }
@@ -64,7 +65,7 @@ impl Fixture {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, bytes).unwrap();
         }
-        persistence_source::repositories::file_repo::FileRepo::new(&self.source)
+        persistence_source::repositories::FileRepo::new(&self.source)
             .insert_batch(&[FileEntry {
                 id: FileEntryId(user.into()),
                 parent_id: None,
@@ -104,10 +105,7 @@ impl Fixture {
             &"a".repeat(64),
         )
         .unwrap();
-        let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                &self.case,
-            )
+        let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&self.case)
             .bind(
                 &case_id.0,
                 &source_id.0,
@@ -172,8 +170,7 @@ fn restrictions_keep_prior_warnings_and_file_diagnostics() {
 fn cancellation_and_missing_source_registration_abort_hydration() {
     let fixture = Fixture::new();
     let mut reader = fixture.reader();
-    let control =
-        std::sync::Arc::new(persistence_sqlite::read_operation::ReadCancellation::default());
+    let control = std::sync::Arc::new(persistence_sqlite::ReadCancellation::default());
     {
         let _scope = control.enter();
         control.cancel();

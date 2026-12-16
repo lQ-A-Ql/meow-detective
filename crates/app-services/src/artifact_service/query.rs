@@ -1,5 +1,5 @@
 use domain::artifact_query::{ArtifactRow, FamilyCount};
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use persistence_source::SourceReadAccess;
 
 use super::ArtifactServiceError;

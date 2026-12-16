@@ -41,4 +41,4 @@ pub use read_operations::{
 };
 pub(crate) use source_binding::bind_version_sources;
 pub use source_binding::BoundMappingSource;
-pub use source_kernel::source_runtime::range_view::VerifiedView;
+pub use source_kernel::source_runtime::VerifiedView;

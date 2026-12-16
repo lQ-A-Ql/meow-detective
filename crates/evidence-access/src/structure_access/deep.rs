@@ -1,8 +1,8 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::{ByteRangeSet, ReadDemand, ReadVerification, SourceRevisionRef};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-use source_kernel::source_runtime::verification::VerificationBatch;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use source_kernel::source_runtime::VerificationBatch;
 
 use super::{registered::RegisteredAccessRequest, TargetAccessError};
 

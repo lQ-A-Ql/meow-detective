@@ -12,8 +12,8 @@ use domain::{
 use evidence_access::file_service::{
     read_file_bytes_for_case, FileServiceError, SourceReadContext,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use serde_json::{json, Value};
 
 use crate::structure_runtime::{analysis_pages::GuestInputPage, ExecutionContext, RuntimeError};

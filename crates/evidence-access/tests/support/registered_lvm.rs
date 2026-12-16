@@ -12,11 +12,10 @@ use evidence_access::{
     datasource_service::{ImageCollectionPlan, LvmDiscoverySource},
     lvm::{self, LvmVolumePlan},
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRepo;
 
 use crate::support::Fixture;
 

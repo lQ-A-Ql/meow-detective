@@ -9,11 +9,11 @@ use domain::structure::{
     ActivityState, EvidenceRequirement, RunKey, SourceCaptureRef, StructureBootstrapSourceKind,
     StructureSubmission, TargetFailure,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
+use persistence_sqlite::repositories::LinuxImportSetRecord;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     native_discovery::{
         native_source_seed, register_native_discovery, NativeInputBinding, NativeObservationKind,

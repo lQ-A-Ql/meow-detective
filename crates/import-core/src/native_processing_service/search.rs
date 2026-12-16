@@ -22,7 +22,7 @@ fn project(
     request: &NativeProcessingRequest<'_>,
     input: &ProcessingInput,
 ) -> Result<WorkOutput, NativeProcessingError> {
-    if persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*request.case_conn)
+    if persistence_sqlite::repositories::DataSourceRepo::new(&*request.case_conn)
         .case_id(&input.source_id)?
         != input.case_id
     {

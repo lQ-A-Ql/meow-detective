@@ -1,7 +1,7 @@
 //! Resolve configured Linux root mounts from source-scoped fstab evidence.
 use domain::source_query::{DataSourcePartition, LinuxRootMount};
 use domain::{DataSourceId, EntryType, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 
 use super::FileServiceError;

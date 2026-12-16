@@ -1,11 +1,10 @@
 use super::{BtrfsPoolPlan, BtrfsSourceError};
 use domain::{structure::SourceRevisionRef, DataSourceId, DataSourceKind};
 use evidence_core::{EvidenceReader, FileSystemReader, ReaderInfo};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use source_kernel::source_runtime::SourceReadScope;
 use std::{
     io::{self, Read, Seek, SeekFrom},
     path::Path,
@@ -151,7 +150,7 @@ pub(crate) fn open_observed_filesystem(
             .collect::<Vec<_>>(),
     )
     .map_err(std::io::Error::other)?;
-    let log = source_kernel::source_runtime::native_proof::observation_log()?;
+    let log = source_kernel::source_runtime::native_observation_log()?;
     let (filesystem, identity) =
         super::reader::mount(&plan.members, cancel, Some((&bindings, &log)))?;
     if identity != plan.identity {

@@ -13,9 +13,8 @@ use persistence_source::{
     runtime::ReadOnlySourceStorageHandle,
     store::{SourceGenerationManifest, SourceReadSnapshot},
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use serde::{Deserialize, Serialize};
 
 use super::read_scope::SourceReadScope;
@@ -260,7 +259,7 @@ impl FileNamespaceSnapshot {
             .records
             .into_iter()
             .next()
-            .map(persistence_source::repositories::file_repo::file_entry);
+            .map(persistence_source::repositories::file_entry);
         self.validate()?;
         Ok(entry)
     }

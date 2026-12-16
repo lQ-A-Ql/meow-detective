@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use persistence_sqlite::repositories::structure_run_control_repo::RunControlScope;
+use persistence_sqlite::repositories::RunControlScope;
 
 use super::{TargetConsumers, TargetControlError, TargetControlResult};
 

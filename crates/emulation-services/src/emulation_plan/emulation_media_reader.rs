@@ -8,7 +8,7 @@ pub(super) fn open_for_scope(
     root: &Path,
     case: &CaseId,
     source: &DataSource,
-    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: &source_kernel::source_runtime::SourceReadScope,
 ) -> Result<Box<dyn EvidenceReader>, EmulationPlanError> {
     Ok(evidence_access::source_runtime::media::open_for_scope(
         conn, root, case, source, scope,
@@ -20,7 +20,7 @@ pub(super) fn prepare_media_parent(
     root: &Path,
     case: &CaseId,
     source: &DataSource,
-    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: &source_kernel::source_runtime::SourceReadScope,
 ) -> Result<super::PreparedEmulationParent, EmulationPlanError> {
     let reader = open_for_scope(conn, root, case, source, scope)?;
     let length = reader.info().size;

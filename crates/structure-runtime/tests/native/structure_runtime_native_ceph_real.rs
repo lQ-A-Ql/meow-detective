@@ -141,9 +141,7 @@ fn same_native_ceph_cluster_does_not_combine_different_import_sets() {
         })
         .collect::<Vec<_>>();
     assert_eq!(discoveries.len(), sources.len(), "{:?}", report.activities);
-    let members = persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
-        &fixture.connection,
-    );
+    let members = persistence_sqlite::repositories::LinuxImportSetRepo::new(&fixture.connection);
     for discovery in discoveries {
         assert_eq!(discovery.inputs.len(), 1);
         let capture = &discovery.inputs[0].capture;
@@ -164,9 +162,9 @@ fn register_import_set(
     input: &mut NativeCatalogInput,
     index: usize,
 ) {
-    use persistence_sqlite::repositories::linux_import_set_repo::{
-        LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo,
-    };
+    use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
+    use persistence_sqlite::repositories::LinuxImportSetRecord;
+    use persistence_sqlite::repositories::LinuxImportSetRepo;
     let id = format!("ceph-set-{index}");
     let sets = LinuxImportSetRepo::new(&fixture.connection);
     sets.insert(&LinuxImportSetRecord {

@@ -8,7 +8,8 @@ use domain::structure::{
     WorkIdentity,
 };
 use evidence_access::structure_access::{verify_registered_access, RegisteredAccessRequest};
-use source_kernel::source_runtime::verification::{ValidatedReceipt, VerificationBatch};
+use source_kernel::source_runtime::ValidatedReceipt;
+use source_kernel::source_runtime::VerificationBatch;
 use structure_runtime::structure_runtime::{
     source_scope_id,
     target_control::{DemandPlan, PersistedTargetControl, TargetConsumers},
@@ -110,14 +111,13 @@ impl Targets {
     pub fn running(&self, name: &str) -> RunOwner {
         let mut registration = runs::registration(&self.request, name, "attempt", "owner");
         registration.job_id = Some(
-            persistence_sqlite::repositories::job_repo::JobRepo::new(&self.fixture.connection)
+            persistence_sqlite::repositories::JobRepo::new(&self.fixture.connection)
                 .create(&self.fixture.case_id.0, name)
                 .unwrap()
                 .0,
         );
-        let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-            &self.fixture.connection,
-        );
+        let runs =
+            persistence_sqlite::repositories::StructureRunRepo::new(&self.fixture.connection);
         let owner = runs.create(&registration).unwrap().run.registration.owner;
         runs.transition(
             &owner,
@@ -182,9 +182,8 @@ impl Targets {
         RunOwner,
         structure_runtime::structure_runtime::RuntimeReport,
     ) {
-        use persistence_sqlite::repositories::{
-            datasource_repo::DataSourceRepo, structure_run_repo::StructureRunRepo,
-        };
+        use persistence_sqlite::repositories::DataSourceRepo;
+        use persistence_sqlite::repositories::StructureRunRepo;
         use structure_runtime::structure_runtime::{
             registered_registry, registered_source_seed, run, RuntimeStart,
         };

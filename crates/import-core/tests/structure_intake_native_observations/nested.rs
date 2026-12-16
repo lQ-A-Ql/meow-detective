@@ -1,8 +1,7 @@
 use domain::{DataSource, DataSourceId, DataSourceProvenance};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::nested_evidence_repo::{
-    NestedEvidenceRepo, NestedRangeLocator,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::NestedEvidenceRepo;
+use persistence_sqlite::repositories::NestedRangeLocator;
 
 use super::*;
 

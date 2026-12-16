@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{RunOwner, StructureSubmission};
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::{RunAttemptSelection, RunControlScope, StructureRunControlRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunAttemptSelection;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use persistence_sqlite::CaseReadAccess;
 

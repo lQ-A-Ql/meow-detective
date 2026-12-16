@@ -2,13 +2,11 @@ use super::*;
 crate::native_source_test_support!();
 
 fn catalog_generation(fixture: &test_support::NativeSourceFixture) -> GenerationRef {
-    use persistence_sqlite::repositories::{
-        case_repo::CaseRepo, datasource_repo::DataSourceRepo,
-        source_revision_repo::SourceRevisionRepo,
-    };
+    use persistence_sqlite::repositories::CaseRepo;
+    use persistence_sqlite::repositories::DataSourceRepo;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
     let root = fixture.connection.case_root().unwrap().unwrap();
-    let sources =
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection);
+    let sources = persistence_source::repositories::DataSourceRepo::new(&fixture.connection);
     let source_id = domain::DataSourceId(fixture.source_id.clone());
     let case_id = sources.case_id(&source_id).unwrap();
     let source = sources
@@ -49,7 +47,7 @@ fn catalog_generation(fixture: &test_support::NativeSourceFixture) -> Generation
             true,
         )
         .unwrap();
-    source_kernel::source_runtime::read_scope::SourceReadScope::acquire(&root, &reference)
+    source_kernel::source_runtime::SourceReadScope::acquire(&root, &reference)
         .unwrap()
         .generation_ref()
         .unwrap()
@@ -315,8 +313,8 @@ fn unknown_encryption_status_is_not_reported_as_efs() {
     let fixture = native_source_with_unknown_encryption(unknown);
     let mut read_calls = 0usize;
     let _store = persistence_source::runtime::require_source_store(&fixture.connection).unwrap();
-    persistence_source::store::instrumentation::enable();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::enable();
+    persistence_source::instrumentation::reset();
 
     let board = build_file_classification_board(
         &fixture.connection,
@@ -329,7 +327,7 @@ fn unknown_encryption_status_is_not_reported_as_efs() {
     )
     .expect("classify unknown-encryption metadata");
 
-    let counters = persistence_source::store::instrumentation::snapshot();
+    let counters = persistence_source::instrumentation::snapshot();
     assert_eq!(counters.scan_entries, 1, "{counters:?}");
     assert_eq!(read_calls, 0, "unknown content must not reach the reader");
     assert!(board

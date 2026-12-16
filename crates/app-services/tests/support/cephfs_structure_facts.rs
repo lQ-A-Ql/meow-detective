@@ -1,7 +1,7 @@
 use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::structure::{NativeVersion, StructureRelationKind};
-use persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use serde_json::{json, Value};
 
 use super::*;
@@ -115,7 +115,7 @@ fn published_cephfs_version_binds_observed_pvc_and_rejects_receipt_changes() {
     } else {
         "f".repeat(64)
     };
-    persistence_sqlite::test_fixtures::app_services::support::remove_derived_structure_attempt(
+    persistence_sqlite::test_fixtures::remove_derived_structure_attempt(
         &fixture.case_conn,
         &result.data_source.id.0,
     )
@@ -228,7 +228,7 @@ fn import_workload_observations(fixture: &mut Fixture, cluster_id: &str) -> Data
         None,
     )
     .unwrap();
-    let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&fixture.case_conn)
+    let job = persistence_sqlite::repositories::JobRepo::new(&fixture.case_conn)
         .create(&fixture.case_id.0, "S04 workload evidence")
         .unwrap();
     let cancel = Arc::new(AtomicBool::new(false));

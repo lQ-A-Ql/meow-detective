@@ -11,7 +11,7 @@ use domain::structure::{
     SourceRevisionRef,
 };
 use evidence_core::{EvidenceReader, ReaderInfo};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{
     read_operations::selected::{PreparedReadPage, PreparedReadPlan},
@@ -32,8 +32,8 @@ pub(super) struct OperationReader {
     position: u64,
     page_start: u64,
     page: Arc<Vec<u8>>,
-    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
-    page_permit: Option<source_kernel::resource_budget::ResourcePermit>,
+    scope: source_kernel::source_runtime::SourceReadScope,
+    page_permit: Option<source_kernel::resources::ResourcePermit>,
     page_trace: Option<(String, u64)>,
     readers: BTreeMap<String, LeafReader>,
     fresh: bool,
@@ -92,15 +92,15 @@ impl OperationReader {
         self.page = Arc::default();
         self.page_permit = None;
         self.page_trace = None;
-        let permit = source_kernel::resource_budget::global_pool()
+        let permit = source_kernel::resources::global_pool()
             .acquire(
-                source_kernel::resource_budget::Resources {
+                source_kernel::resources::Resources {
                     bytes: 64 * 1024 * 1024,
                     ..Default::default()
                 },
                 None,
             )
-            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+            .map_err(source_kernel::resources::ResourceError::into_io)?;
         let range = ByteRange::new(
             self.position,
             (self.info.size - self.position)
@@ -118,11 +118,11 @@ impl OperationReader {
             return Err(invalid("native operation output is incomplete"));
         }
         let retained = permit
-            .shrink(source_kernel::resource_budget::Resources {
+            .shrink(source_kernel::resources::Resources {
                 bytes: bytes.capacity() as u64,
                 ..Default::default()
             })
-            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+            .map_err(source_kernel::resources::ResourceError::into_io)?;
         self.page = bytes;
         self.page_trace = producer;
         self.page_start = range.start();
@@ -332,7 +332,7 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 fn mapping_io(error: RegisteredMappingError) -> io::Error {
-    if let Some(resource) = source_kernel::resource_budget::ResourceError::find(&error) {
+    if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
         return (*resource).into_io();
     }
     match error {

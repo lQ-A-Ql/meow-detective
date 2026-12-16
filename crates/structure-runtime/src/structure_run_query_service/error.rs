@@ -1,11 +1,9 @@
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use persistence_sqlite::{
-    repositories::{
-        structure_receipt_repo::StructureReceiptError,
-        structure_run_input_repo::StructureRunInputError, structure_run_repo::RunRepoError,
-    },
-    DbError, DbErrorCategory,
-};
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::StructureReceiptError;
+use persistence_sqlite::repositories::StructureRunInputError;
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbErrorCategory;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StructureRunQueryError {

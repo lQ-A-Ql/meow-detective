@@ -9,13 +9,12 @@ use std::{
 };
 
 use domain::DataSourceId;
-use persistence_sqlite::{
-    repositories::processing_phase_repo::{
-        DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
-        ProcessingPhaseCompletion, ProcessingPhaseTransition,
-    },
-    DbError,
-};
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseClaim;
+use persistence_sqlite::repositories::ProcessingPhaseCompletion;
+use persistence_sqlite::repositories::ProcessingPhaseTransition;
+use persistence_sqlite::DbError;
 
 use super::{
     fingerprint::{phase_input_fingerprint, PROCESSING_PHASE_VERSION},
@@ -275,14 +274,14 @@ fn process_owner_id() -> &'static str {
     static OWNER_ID: OnceLock<String> = OnceLock::new();
     OWNER_ID
         .get_or_init(|| {
-            source_kernel::task_runtime::process_owner::current_owner()
+            source_kernel::task_runtime::current_owner()
                 .expect("processing execution requires a current process identity")
         })
         .as_str()
 }
 
 fn outcome_from_record(
-    record: persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRecord,
+    record: persistence_sqlite::repositories::DataSourceProcessingPhaseRecord,
 ) -> DerivedFinalizationPhaseOutcome {
     DerivedFinalizationPhaseOutcome {
         phase: record.phase,

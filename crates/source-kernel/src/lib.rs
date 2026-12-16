@@ -6,20 +6,22 @@
 //! E01 reader plans and caching, source publication leases, scoped background
 //! task execution, and the partition probe model. It must never depend on `app-services`.
 
-pub mod active_case;
-pub mod artifact_storage_service;
-pub mod connection;
-pub mod derived_source_catalog;
-pub mod e01_reader_cache;
+pub(crate) mod active_case;
+pub(crate) mod artifact_storage_service;
+pub(crate) mod connection;
+pub(crate) mod derived_source_catalog;
+pub(crate) mod e01_reader_cache;
 pub mod partition_probe;
-pub mod performance;
-pub mod processing_phase_service;
-pub mod resource_budget;
-pub mod runtime_resources;
+pub(crate) mod performance;
+pub(crate) mod processing_phase_service;
+pub(crate) mod resource_budget;
+pub mod resources;
+pub(crate) mod runtime_resources;
 pub mod source_db;
 pub mod source_runtime;
-pub mod storage_manifest;
-pub mod structure_run_status;
+pub mod storage;
+pub(crate) mod storage_manifest;
+pub(crate) mod structure_run_status;
 pub mod task_runtime;
 
 pub use e01_reader_cache::{

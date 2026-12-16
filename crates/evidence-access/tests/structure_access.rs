@@ -381,8 +381,8 @@ fn md_full_view_empty_eof_and_read_cancellation_preserve_boundaries() {
         error
             .get_ref()
             .unwrap()
-            .downcast_ref::<source_kernel::source_runtime::range_view::RangeReadError>(),
-        Some(source_kernel::source_runtime::range_view::RangeReadError::Cancelled)
+            .downcast_ref::<source_kernel::source_runtime::RangeReadError>(),
+        Some(source_kernel::source_runtime::RangeReadError::Cancelled)
     ));
     assert!(full.seek(SeekFrom::Start(0)).is_err());
     assert!(full.reserve_work(1).is_err());

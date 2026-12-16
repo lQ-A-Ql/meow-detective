@@ -141,8 +141,7 @@ fn catalog(root: &Path, image_path: &Path, size: u64) -> SourceWriteSession {
         )
         .unwrap();
     let (keyspace, key, marker) =
-        persistence_source::runtime::partition_marker::partition_projection_marker(&source_id.0)
-            .unwrap();
+        persistence_source::runtime::partition_projection_marker(&source_id.0).unwrap();
     store
         .write_envelope(
             keyspace,

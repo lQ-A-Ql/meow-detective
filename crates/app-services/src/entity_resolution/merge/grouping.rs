@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use persistence_sqlite::repositories::entity_repo;
+use persistence_sqlite::repositories as entity_repo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::canonicalization::{

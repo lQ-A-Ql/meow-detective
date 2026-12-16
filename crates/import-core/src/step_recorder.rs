@@ -5,7 +5,8 @@
 //! counts are aggregated through the shared ready-source router — per-source
 //! databases are the source of truth.
 
-use persistence_sqlite::repositories::notebook_repo::{InvestigationStep, NotebookRepo};
+use persistence_sqlite::repositories::InvestigationStep;
+use persistence_sqlite::repositories::NotebookRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -113,8 +114,8 @@ fn aggregate_source_counts(
         counts.file_count += native.files;
         counts.artifact_count += native.artifacts;
         counts.timeline_count += native.timeline;
-        let graph = persistence_source::repositories::graph_repo::GraphRepo::new(&source_conn)
-            .get_snapshot(case_id)?;
+        let graph =
+            persistence_source::repositories::GraphRepo::new(&source_conn).get_snapshot(case_id)?;
         counts.graph_node_count = counts
             .graph_node_count
             .checked_add(graph.total_nodes)

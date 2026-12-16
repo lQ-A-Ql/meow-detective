@@ -8,10 +8,9 @@ use domain::{
     },
     CaseId, DataSourceId, JobId,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    structure_run_repo::RunCreation,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::RunCreation;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::StructureImportError;
 
@@ -93,8 +92,7 @@ pub fn submit_structure_processing_in_transaction(
     if content.acquisition_id != capture.acquisition_id {
         return Err(StructureImportError::InputSettings);
     }
-    let workers =
-        source_kernel::resource_budget::resolve_analysis_worker_count(max_analysis_workers);
+    let workers = source_kernel::resources::resolve_analysis_worker_count(max_analysis_workers);
     let submission = StructureSubmission {
         case_id: case_id.0.clone(),
         inputs: vec![StructureInputRef::Registered {
@@ -105,7 +103,7 @@ pub fn submit_structure_processing_in_transaction(
         goals: BTreeSet::from([StructureGoal::Analyze]),
         analysis_profiles: BTreeSet::from([selection.profile_id().into()]),
         resource_policy: StructureResourcePolicy {
-            bytes: 1536 * source_kernel::resource_budget::MIB,
+            bytes: 1536 * source_kernel::resources::MIB,
             readers: u32::MAX,
             handles: u32::MAX,
             cpu: u32::try_from(workers).map_err(|_| StructureImportError::InputSettings)?,

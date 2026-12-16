@@ -1,8 +1,8 @@
 use super::{fingerprint, PhaseClaim, ProcessingPhaseRunner};
 use domain::DataSourceId;
-use persistence_sqlite::repositories::processing_phase_repo::{
-    DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseState,
-};
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseState;
 use persistence_sqlite::CaseWriteSession;
 
 const SOURCE_ID: &str = "derived-test-source";
@@ -77,13 +77,13 @@ fn unrelated_source_schema_migration_does_not_invalidate_catalog_fingerprint() {
         FINGERPRINT,
         ProcessingPhase::Catalog,
         "source_015_ceph_bluestore_rbd_header_context",
-        source_kernel::derived_source_catalog::CATALOG_POLICY_VERSION,
+        source_kernel::storage::CATALOG_POLICY_VERSION,
     );
     let latest = fingerprint::phase_input_fingerprint_with_contract(
         FINGERPRINT,
         ProcessingPhase::Catalog,
         persistence_source::control::latest_source_schema_version(),
-        source_kernel::derived_source_catalog::CATALOG_POLICY_VERSION,
+        source_kernel::storage::CATALOG_POLICY_VERSION,
     );
     assert_eq!(current, source_015);
     assert_ne!(current, latest);
@@ -113,7 +113,7 @@ fn processing_phase_heartbeat_refreshes_a_file_backed_lease() {
     let PhaseClaim::Acquired(attempt) = runner.claim(ProcessingPhase::Catalog).unwrap() else {
         panic!("real catalog claim must be acquired");
     };
-    persistence_sqlite::test_fixtures::metadata::expire_processing_phase_lease(
+    persistence_sqlite::test_fixtures::expire_processing_phase_lease(
         &conn,
         &source,
         ProcessingPhase::Catalog,

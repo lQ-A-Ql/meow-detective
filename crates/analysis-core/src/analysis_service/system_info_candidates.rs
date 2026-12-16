@@ -3,7 +3,7 @@ use crate::analysis_service::candidates::{
 };
 use crate::analysis_service::error::AnalysisServiceError;
 use domain::FileEntry;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 
 #[derive(Default)]

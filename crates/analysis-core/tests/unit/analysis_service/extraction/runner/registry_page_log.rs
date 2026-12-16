@@ -5,7 +5,7 @@ mod logs;
 
 use super::run_analysis_extraction;
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use persistence_source::SourceReadAccess;
 use std::{cell::Cell, fs::File, io::Read, path::Path};
 

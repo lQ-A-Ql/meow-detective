@@ -4,12 +4,12 @@ use domain::{
     structure::{RunOwner, RunState, StructureInputRef, StructureSubmission},
     CaseId,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::{RunRecord, StructureRunRepo},
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::task_runtime::{TaskPriority, TaskScope};
 use structure_runtime::structure_run_control_service::{
     schedule_owned_run, OwnedRunSchedule, RunTaskDispatch,
@@ -34,7 +34,7 @@ pub(super) fn enqueue(
     if run.state != RunState::Queued {
         return Err(PostImportError::AlreadyActive);
     }
-    let mut connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let mut connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     Ok(schedule_owned_run(
         &runtime.tasks,
         OwnedRunSchedule {

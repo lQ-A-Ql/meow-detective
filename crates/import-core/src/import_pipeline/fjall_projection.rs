@@ -25,16 +25,13 @@ pub(crate) fn mirror_source_records(
     super::runtime::validate_current(ctx.conn, ctx.runtime.as_deref())?;
     let target = match ctx.content_kind {
         super::context::ImportContentKind::Filesystem => {
-            persistence_source::control::import_state::ImportedSourceState::Ready
+            persistence_source::control::ImportedSourceState::Ready
         }
         super::context::ImportContentKind::CephBlueStoreMetadata => {
-            persistence_source::control::import_state::ImportedSourceState::ReadyMetadata
+            persistence_source::control::ImportedSourceState::ReadyMetadata
         }
     };
-    persistence_source::control::import_state::record_import_target(
-        ctx.source_connection()?,
-        target,
-    )?;
+    persistence_source::control::record_import_target(ctx.source_connection()?, target)?;
     ctx.report_job_progress(96, "Projecting queryable records...")?;
     ctx.check_active()?;
     let layout = persistence_source::store::SourceBuildLayout::for_case_source(
@@ -78,10 +75,7 @@ pub(crate) fn mirror_source_records(
         },
     )?;
     ctx.check_active()?;
-    persistence_source::control::generation::bind_generation(
-        ctx.source_connection()?,
-        "source.fjall",
-    )?;
+    persistence_source::control::bind_generation(ctx.source_connection()?, "source.fjall")?;
     ctx.report_job_progress(97, "Queryable record projection completed")?;
     Ok(projection_digest)
 }

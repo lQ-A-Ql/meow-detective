@@ -4,10 +4,10 @@ mod submission;
 use std::sync::Arc;
 
 use domain::{analysis_query::requests::PluginRunRequest, structure::RunReference, JobId};
-use source_kernel::{
-    active_case::ActiveCase,
-    task_runtime::{TaskManager, TaskPriority, TaskScope},
-};
+use source_kernel::source_db::ActiveCase;
+use source_kernel::task_runtime::TaskManager;
+use source_kernel::task_runtime::TaskPriority;
+use source_kernel::task_runtime::TaskScope;
 use structure_runtime::{
     structure_run_control_service::{schedule_owned_run, OwnedRunSchedule, RunTaskDispatch},
     structure_runtime::RuntimeCapabilityPort,
@@ -33,7 +33,7 @@ impl AnalysisService {
         if request.capture.source.case_id != active.meta.id.0 {
             return Err(AnalysisError::ForeignCase);
         }
-        let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
+        let mut connection = source_kernel::source_db::open_existing_case_db(&active.db_path())?;
         let run = submission::submit(&mut connection, &active.case_root, &request)?;
         let owner = &run.run.registration.owner;
         let job = run

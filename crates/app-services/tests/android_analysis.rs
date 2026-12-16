@@ -5,7 +5,8 @@ use analysis_core::analysis_service::{
 };
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::store::ScanDirection;
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 #[path = "support/confirmed_analysis.rs"]
 mod confirmed_analysis;
@@ -163,7 +164,7 @@ fn android_analysis_rejects_missing_generation_manifest_before_writing_results()
         .join(&source.id.0)
         .join("source.fjall");
     fs::remove_file(
-        generation.join(persistence_source::store::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE),
+        generation.join(persistence_source::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE),
     )
     .unwrap();
     let error = evidence_access::source_runtime::content::acquire_catalog_scope(
@@ -276,7 +277,7 @@ fn register_source(
     let source_connection =
         persistence_source::SourceWriteSession::open_or_create(case_root, &source.id)
             .expect("open source database");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
+    persistence_source::repositories::DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(case_id, &source)
         .expect("persist source metadata");
     drop(source_connection);

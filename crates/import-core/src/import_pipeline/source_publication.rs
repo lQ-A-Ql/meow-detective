@@ -13,14 +13,11 @@ use evidence_access::{
         StructureObservationError,
     },
 };
-use persistence_sqlite::{
-    repositories::{
-        source_revision_repo::SourceRevisionRepo,
-        storage_control_repo::{StorageControlRepo, StorageOperationState},
-        structure_lifecycle_repo::StructureLifecycleRepo,
-    },
-    DbError,
-};
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
+use persistence_sqlite::DbError;
 use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 
 use super::context::ImportJobContext;
@@ -133,11 +130,9 @@ impl PreparedImportPublication {
                         publication.handoff_sha256,
                     )
                     .map_err(|error| database_error("prepare_catalog_handoff", error))?;
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-                    &*transaction,
-                )
-                .update_import_state(&self.source_id, publication.state, None)
-                .map_err(|error| database_error("publish_catalog_state", error))?;
+                persistence_sqlite::repositories::DataSourceRepo::new(&*transaction)
+                    .update_import_state(&self.source_id, publication.state, None)
+                    .map_err(|error| database_error("publish_catalog_state", error))?;
                 StorageControlRepo::new(&*transaction)
                     .update_operation_state(
                         &super::source_import_operation_id(&self.source_id, &self.job_id),
@@ -232,7 +227,7 @@ fn prepare_observations(
         revision: identity.revision,
     };
     let source_connection = ctx.source_connection()?;
-    let generation = persistence_source::control::generation::generation_name(source_connection)
+    let generation = persistence_source::control::generation_name(source_connection)
         .map_err(|error| database_error("read_observation_generation", error))?;
     prepare_source_observations(
         source_connection,

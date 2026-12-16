@@ -226,6 +226,6 @@ fn factory_capabilities_match_independent_logical_ranges() {
     }
     eprintln!(
         "[reader-capability-oracle] {}",
-        serde_json::json!({"version":1,"view":"logicalDisk","bytes":size,"metadataBytes":source_kernel::resource_budget::global_pool().snapshot().0.metadata,"rangeSha256":ranges.iter().map(|(offset,bytes)|serde_json::json!({"offset":offset,"sha256":hex::encode(Sha256::digest(bytes))})).collect::<Vec<_>>()})
+        serde_json::json!({"version":1,"view":"logicalDisk","bytes":size,"metadataBytes":source_kernel::resources::global_pool().snapshot().0.metadata,"rangeSha256":ranges.iter().map(|(offset,bytes)|serde_json::json!({"offset":offset,"sha256":hex::encode(Sha256::digest(bytes))})).collect::<Vec<_>>()})
     );
 }

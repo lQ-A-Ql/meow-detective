@@ -1,10 +1,10 @@
 use super::*;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo, storage_object_repo::StorageObjectRepo,
-    structure_observation_repo::StructureObservationRepo,
-};
-use persistence_sqlite::test_fixtures::{concurrency::on_next_transaction_start, import_pipeline};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::repositories::StructureObservationRepo;
+use persistence_sqlite::test_fixtures as import_pipeline;
+use persistence_sqlite::test_fixtures::on_next_transaction_start;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::{
     sync::{atomic::Ordering, mpsc, Arc},
@@ -51,11 +51,9 @@ fn prepared_native_observations_publish_after_a_competing_case_commit() {
         .unwrap();
     assert_eq!(indexes.len(), native.len());
     for index in indexes {
-        let detail = persistence_source::repositories::observation_repo::read_observation_detail(
-            &source_connection,
-            &index,
-        )
-        .unwrap();
+        let detail =
+            persistence_source::repositories::read_observation_detail(&source_connection, &index)
+                .unwrap();
         let expected = native
             .iter()
             .find(|observation| observation.native_identity == index.native_identity)

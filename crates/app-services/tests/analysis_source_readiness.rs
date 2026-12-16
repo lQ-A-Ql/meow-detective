@@ -3,7 +3,8 @@ use std::path::Path;
 use analysis_core::analysis_service::{classify_source_files, AnalysisServiceError};
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 fn register_source(
     case_conn: &impl persistence_sqlite::CaseWriteAccess,
@@ -40,14 +41,14 @@ fn register_source(
         |_, _| {},
     )
     .expect("seal source generation");
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source.id.0.clone(),
         )],
     )
     .expect("encode projection key");
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source.id.0),
@@ -57,7 +58,7 @@ fn register_source(
     );
     store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             persistence_source::store::PersistMode::SyncAll,

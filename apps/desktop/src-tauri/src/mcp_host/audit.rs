@@ -3,7 +3,8 @@ use crate::{
     state::case_access::{snapshot_active_case, ActiveCaseSnapshot},
     state::AppState,
 };
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
 use serde_json::Value;
 use transport::CommandError;
 
@@ -19,7 +20,7 @@ pub(super) fn record_protocol(
     if active.case_id != case.case_id || active.session_id != case.session_id {
         return;
     }
-    let Ok(connection) = source_kernel::connection::open_existing_case_db(&active.db_path()) else {
+    let Ok(connection) = source_kernel::source_db::open_existing_case_db(&active.db_path()) else {
         return;
     };
     let details = serde_json::json!({
@@ -113,7 +114,7 @@ fn persist_event(
     tool: &str,
     response: &Result<Value, CommandError>,
 ) -> Result<(), CommandError> {
-    let connection = source_kernel::connection::open_existing_case_db(&active.db_path())
+    let connection = source_kernel::source_db::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let error = response.as_ref().err();
     let details = serde_json::json!({

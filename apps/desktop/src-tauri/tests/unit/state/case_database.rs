@@ -53,18 +53,15 @@ async fn connections_and_snapshots_prevent_case_transition_until_released() {
 fn writer_policy_is_explicit_and_reader_rejects_mutation() {
     let (_temp, state) = case();
     let writer = state.get_connection().unwrap();
-    let policy =
-        persistence_sqlite::test_fixtures::desktop::writer_policy(writer.session()).unwrap();
+    let policy = persistence_sqlite::test_fixtures::writer_policy(writer.session()).unwrap();
     assert_eq!(policy.foreign_keys, 1);
     assert_eq!(policy.synchronous, 1);
     assert_eq!(policy.busy_timeout_ms, 30_000);
     let reader = state.get_read_connection().unwrap();
-    assert!(
-        persistence_sqlite::test_fixtures::desktop::reader_query_only(reader.session()).unwrap()
-    );
+    assert!(persistence_sqlite::test_fixtures::reader_query_only(reader.session()).unwrap());
     let active = require_active_case(&state).unwrap();
     assert!(
-        persistence_sqlite::test_fixtures::desktop::read_only_case_rename_is_rejected(
+        persistence_sqlite::test_fixtures::read_only_case_rename_is_rejected(
             reader.session(),
             &active.case_id,
         )
@@ -82,7 +79,7 @@ async fn aborted_async_query_retains_access_until_blocking_worker_exits() {
         run_case_read_command(worker_state, move |conn, _| {
             started_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-            persistence_sqlite::repositories::case_repo::CaseRepo::new(conn)
+            persistence_sqlite::repositories::CaseRepo::new(conn)
                 .list_all()
                 .map(|cases| cases.len())
                 .map_err(CommandError::from_typed_service_error)

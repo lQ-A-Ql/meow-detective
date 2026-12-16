@@ -2,12 +2,12 @@ use domain::{
     structure::{RunKey, RunOwner, RunRequestEnvelope, StructureInputRef, StructureSubmission},
     CaseId, DataSourceId,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_intake_repo::StructureIntakeRepo,
-    structure_run_repo::{RunCreation, RunRegistration, StructureRunRepo},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::RunCreation;
+use persistence_sqlite::repositories::RunRegistration;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{
     StructureRunServiceError, STRUCTURE_ENGINE_VERSION, STRUCTURE_RUN_POLICY,

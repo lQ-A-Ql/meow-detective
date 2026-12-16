@@ -1,5 +1,5 @@
 use crate::import_pipeline::CephMetadataError;
-use persistence_source::repositories::ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord;
+use persistence_source::repositories::CephRocksdbLatestStateRecord;
 use rocksdb_wire::LatestStateRef;
 
 use crate::import_pipeline::ceph_rocksdb_digest::RecoveryDigests;

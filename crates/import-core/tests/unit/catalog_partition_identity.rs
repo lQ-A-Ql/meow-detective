@@ -1,9 +1,9 @@
 use std::{sync::atomic::AtomicBool, sync::Arc};
 
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::repositories::{
-    catalog_file_repo, datasource_repo::DataSourceRepo, file_repo::FileRepo,
-};
+use persistence_source::repositories as catalog_file_repo;
+use persistence_source::repositories::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
 
 #[test]
 fn candidate_without_preseeded_placeholder_materializes_partition_subtree() {

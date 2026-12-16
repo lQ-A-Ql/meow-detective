@@ -1,8 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
-use persistence_source::repositories::ceph_fs_metadata_inventory_repo::{
-    validate_cephfs_metadata_inventory, CephFsMetadataInventory,
-};
+use persistence_source::repositories::validate_cephfs_metadata_inventory;
+use persistence_source::repositories::CephFsMetadataInventory;
 
 use super::{inventory_digest, CephFsDescriptor, CephFsInventoryError, CephFsObjectLocator};
 

@@ -1,13 +1,13 @@
 use super::{RecoveryDisposition, StorageRecoveryError, StorageRecoveryItem};
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
-use persistence_source::store::generation;
+use persistence_source::store as generation;
 use persistence_source::store::{
     scan_recovery_consistency, BatchReceiptState, RecoveryScan, RecoveryState, SourceBuildLayout,
     SourceStore,
 };
-use persistence_sqlite::repositories::storage_control_repo::{
-    StorageControlRepo, StorageOperationRecord, StorageOperationState,
-};
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationRecord;
+use persistence_sqlite::repositories::StorageOperationState;
 use persistence_sqlite::CaseWriteSession;
 use std::path::Path;
 

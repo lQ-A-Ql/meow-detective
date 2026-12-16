@@ -5,9 +5,10 @@ use domain::{CaseId, DataSource, DataSourceId, DataSourceKind};
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use persistence_source::SourceReadSession;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
-use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
+use source_kernel::source_runtime::binding_for_scope;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::BitLockerServiceError;
 

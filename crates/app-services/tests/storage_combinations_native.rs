@@ -4,10 +4,9 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind,
 };
 use evidence_access::file_service;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 use source_reconstruction::cluster_service;
 use std::{fs::File, io::Read, path::PathBuf, sync::atomic::AtomicBool};

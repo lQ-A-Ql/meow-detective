@@ -17,7 +17,8 @@
 use crate::staging;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_access::file_service;
-use persistence_source::staging::test_fixtures::{self, StagingFile};
+use persistence_source::test_fixtures;
+use persistence_source::test_fixtures::StagingFile;
 use persistence_source::{SourceReadAccess, SourceWriteSession};
 use tempfile::TempDir;
 
@@ -28,7 +29,7 @@ fn catalog_reference(connection: &SourceWriteSession) -> domain::evidence_lineag
     let case =
         persistence_sqlite::CaseWriteSession::open_or_create(&case_root.join("app.db")).unwrap();
     case.run_migrations().unwrap();
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&case)
+    persistence_sqlite::repositories::CaseRepo::new(&case)
         .create(&domain::CaseMeta {
             id: domain::CaseId("case-1".into()),
             name: "Partition root folding".into(),
@@ -47,34 +48,33 @@ fn catalog_reference(connection: &SourceWriteSession) -> domain::evidence_lineag
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&case)
+    persistence_sqlite::repositories::DataSourceRepo::new(&case)
         .insert_with_storage(
             &domain::CaseId("case-1".into()),
             &source,
             &persistence_source::control::source_storage(&source.id.0, None, None),
         )
         .unwrap();
-    let revision =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
-            .bind(
-                "case-1",
-                DS_ID,
-                &domain::structure::SourceRevisionContent::observed(
-                    domain::structure::AcquisitionId::new("partition-folding").unwrap(),
-                    0,
-                    None,
-                ),
-                true,
-            )
-            .unwrap();
+    let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(&case)
+        .bind(
+            "case-1",
+            DS_ID,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId::new("partition-folding").unwrap(),
+                0,
+                None,
+            ),
+            true,
+        )
+        .unwrap();
     let native = persistence_source::runtime::open_source_read_only(&case_root, DS_ID).unwrap();
-    source_kernel::source_runtime::read_scope::catalog_generation(&revision, &native).unwrap()
+    source_kernel::source_runtime::catalog_generation(&revision, &native).unwrap()
 }
 
 fn seed_source_connection(case_root: &std::path::Path) -> SourceWriteSession {
     let source_id = DataSourceId(DS_ID.to_string());
     let conn = SourceWriteSession::open_or_create(case_root, &source_id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    persistence_source::repositories::DataSourceRepo::new(&conn)
         .upsert_source_local_metadata(
             &domain::CaseId("case-1".into()),
             &domain::DataSource {
@@ -158,14 +158,14 @@ fn publish_source_projection(conn: &SourceWriteSession) {
     let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             DS_ID.to_string(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{DS_ID}"),
@@ -175,7 +175,7 @@ fn publish_source_projection(conn: &SourceWriteSession) {
     );
     let receipt = store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             persistence_source::store::PersistMode::SyncAll,
@@ -594,7 +594,7 @@ fn redirected_lvm_placeholder_root_can_be_removed_on_resume_repair() {
         "queued",
     )
     .unwrap();
-    persistence_source::repositories::file_repo::FileRepo::new(&main_conn)
+    persistence_source::repositories::FileRepo::new(&main_conn)
         .insert_batch(&[FileEntry {
             id: FileEntryId("root-lv".into()),
             parent_id: None,
@@ -623,7 +623,7 @@ fn redirected_lvm_placeholder_root_can_be_removed_on_resume_repair() {
     publish_source_projection(&main_conn);
 
     assert_eq!(removed, 1);
-    let roots = persistence_source::repositories::file_repo::FileRepo::new(&main_conn)
+    let roots = persistence_source::repositories::FileRepo::new(&main_conn)
         .find_roots(&ds_id)
         .unwrap();
     assert!(

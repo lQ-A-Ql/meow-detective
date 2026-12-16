@@ -13,7 +13,7 @@ fn a_metadata_source_keeps_its_capture_and_an_empty_published_catalog() {
         &evidence,
         domain::DataSourceKind::LogicalDirectory,
     );
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
+    persistence_sqlite::repositories::DataSourceRepo::new(&*connection)
         .update_import_state(
             &domain::DataSourceId("source".into()),
             "ready_metadata",

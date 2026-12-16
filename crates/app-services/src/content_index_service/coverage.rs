@@ -5,8 +5,8 @@ use domain::evidence_task::{
 };
 use domain::structure::SourceRevisionRef;
 use domain::{CaseId, DataSourceId};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::content_index_repo::ContentIndexRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::ContentIndexRepo;
 use std::path::Path;
 
 pub fn get_current(
@@ -15,10 +15,9 @@ pub fn get_current(
     case: &CaseId,
     data_source_id: &str,
 ) -> Result<ContentIndexCoverage, ContentIndexError> {
-    let revision =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
-            .current(&case.0, data_source_id)?
-            .0;
+    let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
+        .current(&case.0, data_source_id)?
+        .0;
     get(connection, root, case, &revision)
 }
 
@@ -33,12 +32,12 @@ pub fn get(
             "Content index input belongs to another case",
         ));
     }
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
         .require_current(reference)?;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
         connection, root, reference,
     )?;
-    let binding = source_kernel::source_runtime::read_scope::binding_for_scope(&scope);
+    let binding = source_kernel::source_runtime::binding_for_scope(&scope);
     let source_id = DataSourceId(reference.source_id.clone());
     let source = source_kernel::source_db::open_ready_source_read_only_by_id(
         connection, root, case, &source_id,

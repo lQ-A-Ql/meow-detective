@@ -3,7 +3,7 @@ use domain::{
     file_catalog::{FileJumpContext, FileJumpRequest},
 };
 use domain::{EntryType, FileEntry, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 
 use crate::file_service::{

@@ -11,11 +11,12 @@ use domain::{
     Artifact, ArtifactId, CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     EntryType, FileEntry, FileEntryId, TimelineEvent, TimelineEventId,
 };
-use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::TimelineRepo;
 use persistence_source::SourceWriteAccess;
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -332,7 +333,7 @@ fn correlation_snapshot_matches_lnk_target_path_to_file() {
             && edge.from_node_id == "artifact:artifact-lnk"
             && edge.to_node_id == "file:file-cmd"
     }));
-    let edge = persistence_source::repositories::graph_repo::GraphRepo::new(&conn.connection)
+    let edge = persistence_source::repositories::GraphRepo::new(&conn.connection)
         .find_edge_by_id("correlates_with:artifact-lnk:file-cmd")
         .unwrap()
         .unwrap();
@@ -836,24 +837,19 @@ fn cache_invalidates_on_new_import() {
     assert!(first.node_count > 0);
 
     // Verify cache row exists
-    let cached_hash = persistence_source::test_fixtures::app_services::unit::correlation_cache(
-        &conn.connection,
-        "case-1",
-    )
-    .unwrap()
-    .unwrap()
-    .artifact_hash;
+    let cached_hash =
+        persistence_source::test_fixtures::correlation_cache(&conn.connection, "case-1")
+            .unwrap()
+            .unwrap()
+            .artifact_hash;
     assert!(!cached_hash.is_empty());
 
     // Simulate new data source import by invalidating the cache
     invalidate_correlation_cache(&conn.connection, "case-1").unwrap();
 
     // Verify cache is cleared
-    let cached = persistence_source::test_fixtures::app_services::unit::correlation_cache(
-        &conn.connection,
-        "case-1",
-    )
-    .unwrap();
+    let cached =
+        persistence_source::test_fixtures::correlation_cache(&conn.connection, "case-1").unwrap();
     assert!(cached.is_none(), "cache should be empty after invalidation");
 
     // Next call should recompute (not return from cache)
@@ -861,13 +857,11 @@ fn cache_invalidates_on_new_import() {
     assert_eq!(second.node_count, first.node_count);
 
     // Cache should be repopulated
-    let repopulated = persistence_source::test_fixtures::app_services::unit::correlation_cache(
-        &conn.connection,
-        "case-1",
-    )
-    .unwrap()
-    .unwrap()
-    .artifact_hash;
+    let repopulated =
+        persistence_source::test_fixtures::correlation_cache(&conn.connection, "case-1")
+            .unwrap()
+            .unwrap()
+            .artifact_hash;
     assert!(!repopulated.is_empty());
 }
 
@@ -1004,23 +998,19 @@ fn second_call_reuses_cached_snapshot() {
 
     // First call: populate cache
     let first = get_correlation_snapshot(&conn.connection).unwrap();
-    let stored_before = persistence_source::test_fixtures::app_services::unit::correlation_cache(
-        &conn.connection,
-        "case-1",
-    )
-    .unwrap()
-    .unwrap()
-    .snapshot_json;
+    let stored_before =
+        persistence_source::test_fixtures::correlation_cache(&conn.connection, "case-1")
+            .unwrap()
+            .unwrap()
+            .snapshot_json;
 
     std::thread::sleep(std::time::Duration::from_millis(2));
     let second = get_correlation_snapshot(&conn.connection).unwrap();
-    let stored_after = persistence_source::test_fixtures::app_services::unit::correlation_cache(
-        &conn.connection,
-        "case-1",
-    )
-    .unwrap()
-    .unwrap()
-    .snapshot_json;
+    let stored_after =
+        persistence_source::test_fixtures::correlation_cache(&conn.connection, "case-1")
+            .unwrap()
+            .unwrap()
+            .snapshot_json;
 
     assert_eq!(
         stored_after, stored_before,

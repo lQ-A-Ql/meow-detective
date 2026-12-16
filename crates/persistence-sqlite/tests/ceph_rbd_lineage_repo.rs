@@ -1,8 +1,8 @@
 use persistence_sqlite::{
-    repositories::ceph_rbd_lineage_repo::{
+    repositories::{
         CephRbdLineageAggregate, CephRbdLineageRecord, CephRbdLineageRepo, CephRbdReplicaRecord,
     },
-    test_fixtures::{ceph_rbd_lineage, insert_case},
+    test_fixtures::{self as ceph_rbd_lineage, insert_case},
     CaseReadAccess, CaseWriteSession, DbError,
 };
 
@@ -70,7 +70,7 @@ fn migration_and_lineage_round_trip_replace_and_delete() {
     repo.replace_aggregate(&replacement)
         .expect("replace lineage");
     assert!(
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&conn)
+        persistence_sqlite::repositories::StorageObjectRepo::new(&conn)
             .find(&replacement.lineage.parent_storage_object_id)
             .unwrap()
             .is_some()
@@ -101,8 +101,7 @@ fn replacing_the_parent_retires_only_the_unreferenced_object() {
     let previous = replacement.lineage.parent_storage_object_id.clone();
     replacement.lineage.parent_storage_object_id = "replacement-object".into();
     repo.replace_aggregate(&replacement).unwrap();
-    let objects =
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&conn);
+    let objects = persistence_sqlite::repositories::StorageObjectRepo::new(&conn);
     assert!(objects.find(&previous).unwrap().is_none());
     assert!(objects.find("replacement-object").unwrap().is_some());
     assert_eq!(

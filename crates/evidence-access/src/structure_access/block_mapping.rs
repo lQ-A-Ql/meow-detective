@@ -8,9 +8,8 @@ use domain::{
     structure::{canonical_identity, ByteRange, ResourceKind, SourceRevisionRef},
     DataSourceId, DataSourceKind,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use serde::Serialize;
 
 use super::{
@@ -116,7 +115,7 @@ impl Builder<'_> {
         source: &SourceRevisionRef,
         requested: ByteRange,
     ) -> Result<String, RegisteredMappingError> {
-        source_kernel::source_runtime::range_view::check_active(self.cancel, None)?;
+        source_kernel::source_runtime::check_active(self.cancel, None)?;
         SourceRevisionRepo::new(&self.connection).require_current(source)?;
         let id = canonical_identity("registered-block-range-v1", &(source, requested))?;
         if self.nodes.contains_key(&id) {

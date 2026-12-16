@@ -86,8 +86,7 @@ fn checkpoint_writer(
     writer: &(impl SourceWriteAccess + ?Sized),
 ) -> Result<persistence_source::runtime::ReadWriteSourceStorageHandle, NamespaceSnapshotError> {
     let source = owner.scope.source();
-    if persistence_source::control::identity::source_id(writer)?.as_deref()
-        != Some(source.source_id.as_str())
+    if persistence_source::control::source_id(writer)?.as_deref() != Some(source.source_id.as_str())
     {
         return Err(NamespaceSnapshotError::SourceInvalidated);
     }

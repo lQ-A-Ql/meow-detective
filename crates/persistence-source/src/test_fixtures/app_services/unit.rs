@@ -67,7 +67,7 @@ pub fn mark_projection_complete(
     session: &(impl SourceWriteAccess + ?Sized),
     source_id: &str,
 ) -> DbResult<()> {
-    use crate::store::test_fixtures::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope};
+    use crate::test_fixtures::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope};
     let store = crate::runtime::require_source_store_for_write(session)?;
     let key = encode_key("projection", &[KeyPart::Text(source_id.into())])
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
@@ -101,7 +101,7 @@ pub fn corrupt_artifact_type_counts(
     source_id: &str,
     state: ArtifactTypeCountState,
 ) -> DbResult<()> {
-    use crate::store::test_fixtures::{encode_key, KeyPart, KeyspaceName, WriteAction};
+    use crate::test_fixtures::{encode_key, KeyPart, KeyspaceName, WriteAction};
     let key = encode_key(
         "artifact.type-count-schema",
         &[KeyPart::Text(source_id.into())],
@@ -145,7 +145,7 @@ pub fn seal_metadata_catalog(
     source_id: &str,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> DbResult<()> {
-    use crate::store::test_fixtures::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope};
+    use crate::test_fixtures::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope};
     let source = crate::runtime::require_source_store_for_write(session)?;
     let key = encode_key("projection", &[KeyPart::Text(source_id.into())])
         .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;

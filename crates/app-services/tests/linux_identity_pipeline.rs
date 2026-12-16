@@ -1,7 +1,8 @@
 use analysis_core::analysis_service;
 use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use source_reconstruction::cluster_service;
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -79,7 +80,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                     source_id,
                 )?;
                 let initial_generation =
-                    persistence_source::control::generation::generation_name(&initial_control)?;
+                    persistence_source::control::generation_name(&initial_control)?;
                 assert!(
                     active
                         .case_root
@@ -168,7 +169,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                     &active.case_root,
                     source_id,
                 )?;
-                let catalog = persistence_source::repositories::file_repo::FileRepo::new(&control);
+                let catalog = persistence_source::repositories::FileRepo::new(&control);
                 for record in &summary.system_configs {
                     let reference = record
                         .evidence_ref
@@ -197,8 +198,7 @@ fn raw_ext4_import_catalog_and_artifact_identity_agree_on_primary_file_and_symli
                 assert_eq!(identity.os_pretty_name.as_deref(), Some(expected_name));
                 assert_eq!(identity.os_id.as_deref(), Some(expected_id));
                 assert!(published.is_complete());
-                let current_generation =
-                    persistence_source::control::generation::generation_name(&control)?;
+                let current_generation = persistence_source::control::generation_name(&control)?;
                 let mut prepared = bound_analysis::PreparedAnalysis::new(
                     connection,
                     &active.case_root,

@@ -8,11 +8,13 @@ use domain::evidence_task::{
 };
 use domain::{CaseId, DataSourceId};
 pub use error::ContentIndexError;
-use persistence_source::repositories::{content_index_repo::ContentIndexRepo, file_repo::FileRepo};
-use persistence_sqlite::{
-    repositories::content_index_repo::ContentIndexRepo as CaseContentIndexRepo, CaseReadAccess,
-    CaseReadSession, CaseReadView, CaseWriteSession,
-};
+use persistence_source::repositories::ContentIndexRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::ContentIndexRepo as CaseContentIndexRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseReadSession;
+use persistence_sqlite::CaseReadView;
+use persistence_sqlite::CaseWriteSession;
 use search::SearchIndex;
 use std::{
     path::Path,
@@ -147,7 +149,7 @@ struct Publication<'a> {
     root: &'a Path,
     case: &'a CaseId,
     source: &'a DataSourceId,
-    scope: &'a source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: &'a source_kernel::source_runtime::SourceReadScope,
     revision: &'a str,
     search_revision: String,
     current: &'a Path,

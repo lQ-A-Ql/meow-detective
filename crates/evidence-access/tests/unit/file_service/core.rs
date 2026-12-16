@@ -6,7 +6,7 @@ use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_core::{
     filesystem::root_node, FileSystemDiagnostic, FileSystemDiagnosticKind, FsNode,
 };
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::{SourceWriteAccess, SourceWriteSession};
 use std::{
     io::{self, Cursor, Read},
@@ -388,7 +388,7 @@ fn sort_entries(
     key: FileSortKey,
     direction: FileSortDirection,
 ) -> persistence_sqlite::DbResult<()> {
-    persistence_source::repositories::file_repo::sort_entries(
+    persistence_source::repositories::sort_entries(
         entries,
         file_sort_key(key),
         file_sort_direction(direction),
@@ -682,7 +682,7 @@ fn seed_ds_with_partition_name(
         .join("../../testdata/fixtures/public-small/e01/tiny.E01")
         .canonicalize()
         .unwrap();
-    let sources = persistence_source::repositories::datasource_repo::DataSourceRepo::new(conn);
+    let sources = persistence_source::repositories::DataSourceRepo::new(conn);
     let source_id = DataSourceId(ds_id.into());
     let case_id = sources.case_id(&source_id).unwrap();
     let mut source = sources.find_by_id(&case_id, &source_id).unwrap().unwrap();

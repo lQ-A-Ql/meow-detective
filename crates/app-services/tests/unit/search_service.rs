@@ -11,7 +11,7 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use search::SearchFileDocument;
 use tempfile::TempDir;
 
@@ -30,7 +30,7 @@ fn setup_case(tmp: &TempDir, source_ids: &[&str]) -> persistence_sqlite::CaseWri
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&connection)
+    persistence_sqlite::repositories::CaseRepo::new(&connection)
         .create(&case)
         .unwrap();
     for source_id in source_ids {
@@ -49,20 +49,18 @@ fn setup_case(tmp: &TempDir, source_ids: &[&str]) -> persistence_sqlite::CaseWri
         DataSourceRepo::new(&connection)
             .insert_with_storage(&CaseId("case-1".to_string()), &source, &storage)
             .unwrap();
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &connection,
-        )
-        .bind(
-            "case-1",
-            source_id,
-            &domain::structure::SourceRevisionContent::observed(
-                domain::structure::AcquisitionId((*source_id).into()),
-                0,
-                None,
-            ),
-            false,
-        )
-        .unwrap();
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&connection)
+            .bind(
+                "case-1",
+                source_id,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId((*source_id).into()),
+                    0,
+                    None,
+                ),
+                false,
+            )
+            .unwrap();
         persistence_source::control::open_source_db(tmp.path(), &id).unwrap();
     }
     connection
@@ -102,7 +100,7 @@ fn insert_entries(tmp: &TempDir, source_id: &str, documents: &[SearchFileDocumen
             hash_sha256: None,
         })
         .collect::<Vec<_>>();
-    persistence_source::repositories::file_repo::FileRepo::new(&connection)
+    persistence_source::repositories::FileRepo::new(&connection)
         .insert_batch(&entries)
         .unwrap();
     let store = persistence_source::runtime::open_store_for_write(&connection)
@@ -123,15 +121,11 @@ fn insert_entries(tmp: &TempDir, source_id: &str, documents: &[SearchFileDocumen
     writer.add_documents(documents).unwrap();
     writer.commit().unwrap();
     let case = persistence_sqlite::CaseReadSession::open(&tmp.path().join("app.db")).unwrap();
-    let (reference, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
-            .current("case-1", source_id)
-            .unwrap();
-    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
-        tmp.path(),
-        &reference,
-    )
-    .unwrap();
+    let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(&case)
+        .current("case-1", source_id)
+        .unwrap();
+    let scope =
+        source_kernel::source_runtime::acquire_published_scope(tmp.path(), &reference).unwrap();
     import_core::search_metadata_projection::publish_generation(
         &connection,
         &scope,

@@ -1,10 +1,10 @@
 use std::{collections::BTreeSet, sync::atomic::AtomicBool};
 
 use domain::structure::{ActivityState, BootstrapActivityDefinition, RunState};
-use persistence_sqlite::repositories::{
-    structure_run_input_repo::{RunInputSourceReceipt, StructureRunInputRepo},
-    structure_run_repo::{RunActivityUpdate, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::RunInputSourceReceipt;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_intake_service::{
     execute_structure_intake, load_structure_intake_definition, StructureIntakeExecution,
 };
@@ -106,12 +106,10 @@ fn bootstrap_snapshot_does_not_expose_input_result_after_its_event_high_water() 
     .unwrap();
     let original_receipt = RunInputSourceReceipt {
         source_id: capture.source.source_id.clone(),
-        receipt_json: persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(
-            &source,
-        )
-        .read("structure-bootstrap:observation-receipt:v1")
-        .unwrap()
-        .unwrap(),
+        receipt_json: persistence_source::repositories::SourceMetaRepo::new(&source)
+            .read("structure-bootstrap:observation-receipt:v1")
+            .unwrap()
+            .unwrap(),
     };
     let mut writer =
         persistence_sqlite::CaseWriteSession::open_existing(&fixture.root.path().join("app.db"))

@@ -13,10 +13,9 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
     EntryType, FileEntry, FileEntryId,
 };
-use persistence_source::{
-    test_fixtures::import_analysis::RetainedAnalysisWorker, SourceWriteAccess,
-};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::test_fixtures::RetainedAnalysisWorker;
+use persistence_source::SourceWriteAccess;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
 use std::{
     path::PathBuf,
@@ -46,7 +45,7 @@ fn setup_source_db(root: &TempDir) -> (PathBuf, DataSourceId) {
     DataSourceRepo::new(&case)
         .insert_with_storage(&CaseId("case-1".into()), &source, &storage)
         .unwrap();
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(&case)
         .bind(
             "case-1",
             &source.id.0,
@@ -59,25 +58,23 @@ fn setup_source_db(root: &TempDir) -> (PathBuf, DataSourceId) {
         )
         .unwrap();
     let path = root.path().join("sources/ds-1/source.db");
-    let control =
-        persistence_source::control::opening::open_source_database(&path, &source.id.0).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+    let control = persistence_source::control::open_source_database(&path, &source.id.0).unwrap();
+    persistence_source::repositories::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&CaseId("case-1".into()), &source)
         .unwrap();
     (path, source.id)
 }
 
 fn seal_source_fixture(path: &std::path::Path, source: &DataSourceId) {
-    use persistence_source::store::{
-        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
-        PersistMode,
-    };
-    let control =
-        persistence_source::control::opening::open_existing_source_database(path).unwrap();
+    use persistence_source::store::PersistMode;
+    use persistence_source::test_fixtures::KeyPart;
+    use persistence_source::test_fixtures::KeyspaceName;
+    use persistence_source::test_fixtures::VersionedEnvelope;
+    let control = persistence_source::control::open_existing_source_database(path).unwrap();
     let store = persistence_source::runtime::open_store_for_write(&control)
         .unwrap()
         .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
         &[KeyPart::Text(source.0.clone())],
     )
@@ -117,15 +114,13 @@ fn seal_source_fixture(path: &std::path::Path, source: &DataSourceId) {
 fn source_scope(
     root: &std::path::Path,
     source: &DataSourceId,
-) -> source_kernel::source_runtime::read_scope::SourceReadScope {
+) -> source_kernel::source_runtime::SourceReadScope {
     let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
-            .current("case-1", &source.0)
-            .unwrap()
-            .0;
-    source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(root, &reference)
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&case)
+        .current("case-1", &source.0)
         .unwrap()
+        .0;
+    source_kernel::source_runtime::acquire_published_scope(root, &reference).unwrap()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -140,7 +135,7 @@ fn insert_file_with_options(
     ext: Option<&str>,
     encrypted: bool,
 ) {
-    persistence_source::repositories::file_repo::FileRepo::new(connection)
+    persistence_source::repositories::FileRepo::new(connection)
         .insert_batch(&[FileEntry {
             id: FileEntryId(id.into()),
             parent_id: None,
@@ -278,11 +273,9 @@ fn native_metadata_search_preserves_actual_summary_and_counts() {
     assert_eq!(result.counts.artifact_records, 0);
     assert_eq!(result.counts.timeline_records, 0);
     assert_eq!(
-        persistence_source::repositories::timeline_repo::TimelineRepo::new(
-            &fixture.source_connection(),
-        )
-        .count()
-        .unwrap(),
+        persistence_source::repositories::TimelineRepo::new(&fixture.source_connection(),)
+            .count()
+            .unwrap(),
         0,
     );
     assert!(result.is_complete());
@@ -488,7 +481,7 @@ fn an_unregistered_rbd_revision_is_rejected_before_any_host_reader_is_used() {
         NativeProcessingKind::Search,
         ImportAnalysisMode::BudgetedContent,
     );
-    persistence_sqlite::test_fixtures::metadata::set_source_kind(
+    persistence_sqlite::test_fixtures::set_source_kind(
         request.case_conn,
         &DataSourceId(request.capture.source.source_id.clone()),
         "ceph_rbd",
@@ -774,7 +767,7 @@ fn analysis_text_indexing_raw_exfat_uses_bytes_only_reader() {
     assert_eq!(result.counts.artifact_records, 0);
     assert_eq!(result.counts.failed_inputs, 0);
     let source = fixture.source_connection();
-    let file = persistence_source::repositories::file_repo::FileRepo::new(&source)
+    let file = persistence_source::repositories::FileRepo::new(&source)
         .find_by_data_source(&fixture.source.id)
         .unwrap()
         .into_iter()
@@ -782,11 +775,10 @@ fn analysis_text_indexing_raw_exfat_uses_bytes_only_reader() {
         .unwrap();
     let case =
         persistence_sqlite::CaseReadSession::open(&fixture.case_root.join("app.db")).unwrap();
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
-            .current(&fixture.case_id.0, &fixture.source.id.0)
-            .unwrap()
-            .0;
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&case)
+        .current(&fixture.case_id.0, &fixture.source.id.0)
+        .unwrap()
+        .0;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
         &case,
         &fixture.case_root,
@@ -800,7 +792,7 @@ fn analysis_text_indexing_raw_exfat_uses_bytes_only_reader() {
         .with_context(|context| context.read_file_header_by_id(&file.id, 1536))
         .unwrap();
     assert_eq!(bytes, [b'A'; 1536]);
-    let entries = persistence_source::repositories::file_repo::FileRepo::new(&source)
+    let entries = persistence_source::repositories::FileRepo::new(&source)
         .find_by_data_source(&fixture.source.id)
         .unwrap();
     assert_eq!(
@@ -849,12 +841,10 @@ fn metadata_search_keeps_windows_artifact_parsing_in_its_separate_native_compone
     assert_eq!(result.counts.artifact_records, 0);
     assert!(result.details.get("content").is_none());
     assert!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(
-            &fixture.source_connection(),
-        )
-        .list_by_family(None)
-        .unwrap()
-        .is_empty()
+        persistence_source::repositories::ArtifactRepo::new(&fixture.source_connection(),)
+            .list_by_family(None)
+            .unwrap()
+            .is_empty()
     );
 }
 
@@ -902,11 +892,9 @@ fn native_analysis_retains_actual_parser_failure_and_independent_success_records
         .diagnostics
         .iter()
         .any(|detail| detail.contains("wtmp parse failed")));
-    let records = persistence_source::repositories::artifact_repo::ArtifactRepo::new(
-        &fixture.source_connection(),
-    )
-    .list_by_family(None)
-    .unwrap();
+    let records = persistence_source::repositories::ArtifactRepo::new(&fixture.source_connection())
+        .list_by_family(None)
+        .unwrap();
     assert!(serde_json::to_string(&records).unwrap().contains("whoami"));
 }
 
@@ -944,7 +932,7 @@ fn native_startup_failure_preserves_the_source_registration_error() {
         NativeProcessingKind::Search,
         ImportAnalysisMode::BudgetedContent,
     );
-    persistence_sqlite::test_fixtures::metadata::clear_source_schema_version(
+    persistence_sqlite::test_fixtures::clear_source_schema_version(
         request.case_conn,
         &DataSourceId(request.capture.source.source_id.clone()),
     )

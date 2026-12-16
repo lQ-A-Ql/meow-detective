@@ -15,11 +15,10 @@ use crate::{
 use domain::structure::{
     canonical_identity, ActivityState, StructureAttemptRef, StructureGoal, StructureSubmission,
 };
-use persistence_sqlite::{
-    repositories::structure_run_repo::{RunPageRequest, StructureRunRepo},
-    CaseReadAccess as _,
-};
-use source_kernel::source_runtime::verification::VerificationBatch;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseReadAccess as _;
+use source_kernel::source_runtime::VerificationBatch;
 use std::{
     collections::BTreeMap,
     sync::{atomic::AtomicBool, Arc},
@@ -98,14 +97,13 @@ fn assert_native_search_retirement(with_metadata: bool) {
         &submission,
     )
     .unwrap();
-    let projection =
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-            &fixture.connection,
-            &fixture.case_id.0,
-            request.resource_policy.active_work_items as usize,
-            request.resource_policy.page_bytes as usize,
-        )
-        .unwrap();
+    let projection = persistence_sqlite::repositories::ProjectionSession::new(
+        &fixture.connection,
+        &fixture.case_id.0,
+        request.resource_policy.active_work_items as usize,
+        request.resource_policy.page_bytes as usize,
+    )
+    .unwrap();
     let mut runtime = Coordinator {
         recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(

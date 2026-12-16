@@ -20,7 +20,8 @@ use import_core::{
         NativeProcessingResult,
     },
 };
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::TimelineRepo;
 
 use fixture::Fixture;
 
@@ -333,7 +334,7 @@ fn processing_rejects_a_different_real_capture_before_graph_writes() {
             Err(NativeProcessingError::SourceScope)
         ));
         let source = fixture.source_connection();
-        let snapshot = persistence_source::repositories::graph_repo::GraphRepo::new(&source)
+        let snapshot = persistence_source::repositories::GraphRepo::new(&source)
             .get_snapshot(&fixture.case_id.0)
             .unwrap();
         assert_eq!(snapshot.total_nodes, 0);
@@ -353,8 +354,7 @@ fn resolved_processing_scope_rejects_a_later_database_revision_before_graph_writ
     let revision = request.capture.source.clone();
     let writer =
         persistence_sqlite::CaseWriteSession::open_existing(&case_root.join("app.db")).unwrap();
-    let revisions =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&writer);
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&writer);
     let (_, mut content) = revisions.current(&case_id.0, &source_id.0).unwrap();
     content.acquisition_id =
         domain::structure::AcquisitionId::new(uuid::Uuid::new_v4().to_string()).unwrap();
@@ -370,7 +370,7 @@ fn resolved_processing_scope_rejects_a_later_database_revision_before_graph_writ
                 error.is::<source_kernel::source_runtime::SourceInvalidated>())
     ));
     let source = fixture.source_connection();
-    let snapshot = persistence_source::repositories::graph_repo::GraphRepo::new(&source)
+    let snapshot = persistence_source::repositories::GraphRepo::new(&source)
         .get_snapshot(&fixture.case_id.0)
         .unwrap();
     assert_eq!(snapshot.total_nodes, 0);

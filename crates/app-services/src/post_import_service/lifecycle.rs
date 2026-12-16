@@ -10,7 +10,7 @@ use domain::{
     JobId,
 };
 use import_core::application_events::{publish_application_event, ApplicationEvent, JobChange};
-use persistence_sqlite::repositories::structure_run_repo::RunRecord;
+use persistence_sqlite::repositories::RunRecord;
 use structure_runtime::structure_runtime::{RunTaskEvent, RunTaskPhase};
 
 #[derive(Clone)]
@@ -100,7 +100,7 @@ impl ProcessingRunLifecycle {
                 JobChange::Started("Source processing started".into())
             }
             RunTaskPhase::Finished(state) => {
-                let mut connection = source_kernel::connection::open_existing_case_db(
+                let mut connection = source_kernel::source_db::open_existing_case_db(
                     &self.work.root.join("app.db"),
                 )?;
                 super::result::publish(&mut connection, &self.work, state)?;

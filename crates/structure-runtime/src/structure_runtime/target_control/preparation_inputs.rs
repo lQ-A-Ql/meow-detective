@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{canonical_identity, RunOwner, StructureInputRef, StructureSubmission};
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::RunAttemptSelection, structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunAttemptSelection;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use persistence_sqlite::CaseReadAccess;
 

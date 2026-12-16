@@ -9,6 +9,6 @@ pub fn register(
         0,
         None,
     );
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
         .bind(&case.0, &source.0, &content, false)
 }

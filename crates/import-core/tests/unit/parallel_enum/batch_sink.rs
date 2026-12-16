@@ -1,5 +1,6 @@
 use super::*;
-use persistence_source::staging::{test_fixtures as fixtures, StagingWriteAccess};
+use persistence_source::staging::StagingWriteAccess;
+use persistence_source::test_fixtures as fixtures;
 
 #[test]
 fn staging_preserves_unix_inode_type_and_permissions() {

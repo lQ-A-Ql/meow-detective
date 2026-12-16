@@ -1,8 +1,7 @@
 use domain::structure::{BootstrapActivityDefinition, RunOwner, StructureBootstrapResult};
 use domain::structure_query::{ActivityPlan, StructureActivity};
-use persistence_sqlite::repositories::{
-    structure_run_input_repo::StructureRunInputRepo, structure_run_repo::RunActivity,
-};
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::{Result, StructureRunQueryError};

@@ -5,7 +5,7 @@ use artifacts_core::ArtifactExtractor;
 use crate::{plugin_fixture_util, plugin_runtime::PluginCase};
 
 fn generations(fixture: &PluginCase) -> BTreeSet<String> {
-    std::fs::read_dir(persistence_source::control::paths::source_dir(
+    std::fs::read_dir(persistence_source::control::source_dir(
         &fixture.active.case_root,
         &fixture.source_id(),
     ))

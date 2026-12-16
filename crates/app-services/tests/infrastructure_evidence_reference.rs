@@ -5,10 +5,9 @@ use std::sync::atomic::AtomicBool;
 
 use app_services::infrastructure_graph_service;
 use domain::DataSourceKind;
-use persistence_sqlite::repositories::{
-    environment_object_repo::{EnvironmentObjectRecord, EnvironmentObjectRepo},
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::EnvironmentObjectRecord;
+use persistence_sqlite::repositories::EnvironmentObjectRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 fn add_source(
     case: &fixture::EvidenceCase,
@@ -83,14 +82,13 @@ fn network_facts_keep_full_references_when_two_real_sources_share_a_local_file_i
                 assert_eq!(fact.evidence_ref.local_id(), Some("42"));
                 assert_eq!(fact.evidence_ref.case_id(), case.active.meta.id.0);
                 assert_eq!(fact.evidence_ref.source().unwrap().source_id, source_id);
-                let scope =
-                    source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
-                        &case.active.case_root,
-                        &SourceRevisionRepo::new(connection)
-                            .current(&case.active.meta.id.0, source_id)?
-                            .0,
-                    )
-                    .unwrap();
+                let scope = source_kernel::source_runtime::acquire_published_scope(
+                    &case.active.case_root,
+                    &SourceRevisionRepo::new(connection)
+                        .current(&case.active.meta.id.0, source_id)?
+                        .0,
+                )
+                .unwrap();
                 assert_eq!(
                     fact.evidence_ref.generation(),
                     Some(&scope.generation_ref().unwrap())
@@ -137,11 +135,9 @@ fn index(
         .current(&case.active.meta.id.0, "source")
         .unwrap()
         .0;
-    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
-        &case.active.case_root,
-        &reference,
-    )
-    .unwrap();
+    let scope =
+        source_kernel::source_runtime::acquire_published_scope(&case.active.case_root, &reference)
+            .unwrap();
     app_services::search_service::clear_source_file_search_cache(&case.active.case_root, "source")
         .unwrap();
     import_core::import_analysis::run_search_index_phase(
@@ -194,15 +190,17 @@ fn search(
 }
 
 fn replace_catalog(case: &fixture::EvidenceCase) {
-    use persistence_source::store::{
-        test_fixtures::{KeyPart, KeyspaceName, VersionedEnvelope},
-        CatalogRecordStore, PersistMode, SourceStore,
-    };
+    use persistence_source::store::CatalogRecordStore;
+    use persistence_source::store::PersistMode;
+    use persistence_source::store::SourceStore;
+    use persistence_source::test_fixtures::KeyPart;
+    use persistence_source::test_fixtures::KeyspaceName;
+    use persistence_source::test_fixtures::VersionedEnvelope;
     let source = domain::DataSourceId("source".into());
     let control =
         persistence_source::SourceWriteSession::open_or_create(&case.active.case_root, &source)
             .unwrap();
-    let mut entry = persistence_source::repositories::file_repo::FileRepo::new(&control)
+    let mut entry = persistence_source::repositories::FileRepo::new(&control)
         .find_by_id(&domain::FileEntryId("42".into()))
         .unwrap()
         .unwrap();
@@ -215,14 +213,14 @@ fn replace_catalog(case: &fixture::EvidenceCase) {
     .unwrap();
     CatalogRecordStore::from_source_store(store.clone())
         .upsert(
-            &persistence_source::repositories::file_repo::file_record(&entry),
+            &persistence_source::repositories::file_record(&entry),
             PersistMode::SyncAll,
         )
         .unwrap();
     let receipt = store
         .write_envelope(
             KeyspaceName::Meta,
-            persistence_source::store::test_fixtures::encode_key(
+            persistence_source::test_fixtures::encode_key(
                 "projection",
                 &[KeyPart::Text("source".into())],
             )
@@ -247,7 +245,7 @@ fn replace_catalog(case: &fixture::EvidenceCase) {
         |_, _| {},
     )
     .unwrap();
-    persistence_source::control::generation::bind_generation(&control, name).unwrap();
+    persistence_source::control::bind_generation(&control, name).unwrap();
 }
 
 #[test]

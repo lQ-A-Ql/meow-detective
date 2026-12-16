@@ -18,7 +18,7 @@ use domain::structure::{ByteRange, NativeReadServiceKind, NativeReadTraceKind, R
 use evidence_access::structure_access::{open_verified_view, plan_registered_read_operations};
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::leaf_admission::global_leaf_admission;
+use source_kernel::source_runtime::global_leaf_admission;
 use support::registered_source::bytes;
 use support::{demand, Fixture};
 use trace::Observer;
@@ -194,7 +194,7 @@ fn independent_raw_consumers_record_the_real_shared_unit_witness_and_no_invented
         &cancel,
     )
     .unwrap();
-    let before = source_kernel::source_runtime::leaf_cache::global_leaf_cache()
+    let before = source_kernel::source_runtime::global_leaf_cache()
         .snapshot()
         .unwrap();
     let mut services = vec![];
@@ -222,7 +222,7 @@ fn independent_raw_consumers_record_the_real_shared_unit_witness_and_no_invented
         assert_eq!(success.cached_from, None);
         services.push(success.service.clone().unwrap());
     }
-    let after = source_kernel::source_runtime::leaf_cache::global_leaf_cache()
+    let after = source_kernel::source_runtime::global_leaf_cache()
         .snapshot()
         .unwrap();
     assert_eq!(after.loader_calls - before.loader_calls, 1);
@@ -373,10 +373,8 @@ fn changed_raw_bytes_record_the_actual_trace_and_reject_the_previous_content_dig
         service.unit_sha256,
         Some(hex::encode(Sha256::digest(&actual)))
     );
-    let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
-        support::attempt(),
-    ))
-    .unwrap();
+    let batch =
+        source_kernel::source_runtime::VerificationBatch::new(Some(support::attempt())).unwrap();
     let error = evidence_access::structure_access::verify_registered_access_with_plan(
         &fixture.conn,
         fixture.root.path(),

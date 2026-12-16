@@ -7,10 +7,8 @@ mod recovery_efficiency;
 mod session_tests;
 use persistence_sqlite::{
     repositories::{
-        evidence_lineage_repo::{
-            ProjectionClaim, ProjectionExecutionAuthority, NATIVE_EXECUTION_PROJECTION,
-        },
-        structure_activity_repo::StructureActivityRepo,
+        ProjectionClaim, ProjectionExecutionAuthority, StructureActivityRepo,
+        NATIVE_EXECUTION_PROJECTION,
     },
     CaseWriteTx,
 };

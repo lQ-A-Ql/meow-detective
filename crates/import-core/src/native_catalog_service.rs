@@ -128,7 +128,7 @@ pub enum NativeCatalogError {
     #[error(transparent)]
     File(#[from] evidence_access::file_service::FileServiceError),
     #[error("catalog resource reservation failed: {0}")]
-    Resource(#[from] source_kernel::resource_budget::ResourceError),
+    Resource(#[from] source_kernel::resources::ResourceError),
     #[error(transparent)]
     Staging(#[from] crate::staging::StagingError),
     #[error(transparent)]
@@ -176,7 +176,7 @@ pub enum NativeCatalogError {
     #[error("catalog source storage failed: {0}")]
     Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error("catalog namespace could not be opened: {0}")]
-    Namespace(#[from] source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotError),
+    Namespace(#[from] source_kernel::source_runtime::NamespaceSnapshotError),
     #[error("catalog diagnostics could not be saved: {0}")]
     Artifact(#[from] artifact_storage::ArtifactStorageError),
     #[error("catalog publication result is invalid: {0}")]

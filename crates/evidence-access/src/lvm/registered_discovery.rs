@@ -5,9 +5,8 @@ use std::{
 };
 
 use domain::{structure::SourceRevisionRef, DataSourceId, DataSourceKind};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{
     plan::{segment_digest, LVM_ADAPTER_VERSION, LVM_POLICY_VERSION},

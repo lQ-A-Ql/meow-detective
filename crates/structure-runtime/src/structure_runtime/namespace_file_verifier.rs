@@ -14,9 +14,11 @@ use domain::{
 use evidence_access::structure_access::{
     RegisteredAccessRequest, RegisteredFileSession, RegisteredFileSessionError,
 };
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
-use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, DbError};
-use source_kernel::source_runtime::verification::{ValidatedReceipt, VerificationBatch};
+use persistence_sqlite::DbError;
+use source_kernel::source_runtime::ValidatedReceipt;
+use source_kernel::source_runtime::VerificationBatch;
 
 pub struct NamespaceFileVerifier {
     source: SourceRevisionRef,
@@ -70,7 +72,7 @@ impl NamespaceFileVerifier {
     ) -> Result<Arc<ValidatedReceipt>, NamespaceFileVerificationError> {
         validate_entry_owner(&self.source, entry)?;
         policy.validate()?;
-        source_kernel::source_runtime::range_view::check_active(cancel, policy.deadline_unix_ms)?;
+        source_kernel::source_runtime::check_active(cancel, policy.deadline_unix_ms)?;
         let current = self.registered_entry(entry)?;
         let size = current
             .size

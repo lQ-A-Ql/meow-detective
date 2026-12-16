@@ -1,5 +1,5 @@
 use search::{FileSearchOptions, FileSearchQuerySession, SearchIndex};
-use source_kernel::resource_budget::ResourcePermit;
+use source_kernel::resources::ResourcePermit;
 use std::{ops::Deref, path::PathBuf, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

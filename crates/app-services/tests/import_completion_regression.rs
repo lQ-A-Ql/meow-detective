@@ -7,7 +7,8 @@ use domain::source_query::DataSourceSummary;
 use domain::{structure::RunState, DataSourcePlatform};
 use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_sqlite::repositories::{job_repo::JobRepo, notebook_repo::StepFilters};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::StepFilters;
 use std::{
     fs,
     sync::{
@@ -128,14 +129,17 @@ fn finalization_cancellation_retains_cancelled_outcome_and_no_ready_event() {
             assert_eq!(steps.len(), 1);
             assert_eq!(steps[0].success, Some(false));
             assert_eq!(steps[0].error_code.as_deref(), Some("CANCELLED"));
-            let (source_state, operation_state) = persistence_sqlite::test_fixtures::app_services::structure::import::import_source_operation_states(connection)?;
+            let (source_state, operation_state) =
+                persistence_sqlite::test_fixtures::import_source_operation_states(connection)?;
             assert_eq!(source_state, "cancelled");
             assert_eq!(operation_state, "cancelled");
-            let capabilities = persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(connection)
-                .list_for_case(&active.meta.id.0)?;
-            for capability in capabilities.iter().filter(|row| {
-                matches!(row.capability.as_str(), "timeline" | "artifacts")
-            }) {
+            let capabilities =
+                persistence_sqlite::repositories::SourceCapabilityRepo::new(connection)
+                    .list_for_case(&active.meta.id.0)?;
+            for capability in capabilities
+                .iter()
+                .filter(|row| matches!(row.capability.as_str(), "timeline" | "artifacts"))
+            {
                 assert_eq!(capability.state, "cancelled");
             }
             Ok(())

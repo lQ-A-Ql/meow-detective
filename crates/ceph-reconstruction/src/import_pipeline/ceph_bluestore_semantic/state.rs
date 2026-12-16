@@ -1,8 +1,8 @@
 use crate::import_pipeline::CephMetadataError;
 use ceph_wire::{BlueStoreKeySpace, BlueStoreOmapMode, BlueStoreSuperRecord};
-use persistence_source::repositories::ceph_bluestore_semantic_repo::{
-    CephBluestoreSharedBlobRecord, CephBluestoreSharedBlobRefRecord, CephBluestoreSuperRecord,
-};
+use persistence_source::repositories::CephBluestoreSharedBlobRecord;
+use persistence_source::repositories::CephBluestoreSharedBlobRefRecord;
+use persistence_source::repositories::CephBluestoreSuperRecord;
 
 #[derive(Default)]
 pub(super) struct SuperAccumulator {

@@ -8,18 +8,17 @@ use std::{
 use app_services::{case_service, content_index_service, search_service, timeline_service};
 use evidence_access::file_service;
 use persistence_source::control as source_db;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo,
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    processing_phase_repo::{
-        DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim, ProcessingPhaseState,
-    },
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-    structure_view_attempt_repo::StructureViewAttemptRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseClaim;
+use persistence_sqlite::repositories::ProcessingPhaseState;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::repositories::StructureViewAttemptRepo;
 use source_reconstruction::cluster_service;
 
 #[path = "support/native_member_catalog.rs"]
@@ -242,11 +241,11 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
                 .unwrap(),
         );
         let probe = prepared.probe().unwrap();
-        let pool = source_kernel::resource_budget::global_pool();
+        let pool = source_kernel::resources::global_pool();
         let available = pool.limits().bytes - pool.snapshot().0.bytes;
         let _occupied = pool
             .acquire(
-                source_kernel::resource_budget::Resources {
+                source_kernel::resources::Resources {
                     bytes: available - 64 * 1024 * 1024,
                     ..Default::default()
                 },
@@ -347,10 +346,10 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .unwrap()
         .unwrap();
     assert_eq!(catalog_phase.state, ProcessingPhaseState::Ready);
-    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+    persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
         &logical.id.0,
-        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::PendingPhase,
+        persistence_sqlite::test_fixtures::CatalogFault::PendingPhase,
     )
     .unwrap();
     let competing_claim = DataSourceProcessingPhaseRepo::new(&*connection)
@@ -371,10 +370,10 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         ),
         Err(cluster_service::LvmPlanError::Busy)
     ));
-    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+    persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
         &logical.id.0,
-        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::ExpiredLease,
+        persistence_sqlite::test_fixtures::CatalogFault::ExpiredLease,
     )
     .unwrap();
     assert_eq!(
@@ -390,16 +389,16 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .find(&logical.id)
         .unwrap()
         .unwrap();
-    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+    persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
         &logical.id.0,
-        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::PreparedPublication,
+        persistence_sqlite::test_fixtures::CatalogFault::PreparedPublication,
     )
     .unwrap();
-    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+    persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
         &logical.id.0,
-        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::RunningExpiredPhase,
+        persistence_sqlite::test_fixtures::CatalogFault::RunningExpiredPhase,
     )
     .unwrap();
     DataSourceRepo::new(&*connection)
@@ -421,10 +420,10 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         .unwrap();
     assert_eq!(recovered_attempt.attempt_id, publication.attempt_id);
 
-    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+    persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
         &logical.id.0,
-        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::MissingViewAttempt,
+        persistence_sqlite::test_fixtures::CatalogFault::MissingViewAttempt,
     )
     .unwrap();
     let mut tampered_attempt = recovered_attempt.clone();
@@ -448,10 +447,10 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         ),
         Err(cluster_service::LvmPlanError::InvalidPublication)
     ));
-    persistence_sqlite::test_fixtures::app_services::storage::apply_catalog_fault(
+    persistence_sqlite::test_fixtures::apply_catalog_fault(
         &*connection,
         &logical.id.0,
-        persistence_sqlite::test_fixtures::app_services::storage::CatalogFault::MissingViewAttempt,
+        persistence_sqlite::test_fixtures::CatalogFault::MissingViewAttempt,
     )
     .unwrap();
     StructureViewAttemptRepo::new(&*connection)
@@ -507,11 +506,14 @@ fn native_collection_publishes_independent_lvm_source_with_preview_and_lifecycle
         &logical.id,
         &Arc::new(AtomicBool::new(false)),
     );
-    let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&*connection)
-        .list_for_data_source(&logical.id).unwrap();
+    let processing =
+        persistence_sqlite::repositories::DataSourceProcessingPhaseRepo::new(&*connection)
+            .list_for_data_source(&logical.id)
+            .unwrap();
     assert_eq!(processing.len(), 1);
-    assert!(processing.iter().all(|phase| phase.state
-        == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready));
+    assert!(processing
+        .iter()
+        .all(|phase| phase.state == persistence_sqlite::repositories::ProcessingPhaseState::Ready));
     let content = app_services::evidence_tasks::plan(
         &mut connection,
         &case.case_root,

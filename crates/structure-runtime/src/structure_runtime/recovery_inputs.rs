@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use persistence_sqlite::repositories::structure_run_repo::{RunActivity, StructureRunRepo};
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{coordinator::Coordinator, ActivityDefinition, RuntimeError};
 

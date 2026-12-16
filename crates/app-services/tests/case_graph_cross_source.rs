@@ -4,8 +4,8 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EdgeType, GraphEdge, GraphNode,
     NodeType,
 };
-use persistence_source::repositories::graph_repo::GraphRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::GraphRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 fn node(id: &str, case_id: &str, node_type: NodeType, label: &str, tags: &[&str]) -> GraphNode {
     GraphNode {
@@ -56,7 +56,7 @@ fn register_source(
         .unwrap();
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(case_root, &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(case_id, &source)
         .unwrap();
     GraphRepo::new(&source_conn)

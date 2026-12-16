@@ -2,9 +2,8 @@ use persistence_sqlite::CaseReadAccess;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::{CaseId, DataSource, DataSourceId};
-use persistence_sqlite::repositories::{
-    ceph_rbd_lineage_repo::CephRbdReplicaRecord, datasource_repo::DataSourceRepo,
-};
+use persistence_sqlite::repositories::CephRbdReplicaRecord;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::{
     catalog_build::{build_and_enumerate_source, CatalogBuildRequest},
@@ -299,10 +298,7 @@ fn finish_materialization(
         &validator,
         cancel_token,
     );
-    persistence_source::publication::catalog_publication::publish_build(
-        &mut request,
-        publication_digest,
-    )?;
+    persistence_source::publication::publish_build(&mut request, publication_digest)?;
     Ok(MaterializedRbdSource {
         data_source,
         ..summary

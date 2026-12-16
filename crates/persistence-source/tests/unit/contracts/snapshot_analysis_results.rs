@@ -13,13 +13,11 @@ use crate::{
     repositories::datasource_repo::DataSourceRepo as SourceDataSourceRepo,
     store::{
         read_source_generation_manifest, seal_source_generation_with_control,
-        source_generation_manifest_digest,
-        test_fixtures::{
-            clone_verified_generation_with_control, encode_key, DatabaseConfig, KeyPart,
-            KeyspaceName, VersionedEnvelope, SOURCE_GENERATION_MANIFEST_FILE,
-            SOURCE_GENERATION_SEAL_FILE,
-        },
-        PersistMode, SourceStore,
+        source_generation_manifest_digest, PersistMode, SourceStore,
+    },
+    test_fixtures::{
+        clone_verified_generation_with_control, encode_key, DatabaseConfig, KeyPart, KeyspaceName,
+        VersionedEnvelope, SOURCE_GENERATION_MANIFEST_FILE, SOURCE_GENERATION_SEAL_FILE,
     },
     SourceWriteSession,
 };
@@ -31,9 +29,9 @@ use domain::{
     },
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseWriteSession;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -558,14 +556,14 @@ fn owned_result_pages_reuse_the_database_and_reject_revoked_source_access() {
     )
     .unwrap();
     let path = pages.store().unwrap().source_root().to_owned();
-    crate::store::instrumentation::enable();
-    crate::store::instrumentation::reset();
+    crate::instrumentation::enable();
+    crate::instrumentation::reset();
     let reference = pages.write_result(&receipt, &output).unwrap();
     let saved = pages.read_result(&receipt.id).unwrap();
     let reader = pages.into_read_only().unwrap();
     let reopened = reader.read_result(&receipt.id).unwrap();
-    let counters = crate::store::instrumentation::snapshot();
-    crate::store::instrumentation::disable();
+    let counters = crate::instrumentation::snapshot();
+    crate::instrumentation::disable();
     assert_eq!(counters.database_opens, 0);
     assert_eq!(saved, reopened);
     assert_eq!(saved.reference, reference);
@@ -676,7 +674,7 @@ fn missing_result_manifest_is_rejected_and_reads_preserve_the_store() {
     store
         .database()
         .write_batch(
-            &[crate::store::test_fixtures::WriteAction::Delete {
+            &[crate::test_fixtures::WriteAction::Delete {
                 keyspace: KeyspaceName::Meta,
                 key: manifest_key(&receipt),
             }],

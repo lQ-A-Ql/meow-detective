@@ -15,10 +15,8 @@ fn failed_candidate_restores_only_records_from_its_fixed_original_snapshot() {
         ArtifactRecordStore::from_source_store(writer.clone())
             .upsert_batch(
                 &[
-                    persistence_source::repositories::artifact_repo::artifact_record(
-                        &changed, "source-1",
-                    ),
-                    persistence_source::repositories::artifact_repo::artifact_record(
+                    persistence_source::repositories::artifact_record(&changed, "source-1"),
+                    persistence_source::repositories::artifact_record(
                         &artifact("unconfirmed", "old", "linux.web.old"),
                         "source-1",
                     ),
@@ -31,10 +29,8 @@ fn failed_candidate_restores_only_records_from_its_fixed_original_snapshot() {
         TimelineRecordStore::from_source_store(writer)
             .upsert_batch(
                 &[
-                    persistence_source::repositories::timeline_repo::timeline_record(
-                        &changed, "source-1",
-                    ),
-                    persistence_source::repositories::timeline_repo::timeline_record(
+                    persistence_source::repositories::timeline_record(&changed, "source-1"),
+                    persistence_source::repositories::timeline_record(
                         &event("unconfirmed-event", "old", "linux.web.old"),
                         "source-1",
                     ),
@@ -155,10 +151,9 @@ fn unconfirmed_baseline(
     use domain::{
         CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     };
-    use persistence_sqlite::repositories::{
-        case_repo::CaseRepo, datasource_repo::DataSourceRepo,
-        source_revision_repo::SourceRevisionRepo,
-    };
+    use persistence_sqlite::repositories::CaseRepo;
+    use persistence_sqlite::repositories::DataSourceRepo;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
 
     let case_root = root.path().join("case");
     std::fs::create_dir_all(case_root.join("artifacts/objects")).unwrap();
@@ -193,20 +188,20 @@ fn unconfirmed_baseline(
     DataSourceRepo::new(&case)
         .insert_with_storage(&case_id, &input, &storage)
         .unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(source)
+    persistence_source::repositories::DataSourceRepo::new(source)
         .upsert_source_local_metadata(&case_id, &input)
         .unwrap();
     let store = persistence_source::runtime::open_store_for_write(source)
         .unwrap()
         .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             "source-1".into(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         "source-1",
@@ -216,7 +211,7 @@ fn unconfirmed_baseline(
     );
     store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,
@@ -235,8 +230,7 @@ fn unconfirmed_baseline(
         )
         .unwrap();
     let scope =
-        source_kernel::source_runtime::read_scope::SourceReadScope::acquire(&case_root, &revision)
-            .unwrap();
+        source_kernel::source_runtime::SourceReadScope::acquire(&case_root, &revision).unwrap();
     let baseline = crate::analysis_service::AnalysisBaseline::resolve(
         &case,
         &case_root,

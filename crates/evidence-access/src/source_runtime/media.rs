@@ -9,9 +9,9 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind,
 };
 use evidence_core::{EvidenceReader, EvidenceReaderFactory};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SourceMediaError {

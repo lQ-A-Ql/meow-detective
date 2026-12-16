@@ -8,7 +8,7 @@ use evidence_access::source_runtime::collection_input::CollectionInput;
 use evidence_access::structure_access::{
     open_verified_view, plan_target_access, AccessTarget, TargetAccessRequest,
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 pub(crate) fn persist_collection_content(
     ctx: &ImportJobContext<'_>,
@@ -169,12 +169,10 @@ pub(crate) fn record_collection_verification(
     };
     require_current(ctx.conn, identity)?;
     let json = serde_json::to_string(&record)?;
-    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(
-        ctx.source_connection()?,
-    )
-    .write(
-        persistence_source::repositories::source_meta_repo::COLLECTION_MEMBER_VERIFICATION_KEY,
-        &json,
-    )
-    .map_err(CatalogBuildError::from)
+    persistence_source::repositories::SourceMetaRepo::new(ctx.source_connection()?)
+        .write(
+            persistence_source::repositories::COLLECTION_MEMBER_VERIFICATION_KEY,
+            &json,
+        )
+        .map_err(CatalogBuildError::from)
 }

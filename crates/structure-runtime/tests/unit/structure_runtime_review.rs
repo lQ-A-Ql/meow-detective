@@ -11,10 +11,9 @@ use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{
     ActivityState, CancellationScope, StructureRequest, TargetFailure, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_activity_repo::{
-    ActivityRecord, StructureActivityRepo,
-};
-use persistence_sqlite::repositories::structure_run_repo::RunRepoError;
+use persistence_sqlite::repositories::ActivityRecord;
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::StructureActivityRepo;
 use structure_runtime::structure_runtime::{
     frontier::{CapabilityEntry, CapabilityIndex},
     registered_registry, registered_source_seed, run, source_scope_id, ActivityDefinition,
@@ -324,7 +323,7 @@ fn bound_source_activities(
 }
 
 fn activity_count(fixture: &Fixture, run_id: &str) -> u64 {
-    persistence_sqlite::test_fixtures::runtime::activity_count(
+    persistence_sqlite::test_fixtures::activity_count(
         &fixture.connection,
         &fixture.case_id.0,
         run_id,

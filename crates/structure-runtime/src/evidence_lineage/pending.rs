@@ -4,15 +4,17 @@ use domain::{
     evidence_lineage::LineageSnapshot,
     structure::{RunOwner, RunState, StructureResourcePolicy, StructureSubmission},
 };
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::{
-        EvidenceLineageRepo, LineagePageRequest, ProjectionIntent, ProjectionSession,
-        MAX_LINEAGE_PAGE_BYTES, MAX_LINEAGE_PAGE_ROWS,
-    },
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::LineagePageRequest;
+use persistence_sqlite::repositories::ProjectionIntent;
+use persistence_sqlite::repositories::ProjectionSession;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::repositories::MAX_LINEAGE_PAGE_BYTES;
+use persistence_sqlite::repositories::MAX_LINEAGE_PAGE_ROWS;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
-use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 
 use super::{manifest, LineagePublicationError, LineagePublicationResult, RecoveredLineage};
 

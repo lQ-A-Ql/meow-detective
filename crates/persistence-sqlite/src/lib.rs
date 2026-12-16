@@ -1,11 +1,11 @@
 pub(crate) mod atomic;
-pub mod connection;
-pub mod migrations;
+pub(crate) mod connection;
+pub(crate) mod migrations;
 pub mod notebook;
-pub mod read_operation;
-pub mod read_pool;
+pub(crate) mod read_operation;
+pub(crate) mod read_pool;
 pub mod repositories;
-pub mod session;
+mod session;
 pub(crate) mod sql_builder;
 pub(crate) mod util;
 
@@ -14,6 +14,8 @@ pub mod test_fixtures;
 
 pub use connection::{DbError, DbErrorCategory, DbResult};
 pub use migrations::runner;
+pub use read_operation::{ensure_active, ReadCancellation, ReadScope, ReadStopReason};
+pub use read_pool::ReadOnlyDbPool;
 pub use session::{
     CaseAccessMode, CaseInterruptHandle, CaseReadAccess, CaseReadSession, CaseReadSnapshot,
     CaseReadView, CaseWriteAccess, CaseWriteMode, CaseWriteSession, CaseWriteTx, ReadOnly,

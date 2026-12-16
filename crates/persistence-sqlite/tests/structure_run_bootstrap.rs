@@ -8,13 +8,9 @@ use domain::structure::{
     CancellationScope, RunState, TargetFailure,
 };
 use persistence_sqlite::repositories::{
-    structure_activity_repo::StructureActivityRepo,
-    structure_intake_repo::{StructureIntakeError, StructureIntakeRepo},
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{
-        RunActivityRegistration, RunActivityUpdate, RunEvent, RunPageRequest, RunRepoError,
-        StructureRunRepo,
-    },
+    RunActivityRegistration, RunActivityUpdate, RunEvent, RunPageRequest, RunRepoError,
+    StructureActivityRepo, StructureIntakeError, StructureIntakeRepo, StructureRunInputRepo,
+    StructureRunRepo,
 };
 use persistence_sqlite::CaseWriteSession;
 

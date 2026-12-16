@@ -1,9 +1,9 @@
 //! Case-scoped artifact object and reference lifecycle.
 
 use artifact_storage::{ArtifactStorageError, ArtifactStore, ObjectAddress};
-use persistence_sqlite::repositories::storage_control_repo::{
-    ArtifactObjectRecord, ArtifactReferenceRecord, StorageControlRepo,
-};
+use persistence_sqlite::repositories::ArtifactObjectRecord;
+use persistence_sqlite::repositories::ArtifactReferenceRecord;
+use persistence_sqlite::repositories::StorageControlRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
 use thiserror::Error;
 use uuid::Uuid;

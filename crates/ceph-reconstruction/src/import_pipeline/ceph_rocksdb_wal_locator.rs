@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::CephMetadataError;
-use persistence_source::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbAggregate;
 
 use super::ceph_bluefs_replay::{BluefsReplayFile, BluefsReplaySnapshot};
 

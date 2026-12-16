@@ -202,9 +202,7 @@ fn replaced_source_revision_rejects_old_open_and_extraction_until_catalog_refres
     );
     fixture::entry(&source, "source", "42", "report.txt", 13);
     let old = case.file_reference(&*connection, "ds:source:42");
-    let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &*connection,
-    );
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection);
     let (prior_revision, mut content) =
         revisions.current(&case.active.meta.id.0, "source").unwrap();
     assert_eq!(old.source(), Some(&prior_revision));
@@ -314,10 +312,10 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
     fixture::entry(&source, "source", "file", "first.txt", 13);
     let old = case.file_reference(&*connection, "ds:source:file");
     let old_revision = old.source().unwrap().clone();
-    let count = persistence_source::repositories::file_repo::FileRepo::new(&source)
+    let count = persistence_source::repositories::FileRepo::new(&source)
         .count_all()
         .unwrap();
-    let mut replacement = persistence_source::repositories::file_repo::FileRepo::new(&source)
+    let mut replacement = persistence_source::repositories::FileRepo::new(&source)
         .find_by_id(&domain::FileEntryId("file".into()))
         .unwrap()
         .unwrap();
@@ -325,7 +323,7 @@ fn changed_catalog_with_equal_counts_rejects_old_open_and_extraction() {
     replacement.name = "second.txt".into();
     successor::replace_file(&source, &replacement);
     assert_eq!(
-        persistence_source::repositories::file_repo::FileRepo::new(&source)
+        persistence_source::repositories::FileRepo::new(&source)
             .count_all()
             .unwrap(),
         count

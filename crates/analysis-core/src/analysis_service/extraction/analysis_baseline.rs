@@ -10,13 +10,10 @@ use persistence_source::{
     runtime::ReadOnlySourceStorageHandle,
     store::{SourceGenerationManifest, SourceReadHandle, SourceReadSnapshot, StorageError},
 };
-use persistence_sqlite::{
-    repositories::{
-        source_capability_repo::SourceCapabilityRepo, source_revision_repo::SourceRevisionRepo,
-        structure_receipt_repo::StructureReceiptRepo,
-    },
-    CaseReadAccess,
-};
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::analysis_service::{AnalysisInput, AnalysisServiceError};
 
@@ -39,7 +36,7 @@ pub struct AnalysisBaseline {
     sequence: u64,
     _handle: ReadOnlySourceStorageHandle,
     binding: SourceBinding,
-    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: source_kernel::source_runtime::SourceReadScope,
     case_root: PathBuf,
     reference: Option<(AnalysisResultRef, String)>,
     categories: BTreeSet<String>,
@@ -49,7 +46,7 @@ impl AnalysisBaseline {
     pub fn resolve(
         connection: &(impl CaseReadAccess + ?Sized),
         root: &Path,
-        scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+        scope: &source_kernel::source_runtime::SourceReadScope,
         cancel: &AtomicBool,
     ) -> Result<Self, AnalysisServiceError> {
         crate::analysis_service::ensure_not_cancelled(cancel)?;
@@ -63,7 +60,7 @@ impl AnalysisBaseline {
                 "analysis baseline case connection differs from its workspace".into(),
             ));
         }
-        let binding = source_kernel::source_runtime::read_scope::binding_for_scope(scope);
+        let binding = source_kernel::source_runtime::binding_for_scope(scope);
         let capture = binding.capture();
         let revisions = SourceRevisionRepo::new(connection);
         revisions.require_current(&capture.source)?;
@@ -81,8 +78,7 @@ impl AnalysisBaseline {
             root,
             &domain::DataSourceId(capture.source.source_id.clone()),
         )?;
-        let current_generation =
-            persistence_source::control::generation::generation_name(&control)?;
+        let current_generation = persistence_source::control::generation_name(&control)?;
         let handle = persistence_source::runtime::open_source_generation_read_only(
             root,
             &capture.source.source_id,
@@ -173,7 +169,7 @@ impl AnalysisBaseline {
         self.reference.as_ref().map(|_| Arc::clone(&self.snapshot))
     }
 
-    pub(crate) fn read_scope(&self) -> &source_kernel::source_runtime::read_scope::SourceReadScope {
+    pub(crate) fn read_scope(&self) -> &source_kernel::source_runtime::SourceReadScope {
         &self.scope
     }
 
@@ -199,8 +195,7 @@ impl AnalysisBaseline {
         &self,
         input: &AnalysisInput<'_>,
     ) -> Result<(), AnalysisServiceError> {
-        if self.binding
-            != source_kernel::source_runtime::read_scope::binding_for_scope(input.scope())
+        if self.binding != source_kernel::source_runtime::binding_for_scope(input.scope())
             || self.case_root != input.case_root().canonicalize()?
         {
             return Err(AnalysisServiceError::InvalidInput(
@@ -221,8 +216,7 @@ impl AnalysisBaseline {
         {
             return Ok(false);
         }
-        let current_generation =
-            persistence_source::control::generation::generation_name(connection)?;
+        let current_generation = persistence_source::control::generation_name(connection)?;
         if self.generation_name() == current_generation {
             let _fence = self.reuse_fence()?;
             return Ok(true);

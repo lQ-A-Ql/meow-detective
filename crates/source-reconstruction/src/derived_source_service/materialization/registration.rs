@@ -6,14 +6,14 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourcePlatform, DataSourceProvenance,
     DataSourceProvenanceStatus,
 };
-use persistence_sqlite::repositories::{
-    ceph_rbd_lineage_repo::{
-        CephRbdLineageAggregate, CephRbdLineageRecord, CephRbdLineageRepo, CephRbdReplicaRecord,
-    },
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-};
+use persistence_sqlite::repositories::CephRbdLineageAggregate;
+use persistence_sqlite::repositories::CephRbdLineageRecord;
+use persistence_sqlite::repositories::CephRbdLineageRepo;
+use persistence_sqlite::repositories::CephRbdReplicaRecord;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRepo;
 
 use ceph_reconstruction::ceph_reconstruction::{
     bind_ceph_object_version_in_tx, rbd_native_object_id, RbdImageDescriptor, RbdReplicaPolicy,
@@ -119,7 +119,7 @@ pub(super) fn register_derived_source(
         policy,
     );
     let storage_object_id = lineage.lineage.parent_storage_object_id.clone();
-    persistence_sqlite::repositories::ceph_rbd_lineage_repo::validate_aggregate(&lineage)?;
+    persistence_sqlite::repositories::validate_aggregate(&lineage)?;
     let fingerprint = case_conn.with_immediate_tx(|transaction| {
         if let Some(guard) = publication_guard {
             guard(transaction.read())?;
@@ -134,10 +134,7 @@ pub(super) fn register_derived_source(
             status: "discovered".to_string(),
             provenance_json: serde_json::json!({"cephScopeId": ceph_scope_id}).to_string(),
         })?;
-        persistence_sqlite::repositories::ceph_rbd_lineage_repo::insert_aggregate_in_transaction(
-            transaction,
-            &lineage,
-        )?;
+        persistence_sqlite::repositories::insert_aggregate_in_transaction(transaction, &lineage)?;
         let fingerprint = bind_publication_revisions(
             transaction,
             &data_source.id,
@@ -189,8 +186,7 @@ fn bind_publication_revisions(
     let fingerprint =
         ceph_reconstruction::ceph_reconstruction::load_lineage_fingerprint(conn, data_source_id)
             .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
-    let metadata_identity =
-        source_kernel::derived_source_catalog::catalog_fingerprint(&fingerprint);
+    let metadata_identity = source_kernel::storage::catalog_fingerprint(&fingerprint);
     let acquisition = AcquisitionId(format!(
         "ceph-rbd:{}",
         inputs

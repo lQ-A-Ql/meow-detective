@@ -10,10 +10,9 @@ use domain::structure::{
     AcquisitionId, ActivityState, RunState, StructureBootstrapSourceKind, StructureInputRef,
     StructureIntakeRef, StructureSubmission, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_intake_service::{
     prepare_structure_intake, PrepareStructureIntake,
 };
@@ -133,17 +132,11 @@ fn a_new_raw_input_is_observed_and_reads_through_one_persistent_run() {
     assert_eq!(targets.entries.len(), 1);
     let target = &targets.entries[0];
     assert_eq!(target.status, TargetStatus::Verified);
-    let verified =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &fixture.connection,
-        )
+    let verified = persistence_sqlite::repositories::StructureReceiptRepo::new(&fixture.connection)
         .get_for_run(owner, target.evidence_ids.first().unwrap())
         .unwrap()
         .unwrap();
-    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-        verified,
-    ) = verified
-    else {
+    let persistence_sqlite::repositories::StoredStructureReceipt::Range(verified) = verified else {
         panic!("the actual RAW range must retain a read receipt");
     };
     assert_eq!(
@@ -250,10 +243,7 @@ fn all_input_failures_finish_the_run_without_creating_content_receipts() {
         .unwrap(),
         RunState::Failed
     );
-    let count = persistence_sqlite::test_fixtures::app_services::structure::control::receipt_count(
-        &fixture.connection,
-    )
-    .unwrap();
+    let count = persistence_sqlite::test_fixtures::receipt_count(&fixture.connection).unwrap();
     assert_eq!(count, 0);
     assert_eq!(
         StructureRunInputRepo::new(&fixture.connection)
@@ -267,7 +257,7 @@ fn all_input_failures_finish_the_run_without_creating_content_receipts() {
 #[test]
 fn bootstrap_resource_and_deadline_failures_are_persisted_before_opening_source_storage() {
     use domain::structure::{ResourceKind, StructureBootstrapResult, TargetFailure};
-    use source_kernel::resource_budget::MIB;
+    use source_kernel::resources::MIB;
 
     for deadline in [false, true] {
         let mut fixture = Fixture::new();

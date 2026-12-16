@@ -1,6 +1,5 @@
-use persistence_sqlite::{
-    repositories::evidence_lineage_repo::EvidenceLineageRepo, CaseWriteSession,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::CaseWriteSession;
 
 use super::{projection, LineagePublicationError, LineagePublicationResult, RecoveredLineage};
 

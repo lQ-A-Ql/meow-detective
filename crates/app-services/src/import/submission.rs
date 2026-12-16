@@ -1,5 +1,5 @@
-use persistence_sqlite::repositories::structure_run_repo::RunCreation;
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::RunCreation;
+use source_kernel::source_db::ActiveCase;
 use structure_runtime::structure_import_service::{
     recover_pending_manifests, replay_import_job, submit_import_job, ImportJobRequest,
 };
@@ -12,7 +12,7 @@ pub(super) fn submit(
 ) -> Result<RunCreation, ImportError> {
     request.validate()?;
     let input_sha256 = input_digest(&active.meta.id.0, request)?;
-    let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
+    let mut connection = source_kernel::source_db::open_existing_case_db(&active.db_path())?;
     if let Some(existing) = replay_import_job(
         &connection,
         &active.meta.id,

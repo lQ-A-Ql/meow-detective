@@ -2,10 +2,9 @@ use crate::cluster_service::{
     discover_kubernetes_cluster_artifacts, discover_kubernetes_member_artifacts, TopologyScopeKind,
 };
 use domain::{CaseId, DataSourceId, EntryType, FileEntry, FileEntryId, KubernetesScopeId};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::linux_topology_scope_repo::{
-    LinuxTopologyScopeRecord, LinuxTopologyScopeRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 
 #[test]
 fn member_inventory_reads_source_catalog_without_writing_it() {
@@ -47,8 +46,7 @@ fn member_inventory_reads_source_catalog_without_writing_it() {
     entries.push(manifest);
     FileRepo::new(&connection).insert_batch(&entries).unwrap();
 
-    let measurement =
-        persistence_source::store::instrumentation::ProcessMeasurement::start().unwrap();
+    let measurement = persistence_source::instrumentation::ProcessMeasurement::start().unwrap();
     let inventory = discover_kubernetes_member_artifacts(&connection, &source_id).unwrap();
     let counters = measurement.snapshot();
     assert!(counters.point_reads < 10, "{counters:?}");

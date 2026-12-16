@@ -1,6 +1,6 @@
 use domain::{DataSourceId, EntryType, FileEntryId, KubernetesScopeId};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use std::collections::BTreeMap;
 

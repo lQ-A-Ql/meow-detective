@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use evidence_core::FileSystemReader;
 use evidence_mount::MountFileHandle;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 pub(crate) type SharedFilesystem = Arc<Mutex<Box<dyn FileSystemReader + Send>>>;
 

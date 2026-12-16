@@ -8,7 +8,7 @@ use domain::structure::{
     ReadOperationPlan, ReadPriority,
 };
 use evidence_core::reader::NativeReadTraceSink;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 use crate::structure_access::operation_reader::trace::{Trace, TraceControl};
 

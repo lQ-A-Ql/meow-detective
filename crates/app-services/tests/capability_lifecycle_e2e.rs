@@ -20,7 +20,7 @@ use domain::capability::{
 };
 use domain::DataSourcePlatform;
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::DbError;
 use source_kernel::task_runtime::TaskManager;
 
@@ -82,7 +82,7 @@ fn detached_import_lifecycle_capability_matrix() {
             )?;
 
             let source_id: String =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(case_conn)
+                persistence_sqlite::repositories::DataSourceRepo::new(case_conn)
                     .find_by_case(&active.meta.id)?
                     .into_iter()
                     .next()

@@ -15,18 +15,13 @@ use domain::{
     },
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_source::{
-    repositories::source_meta_repo::SourceMetaRepo, SourceReadSession, SourceWriteSession,
-};
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::SourceReadSession;
+use persistence_source::SourceWriteSession;
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_activity_repo::ActivityRecord,
-    structure_intake_repo::{StructureIntakeRecord, StructureIntakeRepo},
-    structure_run_input_repo::{RunInputSourceReceipt, StructureRunInputRepo},
-    structure_run_repo::{
-        RunActivityRegistration, RunActivityUpdate, RunRegistration, StructureRunRepo,
-    },
+    ActivityRecord, DataSourceRepo, RunActivityRegistration, RunActivityUpdate,
+    RunInputSourceReceipt, RunRegistration, SourceRevisionRepo, StructureIntakeRecord,
+    StructureIntakeRepo, StructureRunInputRepo, StructureRunRepo,
 };
 use persistence_sqlite::{test_fixtures::insert_case, CaseWriteAccess, CaseWriteSession};
 use serde::Serialize;

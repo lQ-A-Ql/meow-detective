@@ -1,7 +1,6 @@
 use super::CephMetadataError;
-use persistence_source::repositories::ceph_rocksdb_sst_repo::{
-    CephRocksdbSstRecord, ROCKSDB_BLOCK_BASED_TABLE_MAGIC_HEX,
-};
+use persistence_source::repositories::CephRocksdbSstRecord;
+use persistence_source::repositories::ROCKSDB_BLOCK_BASED_TABLE_MAGIC_HEX;
 
 use super::ceph_rocksdb_sst_locator::LocatedRocksdbSst;
 

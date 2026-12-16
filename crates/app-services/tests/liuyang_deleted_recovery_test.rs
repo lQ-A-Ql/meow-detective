@@ -1,8 +1,8 @@
 use app_services::case_service;
 use evidence_access::datasource_service;
 use image_e01::E01Reader;
-use persistence_source::repositories::deleted_recovery_repo::DeletedRecoveryRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::DeletedRecoveryRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use sha2::{Digest, Sha256};
 use source_reconstruction::deleted_recovery;
 use std::io::Read;
@@ -29,7 +29,7 @@ fn sha256_file(path: &std::path::Path) -> String {
 }
 
 fn register_windows_source(
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     source_path: &std::path::Path,
 ) -> domain::DataSourceId {
     let source_id = domain::DataSourceId("liuyang-ntfs-recovery".to_string());
@@ -54,7 +54,7 @@ fn register_windows_source(
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source_id)
             .expect("create source database");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&active.meta.id, &source)
         .unwrap();
     let mut reader = E01Reader::open(source_path).unwrap();

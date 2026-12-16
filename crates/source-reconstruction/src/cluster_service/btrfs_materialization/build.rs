@@ -1,7 +1,6 @@
 use evidence_access::btrfs_pool::{self, BtrfsPoolPlan, BtrfsSourceError};
-use persistence_source::publication::catalog_publication::{
-    self as publication, StructureBuildRequest,
-};
+use persistence_source::publication;
+use persistence_source::publication::StructureBuildRequest;
 use std::sync::Arc;
 
 pub(super) fn execute(

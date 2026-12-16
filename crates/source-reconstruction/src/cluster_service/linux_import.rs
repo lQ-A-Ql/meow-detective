@@ -217,24 +217,21 @@ pub fn register_linux_evidence_set_import(
     case_id: &domain::CaseId,
     plan: &LinuxEvidenceSetImportPlan,
 ) -> Result<()> {
-    let repo =
-        persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(conn);
-    repo.insert(
-        &persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRecord {
-            id: plan.import_set_id.clone(),
-            case_id: case_id.0.clone(),
-            name: plan.import_set_name.clone(),
-            root_path: plan.root_path.display().to_string(),
-            import_state: "pending".to_string(),
-            member_count: plan.members.len() as u32,
-            ready_count: 0,
-            failed_count: 0,
-            last_error: None,
-        },
-    )?;
+    let repo = persistence_sqlite::repositories::LinuxImportSetRepo::new(conn);
+    repo.insert(&persistence_sqlite::repositories::LinuxImportSetRecord {
+        id: plan.import_set_id.clone(),
+        case_id: case_id.0.clone(),
+        name: plan.import_set_name.clone(),
+        root_path: plan.root_path.display().to_string(),
+        import_state: "pending".to_string(),
+        member_count: plan.members.len() as u32,
+        ready_count: 0,
+        failed_count: 0,
+        last_error: None,
+    })?;
     for member in &plan.members {
         repo.insert_member(
-            &persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetMemberRecord {
+            &persistence_sqlite::repositories::LinuxImportSetMemberRecord {
                 import_set_id: plan.import_set_id.clone(),
                 member_index: member.member_index,
                 source_path: member.source_path.display().to_string(),
@@ -256,14 +253,13 @@ pub fn update_linux_evidence_set_import_state(
     failed_count: u32,
     last_error: Option<&str>,
 ) -> Result<()> {
-    persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(conn)
-        .update_state(
-            import_set_id,
-            import_state,
-            ready_count,
-            failed_count,
-            last_error,
-        )?;
+    persistence_sqlite::repositories::LinuxImportSetRepo::new(conn).update_state(
+        import_set_id,
+        import_state,
+        ready_count,
+        failed_count,
+        last_error,
+    )?;
     Ok(())
 }
 
@@ -340,9 +336,7 @@ pub fn update_linux_evidence_set_manifest_hash(
                 "Linux evidence-set manifest lock is poisoned",
             ))
         })?;
-    let repo = persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
-        connection,
-    );
+    let repo = persistence_sqlite::repositories::LinuxImportSetRepo::new(connection);
     let Some(member) = repo.find_member_by_source(data_source_id)? else {
         return Ok(());
     };

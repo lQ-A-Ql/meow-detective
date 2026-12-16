@@ -134,17 +134,17 @@ pub fn export_carved_artifact(
         }
     })?;
     let store = artifact_storage::ArtifactStore::new(root)?;
-    let object = source_kernel::artifact_storage_service::write_file(
+    let object = source_kernel::storage::write_file(
         conn,
         &store,
         &case.0,
         destination,
         "application/octet-stream",
     )?;
-    source_kernel::artifact_storage_service::create_reference(
+    source_kernel::storage::create_reference(
         conn,
         &store,
-        source_kernel::artifact_storage_service::ArtifactReferenceRequest {
+        source_kernel::storage::ArtifactReferenceRequest {
             case_id: &case.0,
             object_id: &object.object_id,
             source_id: Some(&artifact.source_revision.source_id),

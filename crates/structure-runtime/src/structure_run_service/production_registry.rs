@@ -12,7 +12,7 @@ use domain::{
     CaseId, JobId,
 };
 use import_core::import_precheck::{ImportSetMemberConfig, ImportSourceConfig};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::{StructureRunExecution, StructureRunServiceError, ValidatedRun};
 
@@ -39,10 +39,8 @@ pub(super) fn build(
     let sources = DataSourceRepo::new(execution.connection)
         .find_by_case(&CaseId(submission.case_id.clone()))?;
     let selected =
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            execution.connection,
-        )
-        .required_input_source_ids(execution.owner)?;
+        persistence_sqlite::repositories::StructureRunControlRepo::new(execution.connection)
+            .required_input_source_ids(execution.owner)?;
     let mut inputs = Vec::new();
     let mut processing_inputs = Vec::new();
     let analysis_mode = match options.analysis_mode {
@@ -137,10 +135,8 @@ fn register_analysis(
     }
     let sources = DataSourceRepo::new(execution.connection);
     let required =
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            execution.connection,
-        )
-        .required_input_source_ids(execution.owner)?;
+        persistence_sqlite::repositories::StructureRunControlRepo::new(execution.connection)
+            .required_input_source_ids(execution.owner)?;
     let mut inputs = Vec::new();
     for capture in captures {
         if !required.contains(&capture.source.source_id) {

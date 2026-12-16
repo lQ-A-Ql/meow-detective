@@ -48,7 +48,7 @@ pub(crate) fn checkpoint_source_database(
         format!(
             "Source checkpoint complete: phase=checkpoint elapsedMs={} rssMb={}",
             elapsed_ms(started.elapsed()),
-            source_kernel::runtime_resources::current_rss_mb()
+            source_kernel::resources::current_rss_mb()
         ),
     )
 }

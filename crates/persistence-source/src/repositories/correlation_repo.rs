@@ -4,7 +4,8 @@
 //! - `correlation_snapshots` — cached serialized correlation snapshots with hash tracking.
 //! - `correlation_edges_cache` — cached correlation edges.
 
-use persistence_sqlite::connection::{DbError, DbResult};
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 use rusqlite::params;
 
 // ── Public API ────────────────────────────────────────────────────────

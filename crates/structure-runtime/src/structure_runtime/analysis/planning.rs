@@ -7,7 +7,7 @@ use domain::structure::{
     NamespaceQuery, NativeKeyRange, OrderingRequirement, SourceCaptureRef, SourceRevisionRef,
     StructureGoal, TargetCoverage, TargetSelector, VersionBoundary, VersionSelection, WorkIdentity,
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use serde::{Deserialize, Serialize};
 
 use super::super::{

@@ -5,12 +5,13 @@ use domain::{
     graph_query::{GraphQuery, GraphQueryResult},
     DataSourceId, EdgeType, GraphEdge, GraphNode,
 };
-use persistence_source::repositories::graph_repo;
+use persistence_source::repositories as graph_repo;
 use persistence_source::SourceReadSession;
-use persistence_sqlite::{
-    repositories::graph_repo::{Direction, GraphNeighborPage, GraphRepo},
-    CaseReadAccess, CaseReadView,
-};
+use persistence_sqlite::repositories::Direction;
+use persistence_sqlite::repositories::GraphNeighborPage;
+use persistence_sqlite::repositories::GraphRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseReadView;
 
 use source_kernel::source_db;
 

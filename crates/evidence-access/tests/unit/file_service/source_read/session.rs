@@ -1,6 +1,6 @@
 use super::*;
 use domain::DataSourceKind;
-use source_kernel::resource_budget::Resources;
+use source_kernel::resources::Resources;
 use std::io::Read;
 
 use crate::tests::registered_source as fixture;
@@ -23,9 +23,9 @@ fn configured_sessions_retain_the_original_scope_and_release_connection_permits(
     let bytes = fixture::bytes();
     let reference = fixture.source("session-source", &bytes, &[]);
     let scope = scope(&fixture, &reference);
-    let preparation = source_kernel::source_runtime::resources::raw_parse_request();
+    let preparation = source_kernel::source_runtime::raw_parse_request();
     let reservation = crate::file_service::source_read::cache_limits::reservation();
-    let budget = source_kernel::resource_budget::global_pool()
+    let budget = source_kernel::resources::global_pool()
         .bounded_scope(
             Resources {
                 bytes: preparation.bytes + reservation.bytes,
@@ -130,7 +130,8 @@ fn bound_contexts_reject_another_source_database_and_another_case_database() {
 #[test]
 fn bound_contexts_accept_identical_catalog_successors_and_reject_changed_catalogs() {
     use crate::tests::successor;
-    use persistence_source::{control::generation, store};
+    use persistence_source::control as generation;
+    use persistence_source::store;
 
     let fixture = fixture::Fixture::new();
     let bytes = fixture::bytes();
@@ -191,9 +192,9 @@ fn bound_contexts_accept_identical_catalog_successors_and_reject_changed_catalog
     successor::publish(&writer, |target| {
         target
             .write_envelope(
-                store::test_fixtures::KeyspaceName::CatalogRecords,
+                persistence_source::test_fixtures::KeyspaceName::CatalogRecords,
                 b"changed-catalog".to_vec(),
-                &store::test_fixtures::VersionedEnvelope::new(
+                &persistence_source::test_fixtures::VersionedEnvelope::new(
                     "catalog_record",
                     1,
                     "changed",

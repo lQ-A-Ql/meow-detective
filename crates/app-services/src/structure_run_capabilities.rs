@@ -132,7 +132,7 @@ impl RunLifecyclePort for StructureRunCapabilityPort {
         let Some(events) = &self.lifecycle.application_events else {
             return Ok(());
         };
-        let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&event.connection)
+        let job = persistence_sqlite::repositories::JobRepo::new(&event.connection)
             .find_by_id(event.job)
             .map_err(std::io::Error::other)?
             .ok_or_else(|| std::io::Error::other("Structure run job is unavailable"))?;

@@ -3,10 +3,11 @@ use domain::deleted_recovery::{
     RecoveryCompleteness, RecoveryIssue, RecoveryIssueSeverity, RecoveryProvenanceRange,
     RecoveryScanState,
 };
-use persistence_source::repositories::deleted_recovery_repo::{
-    DeletedRecoveryPageRecord, DeletedRecoveryRecord, RecoveryIssueRecord, RecoveryRangeRecord,
-    RecoveryScanRecord,
-};
+use persistence_source::repositories::DeletedRecoveryPageRecord;
+use persistence_source::repositories::DeletedRecoveryRecord;
+use persistence_source::repositories::RecoveryIssueRecord;
+use persistence_source::repositories::RecoveryRangeRecord;
+use persistence_source::repositories::RecoveryScanRecord;
 
 use super::DeletedRecoveryError;
 

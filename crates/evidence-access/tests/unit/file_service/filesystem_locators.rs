@@ -1,7 +1,7 @@
 use std::io::{self, Cursor, Read};
 
 use evidence_core::{FileSystemDirectoryLocator, FileSystemFileLocator, FileSystemReader, FsNode};
-use persistence_source::repositories::filesystem_locator_repo::FilesystemLocatorRepo;
+use persistence_source::repositories::FilesystemLocatorRepo;
 
 use super::*;
 

@@ -6,10 +6,9 @@ use domain::capability::{
 };
 use domain::timeline::query::{TimelineProjectionSourceStatus, TimelineProjectionState};
 use domain::{CaseId, DataSourcePlatform};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::repositories::source_capability_repo::{
-    SourceCapabilityRepo, SourceCapabilityRow,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceCapabilityRow;
 use persistence_sqlite::CaseReadAccess;
 use std::collections::HashMap;
 use std::path::Path;
@@ -25,13 +24,11 @@ pub enum CapabilityServiceError {
     #[error("timeline projection status failed: {0}")]
     Timeline(#[from] timeline_service::TimelineServiceError),
     #[error("processing run query failed: {0}")]
-    Run(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    Run(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error("search publication query failed: {0}")]
     Search(#[from] crate::search_service::SearchError),
     #[error("confirmed processing receipt query failed: {0}")]
-    Receipt(
-        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
-    ),
+    Receipt(#[from] persistence_sqlite::repositories::StructureReceiptError),
     #[error("processing receipt reference is invalid: {0}")]
     Reference(#[from] domain::evidence_lineage::EvidenceLineageError),
     #[error("data source not found in case: {0}")]

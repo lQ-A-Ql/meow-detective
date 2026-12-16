@@ -7,7 +7,9 @@ use crate::{
         content::{self, SourceContent},
     },
 };
-use source_kernel::resource_budget::{global_pool, ResourcePermit, Resources};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
@@ -110,7 +112,7 @@ impl CollectionContent {
                     },
                     Some(cancel),
                 )
-                .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+                .map_err(source_kernel::resources::ResourceError::into_io)?;
             let factory = source_runtime::open_factory_with_cancel(
                 &source.source_path,
                 &source.source_kind,

@@ -1,18 +1,18 @@
-use persistence_sqlite::test_fixtures::app_services::structure::topology as fixture_queries;
+use persistence_sqlite::test_fixtures as fixture_queries;
 use std::collections::BTreeSet;
 
 use domain::structure::RunOwner;
 use persistence_source::{
     analysis_results::AnalysisResult, runtime::open_source_read_only, store::ScanDirection::Forward,
 };
-use persistence_sqlite::repositories::{
-    environment_object_repo::EnvironmentObjectRepo,
-    evidence_lineage_repo::{EvidenceLineageRepo, LineagePageRequest},
-    linux_topology_membership_repo::LinuxTopologyMembershipRepo,
-    linux_topology_scope_repo::LinuxTopologyScopeRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::RunActivity,
-};
+use persistence_sqlite::repositories::EnvironmentObjectRepo;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::LineagePageRequest;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
 
 use crate::fixture::Fixture;

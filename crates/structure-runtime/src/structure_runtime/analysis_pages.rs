@@ -4,10 +4,10 @@ use domain::structure::{SourceRevisionRef, StructureAttemptRef};
 use persistence_source::analysis_results::{write_analysis_result, AnalysisResultRef};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use source_kernel::{
-    resource_budget::{current_pool, ResourcePermit, Resources},
-    source_runtime::snapshot_analysis::SnapshotAnalysisSession,
-};
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
+use source_kernel::source_runtime::SnapshotAnalysisSession;
 
 use super::{ExecutionContext, RuntimeError};
 

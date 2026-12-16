@@ -1,5 +1,5 @@
 use super::{normalized, parse_hosts_addresses, path_matches, LinuxEvidenceFacts};
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use serde_json::Value;
 
 pub(super) fn collect(

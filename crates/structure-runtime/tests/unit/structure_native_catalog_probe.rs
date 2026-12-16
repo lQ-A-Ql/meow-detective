@@ -11,7 +11,7 @@ use evidence_access::datasource_service::{
     FrozenCollectionSource, ImageCollectionCatalogSnapshot, ImageCollectionPlan,
     ImageFilesystemProbe,
 };
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     frontier::{CapabilityEntry, CapabilityIndex},
     native_catalog::{register_native_catalog, NativeCatalogInput},
@@ -165,12 +165,10 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
     assert_eq!(fixture.state(&observation.capture), "frozen");
     let source_id = domain::DataSourceId(observation.capture.source.source_id.clone());
     assert!(
-        persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo::new(
-            &fixture.connection,
-        )
-        .find(&source_id)
-        .unwrap()
-        .is_none()
+        persistence_sqlite::repositories::CatalogPublicationRepo::new(&fixture.connection,)
+            .find(&source_id)
+            .unwrap()
+            .is_none()
     );
     let control = persistence_source::SourceReadSession::open_registered(
         &fixture.connection,
@@ -178,25 +176,24 @@ fn real_reef_label_metadata_reaches_the_native_metadata_catalog_adapter() {
         &source_id,
     )
     .unwrap();
-    let binding =
-        persistence_source::repositories::physical_content_repo::read_physical_content_binding(
-            &control,
-            &observation.capture.source,
-        )
-        .unwrap();
+    let binding = persistence_source::repositories::read_physical_content_binding(
+        &control,
+        &observation.capture.source,
+    )
+    .unwrap();
     assert_eq!(binding.source, observation.capture.source);
     assert_eq!(
         binding.logical_size,
         ceph_wire::BDEV_LABEL_BLOCK_SIZE as u64
     );
     assert_eq!(
-        persistence_source::repositories::file_repo::FileRepo::new(&control)
+        persistence_source::repositories::FileRepo::new(&control)
             .count_by_data_source(&source_id)
             .unwrap(),
         0
     );
     assert!(
-        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&control)
+        persistence_source::repositories::SourceMetaRepo::new(&control)
             .read("native-catalog:publication-result:v1")
             .unwrap()
             .is_none()

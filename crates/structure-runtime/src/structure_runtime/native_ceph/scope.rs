@@ -1,8 +1,8 @@
 use domain::CaseId;
-use persistence_sqlite::repositories::{
-    linux_topology_membership_repo::{LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo},
-    linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
-};
+use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 
 use super::super::{ActivityDefinition, ExecutionContext, RuntimeError};
 use super::NativeRbdPlan;

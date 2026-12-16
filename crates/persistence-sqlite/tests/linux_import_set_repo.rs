@@ -1,7 +1,5 @@
 use persistence_sqlite::{
-    repositories::linux_import_set_repo::{
-        LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo,
-    },
+    repositories::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
     test_fixtures::{insert_case, insert_source},
     CaseWriteSession,
 };

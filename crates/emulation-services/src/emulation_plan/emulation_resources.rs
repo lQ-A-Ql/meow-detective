@@ -6,11 +6,11 @@ use domain::{
 };
 use evidence_block::{BlockProvider, EvidenceReaderBlockProvider};
 use evidence_emulation::ParentIdentity;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadSession;
-use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
+use source_kernel::source_runtime::binding_for_scope;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::{
     emulation_media::EmulationMediaPlan, EmulationPlanError, EmulationPreflightFacts,

@@ -1,5 +1,5 @@
 use domain::structure::{ConflictReason, SourceRevisionRef};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::{ExecutionContext, RuntimeError};
 

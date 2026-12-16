@@ -1,7 +1,7 @@
 use app_services::case_service;
 use evidence_access::datasource_service;
 use image_e01::E01Reader;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use tempfile::TempDir;
 #[path = "support/ntfs_catalog.rs"]
 mod ntfs_catalog;

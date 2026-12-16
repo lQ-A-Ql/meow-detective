@@ -6,11 +6,10 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind,
 };
 use evidence_access::btrfs_pool::{self, BtrfsPoolPlan, BtrfsSourceError};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 

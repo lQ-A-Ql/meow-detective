@@ -1,5 +1,5 @@
 use domain::JobId;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use tauri::AppHandle;
 use transport::CommandError;
 

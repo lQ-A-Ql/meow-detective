@@ -73,8 +73,7 @@ fn gpt_unique_uuid_survives_probe_and_source_partition_storage() {
     )
     .unwrap();
     let (keyspace, key, marker) =
-        persistence_source::runtime::partition_marker::partition_projection_marker(&source_id.0)
-            .unwrap();
+        persistence_source::runtime::partition_projection_marker(&source_id.0).unwrap();
     let receipt = source
         .write_envelope(
             keyspace,

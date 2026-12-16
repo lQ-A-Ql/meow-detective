@@ -1,7 +1,8 @@
 use domain::structure::{
     RunKey, RunOwner, RunRequestEnvelope, RunState, StructureRequest, StructureSubmission,
 };
-use persistence_sqlite::repositories::structure_run_repo::{RunRegistration, StructureRunRepo};
+use persistence_sqlite::repositories::RunRegistration;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseWriteSession;
 
 pub fn registration(

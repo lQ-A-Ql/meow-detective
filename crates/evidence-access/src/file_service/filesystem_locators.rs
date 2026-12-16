@@ -1,8 +1,8 @@
 use domain::DataSourceId;
 use evidence_core::{FileSystemDirectoryLocator, FileSystemFileLocator, FileSystemReader};
-use persistence_source::repositories::filesystem_locator_repo::{
-    FilesystemDirectoryLocatorRecord, FilesystemFileLocatorRecord, FilesystemLocatorRepo,
-};
+use persistence_source::repositories::FilesystemDirectoryLocatorRecord;
+use persistence_source::repositories::FilesystemFileLocatorRecord;
+use persistence_source::repositories::FilesystemLocatorRepo;
 use sha2::{Digest, Sha256};
 
 use crate::datasource_service::{ImageFilesystemCandidate, ImageFilesystemKind};
@@ -259,7 +259,7 @@ pub fn derived_filesystem_locator_scope(
     update_scope_field(&mut hasher, &DERIVED_LOCATOR_SCOPE_VERSION.to_le_bytes());
     update_scope_field(
         &mut hasher,
-        &crate::derived_source_catalog::CATALOG_MATERIALIZER_VERSION.to_le_bytes(),
+        &source_kernel::storage::CATALOG_MATERIALIZER_VERSION.to_le_bytes(),
     );
     update_scope_field(&mut hasher, catalog_fingerprint.as_bytes());
     update_scope_field(&mut hasher, &candidate_identity);

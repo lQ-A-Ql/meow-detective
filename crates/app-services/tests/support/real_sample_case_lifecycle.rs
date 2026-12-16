@@ -1,8 +1,9 @@
 use app_services::{case_service, search_service};
 use domain::DataSourceId;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, ledger_repo::LedgerRepo};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LedgerRepo;
 use serde_json::{json, Value};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use std::{path::Path, time::Instant};
 
 #[path = "real_sample_evidence_export.rs"]
@@ -84,7 +85,7 @@ pub fn select_source(
             persistence_source::SourceReadSession::open_registered(connection, root, &source.id)
                 .unwrap();
         assert_eq!(
-            persistence_source::control::identity::source_id(&control).unwrap(),
+            persistence_source::control::source_id(&control).unwrap(),
             Some(source.id.0.clone())
         );
         let state = DataSourceRepo::new(connection)

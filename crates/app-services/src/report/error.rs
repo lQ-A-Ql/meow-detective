@@ -9,9 +9,7 @@ pub enum ReportError {
     #[error(transparent)]
     Analysis(#[from] persistence_source::analysis_results::AnalysisResultError),
     #[error(transparent)]
-    Receipt(
-        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
-    ),
+    Receipt(#[from] persistence_sqlite::repositories::StructureReceiptError),
     #[error(transparent)]
     Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error(transparent)]
@@ -31,7 +29,7 @@ pub enum ReportError {
     #[error(transparent)]
     File(#[from] evidence_access::file_service::FileServiceError),
     #[error(transparent)]
-    Lineage(#[from] persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError),
+    Lineage(#[from] persistence_sqlite::repositories::LineageRepoError),
     #[error(transparent)]
     LineageModel(#[from] domain::evidence_lineage::EvidenceLineageError),
     #[error(transparent)]
@@ -61,16 +59,14 @@ impl domain::error::ServiceErrorCategory for ReportError {
             Self::Receipt(_) | Self::Json(_) => domain::error::ErrorCategory::Parser,
             Self::Storage(_) => domain::error::ErrorCategory::Io,
             Self::Db(error) => match error.category() {
-                persistence_sqlite::connection::DbErrorCategory::Io => {
-                    domain::error::ErrorCategory::Io
-                }
-                persistence_sqlite::connection::DbErrorCategory::Timeout => {
+                persistence_sqlite::DbErrorCategory::Io => domain::error::ErrorCategory::Io,
+                persistence_sqlite::DbErrorCategory::Timeout => {
                     domain::error::ErrorCategory::Timeout
                 }
-                persistence_sqlite::connection::DbErrorCategory::Cancelled => {
+                persistence_sqlite::DbErrorCategory::Cancelled => {
                     domain::error::ErrorCategory::Cancelled
                 }
-                persistence_sqlite::connection::DbErrorCategory::Internal => {
+                persistence_sqlite::DbErrorCategory::Internal => {
                     domain::error::ErrorCategory::Internal
                 }
             },

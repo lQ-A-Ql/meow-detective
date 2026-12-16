@@ -1,5 +1,5 @@
 use domain::DataSourceId;
-use persistence_sqlite::repositories::processing_phase_repo::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhase;
 use serde_json::json;
 
 use crate::derived_source_service::MaterializedRbdSource;
@@ -24,7 +24,7 @@ pub(in crate::derived_source_service) fn complete_catalog_phase(
     summary: &MaterializedRbdSource,
 ) -> Result<(), persistence_sqlite::DbError> {
     let stats = json!({
-        "materializerVersion": source_kernel::derived_source_catalog::CATALOG_MATERIALIZER_VERSION,
+        "materializerVersion": source_kernel::storage::CATALOG_MATERIALIZER_VERSION,
         "recordCount": summary.file_count,
         "directoryCount": summary.directory_count,
         "totalSize": summary.total_size,

@@ -16,10 +16,8 @@ pub(super) fn prepare(
     scope: &str,
 ) -> Result<Vec<CapabilityEntry>, StructureRunServiceError> {
     let selected =
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            execution.connection,
-        )
-        .required_input_source_ids(execution.owner)?;
+        persistence_sqlite::repositories::StructureRunControlRepo::new(execution.connection)
+            .required_input_source_ids(execution.owner)?;
     let mut seeds = BTreeMap::new();
     let (range, namespace) = requested_inputs(request);
     for capture in &request.source_scope {

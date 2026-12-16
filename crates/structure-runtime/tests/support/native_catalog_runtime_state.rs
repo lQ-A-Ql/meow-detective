@@ -1,5 +1,5 @@
 use domain::{structure::SourceCaptureRef, DataSourceId};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::catalog_fixture::Fixture;
 

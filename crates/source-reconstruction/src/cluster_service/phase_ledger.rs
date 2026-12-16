@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use domain::CaseId;
-use persistence_sqlite::repositories::notebook_repo::{InvestigationStep, NotebookRepo};
+use persistence_sqlite::repositories::InvestigationStep;
+use persistence_sqlite::repositories::NotebookRepo;
 
 use super::Result;
 

@@ -2,9 +2,8 @@ use std::path::Path;
 
 use domain::{CaseId, DataSourceId};
 use persistence_source::SourceReadRef;
-use persistence_sqlite::{
-    repositories::ceph_rbd_lineage_repo::CephRbdLineageAggregate, CaseReadAccess,
-};
+use persistence_sqlite::repositories::CephRbdLineageAggregate;
+use persistence_sqlite::CaseReadAccess;
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -20,7 +19,7 @@ pub struct DerivedRbdRuntime {
     descriptor: RbdImageDescriptor,
     provider: SharedRadosObjectProvider,
     cache_capacity_bytes: usize,
-    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: source_kernel::source_runtime::SourceReadScope,
 }
 
 struct PreviewBluestoreDeviceOpener {
@@ -66,7 +65,7 @@ impl DerivedRbdRuntime {
         })
     }
 
-    pub fn read_scope(&self) -> &source_kernel::source_runtime::read_scope::SourceReadScope {
+    pub fn read_scope(&self) -> &source_kernel::source_runtime::SourceReadScope {
         &self.scope
     }
 
@@ -117,7 +116,7 @@ pub fn build_derived_rbd_runtime(
 pub fn build_derived_rbd_runtime_bound(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
-    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: source_kernel::source_runtime::SourceReadScope,
 ) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
     build_runtime(case_conn, case_root, scope, None)
 }
@@ -138,34 +137,32 @@ fn acquire_scope(
     case_root: &Path,
     case_id: &CaseId,
     derived_data_source_id: &DataSourceId,
-) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, DerivedRbdReaderError> {
-    let (reference, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-            .current(&case_id.0, &derived_data_source_id.0)?;
-    source_kernel::source_runtime::read_scope::SourceReadScope::acquire(case_root, &reference)
+) -> Result<source_kernel::source_runtime::SourceReadScope, DerivedRbdReaderError> {
+    let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
+        .current(&case_id.0, &derived_data_source_id.0)?;
+    source_kernel::source_runtime::SourceReadScope::acquire(case_root, &reference)
         .map_err(|error| DerivedRbdReaderError::Open(error.to_string()))
 }
 
 fn build_runtime(
     case_conn: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
-    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: source_kernel::source_runtime::SourceReadScope,
     observations: Option<evidence_core::reader::NativeReadLog>,
 ) -> Result<DerivedRbdRuntime, DerivedRbdReaderError> {
     scope
         .validate_cached()
         .map_err(|error| DerivedRbdReaderError::Open(error.to_string()))?;
     let reference = scope.source();
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
         .require_current(reference)?;
     let case_id = CaseId(reference.case_id.clone());
     let derived_data_source_id = DataSourceId(reference.source_id.clone());
     let aggregate = load_lineage(case_conn, &derived_data_source_id)?;
-    let version =
-        source_kernel::source_runtime::object_version::for_revision(case_conn, reference)?
-            .ok_or_else(|| {
-                DerivedRbdReaderError::Provider("RBD public object version is missing".into())
-            })?;
+    let version = source_kernel::source_runtime::object_version_for_revision(case_conn, reference)?
+        .ok_or_else(|| {
+            DerivedRbdReaderError::Provider("RBD public object version is missing".into())
+        })?;
     if version.mapping_sha256 != lineage_fingerprint(&aggregate) {
         return Err(DerivedRbdReaderError::Provider(
             "RBD public object version differs from lineage".into(),

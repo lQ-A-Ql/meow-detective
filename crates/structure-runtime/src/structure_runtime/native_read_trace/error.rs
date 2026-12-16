@@ -21,7 +21,7 @@ pub enum NativeTraceError {
     #[error(transparent)]
     Model(#[from] domain::structure::NativeReadTraceError),
     #[error(transparent)]
-    Resource(#[from] source_kernel::resource_budget::ResourceError),
+    Resource(#[from] source_kernel::resources::ResourceError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]

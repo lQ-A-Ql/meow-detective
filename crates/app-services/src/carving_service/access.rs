@@ -2,8 +2,8 @@ use super::CarvingError;
 use domain::{evidence_task::CarvedArtifact, structure::SourceRevisionRef};
 use domain::{CaseId, DataSourceId, DataSourceKind};
 use evidence_core::SharedReaderFactory;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
@@ -185,10 +185,9 @@ pub(super) fn load(
     let artifact = ArtifactRepo::new(&source_db.connection)
         .find_by_id(&local)?
         .ok_or(CarvingError::NotFound)?;
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .current(&case.0, &source.0)?
-            .0;
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+        .current(&case.0, &source.0)?
+        .0;
     let result = from_artifact(&artifact, &source, &reference)?;
     if result.view != "logicalDisk"
         || result.input_fingerprint

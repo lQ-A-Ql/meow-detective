@@ -2,6 +2,11 @@ mod fjall_projection;
 mod opening;
 mod ready;
 
+pub use crate::active_case::ActiveCase;
+pub use crate::connection::{
+    case_db_path, open_case_db, open_existing_case_db, open_existing_case_read_only,
+    CASE_DB_FILE_NAME,
+};
 pub use fjall_projection::{
     ready_source_artifact_count, ready_source_catalog_count, ready_source_counts,
     ready_source_timeline_count, SourceProjectionCounts,

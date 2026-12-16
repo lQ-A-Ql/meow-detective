@@ -30,10 +30,9 @@ use crate::analysis_service::capability::{
 use crate::analysis_service::error::AnalysisServiceError;
 use analysis_plugins::plugin_loader::PluginExtractor;
 use artifacts_core::ArtifactCompanion;
-use persistence_source::{
-    repositories::analysis_scan_repo::CompleteAnalysisCandidateScan, SourceReadAccess,
-    SourceReadView,
-};
+use persistence_source::repositories::CompleteAnalysisCandidateScan;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceReadView;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};

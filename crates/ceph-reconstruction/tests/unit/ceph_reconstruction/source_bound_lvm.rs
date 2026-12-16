@@ -3,13 +3,12 @@ use std::path::{Path, PathBuf};
 
 use domain::{CaseId, DataSource, DataSourceProvenance};
 use evidence_core::{EvidenceReader, ReaderInfo};
-use persistence_source::repositories::{
-    ceph_osd_device_binding_repo::{
-        CephOsdDeviceBindingAggregate, CephOsdDeviceBindingRecord, CephOsdPvBindingRecord,
-    },
-    ceph_osd_repo::{CephOsdInventoryRecord, CephOsdRepo},
-    datasource_repo::DataSourceRepo,
-};
+use persistence_source::repositories::CephOsdDeviceBindingAggregate;
+use persistence_source::repositories::CephOsdDeviceBindingRecord;
+use persistence_source::repositories::CephOsdInventoryRecord;
+use persistence_source::repositories::CephOsdPvBindingRecord;
+use persistence_source::repositories::CephOsdRepo;
+use persistence_source::repositories::DataSourceRepo;
 use persistence_source::{SourceWriteAccess, SourceWriteSession};
 
 use super::*;

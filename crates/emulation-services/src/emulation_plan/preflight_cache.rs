@@ -3,7 +3,7 @@ use super::{emulation::inspect_preflight, EmulationPlanError};
 use domain::emulation::EmulationPreflight as EmulationPreflightDto;
 use domain::{CaseId, DataSourceId};
 use moka::sync::Cache;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 use std::{
     path::{Path, PathBuf},

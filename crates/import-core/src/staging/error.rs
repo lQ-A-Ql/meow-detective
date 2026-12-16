@@ -64,7 +64,7 @@ impl domain::error::ServiceErrorCategory for StagingError {
             Self::Cancelled => domain::error::ErrorCategory::Cancelled,
             Self::Projection(error) => error.category(),
             Self::Storage(error) => {
-                if let Some(resource) = source_kernel::resource_budget::ResourceError::find(error) {
+                if let Some(resource) = source_kernel::resources::ResourceError::find(error) {
                     return resource.category();
                 }
                 match error {

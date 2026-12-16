@@ -35,7 +35,7 @@ pub fn get_emulation_bypass_accounts(
         move || {
             let (active, input) = decoded?;
             let connection =
-                source_kernel::connection::open_existing_case_read_only(&active.db_path())
+                source_kernel::source_db::open_existing_case_read_only(&active.db_path())
                     .map_err(CommandError::from_typed_service_error)?;
             emulation_services::emulation_bypass::list_bypass_accounts(
                 &emulation_services::emulation_bypass::BypassCaseContext {
@@ -66,7 +66,7 @@ pub fn get_emulation_linux_accounts(
         move || {
             let (active, input) = decoded?;
             let connection =
-                source_kernel::connection::open_existing_case_read_only(&active.db_path())
+                source_kernel::source_db::open_existing_case_read_only(&active.db_path())
                     .map_err(CommandError::from_typed_service_error)?;
             emulation_services::emulation_linux_bypass::list_linux_accounts(
                 &emulation_services::emulation_bypass::BypassCaseContext {

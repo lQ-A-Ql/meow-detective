@@ -1,12 +1,12 @@
 use super::*;
-use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
+use source_kernel::source_runtime::binding_for_scope;
+use source_kernel::source_runtime::SourceReadScope;
 
 #[test]
 fn dictionary_registry_preserves_the_original_scope_and_rejects_a_replaced_revision() {
     use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-    use persistence_sqlite::repositories::{
-        datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    };
+    use persistence_sqlite::repositories::DataSourceRepo;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
     let parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../target/test-workspaces/bitlocker-dictionary-revision");
     std::fs::create_dir_all(&parent).unwrap();

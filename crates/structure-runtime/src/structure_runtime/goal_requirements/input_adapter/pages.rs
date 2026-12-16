@@ -1,6 +1,7 @@
 use domain::structure::{ActivityState, SourceRevisionRef, TargetCoverage};
 use persistence_source::analysis_results::{read_analysis_result, AnalysisResultRef};
-use persistence_sqlite::repositories::structure_run_repo::{RunCheckpoint, StructureRunRepo};
+use persistence_sqlite::repositories::RunCheckpoint;
+use persistence_sqlite::repositories::StructureRunRepo;
 use std::path::Path;
 
 use super::super::super::{
@@ -70,7 +71,7 @@ pub(super) fn page(
             .request
             .resource_policy
             .page_bytes
-            .min(persistence_sqlite::repositories::structure_run_repo::MAX_RECORD_BYTES as u64),
+            .min(persistence_sqlite::repositories::MAX_RECORD_BYTES as u64),
     )?;
     Ok(BindingPage {
         decision: BindingDecision::Bound(vec![definition]),

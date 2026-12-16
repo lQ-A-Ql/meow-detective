@@ -1,5 +1,5 @@
 use domain::notebook::{InvestigationStep, NotebookPageKey, StepFilters};
-use persistence_sqlite::repositories::notebook_repo::NotebookRepo;
+use persistence_sqlite::repositories::NotebookRepo;
 use persistence_sqlite::CaseWriteAccess;
 use persistence_sqlite::{notebook, CaseReadSession};
 use uuid::Uuid;

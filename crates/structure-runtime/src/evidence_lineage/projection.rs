@@ -4,10 +4,14 @@ use std::{
 };
 
 use domain::structure::StructureResourcePolicy;
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, ProjectionClaim, ProjectionPageCommit, ProjectionProgress,
-    ProjectionSession, ProjectionState, SnapshotExecutionEvidence, VerifiedLineagePage,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::ProjectionClaim;
+use persistence_sqlite::repositories::ProjectionPageCommit;
+use persistence_sqlite::repositories::ProjectionProgress;
+use persistence_sqlite::repositories::ProjectionSession;
+use persistence_sqlite::repositories::ProjectionState;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
+use persistence_sqlite::repositories::VerifiedLineagePage;
 use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 
 use super::{
@@ -149,8 +153,8 @@ pub(crate) fn drain_in_session(
 
 type LoadedPage = (
     VerifiedLineagePage,
-    Option<persistence_sqlite::repositories::evidence_lineage_repo::PreparedProjectionBatch>,
-    Option<source_kernel::resource_budget::ResourcePermit>,
+    Option<persistence_sqlite::repositories::PreparedProjectionBatch>,
+    Option<source_kernel::resources::ResourcePermit>,
 );
 
 fn load_current_page(
@@ -316,9 +320,9 @@ fn publish_page<'connection>(
 }
 
 fn page_error(
-    error: persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError,
+    error: persistence_sqlite::repositories::LineageRepoError,
 ) -> LineagePublicationError {
-    use persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError;
+    use persistence_sqlite::repositories::LineageRepoError;
     match error {
         LineageRepoError::Database(error) => LineagePublicationError::Database(error),
         error => error.into(),
@@ -332,51 +336,50 @@ fn claim(
     owner: &str,
 ) -> LineagePublicationResult<bool> {
     let claim = connection.with_immediate_tx(|tx| {
-    let repository = EvidenceLineageRepo::new(&tx);
-    let intent = repository
-        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
-        .ok_or(LineagePublicationError::Binding)?;
-    let cursor = recovered
-        .next
-        .as_ref()
-        .map(serde_json::to_string)
-        .transpose()?;
-    if intent.progress.completed_items != recovered.completed_pages
-        || (recovered.completed_pages != 0 && intent.progress.cursor != cursor)
-    {
-        return Err(LineagePublicationError::Binding);
-    }
-    if intent.state == ProjectionState::Completed {
-        if recovered.next.is_some()
-            || recovered.completed_pages != recovered.pages.manifest.page_count
+        let repository = EvidenceLineageRepo::new(&tx);
+        let intent = repository
+            .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
+            .ok_or(LineagePublicationError::Binding)?;
+        let cursor = recovered
+            .next
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
+        if intent.progress.completed_items != recovered.completed_pages
+            || (recovered.completed_pages != 0 && intent.progress.cursor != cursor)
         {
             return Err(LineagePublicationError::Binding);
         }
-        return Ok(None);
-    }
-    if intent.state == ProjectionState::Running
-        && !repository.recover_expired_projection_for_run_in_transaction(
+        if intent.state == ProjectionState::Completed {
+            if recovered.next.is_some()
+                || recovered.completed_pages != recovered.pages.manifest.page_count
+            {
+                return Err(LineagePublicationError::Binding);
+            }
+            return Ok(None);
+        }
+        if intent.state == ProjectionState::Running
+            && !repository.recover_expired_projection_for_run_in_transaction(
+                tx,
+                &recovered.pages.manifest.binding.owner.key,
+                &checkpoint.intent_id,
+                &intent.projection,
+                now_ms()?,
+            )?
+        {
+            return Err(
+                persistence_sqlite::repositories::LineageRepoError::LostProjectionOwner.into(),
+            );
+        }
+        let claim = repository.claim_projection_in_transaction(
             tx,
-            &recovered.pages.manifest.binding.owner.key,
+            &checkpoint.case_id,
             &checkpoint.intent_id,
-            &intent.projection,
+            owner,
             now_ms()?,
-        )?
-    {
-        return Err(
-            persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError::LostProjectionOwner
-                .into(),
-        );
-    }
-    let claim = repository.claim_projection_in_transaction(
-        tx,
-        &checkpoint.case_id,
-        &checkpoint.intent_id,
-        owner,
-        now_ms()?,
-        LEASE_MS,
-    )?;
-    Ok(Some(claim))
+            LEASE_MS,
+        )?;
+        Ok(Some(claim))
     })?;
     recovered.claim = claim;
     Ok(recovered.claim.is_some())

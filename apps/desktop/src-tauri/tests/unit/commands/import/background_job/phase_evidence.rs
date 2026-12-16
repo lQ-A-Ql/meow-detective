@@ -1,8 +1,7 @@
 use domain::structure::RunOwner;
-use persistence_sqlite::{
-    repositories::structure_run_repo::{RunPageRequest, StructureRunRepo},
-    CaseReadAccess,
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseReadAccess;
 
 pub(super) fn emit(conn: &(impl CaseReadAccess + ?Sized), case: &domain::CaseId, owner: &RunOwner) {
     assert_eq!(owner.key.case_id, case.0);

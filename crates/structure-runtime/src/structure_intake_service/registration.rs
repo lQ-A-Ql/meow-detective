@@ -6,10 +6,9 @@ use domain::{
 };
 use persistence_source::control::{safe_case_managed_destination, source_db_path};
 use persistence_source::SourceWriteSession;
-use persistence_sqlite::repositories::{
-    datasource_repo::{DataSourceRepo, DataSourceStorage},
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceStorage;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::{
@@ -83,16 +82,14 @@ pub(super) fn open(
             .as_ref()
             .and_then(|options| options.import_set.as_ref())
         {
-            persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
-                &*execution.connection,
-            )
-            .bind_member_source(&locator.definition.input.case_id, member, &id.0)?;
+            persistence_sqlite::repositories::LinuxImportSetRepo::new(&*execution.connection)
+                .bind_member_source(&locator.definition.input.case_id, member, &id.0)?;
         }
         Ok::<(), StructureIntakeServiceError>(())
     })?;
     let mut control = SourceWriteSession::open_or_create(execution.case_root, &id)?;
     persistence::save_definition(&mut control, locator)?;
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+    persistence_source::repositories::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&CaseId(locator.definition.input.case_id.clone()), &source)?;
     Ok(control)
 }

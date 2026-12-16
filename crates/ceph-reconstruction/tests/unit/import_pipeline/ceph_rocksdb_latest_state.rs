@@ -1,7 +1,7 @@
 use domain::DataSourceId;
-use persistence_source::repositories::ceph_rocksdb_repo::{
-    CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbManifestRecord,
-};
+use persistence_source::repositories::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbColumnFamilyRecord;
+use persistence_source::repositories::CephRocksdbManifestRecord;
 use tempfile::TempDir;
 
 use super::recover_latest_state;

@@ -3,8 +3,8 @@ use domain::structure::{
     StructureImportAnalysisMode, StructureInputRef, StructureSubmission,
 };
 use domain::structure_query::{RunInputRequest, RunPageRequest, RunRequest};
-use persistence_sqlite::repositories::case_repo::CaseRepo;
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::CaseRepo;
+use source_kernel::source_db::ActiveCase;
 use structure_runtime::{
     structure_run_query_service::StructureRunQueryService,
     structure_run_service::{submit_structure_run, StructureRunServiceError},

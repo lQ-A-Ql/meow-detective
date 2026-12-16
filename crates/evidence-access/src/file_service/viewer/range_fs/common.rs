@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 use source_kernel::partition_probe::LvmPhysicalVolumeSource;
 

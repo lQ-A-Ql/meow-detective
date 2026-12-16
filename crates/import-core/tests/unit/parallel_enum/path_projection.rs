@@ -80,7 +80,7 @@ fn narrow_paths_keep_facts_and_exact_root_orphan_deleted_cycle_values() {
         (201, (Some(200), "cycleB".into(), true)),
     ]);
     let stage = setup(&map);
-    fixtures::ntfs::reject_fact_path_updates(&stage).unwrap();
+    fixtures::reject_fact_path_updates(&stage).unwrap();
     let stats = update_mft_staging_paths_via_sqlite(
         &stage,
         "source",
@@ -141,7 +141,7 @@ fn cancellation_during_narrow_insert_restores_the_previous_projection_and_marker
     .unwrap();
     Repo::tree_shape(&stage).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
-    fixtures::ntfs::cancel_on_path_insert(&stage, 16, cancel.clone()).unwrap();
+    fixtures::cancel_on_path_insert(&stage, 16, cancel.clone()).unwrap();
     assert!(matches!(
         update_mft_staging_paths_via_sqlite(
             &stage,

@@ -2,10 +2,9 @@ use std::{collections::BTreeMap, path::PathBuf, sync::atomic::AtomicBool};
 
 use domain::structure::{canonical_identity, ByteRange, ByteRangeSet, SourceRevisionRef};
 use fs_lvm::mdraid::read_plan::{MdReadLeaf, MdReadOperation, MdReadPlan};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use serde::Serialize;
 
 use super::{
@@ -58,7 +57,7 @@ pub(super) fn plan_registered_md_mapping_cached(
     cancel: &AtomicBool,
     cache: &crate::mdraid::read_plan::MdReadPlanCache,
 ) -> Result<RegisteredMdMapping, RegisteredMappingError> {
-    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    source_kernel::source_runtime::check_active(cancel, None)?;
     SourceRevisionRepo::new(connection).require_current(source)?;
     let id = domain::DataSourceId(source.source_id.clone());
     let sources = DataSourceRepo::new(connection);
@@ -89,7 +88,7 @@ pub(super) fn plan_registered_md_mapping_cached(
     let bound = bind_version_sources(connection, &version, &physical)?;
     let mut members = Vec::with_capacity(leaves.len());
     for leaf in leaves {
-        source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+        source_kernel::source_runtime::check_active(cancel, None)?;
         let member = plan
             .members
             .iter()
@@ -110,7 +109,7 @@ pub(super) fn plan_registered_md_mapping_cached(
             native_version: member_mapping.native_version,
         });
     }
-    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    source_kernel::source_runtime::check_active(cancel, None)?;
     SourceRevisionRepo::new(connection).require_current(source)?;
     Ok(RegisteredMdMapping {
         view_id: super::registered_block_view_id(connection, source)?,

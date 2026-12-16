@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use domain::{DataSource, DataSourceId, DataSourceKind};
 use evidence_core::{EvidenceReader, FileSystemReader};
-use persistence_source::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::DataSourceRepo;
 
 use evidence_access::{
     datasource_service::{
@@ -56,7 +56,7 @@ pub(super) fn build_catalog_on_connection(
     DataSourceRepo::new(context.source_conn)
         .upsert_source_local_metadata(context.case_id, context.data_source)?;
     let catalog_fingerprint =
-        source_kernel::derived_source_catalog::catalog_fingerprint(context.lineage_fingerprint);
+        source_kernel::storage::catalog_fingerprint(context.lineage_fingerprint);
     let provider = SharedRadosObjectProvider::new(
         SourceDbRadosObjectProvider::new_with_policy(
             context.replicas.to_vec(),

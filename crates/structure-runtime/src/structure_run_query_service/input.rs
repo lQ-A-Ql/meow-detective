@@ -1,8 +1,7 @@
 use domain::structure_query::{RunInput, RunInputRequest};
-use persistence_sqlite::repositories::{
-    structure_run_input_repo::StructureRunInputRepo, structure_run_repo::StructureRunRepo,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
 
 use super::{snapshot, Result, StructureRunQueryError};
 

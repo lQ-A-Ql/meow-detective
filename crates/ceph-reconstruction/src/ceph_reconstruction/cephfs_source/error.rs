@@ -28,9 +28,7 @@ pub enum CephFsSourceError {
         actual: String,
     },
     #[error("CephFS namespace persistence failed: {0}")]
-    Namespace(
-        #[from] persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepoError,
-    ),
+    Namespace(#[from] persistence_source::repositories::CephFsNamespaceRepoError),
     #[error("CephFS derived source database failed: {0}")]
     Database(#[from] persistence_sqlite::DbError),
     #[error("CephFS derived source I/O failed: {0}")]

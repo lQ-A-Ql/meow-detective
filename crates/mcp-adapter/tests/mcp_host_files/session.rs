@@ -12,7 +12,7 @@ use mcp_adapter::{
     McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext, McpHostServiceError,
     MCP_FILE_READ_MAX_BYTES,
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 
 #[test]

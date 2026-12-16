@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use domain::structure::StructureBootstrapSourceKind;
 use evidence_core::EvidenceReader;
-use source_kernel::resource_budget::ResourceError;
+use source_kernel::resources::ResourceError;
 
 use evidence_access::source_runtime::snapshot::SourceSnapshot;
 
@@ -57,12 +57,12 @@ pub(super) fn inspect(
         return Ok((requested, snapshot(requested, path)?));
     }
     let _admission =
-        source_kernel::source_runtime::resources::raw_parse(None).map_err(|error| {
-            match ResourceError::find(&error) {
+        source_kernel::source_runtime::raw_parse(None).map_err(
+            |error| match ResourceError::find(&error) {
                 Some(error) => StructureIntakeServiceError::Resource(*error),
                 None => input_io(error),
-            }
-        })?;
+            },
+        )?;
     let reader = evidence_core::RawImageReader::open(path).map_err(input_io)?;
     let actual = match reader.info().kind.as_str() {
         "raw" => Kind::RawFile,

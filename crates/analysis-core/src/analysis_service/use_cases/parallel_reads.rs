@@ -6,11 +6,11 @@ use crate::analysis_service::{
 };
 use domain::{DataSourceId, DataSourceKind};
 use evidence_access::file_service::{FileServiceError, RangeContentReader, SourceReadSession};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use source_kernel::{
-    resource_budget::{ResourcePermit, Resources, MIB},
-    source_runtime::read_scope::SourceReadScope,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
+use source_kernel::resources::MIB;
+use source_kernel::source_runtime::SourceReadScope;
 use std::{
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -79,8 +79,8 @@ impl ParallelArtifactReads {
             })
             .transpose()?;
         if let Some(runtime) = &prepared_rbd {
-            if source_kernel::source_runtime::read_scope::binding_for_scope(runtime.read_scope())
-                != source_kernel::source_runtime::read_scope::binding_for_scope(&scope)
+            if source_kernel::source_runtime::binding_for_scope(runtime.read_scope())
+                != source_kernel::source_runtime::binding_for_scope(&scope)
             {
                 return Err(AnalysisServiceError::InvalidInput(
                     "prepared RBD runtime does not match the bound analysis scope".into(),

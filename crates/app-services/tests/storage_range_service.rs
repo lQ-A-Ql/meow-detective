@@ -11,11 +11,10 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind,
 };
 use evidence_access::structure_access::{plan_registered_read_operations, RegisteredMappingError};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteSession};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use source_reconstruction::cluster_service;
 use transport::CommandError;
 
@@ -280,13 +279,11 @@ fn typed_errors_preserve_categories_and_hide_internal_paths() {
     for (mapping, expected) in [
         (RegisteredMappingError::Unsupported, "unsupported"),
         (
-            RegisteredMappingError::Resource(
-                source_kernel::resource_budget::ResourceError::Limit {
-                    resource: domain::structure::ResourceKind::MappingNodes,
-                    required: 4097,
-                    limit: 4096,
-                },
-            ),
+            RegisteredMappingError::Resource(source_kernel::resources::ResourceError::Limit {
+                resource: domain::structure::ResourceKind::MappingNodes,
+                required: 4097,
+                limit: 4096,
+            }),
             "validation",
         ),
         (RegisteredMappingError::Overflow, "internal"),

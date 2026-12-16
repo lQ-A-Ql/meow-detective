@@ -1,9 +1,6 @@
 use domain::structure::{AcquisitionId, SourceRevisionContent, StructureViewAttempt};
 use persistence_sqlite::{
-    repositories::{
-        source_revision_repo::SourceRevisionRepo,
-        structure_view_attempt_repo::StructureViewAttemptRepo,
-    },
+    repositories::{SourceRevisionRepo, StructureViewAttemptRepo},
     test_fixtures::{insert_case, insert_source},
     CaseWriteSession,
 };

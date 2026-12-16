@@ -69,7 +69,7 @@ fn real_pve_retained_member_catalogs_and_previews() {
         .expect("read retained PVE case");
     assert_eq!(cases.len(), 1);
     let case_id = &cases[0].id;
-    let sets = persistence_sqlite::test_fixtures::desktop::linux_import_sets(&connection, case_id)
+    let sets = persistence_sqlite::test_fixtures::linux_import_sets(&connection, case_id)
         .expect("read retained import set");
     assert_eq!(sets.len(), 1);
     let set = sets.into_iter().next().unwrap();

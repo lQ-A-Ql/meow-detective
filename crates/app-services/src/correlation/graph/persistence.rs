@@ -3,8 +3,8 @@ use chrono::Utc;
 use domain::analysis_query::{CorrelationConfidence, CorrelationLead};
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge};
-use persistence_source::repositories::correlation_repo;
-use persistence_source::repositories::graph_repo::GraphRepo;
+use persistence_source::repositories as correlation_repo;
+use persistence_source::repositories::GraphRepo;
 use persistence_source::SourceReadAccess;
 
 pub(crate) fn persist_correlation_edges(

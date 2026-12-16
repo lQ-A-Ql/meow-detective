@@ -51,7 +51,7 @@ fn linux_static_network_profile_is_cleared_in_cow_only() {
     .expect("partitions");
     active
         .with_write(|conn| -> persistence_sqlite::DbResult<_> {
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+            persistence_sqlite::repositories::DataSourceRepo::new(conn)
                 .update_import_state(&source.id, "ready", None)
         })
         .expect("ready");

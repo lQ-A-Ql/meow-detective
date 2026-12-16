@@ -20,12 +20,13 @@ use domain::{
     structure::{ByteRange, RunKey, RunState, StructureSubmission, TargetSelector, TargetStatus},
     CaseMeta,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
-use source_kernel::{active_case::ActiveCase, task_runtime::TaskManager};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
+use source_kernel::task_runtime::TaskManager;
 use structure_runtime::structure_runtime::{registered_source_seed, source_scope_id};
 use structure_runtime::{
     structure_run_control_service::{StructureRunControlError, StructureRunControlService},
@@ -74,10 +75,7 @@ fn submission(fixture: &Fixture, explicit: bool) -> PlanRunRequest {
     }
 }
 
-fn record(
-    active: &ActiveCase,
-    run_id: &str,
-) -> persistence_sqlite::repositories::structure_run_repo::RunRecord {
+fn record(active: &ActiveCase, run_id: &str) -> persistence_sqlite::repositories::RunRecord {
     StructureRunRepo::new(&*active.write_session().unwrap())
         .get(&RunKey {
             case_id: active.meta.id.0.clone(),
@@ -420,7 +418,7 @@ fn an_unknown_target_cancel_preserves_the_original_run_and_task_scope() {
     assert!(matches!(
         rejected,
         Err(StructureRunControlError::Control(
-            persistence_sqlite::repositories::structure_run_control_repo::RunControlError::UnknownTarget
+            persistence_sqlite::repositories::RunControlError::UnknownTarget
         ))
     ));
     assert_eq!(record(&active, &planned.reference.run_id), original);

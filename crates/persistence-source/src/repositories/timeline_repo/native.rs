@@ -35,7 +35,7 @@ pub(super) fn filtered(
     let mut skipped = 0u64;
     let mut events = Vec::with_capacity(limit as usize);
     loop {
-        persistence_sqlite::read_operation::ensure_active()?;
+        persistence_sqlite::ensure_active()?;
         let page = timeline_page(
             &repository,
             &snapshot,
@@ -74,7 +74,7 @@ pub(super) fn visit_by_source_object(
     };
     let mut cursor = None;
     loop {
-        persistence_sqlite::read_operation::ensure_active()?;
+        persistence_sqlite::ensure_active()?;
         let page = repository
             .list_by_source_object(
                 &snapshot,
@@ -105,7 +105,7 @@ pub(super) fn matching(
     let mut cursor = None;
     let mut events = Vec::new();
     loop {
-        persistence_sqlite::read_operation::ensure_active()?;
+        persistence_sqlite::ensure_active()?;
         let page = repository
             .list_by_time(
                 &snapshot,
@@ -178,7 +178,7 @@ pub(super) fn filtered_after(
         }
     };
     loop {
-        persistence_sqlite::read_operation::ensure_active()?;
+        persistence_sqlite::ensure_active()?;
         for record in page.records {
             if !timestamp_matches(record.timestamp, start, end) {
                 continue;

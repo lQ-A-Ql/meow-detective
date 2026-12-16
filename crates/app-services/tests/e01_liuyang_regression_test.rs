@@ -5,8 +5,9 @@ use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use serde_json::Value;
 use std::io::Read;
 use std::sync::atomic::AtomicBool;
@@ -1778,7 +1779,7 @@ fn liuyang_e01_email_extraction_regression() {
             )
             .unwrap();
             let revision =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+                persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
                     .bind(
                         &case_id.0,
                         &data_source_id.0,

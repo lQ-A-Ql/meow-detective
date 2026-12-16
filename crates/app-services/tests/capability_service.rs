@@ -3,16 +3,15 @@ use domain::capability::{
     CapabilityKind as CapabilityKindDto, CapabilityState as CapabilityStateDto,
 };
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceCapabilityRow;
 
 #[path = "support/fjall_projection.rs"]
 mod projection_support;
 
 struct Fixture {
-    case: source_kernel::active_case::ActiveCase,
+    case: source_kernel::source_db::ActiveCase,
     source: DataSourceId,
     _root: tempfile::TempDir,
 }
@@ -41,7 +40,7 @@ fn fixture(import_state: &str, platform: Option<&str>) -> Fixture {
     .unwrap();
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &data_source)
         .unwrap();
     let fjall = persistence_source::runtime::open_source_for_build(&source_conn, &source).unwrap();
@@ -210,10 +209,8 @@ fn confirmed_processing_states_remain_independent_of_catalog_and_timeline() {
 #[test]
 fn unavailable_source_storage_is_a_query_error() {
     let fixture = fixture("ready", Some("windows"));
-    let source_database = persistence_source::control::paths::source_db_path(
-        &fixture.case.case_root,
-        &fixture.source,
-    );
+    let source_database =
+        persistence_source::control::source_db_path(&fixture.case.case_root, &fixture.source);
     std::fs::remove_file(source_database).unwrap();
     fixture
         .case

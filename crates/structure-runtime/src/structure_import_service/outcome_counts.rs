@@ -20,13 +20,14 @@ use import_core::{
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_control_repo::StructureRunControlRepo,
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunActivity, RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use serde::{Deserialize, Serialize};
 
 use super::StructureImportError;

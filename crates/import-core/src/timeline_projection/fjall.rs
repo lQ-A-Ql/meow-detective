@@ -5,8 +5,10 @@ use super::{
     GRAPH_PROJECTION_KEY,
 };
 use domain::DataSourcePlatform;
-use persistence_source::repositories::timeline_projection_repo::TimelineProjectionRepo;
-use persistence_source::store::{generation, meta, WriteDurability};
+use persistence_source::repositories::TimelineProjectionRepo;
+use persistence_source::store as generation;
+use persistence_source::store as meta;
+use persistence_source::store::WriteDurability;
 use persistence_source::store::{
     CatalogRecordStore, ScanDirection, SegmentedReplaceOutcome, TimelineRecord, TimelineRecordStore,
 };
@@ -24,7 +26,7 @@ pub(super) fn identity(
 ) -> Result<String, TimelineProjectionError> {
     use sha2::Digest;
     let catalog = persistence_source::runtime::open_source_for_read(conn)?;
-    let source = persistence_source::control::identity::source_id(conn)?
+    let source = persistence_source::control::source_id(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source identity is missing".into()))?;
     let snapshot = catalog.snapshot();
     let mut hasher = sha2::Sha256::new();
@@ -75,7 +77,7 @@ pub(super) fn materialize(
 ) -> Result<TimelineProjectionStats, TimelineProjectionError> {
     let store = persistence_source::runtime::open_store_for_write(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source generation is missing".into()))?;
-    let source = persistence_source::control::identity::source_id(conn)?
+    let source = persistence_source::control::source_id(conn)?
         .ok_or_else(|| TimelineProjectionError::Other("source identity is missing".into()))?;
     let meta = TimelineProjectionRepo::new(conn);
     meta.ensure_meta_table()?;
@@ -290,7 +292,7 @@ pub(super) fn file_events_for_record(
     source: &str,
     platform: DataSourcePlatform,
 ) -> Vec<TimelineRecord> {
-    let file = persistence_source::repositories::file_repo::file_entry(record);
+    let file = persistence_source::repositories::file_entry(record);
     timeline::project_file_activity(&file)
         .into_iter()
         .map(|mut event| {

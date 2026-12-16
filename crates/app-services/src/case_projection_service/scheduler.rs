@@ -1,7 +1,7 @@
 use import_core::application_events::{
     publish_application_event, ApplicationEvent, ApplicationEventSink, JobChange,
 };
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use source_kernel::task_runtime::{TaskManager, TaskRegistrationError, TaskScope};
 use std::{
     collections::HashMap,
@@ -52,11 +52,8 @@ pub fn recover_pending_case_projections(
     case_id: &str,
     root: &Path,
 ) -> Result<Option<String>, CaseProjectionScheduleError> {
-    let connection = source_kernel::connection::open_existing_case_read_only(&root.join("app.db"))?;
-    let pending =
-        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
-            &connection,
-        )
+    let connection = source_kernel::source_db::open_existing_case_read_only(&root.join("app.db"))?;
+    let pending = persistence_sqlite::repositories::StructureLifecycleRepo::new(&connection)
         .list_pending_followups(case_id)?;
     if pending.is_empty()
         && super::followups::source_requests(&connection, root, case_id)?.is_empty()
@@ -72,7 +69,7 @@ pub fn schedule_case_projection(
     root: &Path,
 ) -> Result<Option<String>, CaseProjectionScheduleError> {
     let requests = requests_for(case_id, root)?;
-    let conn = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let conn = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     let repo = JobRepo::new(&conn);
     let job = {
         let mut state = requests

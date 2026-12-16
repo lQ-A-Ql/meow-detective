@@ -8,10 +8,9 @@ use domain::{
 use evidence_access::lvm::{
     lvm_native_version, LvmPlanError, LvmVolumePlan, LVM_ADAPTER_VERSION, LVM_POLICY_VERSION,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-};
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRepo;
 
 pub(super) fn bind(
     conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),

@@ -8,15 +8,12 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_intake_repo::{
-        StructureIntakeError, StructureIntakeRecord, StructureIntakeRepo, StructureIntakeState,
-    },
+    DataSourceRepo, SourceRevisionRepo, StructureIntakeError, StructureIntakeRecord,
+    StructureIntakeRepo, StructureIntakeState,
 };
 
 use persistence_sqlite::{
-    test_fixtures::{insert_case, structure::activity},
+    test_fixtures::{self as activity, insert_case},
     CaseWriteSession,
 };
 

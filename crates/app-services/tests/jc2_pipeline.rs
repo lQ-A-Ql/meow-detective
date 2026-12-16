@@ -10,8 +10,8 @@ use evidence_access::file_service;
 use evidence_core::FileSystemReader;
 use image_e01::E01Reader;
 use import_core::import_analysis;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -276,7 +276,7 @@ fn jc2_full_pipeline() {
 
             // Phase 4: File pagination
             let t_page = Instant::now();
-            let repo = persistence_source::repositories::file_repo::FileRepo::new(conn);
+            let repo = persistence_source::repositories::FileRepo::new(conn);
             let page_result = repo.find_children_page(&domain::FileEntryId("mft:1:5".to_string()), 0, 50);
             let page_ms = t_page.elapsed().as_millis();
             let page_count = page_result.as_ref().map(|p| p.len()).unwrap_or(0);

@@ -16,7 +16,8 @@ use crate::publication::{
 };
 use crate::tests::sql_support::SqlTestAccess;
 use domain::{DataSourceId, FileEntryId};
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceStorage;
 use std::path::{Path, PathBuf};
 
 fn insert_source(
@@ -128,7 +129,7 @@ fn registered_source_index_dir_requires_a_safe_registered_path() {
     let missing = registered_source_index_dir(&case_conn, tmp.path(), &ds.id).unwrap_err();
     assert!(missing.to_string().contains("missing search index path"));
 
-    persistence_sqlite::test_fixtures::metadata::set_source_index_path(
+    persistence_sqlite::test_fixtures::set_source_index_path(
         &case_conn,
         &ds.id,
         Some("../outside-index"),
@@ -137,7 +138,7 @@ fn registered_source_index_dir_requires_a_safe_registered_path() {
     let escaped = registered_source_index_dir(&case_conn, tmp.path(), &ds.id).unwrap_err();
     assert!(escaped.to_string().contains("escapes the case directory"));
 
-    persistence_sqlite::test_fixtures::metadata::set_source_index_path(
+    persistence_sqlite::test_fixtures::set_source_index_path(
         &case_conn,
         &ds.id,
         Some("search/custom-index"),

@@ -25,14 +25,14 @@ use import_core::{
     import_precheck::prepare_import_source_config_with_kind,
     native_catalog_service::{source_import_operation_id, ImportEventSink},
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    source_capability_repo::SourceCapabilityRepo,
-    storage_control_repo::{StorageControlRepo, StorageOperationState},
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunCreation, StructureRunRepo},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunCreation;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::{
     structure_import_service::{
         publish_import_outcome, submit_structure_import, StructureImportRequest,
@@ -365,11 +365,9 @@ fn truncated_e01_bootstrap_closes_the_registered_source_without_a_capture() {
                 .as_str()
         )
     );
-    let revisions: u64 = persistence_sqlite::test_fixtures::structure::run::source_revision_count(
-        &fixture.connection,
-        &id.0,
-    )
-    .unwrap();
+    let revisions: u64 =
+        persistence_sqlite::test_fixtures::run_source_revision_count(&fixture.connection, &id.0)
+            .unwrap();
     assert_eq!(revisions, 0);
     let saved = JobRepo::new(&fixture.connection)
         .find_by_id(&job)

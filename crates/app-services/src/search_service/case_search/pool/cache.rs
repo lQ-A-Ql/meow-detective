@@ -2,7 +2,10 @@ use super::budget::WORKSPACE_BYTES;
 use super::entry::{CachedIndex, CachedSession, IndexKey, QueryKey};
 use crate::search_service::SearchError;
 use lru::LruCache;
-use source_kernel::resource_budget::{ResourceError, ResourcePermit, ResourcePool, Resources};
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
 use std::{
     num::NonZeroUsize,
     sync::{Arc, Mutex},

@@ -1,7 +1,8 @@
 use crate::staging::{PartitionEntry, PartitionStatus, StagingManifest};
 use domain::{DataSourceId, EntryType};
-use persistence_source::staging::{test_fixtures, StagingWriteAccess};
+use persistence_source::staging::StagingWriteAccess;
 use persistence_source::store::{FileEntryRecord, ScanDirection};
+use persistence_source::test_fixtures;
 use persistence_source::{SourceWriteAccess, SourceWriteSession};
 
 pub struct NativeSourceFixture {
@@ -13,7 +14,7 @@ impl NativeSourceFixture {
     pub fn new(case_root: &std::path::Path, source_id: &str) -> Self {
         let id = DataSourceId(source_id.to_string());
         let conn = SourceWriteSession::open_or_create(case_root, &id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+        persistence_source::repositories::DataSourceRepo::new(&conn)
             .upsert_source_local_metadata(
                 &domain::CaseId("case-1".into()),
                 &domain::DataSource {
@@ -88,7 +89,7 @@ pub fn seed_placeholder(
 }
 
 pub fn catalog_records(conn: &impl SourceWriteAccess) -> Vec<FileEntryRecord> {
-    let source_id = persistence_source::control::identity::source_id(conn)
+    let source_id = persistence_source::control::source_id(conn)
         .unwrap()
         .expect("source identity");
     let store = persistence_source::runtime::require_source_store_for_write(conn).unwrap();
@@ -128,5 +129,5 @@ pub fn first_level_roots(main_conn: &impl SourceWriteAccess) -> Vec<String> {
 }
 
 pub fn attached_db_names(conn: &impl persistence_source::SourceReadAccess) -> Vec<String> {
-    test_fixtures::merge::source_attached_database_names(conn).unwrap()
+    test_fixtures::source_attached_database_names(conn).unwrap()
 }

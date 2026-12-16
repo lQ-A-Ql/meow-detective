@@ -2,8 +2,8 @@ use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::DataSourcePlatform;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_sqlite::repositories::job_repo::JobRepo;
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::JobRepo;
+use source_kernel::source_db::ActiveCase;
 
 use crate::tests::unified_import_fixture as unified_import;
 

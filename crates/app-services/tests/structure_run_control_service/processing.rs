@@ -4,7 +4,7 @@ use domain::structure::{canonical_identity, RunOwner, StructureInputRef};
 use import_core::{
     import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
 };
-use persistence_sqlite::repositories::structure_run_input_repo::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
 use structure_runtime::{
     structure_import_service::{submit_structure_import, StructureImportRequest},
     structure_run_service::{execute_structure_run, StructureRunExecution},
@@ -55,9 +55,11 @@ fn incomplete_native_processing_allows_exact_source_retry_after_a_complete_catal
     })
     .unwrap();
     assert_eq!(state, RunState::Partial);
-    let incomplete = persistence_sqlite::test_fixtures::app_services::structure::control::incomplete_processing_count(
-        &fixture.connection, previous,
-    ).unwrap();
+    let incomplete = persistence_sqlite::test_fixtures::incomplete_processing_count(
+        &fixture.connection,
+        previous,
+    )
+    .unwrap();
     assert!(
         incomplete > 0,
         "actual case: {}; persisted processing: {:?}",
@@ -139,9 +141,5 @@ fn persisted_processing(
     fixture: &Fixture,
     owner: &RunOwner,
 ) -> Vec<(String, String, Option<String>)> {
-    persistence_sqlite::test_fixtures::app_services::structure::control::processing_outcomes(
-        &fixture.connection,
-        owner,
-    )
-    .unwrap()
+    persistence_sqlite::test_fixtures::processing_outcomes(&fixture.connection, owner).unwrap()
 }

@@ -216,7 +216,7 @@ pub fn open_reader_for_case(
     case: &str,
 ) -> io::Result<Box<dyn EvidenceReader>> {
     if *kind == DataSourceKind::E01 {
-        return crate::e01_reader_cache::open_e01_reader_cached(path, case)
+        return source_kernel::resources::open_e01_reader_cached(path, case)
             .map(|reader| Box::new(reader) as Box<dyn EvidenceReader>);
     }
     open_factory(path, kind)?.open_reader()
@@ -236,7 +236,7 @@ fn e01_factory(
     let size = plan.logical_size();
     let plan = Arc::new(super::resources::SharedPlan { plan });
     if let Some(case) = case {
-        crate::e01_reader_cache::register_factory_plan(case, &path, &plan)?;
+        source_kernel::resources::register_factory_plan(case, &path, &plan)?;
     }
     let opener_plan = Arc::clone(&plan);
     Ok(Arc::new(OpenFactory {
@@ -288,11 +288,11 @@ fn raw_factory(
         .metadata_bytes()
         .saturating_mul(2)
         .saturating_add(1024 * 1024);
-    if mapping_bound > 192 * crate::resource_budget::MIB {
-        return Err(crate::resource_budget::ResourceError::Limit {
+    if mapping_bound > 192 * source_kernel::resources::MIB {
+        return Err(source_kernel::resources::ResourceError::Limit {
             resource: domain::structure::ResourceKind::Bytes,
             required: mapping_bound,
-            limit: 192 * crate::resource_budget::MIB,
+            limit: 192 * source_kernel::resources::MIB,
         }
         .into_io());
     }
@@ -313,12 +313,12 @@ fn raw_factory(
     let metadata = Arc::new((
         Arc::clone(&template),
         parse
-            .shrink(crate::resource_budget::Resources {
+            .shrink(source_kernel::resources::Resources {
                 bytes: metadata_bytes,
                 metadata: metadata_bytes,
                 ..Default::default()
             })
-            .map_err(crate::resource_budget::ResourceError::into_io)?,
+            .map_err(source_kernel::resources::ResourceError::into_io)?,
     ));
     let metadata_identity = Some(snapshot.metadata_identity());
     let route = super::resources::ResourceRoute::default();
@@ -362,12 +362,12 @@ fn device_factory(
     drop(template);
     let metadata = Arc::new(
         parse
-            .shrink(crate::resource_budget::Resources {
+            .shrink(source_kernel::resources::Resources {
                 bytes: 4096,
                 metadata: 4096,
                 ..Default::default()
             })
-            .map_err(crate::resource_budget::ResourceError::into_io)?,
+            .map_err(source_kernel::resources::ResourceError::into_io)?,
     );
     let route = super::resources::ResourceRoute::default();
     Ok(Arc::new(OpenFactory {

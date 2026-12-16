@@ -4,14 +4,13 @@ use domain::structure::{
     AcquisitionId, NamespaceOrdering, NamespaceQuery, SourceCaptureRef, SourceRevisionContent,
     SourceRevisionRef,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    storage_control_repo::{StorageControlRepo, StorageOperationState},
-    structure_lifecycle_repo::StructureLifecycleRepo,
-};
-use source_kernel::source_runtime::namespace_snapshot::{
-    FileNamespaceSnapshot, FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
-};
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
+use source_kernel::source_runtime::FileNamespaceSnapshot;
+use source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID;
+use source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION;
 
 use crate::import_pipeline::context::ImportJobContext;
 
@@ -157,10 +156,9 @@ pub(super) fn published_result(
     let result = CatalogBuildResult {
         capture,
         platform: {
-            let storage =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*ctx.conn)
-                    .find_storage(&source.id)?
-                    .ok_or(NativeCatalogError::SourceIdentity)?;
+            let storage = persistence_sqlite::repositories::DataSourceRepo::new(&*ctx.conn)
+                .find_storage(&source.id)?
+                .ok_or(NativeCatalogError::SourceIdentity)?;
             domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))?
         },
         content: catalog.content,
@@ -176,9 +174,7 @@ pub(super) fn published_result(
         publication: CatalogPublication {
             operation_id,
             attempt_id: ctx.job_id.0.clone(),
-            generation: persistence_source::control::generation::generation_name(
-                ctx.source_connection()?,
-            )?,
+            generation: persistence_source::control::generation_name(ctx.source_connection()?)?,
             manifest,
             batch_receipt: catalog.projection_digest,
         },

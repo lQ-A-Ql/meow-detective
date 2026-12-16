@@ -20,10 +20,10 @@ use evidence_access::file_service::{
     get_file_metadata_for_case, get_file_rows_for_case as file_rows,
     get_file_tree_for_case as file_roots,
 };
-use persistence_source::store::{
-    instrumentation::ProcessMeasurement, CatalogEntryType, ScanDirection,
-};
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_source::instrumentation::ProcessMeasurement;
+use persistence_source::store::CatalogEntryType;
+use persistence_source::store::ScanDirection;
+use persistence_sqlite::repositories::JobRepo;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use source_kernel::source_db;

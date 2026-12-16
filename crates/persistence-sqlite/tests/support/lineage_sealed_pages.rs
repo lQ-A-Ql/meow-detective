@@ -1,5 +1,5 @@
 use super::*;
-use persistence_sqlite::repositories::evidence_lineage_repo::{
+use persistence_sqlite::repositories::{
     SealedLineageCursor, SealedLineageFact, SealedLineagePage, SnapshotExecutionEvidence,
     VerifiedLineagePage,
 };

@@ -16,14 +16,13 @@ use domain::structure::{
     ActivityState, ByteRange, ReadPriority, RunOwner, StructureGoal, StructureRequest,
     TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
-use source_kernel::{
-    resource_budget::Resources,
-    source_runtime::{leaf_admission::global_leaf_admission, work_admission::global_admission},
-};
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::resources::Resources;
+use source_kernel::source_runtime::global_leaf_admission;
+use source_kernel::source_runtime::global_work_admission as global_admission;
 use structure_runtime::structure_runtime::{
     native_catalog::{published_source_seed, register_published_catalog},
     registered_registry, registered_source_seed, run, source_scope_id, CapabilityEntry,
@@ -48,7 +47,7 @@ fn target_activity(
     owner: &RunOwner,
     target: &str,
     operation: &str,
-) -> Option<persistence_sqlite::repositories::structure_activity_repo::ActivityRecord> {
+) -> Option<persistence_sqlite::repositories::ActivityRecord> {
     StructureRunRepo::new(connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .unwrap()
@@ -67,7 +66,7 @@ fn cancel_waiting_target(
     cancelled: String,
     completed: String,
     completed_operation: &'static str,
-    pool: std::sync::mpsc::Receiver<source_kernel::resource_budget::ResourcePool>,
+    pool: std::sync::mpsc::Receiver<source_kernel::resources::ResourcePool>,
     start: std::sync::mpsc::SyncSender<()>,
 ) {
     let pool = pool.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -285,12 +284,10 @@ fn completed_namespace_survives_cancelling_the_other_actual_content_verifier() {
         query: domain::structure::NamespaceQuery {
             filters: BTreeSet::new(),
             fields: BTreeSet::from([
-                source_kernel::source_runtime::namespace_snapshot::FILE_NAMESPACE_PROJECTION.into(),
+                source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION.into()
             ]),
             ordering: domain::structure::NamespaceOrdering::Native {
-                ordering_id:
-                    source_kernel::source_runtime::namespace_snapshot::FILE_NAMESPACE_ORDERING_ID
-                        .into(),
+                ordering_id: source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID.into(),
             },
             page_size,
             cursor: None,

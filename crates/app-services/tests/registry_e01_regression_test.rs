@@ -1,7 +1,7 @@
 use analysis_core::analysis_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use std::io::Read;
 use std::path::Path;
 use tempfile::TempDir;
@@ -66,7 +66,7 @@ fn jc2_registry_extractors_surface_new_families() {
     active
         .with_write(|conn| -> persistence_sqlite::DbResult<_> {
             let data_source_id = domain::DataSourceId(uuid::Uuid::new_v4().to_string());
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn).insert_with_storage(&case_id, &domain::DataSource {
+            persistence_sqlite::repositories::DataSourceRepo::new(conn).insert_with_storage(&case_id, &domain::DataSource {
                     id: data_source_id.clone(),
                     name: "jc2-registry".into(),
                     kind: domain::DataSourceKind::E01,

@@ -44,7 +44,7 @@ fn disk_search_trial() {
     .unwrap();
     let elapsed = started.elapsed();
     let control = fixture.source_connection();
-    let expected_count = persistence_source::repositories::file_repo::FileRepo::new(&control)
+    let expected_count = persistence_source::repositories::FileRepo::new(&control)
         .count_by_data_source(&fixture.source.id)
         .unwrap();
     assert_eq!(stats.indexed_count, expected_count);
@@ -64,7 +64,7 @@ fn disk_search_trial() {
         .map(|hit| hit.file_id().to_string())
         .collect::<Vec<_>>();
     identities.sort();
-    let mut expected = persistence_source::repositories::file_repo::FileRepo::new(&control)
+    let mut expected = persistence_source::repositories::FileRepo::new(&control)
         .index_page(&fixture.source.id.0, "", 10001)
         .unwrap()
         .into_iter()
@@ -78,7 +78,7 @@ fn disk_search_trial() {
     println!(
         "[s4-search] {}",
         serde_json::json!({"pageSize":page_size,"documents":stats.indexed_count,
-            "elapsedNs":elapsed.as_nanos(),"rssMiB":source_kernel::runtime_resources::peak_rss_mb(),"querySha256":digest,
+            "elapsedNs":elapsed.as_nanos(),"rssMiB":source_kernel::resources::peak_rss_mb(),"querySha256":digest,
         "visibility":"complete generation published after final commit; metadata-only; no evidence reader"})
     );
 }
@@ -96,13 +96,12 @@ fn catalog_revision_changes_are_detected_on_the_bound_connection() {
     let writer = persistence_source::SourceWriteSession::open_existing_at_path(&db_path).unwrap();
     let reader = persistence_source::SourceReadSession::open_at_path(&db_path).unwrap();
     let source = fixture.source.id.clone();
-    let revision_key =
-        persistence_source::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY;
-    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&writer)
+    let revision_key = persistence_source::repositories::SEARCH_INPUT_REVISION_KEY;
+    persistence_source::repositories::SourceMetaRepo::new(&writer)
         .write(revision_key, "0")
         .unwrap();
     assert_eq!(
-        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&reader)
+        persistence_source::repositories::SourceMetaRepo::new(&reader)
             .read_revision(revision_key)
             .unwrap(),
         0
@@ -113,7 +112,7 @@ fn catalog_revision_changes_are_detected_on_the_bound_connection() {
     );
     let scope = request.scope;
     let projection = MetadataProjection::new(&scope, "0".to_owned()).unwrap();
-    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&writer)
+    persistence_source::repositories::SourceMetaRepo::new(&writer)
         .bump_revision(revision_key)
         .unwrap();
     assert!(projection.validate(&source, "1").is_err());

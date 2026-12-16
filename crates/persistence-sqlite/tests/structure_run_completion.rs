@@ -10,17 +10,11 @@ use domain::structure::{
 };
 use persistence_sqlite::{
     repositories::{
-        source_revision_repo::SourceRevisionRepo,
-        structure_activity_repo::ActivityRecord,
-        structure_receipt_repo::{
-            StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope,
-        },
-        structure_run_repo::{
-            RunActivityRegistration, RunActivityUpdate, RunCheckpoint, RunRegistration,
-            RunRepoError, StructureRunRepo,
-        },
+        ActivityRecord, RunActivityRegistration, RunActivityUpdate, RunCheckpoint, RunRegistration,
+        RunRepoError, SourceRevisionRepo, StoredStructureReceipt, StructureReceiptRepo,
+        StructureReceiptScope, StructureRunRepo,
     },
-    test_fixtures::{insert_case, insert_source, structure::bootstrap::target_result_count},
+    test_fixtures::{insert_case, insert_source, target_result_count},
     CaseWriteSession,
 };
 use serde_json::json;

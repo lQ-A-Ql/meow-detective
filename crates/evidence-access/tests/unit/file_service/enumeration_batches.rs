@@ -2,7 +2,7 @@ use super::*;
 use domain::FileEntry;
 use evidence_core::LogicalFsReader;
 use infrastructure::constants::FILE_INSERT_BATCH_SIZE;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;

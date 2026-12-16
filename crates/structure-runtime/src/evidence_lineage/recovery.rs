@@ -2,11 +2,13 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::StructureResourcePolicy;
 use persistence_source::analysis_results::ReadOnlySourcePageStorage;
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::{ProjectionClaim, SnapshotProjectionEvidence},
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-};
-use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
+use persistence_sqlite::repositories::ProjectionClaim;
+use persistence_sqlite::repositories::SnapshotProjectionEvidence;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 
 use super::{
     manifest::{self, LineageCheckpoint},
@@ -57,11 +59,9 @@ pub(super) fn recover_resolved(
         identity,
         intent: previous,
     } = resolved;
-    let intent = persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo::new(
-        connection,
-    )
-    .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
-    .ok_or(LineagePublicationError::Binding)?;
+    let intent = persistence_sqlite::repositories::EvidenceLineageRepo::new(connection)
+        .projection_intent(&checkpoint.case_id, &checkpoint.intent_id)?
+        .ok_or(LineagePublicationError::Binding)?;
     if intent.assertion_version_id != previous.assertion_version_id
         || intent.projection != previous.projection
         || intent.manifest_sha256 != previous.manifest_sha256
@@ -154,9 +154,7 @@ fn verify_pages(
     native: &ReadOnlySourcePageStorage,
     manifest: &LineageManifest,
     completed_pages: u64,
-    mut evidence: Option<
-        &mut persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence,
-    >,
+    mut evidence: Option<&mut persistence_sqlite::repositories::SnapshotExecutionEvidence>,
     cancel: &AtomicBool,
     policy: &StructureResourcePolicy,
 ) -> LineagePublicationResult<Option<LineagePageCursor>> {

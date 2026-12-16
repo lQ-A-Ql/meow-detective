@@ -13,8 +13,8 @@ pub(super) fn processing_error(error: NativeProcessingError) -> RuntimeError {
         NativeProcessingError::Resource(error) => error,
         error => error,
     };
-    if let Some(resource @ source_kernel::resource_budget::ResourceError::Busy) =
-        source_kernel::resource_budget::ResourceError::find(cause)
+    if let Some(resource @ source_kernel::resources::ResourceError::Busy) =
+        source_kernel::resources::ResourceError::find(cause)
     {
         return super::super::proof_state::classify((*resource).into_io());
     }

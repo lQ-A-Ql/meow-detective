@@ -9,8 +9,8 @@ use std::{
 
 use domain::structure::ReadPriority;
 use source_kernel::{
-    resource_budget::{ResourcePool, Resources},
-    source_runtime::work_admission::WorkAdmission,
+    resources::{ResourcePool, Resources},
+    source_runtime::WorkAdmission,
 };
 
 #[test]

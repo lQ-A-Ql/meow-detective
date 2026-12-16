@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{CancellationScope, RunOwner};
-use persistence_sqlite::repositories::structure_run_control_repo::{
-    RunControlScope, StructureRunControlRepo,
-};
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::{

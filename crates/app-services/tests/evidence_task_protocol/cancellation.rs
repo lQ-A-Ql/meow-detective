@@ -14,7 +14,8 @@ use domain::{
     evidence_task::{EvidenceTaskRequest, EvidenceTaskResult, EvidenceTaskState},
     CaseId, JobId,
 };
-use persistence_sqlite::repositories::{evidence_task_repo::EvidenceTaskRepo, job_repo::JobRepo};
+use persistence_sqlite::repositories::EvidenceTaskRepo;
+use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 
 use super::{case, fixture, reference, request};
@@ -95,12 +96,9 @@ fn finish_behind_cancellation_writer(
     let mut finishing = open_connection(case);
     let (entered, waiting) = mpsc::sync_channel(1);
     let (completed, finished) = mpsc::sync_channel(1);
-    persistence_sqlite::test_fixtures::concurrency::on_next_transaction_start(
-        &mut finishing,
-        move || {
-            entered.send(()).unwrap();
-        },
-    )
+    persistence_sqlite::test_fixtures::on_next_transaction_start(&mut finishing, move || {
+        entered.send(()).unwrap();
+    })
     .unwrap();
     let case_id = case.active.meta.id.clone();
     thread::scope(|scope| {
@@ -250,20 +248,18 @@ fn committed_digest_finish_waits_for_cancellation_and_preserves_the_actual_resul
 fn failed_digest_during_cancellation_finishes_both_records_and_rejects_late_cancel() {
     let case = case();
     let plan = running_task(&case);
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &open_connection(&case),
-    )
-    .bind(
-        &case.active.meta.id.0,
-        "source",
-        &domain::structure::SourceRevisionContent::observed(
-            domain::structure::AcquisitionId::new("replaced-during-task").unwrap(),
-            14,
-            None,
-        ),
-        true,
-    )
-    .unwrap();
+    persistence_sqlite::repositories::SourceRevisionRepo::new(&open_connection(&case))
+        .bind(
+            &case.active.meta.id.0,
+            "source",
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId::new("replaced-during-task").unwrap(),
+                14,
+                None,
+            ),
+            true,
+        )
+        .unwrap();
     let result = digest(&case, &plan, &AtomicBool::new(false));
     let error = result.as_ref().unwrap_err();
     assert_ne!(error.category(), ErrorCategory::Cancelled);

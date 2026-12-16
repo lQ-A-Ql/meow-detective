@@ -1,9 +1,8 @@
 use app_services::case_service;
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo, linux_import_set_repo::LinuxImportSetRepo,
-    structure_lifecycle_repo::StructureLifecycleRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
 use std::{path::PathBuf, process::Command};
 use structure_runtime::structure_import_service::{submit_import_job, ImportJobRequest};
 
@@ -44,7 +43,8 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
         assert_eq!(status.code(), Some(73));
         let mut connection = active.write_session().unwrap();
         if phase == "after_commit" {
-            let handoffs = persistence_sqlite::test_fixtures::app_services::structure::import::manifest_handoffs(&*connection).unwrap();
+            let handoffs =
+                persistence_sqlite::test_fixtures::manifest_handoffs(&*connection).unwrap();
             assert_eq!(handoffs.len(), 1);
             let (set, status) = handoffs.into_iter().next().unwrap();
             assert_eq!(status, "prepared");
@@ -78,11 +78,7 @@ fn multi_image_commit_recovers_original_manifest_and_replays_original_job() {
         .unwrap();
         assert_eq!(created.created, phase == "before_binding");
         assert_eq!(JobRepo::new(&*connection).list_recent(10).unwrap().len(), 1);
-        let sets =
-            persistence_sqlite::test_fixtures::app_services::structure::import::import_set_count(
-                &*connection,
-            )
-            .unwrap();
+        let sets = persistence_sqlite::test_fixtures::import_set_count(&*connection).unwrap();
         assert_eq!(sets, 1);
         let binding = StructureLifecycleRepo::new(&*connection)
             .find_request(&active.meta.id.0, "images")
@@ -115,7 +111,8 @@ fn import_submission_process_worker() {
     let mut connection = active.write_session().unwrap();
     let before = std::env::var("FORENSICS_IMPORT_PHASE").unwrap() == "before_binding";
     if before {
-        persistence_sqlite::test_fixtures::app_services::structure::import::exit_before_import_request_binding(&*connection, 73).unwrap();
+        persistence_sqlite::test_fixtures::exit_before_import_request_binding(&*connection, 73)
+            .unwrap();
     } else {
         std::fs::write(root.join("import-sets"), b"blocked directory").unwrap();
     }

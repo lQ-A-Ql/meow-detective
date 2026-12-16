@@ -3,7 +3,6 @@ use super::{
     descriptor::descriptor_is_fresh, range::api::read_file_bytes_for_descriptor_with_context,
 };
 crate::native_source_test_support!();
-use crate::e01_reader_cache::{E01_READER_CACHE, E01_READER_CACHE_PER_CASE_MAX_SIZE};
 use crate::file_service::{
     preview_runtime::{PreparedFile, PreviewRuntimeRegistry, PreviewSession},
     source_read::MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES,
@@ -15,13 +14,15 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_source::{
-    repositories::{datasource_repo::DataSourceRepo, file_repo::FileRepo},
-    SourceReadAccess, SourceWriteSession,
-};
+use persistence_source::repositories::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceWriteSession;
 use source_kernel::partition_probe::{
     ImageFilesystemKind, LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource,
 };
+use source_kernel::resources::E01_READER_CACHE;
+use source_kernel::resources::E01_READER_CACHE_PER_CASE_MAX_SIZE;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -90,7 +91,7 @@ fn insert_native_preview_file(
         changed_at: None,
         hash_sha256: None,
     };
-    persistence_source::repositories::file_repo::FileRepo::new(&fixture.connection)
+    persistence_source::repositories::FileRepo::new(&fixture.connection)
         .insert_batch(&[entry])
         .unwrap();
     let store = persistence_source::runtime::open_store_for_write(&fixture.connection)
@@ -1408,8 +1409,7 @@ fn header_read_cache_reuses_preview_descriptor_across_chunks() {
         .unwrap();
     assert_eq!(again, bytes[..8].to_vec());
 
-    let revisions =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case);
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&case);
     let (_, mut revision) = revisions.current("case-header-cache", &ds_id.0).unwrap();
     revision.metadata_identity = Some(uuid::Uuid::new_v4().to_string());
     revisions
@@ -1741,7 +1741,7 @@ fn prepared_ntfs_session_rejects_source_revision_changes() {
     fixture.seal();
     let connection =
         crate::tests::support::publish_source(&fixture.connection, offset + marker.len() as u64);
-    persistence_sqlite::test_fixtures::metadata::set_source_platform(
+    persistence_sqlite::test_fixtures::set_source_platform(
         &connection,
         &DataSourceId("revision-preview".into()),
         "windows",
@@ -1776,9 +1776,7 @@ fn prepared_ntfs_session_rejects_source_revision_changes() {
         )
     };
     assert_eq!(read().unwrap().range.raw_bytes, marker);
-    let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &connection,
-    );
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&connection);
     let (_, mut revision) = revisions.current(&case_id.0, "revision-preview").unwrap();
     revision.metadata_identity = Some(uuid::Uuid::new_v4().to_string());
     revisions

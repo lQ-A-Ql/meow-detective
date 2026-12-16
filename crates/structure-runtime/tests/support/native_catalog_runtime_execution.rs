@@ -3,10 +3,10 @@ use persistence_sqlite::CaseReadAccess as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{ActivityState, RunOwner, StructureAttemptRef, StructureRequest};
-use persistence_sqlite::repositories::{
-    structure_activity_repo::ActivityRecord,
-    structure_run_repo::{RunActivityRegistration, RunActivityUpdate, StructureRunRepo},
-};
+use persistence_sqlite::repositories::ActivityRecord;
+use persistence_sqlite::repositories::RunActivityRegistration;
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     run_resources::RunResources, target_control::ActivityConsumers, ActivityDefinition,
     ActivityOutput, ExecutableRegistry, ExecutionContext, RuntimeError,
@@ -69,13 +69,12 @@ impl Fixture {
     ) -> Result<ActivityOutput, RuntimeError> {
         let connection =
             persistence_sqlite::CaseReadSession::open(&self.root.path().join("app.db")).unwrap();
-        let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
-            StructureAttemptRef {
+        let batch =
+            source_kernel::source_runtime::VerificationBatch::new(Some(StructureAttemptRef {
                 attempt_id: owner.attempt_id.clone(),
                 owner: owner.owner_id.clone(),
-            },
-        ))
-        .unwrap();
+            }))
+            .unwrap();
         let input_proofs = BTreeMap::new();
         let resources = RunResources::new(&request.resource_policy)?;
         let _resource_scope = resources.enter();

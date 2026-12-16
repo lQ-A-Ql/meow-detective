@@ -29,7 +29,7 @@ pub enum BoltReadError {
     #[error("Bolt worker protocol failed")]
     Protocol(#[from] prost::DecodeError),
     #[error("{0}")]
-    Budget(#[from] crate::resource_budget::ResourceError),
+    Budget(#[from] source_kernel::resources::ResourceError),
 }
 
 impl domain::error::ServiceErrorCategory for BoltReadError {
@@ -38,7 +38,7 @@ impl domain::error::ServiceErrorCategory for BoltReadError {
             self,
             Self::Cancelled
                 | Self::Timeout
-                | Self::Budget(crate::resource_budget::ResourceError::Busy)
+                | Self::Budget(source_kernel::resources::ResourceError::Busy)
         )
         .then_some(true)
     }

@@ -15,8 +15,8 @@ use evidence_access::{
         plan_registered_read_operations, NativeBlockMapping, NATIVE_OPERATION_PAGE_BYTES,
     },
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 use source_reconstruction::cluster_service;
 

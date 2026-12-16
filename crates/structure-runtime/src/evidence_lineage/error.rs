@@ -1,9 +1,9 @@
 #[derive(Debug, thiserror::Error)]
 pub enum LineagePublicationError {
     #[error(transparent)]
-    Repository(#[from] persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError),
+    Repository(#[from] persistence_sqlite::repositories::LineageRepoError),
     #[error(transparent)]
-    Run(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    Run(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
     Model(#[from] domain::evidence_lineage::EvidenceLineageError),
     #[error(transparent)]
@@ -11,9 +11,7 @@ pub enum LineagePublicationError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Receipt(
-        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
-    ),
+    Receipt(#[from] persistence_sqlite::repositories::StructureReceiptError),
     #[error(transparent)]
     Storage(#[from] persistence_source::runtime::StorageRuntimeError),
     #[error(transparent)]
@@ -25,7 +23,7 @@ pub enum LineagePublicationError {
     #[error(transparent)]
     Fjall(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
-    Resource(#[from] source_kernel::resource_budget::ResourceError),
+    Resource(#[from] source_kernel::resources::ResourceError),
     #[error(transparent)]
     Trace(#[from] crate::structure_runtime::native_read_trace::NativeTraceError),
     #[error("lineage output does not match its successful native activity")]

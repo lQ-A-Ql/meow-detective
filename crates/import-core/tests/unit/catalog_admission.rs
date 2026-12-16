@@ -1,5 +1,6 @@
 use super::*;
-use source_kernel::{resource_budget::ResourcePool, source_runtime::resources::WorkspaceAdmission};
+use source_kernel::resources::ResourcePool;
+use source_kernel::source_runtime::WorkspaceAdmission;
 
 fn fixture() -> (tempfile::TempDir, evidence_core::SharedReaderFactory) {
     let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

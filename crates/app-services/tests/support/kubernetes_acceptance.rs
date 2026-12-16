@@ -1,6 +1,6 @@
 use super::kubernetes_import_log::timed_stage;
 use domain::{CaseId, DataSourceKind};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use source_reconstruction::cluster_service;
 use std::{
     path::Path,
@@ -28,9 +28,14 @@ pub fn process_and_verify(
             "[k8s-import][analysis] source_id={} source_name={}",
             source.id.0, source.name
         );
-        let phases = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&*conn);
-        let completed = phases.list_for_data_source(&source.id).unwrap().into_iter()
-            .filter(|phase| phase.state == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready)
+        let phases = persistence_sqlite::repositories::DataSourceProcessingPhaseRepo::new(&*conn);
+        let completed = phases
+            .list_for_data_source(&source.id)
+            .unwrap()
+            .into_iter()
+            .filter(|phase| {
+                phase.state == persistence_sqlite::repositories::ProcessingPhaseState::Ready
+            })
             .collect::<Vec<_>>();
         timed_stage("process_lvm_source", || {
             super::native_source_processing::execute(
@@ -41,7 +46,7 @@ pub fn process_and_verify(
                 &Arc::new(AtomicBool::new(false)),
             );
         });
-        let phases = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&*conn);
+        let phases = persistence_sqlite::repositories::DataSourceProcessingPhaseRepo::new(&*conn);
         let mut retained = 0;
         for previous in &completed {
             let current = phases.find(&source.id, previous.phase).unwrap().unwrap();
@@ -54,7 +59,10 @@ pub fn process_and_verify(
                 );
                 retained += 1;
             } else {
-                assert_eq!(current.state, persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready);
+                assert_eq!(
+                    current.state,
+                    persistence_sqlite::repositories::ProcessingPhaseState::Ready
+                );
                 assert_ne!(current.attempt_id, previous.attempt_id);
             }
         }
@@ -65,8 +73,7 @@ pub fn process_and_verify(
         let root_facts = timed_stage("read_linux_facts", || {
             cluster_service::collect_linux_evidence_facts(conn, root, case, &source.id)
         });
-        let revisions =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn);
+        let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(conn);
         let inputs = revisions.inputs(&case.0, &source.id.0).unwrap();
         assert_eq!(inputs.len(), 1, "sample root LV has one physical parent");
         revisions.require_current(&inputs[0]).unwrap();

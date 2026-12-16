@@ -3,10 +3,10 @@ mod fields;
 
 use crate::analysis_service::AnalysisServiceError;
 use domain::report::ReportSourceSummary;
-use persistence_source::{
-    store::meta,
-    store::{ArtifactRecordStore, ScanDirection, SourceStore},
-};
+use persistence_source::store as meta;
+use persistence_source::store::ArtifactRecordStore;
+use persistence_source::store::ScanDirection;
+use persistence_source::store::SourceStore;
 use std::sync::atomic::AtomicBool;
 
 pub use aggregation::Summary as ReportSummaryAccumulator;

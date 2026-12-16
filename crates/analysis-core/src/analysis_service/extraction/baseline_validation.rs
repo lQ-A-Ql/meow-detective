@@ -5,9 +5,8 @@ use persistence_source::{
     runtime::ReadOnlySourceStorageHandle,
     store::{SourceReadHandle, SourceReadSnapshot},
 };
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    LineageRepoError, SnapshotExecutionEvidence,
-};
+use persistence_sqlite::repositories::LineageRepoError;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 
 use crate::analysis_service::{ensure_not_cancelled, AnalysisServiceError};
 
@@ -55,18 +54,16 @@ fn verify_records(
             "confirmed analysis baseline is missing its record sets".into(),
         ));
     }
-    let _memory = source_kernel::resource_budget::current_pool()
+    let _memory = source_kernel::resources::current_pool()
         .acquire(
-            source_kernel::resource_budget::Resources {
+            source_kernel::resources::Resources {
                 bytes: PAGE_BYTES * 3,
                 ..Default::default()
             },
             Some(cancel),
         )
         .map_err(|error| match error {
-            source_kernel::resource_budget::ResourceError::Cancelled => {
-                AnalysisServiceError::Cancelled
-            }
+            source_kernel::resources::ResourceError::Cancelled => AnalysisServiceError::Cancelled,
             error => AnalysisServiceError::Io(error.into_io()),
         })?;
     verify_artifacts(native, snapshot, source_id, cancel, &mut verification)?;

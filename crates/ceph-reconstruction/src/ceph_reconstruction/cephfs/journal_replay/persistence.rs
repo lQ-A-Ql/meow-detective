@@ -1,14 +1,10 @@
-use persistence_source::{
-    repositories::{
-        ceph_fs_journal_repo::{
-            CephFsJournalRepo, CephFsJournalRepoError, CephFsJournalWriteOutcome,
-        },
-        ceph_fs_metadata_inventory_repo::{
-            CephFsMetadataInventoryRepo, CephFsMetadataInventoryRepoError,
-        },
-    },
-    ReadWrite, SourceWriteAccess,
-};
+use persistence_source::repositories::CephFsJournalRepo;
+use persistence_source::repositories::CephFsJournalRepoError;
+use persistence_source::repositories::CephFsJournalWriteOutcome;
+use persistence_source::repositories::CephFsMetadataInventoryRepo;
+use persistence_source::repositories::CephFsMetadataInventoryRepoError;
+use persistence_source::ReadWrite;
+use persistence_source::SourceWriteAccess;
 
 use super::{
     projection::build_projection, CephFsJournalPersistenceError, CephFsJournalPersistenceOutcome,

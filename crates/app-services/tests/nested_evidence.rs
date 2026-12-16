@@ -16,8 +16,9 @@ use app_services::{
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use import_core::import_precheck::ImportSourceConfig;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::sync::{atomic::AtomicBool, Arc};
 use volume_bitlocker::{MetadataFingerprint, PersistedKeyBlob};
@@ -114,22 +115,17 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
                 result.derived_data_source_id,
                 repeated.result.derived_data_source_id
             );
-            let inputs =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
+            let inputs = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
                 .inputs(&case.active.meta.id.0, &result.derived_data_source_id)
                 .unwrap();
             assert_eq!(inputs.len(), 1);
             assert_eq!(inputs[0].source_id, "parent");
             assert_eq!(
                 inputs[0],
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
-                .current(&case.active.meta.id.0, "parent")
-                .unwrap()
-                .0
+                persistence_sqlite::repositories::SourceRevisionRepo::new(conn,)
+                    .current(&case.active.meta.id.0, "parent")
+                    .unwrap()
+                    .0
             );
             assert_eq!(result.lineage.parent_file_ref.local_id(), Some("child"));
             let source = DataSourceRepo::new(conn)
@@ -211,10 +207,7 @@ fn nested_pipeline_reuses_registered_id_and_exposes_child_catalog_and_bytes() {
             let preview_runtime = Arc::new(PreviewRuntimeRegistry::default());
             let bitlocker_runtime = Arc::new(BitLockerUnlockRegistry::default());
             let key_store = EmptyKeyStore;
-            let revision =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
+            let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
                 .current(&case.active.meta.id.0, &source.id.0)?
                 .0;
             let inspection = app_services::bitlocker_service::resolve_bitlocker_volume(

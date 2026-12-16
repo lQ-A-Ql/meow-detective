@@ -1,6 +1,6 @@
 use super::EvidenceTaskError;
 use domain::evidence_task::{EvidenceTask, EvidenceTaskKind, EvidenceTaskState};
-use persistence_sqlite::repositories::evidence_task_repo::EvidenceTaskRecord;
+use persistence_sqlite::repositories::EvidenceTaskRecord;
 
 pub(super) fn task(record: EvidenceTaskRecord) -> Result<EvidenceTask, EvidenceTaskError> {
     let kind = match record.kind.as_str() {

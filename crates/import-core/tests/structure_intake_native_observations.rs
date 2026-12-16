@@ -23,11 +23,12 @@ use import_core::{
         build_native_catalog, CatalogBuildResult, CatalogInputPolicy, NativeCatalogRequest,
     },
 };
-use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
-    structure_intake_repo::StructureIntakeRepo, structure_intake_repo::StructureIntakeState,
-};
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeState;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use structure_runtime::structure_intake_service::{
     begin_structure_intake_observation, complete_structure_intake_observation,
@@ -395,7 +396,7 @@ fn assert_sparse_digest_capture_is_invalidated(
     use evidence_access::digest_service::{
         calculate_evidence_digest, DigestServiceError, DigestTarget,
     };
-    use persistence_sqlite::repositories::evidence_digest_repo::EvidenceDigestRepo;
+    use persistence_sqlite::repositories::EvidenceDigestRepo;
 
     let calculate = |fixture: &mut Fixture, scope| {
         calculate_evidence_digest(
@@ -424,7 +425,7 @@ fn assert_sparse_digest_capture_is_invalidated(
         .unwrap();
     assert_eq!(saved.len(), 3);
     let assertion_count = |fixture: &Fixture| {
-        persistence_sqlite::test_fixtures::evidence::explicit_digest_assertion_count(
+        persistence_sqlite::test_fixtures::explicit_digest_assertion_count(
             &fixture.connection,
             &fixture.case,
         )

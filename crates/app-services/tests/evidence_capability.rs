@@ -148,10 +148,7 @@ fn session_reuses_its_source_scope_and_rejects_same_size_replacements() {
             assert_eq!(read(0).unwrap().range.raw_bytes, b"abcd");
             assert_eq!(read(4).unwrap().range.raw_bytes, b"efgh");
             assert_eq!(preview.stats().unwrap().session_count, 1);
-            let revisions =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    connection,
-                );
+            let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(connection);
             let (_, mut revision) = revisions.current(&case.active.meta.id.0, "source")?;
             std::fs::write(evidence.join("note.txt"), b"ABCDEFGH")?;
             revision.acquisition_id =

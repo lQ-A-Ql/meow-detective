@@ -21,7 +21,7 @@ pub enum ImportError {
     #[error(transparent)]
     Import(#[from] StructureImportError),
     #[error(transparent)]
-    Run(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    Run(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]

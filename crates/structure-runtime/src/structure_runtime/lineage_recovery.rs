@@ -1,7 +1,9 @@
 use std::{collections::VecDeque, sync::atomic::Ordering};
 
 use domain::structure::{ConflictReason, TargetFailure};
-use source_kernel::resource_budget::{ResourceError, Resources, Workspace};
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::Resources;
+use source_kernel::resources::Workspace;
 
 use super::{
     coordinator::Coordinator, investigation_task::PendingInvestigation, lineage_completion,

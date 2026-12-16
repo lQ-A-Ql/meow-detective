@@ -1,6 +1,7 @@
 use domain::job_query::{JobActivity, JobSnapshot, JobStatus, TraceItem, WarningItem};
 use domain::JobId;
-use persistence_sqlite::repositories::job_repo::{JobRepo, JobSummaryRow};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::JobSummaryRow;
 use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
 use thiserror::Error;
 
@@ -11,7 +12,7 @@ pub enum JobServiceError {
     #[error("database error: {0}")]
     Db(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Structure(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    Structure(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error("not found: {0}")]
     NotFound(String),
     #[error("invalid state: {0}")]
@@ -212,7 +213,7 @@ pub fn request_cancellation(
 pub fn recover_interrupted_jobs(
     conn: &(impl CaseWriteAccess + ?Sized),
 ) -> Result<RecoveryResult, JobServiceError> {
-    persistence_sqlite::repositories::evidence_task_repo::EvidenceTaskRepo::new(conn)
+    persistence_sqlite::repositories::EvidenceTaskRepo::new(conn)
         .recover_all()
         .map_err(|error| JobServiceError::Other(error.to_string()))?;
     let repo = JobRepo::new(conn);
@@ -223,10 +224,8 @@ pub fn recover_interrupted_jobs(
     let recovered_job_ids: Vec<String> = interrupted_ids
         .into_iter()
         .filter_map(|id| {
-            match persistence_sqlite::repositories::mcp_task_binding_repo::McpTaskBindingRepo::new(
-                conn,
-            )
-            .awaiting_dispatch(&id.0)
+            match persistence_sqlite::repositories::McpTaskBindingRepo::new(conn)
+                .awaiting_dispatch(&id.0)
             {
                 Ok(true) => None,
                 Ok(false) => Some(Ok(id)),

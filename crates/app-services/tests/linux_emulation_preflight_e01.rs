@@ -18,8 +18,8 @@ use domain::emulation::{
 };
 use domain::DataSourcePlatform;
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;

@@ -15,11 +15,10 @@ use domain::{
 use import_core::native_catalog_service::{
     build_native_catalog, published_catalog_result, CatalogInputPolicy, NativeCatalogRequest,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobSummaryRow,
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobSummaryRow;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use structure_runtime::structure_run_control_service::execute_and_publish;
 
 use super::*;

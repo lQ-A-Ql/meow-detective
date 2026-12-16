@@ -2,9 +2,9 @@ use std::{cmp::Ordering, collections::VecDeque, path::Path};
 
 use domain::{artifact_query::ArtifactRow, CaseId, DataSourceId, QueryPage};
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor, validate_page_offset};
-use persistence_source::repositories::artifact_repo::{
-    ArtifactCursorRow, ArtifactRepo, ArtifactSortKey,
-};
+use persistence_source::repositories::ArtifactCursorRow;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::ArtifactSortKey;
 use persistence_source::SourceReadSession;
 use persistence_sqlite::CaseReadAccess;
 use serde::{Deserialize, Serialize};

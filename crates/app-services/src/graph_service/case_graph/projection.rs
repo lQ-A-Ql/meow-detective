@@ -8,11 +8,13 @@ use chrono::Utc;
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
 use once_cell::sync::Lazy;
-use persistence_source::{repositories::graph_repo::GraphRepo, SourceReadSession};
-use persistence_sqlite::{
-    repositories::case_graph_repo::{CaseGraphProjection, CaseGraphRepo},
-    CaseReadAccess, CaseReadSession, CaseWriteSession,
-};
+use persistence_source::repositories::GraphRepo;
+use persistence_source::SourceReadSession;
+use persistence_sqlite::repositories::CaseGraphProjection;
+use persistence_sqlite::repositories::CaseGraphRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseReadSession;
+use persistence_sqlite::CaseWriteSession;
 use sha2::{Digest, Sha256};
 
 use crate::entity_resolution::EntityMergeEngine;

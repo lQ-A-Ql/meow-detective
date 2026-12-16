@@ -1,10 +1,9 @@
 use super::Result;
 use domain::structure::RunState;
-use persistence_sqlite::repositories::job_repo::JobRepo;
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseWriteSession;
 
 /// Result of draining running jobs during case close.
@@ -84,9 +83,9 @@ pub fn mark_open_capabilities_cancelled(conn: &mut CaseWriteSession, case_id: &s
             after = Some(run.key().run_id.clone());
             let cancelled = conn.with_immediate_tx(|transaction| -> Result<bool> {
                 let runs = StructureRunRepo::new(transaction);
-                let current = runs.get(run.key())?.ok_or(
-                    persistence_sqlite::repositories::structure_run_repo::RunRepoError::NotFound,
-                )?;
+                let current = runs
+                    .get(run.key())?
+                    .ok_or(persistence_sqlite::repositories::RunRepoError::NotFound)?;
                 if !matches!(current.state, RunState::Queued | RunState::Running) {
                     return Ok(false);
                 }
@@ -99,9 +98,7 @@ pub fn mark_open_capabilities_cancelled(conn: &mut CaseWriteSession, case_id: &s
                         RunState::Cancelled,
                     )?;
                     let job = current.registration.job_id.as_ref().ok_or(
-                        persistence_sqlite::repositories::structure_run_repo::RunRepoError::Invalid(
-                            "processing Job",
-                        ),
+                        persistence_sqlite::repositories::RunRepoError::Invalid("processing Job"),
                     )?;
                     JobRepo::new(transaction)
                         .cancel(&domain::JobId(job.clone()), "Structure run cancelled")?;

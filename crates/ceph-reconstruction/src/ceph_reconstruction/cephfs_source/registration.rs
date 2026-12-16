@@ -2,17 +2,16 @@ use domain::{
     structure::{AcquisitionId, SourceRevisionContent},
     CaseId, DataSource, DataSourceId, DataSourceKind,
 };
-use persistence_sqlite::{
-    repositories::{
-        ceph_fs_lineage_repo::{
-            insert_cephfs_lineage_in_transaction, CephFsDerivedLineageAggregate,
-            CephFsDerivedLineageRepo,
-        },
-        datasource_repo::{DataSourceRepo, DataSourceStorage},
-        source_revision_repo::SourceRevisionRepo,
-    },
-    CaseReadAccess, CaseWriteAccess, CaseWriteSession, CaseWriteTx,
-};
+use persistence_sqlite::repositories::insert_cephfs_lineage_in_transaction;
+use persistence_sqlite::repositories::CephFsDerivedLineageAggregate;
+use persistence_sqlite::repositories::CephFsDerivedLineageRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceStorage;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteAccess;
+use persistence_sqlite::CaseWriteSession;
+use persistence_sqlite::CaseWriteTx;
 
 use super::{CephFsSourceError, CephFsSourceResult};
 

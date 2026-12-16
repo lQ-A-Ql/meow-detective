@@ -22,7 +22,7 @@ use domain::{
     },
     CaseId,
 };
-use persistence_sqlite::repositories::structure_intake_repo::StructureIntakeError;
+use persistence_sqlite::repositories::StructureIntakeError;
 use persistence_sqlite::{CaseReadAccess, CaseReadView, CaseWriteSession};
 
 pub(crate) use authorization::prepare_structure_intake_in_transaction;
@@ -74,9 +74,7 @@ pub enum StructureIntakeScan {
 #[derive(Debug, thiserror::Error)]
 pub enum StructureIntakeServiceError {
     #[error(transparent)]
-    RunControl(
-        #[from] persistence_sqlite::repositories::structure_run_control_repo::RunControlError,
-    ),
+    RunControl(#[from] persistence_sqlite::repositories::RunControlError),
     #[error("structure intake belongs to another active case")]
     CaseMismatch,
     #[error("structure intake authorization is invalid")]
@@ -100,7 +98,7 @@ pub enum StructureIntakeServiceError {
     #[error("structure intake native observation is incomplete or differs from its input")]
     InvalidObservation,
     #[error(transparent)]
-    Resource(#[from] source_kernel::resource_budget::ResourceError),
+    Resource(#[from] source_kernel::resources::ResourceError),
     #[error("structure intake source I/O failed ({kind:?})")]
     SourceIo {
         kind: std::io::ErrorKind,

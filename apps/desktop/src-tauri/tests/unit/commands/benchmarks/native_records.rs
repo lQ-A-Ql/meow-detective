@@ -1,13 +1,13 @@
 use chrono::{TimeZone, Utc};
 use domain::{Artifact, ArtifactId, FileEntry};
-use persistence_source::{
-    repositories::artifact_repo::ArtifactRepo,
-    store::{
-        test_fixtures::{timeline_projection_marker_envelope, KeyspaceName},
-        PersistMode, TimelineProjectionState, TimelineProjectionStatePayload, TimelineRecord,
-        TimelineRecordStore,
-    },
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::store::PersistMode;
+use persistence_source::store::TimelineProjectionState;
+use persistence_source::store::TimelineProjectionStatePayload;
+use persistence_source::store::TimelineRecord;
+use persistence_source::store::TimelineRecordStore;
+use persistence_source::test_fixtures::timeline_projection_marker_envelope;
+use persistence_source::test_fixtures::KeyspaceName;
 
 use super::native_fixture::NativeFixture;
 

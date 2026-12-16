@@ -1,8 +1,9 @@
 use crate::import_pipeline::error::CatalogBuildError;
-pub(super) use persistence_source::publication::generation::{
-    active_generation_root, GenerationProgress, GenerationPublication,
-};
-use persistence_source::publication::generation::{publish_generation, GenerationPublicationError};
+pub(super) use persistence_source::publication::active_generation_root;
+use persistence_source::publication::publish_generation;
+pub(super) use persistence_source::publication::GenerationProgress;
+pub(super) use persistence_source::publication::GenerationPublication;
+use persistence_source::publication::GenerationPublicationError;
 use std::sync::atomic::AtomicBool;
 
 pub(super) fn publish(

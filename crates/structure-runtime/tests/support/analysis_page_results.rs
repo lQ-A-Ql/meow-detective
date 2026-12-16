@@ -4,7 +4,8 @@ use domain::structure::{ActivityState, RunOwner};
 use persistence_source::analysis_results::{
     read_analysis_result, AnalysisResult, AnalysisResultRef,
 };
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 pub fn read(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
@@ -40,8 +41,10 @@ pub fn read(
                 .unwrap();
             let reference: AnalysisResultRef =
                 serde_json::from_value(checkpoint.payload["reference"].clone()).unwrap();
-            let receipt = persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(connection)
-                .get_for_run(owner, &id).unwrap().unwrap();
+            let receipt = persistence_sqlite::repositories::StructureReceiptRepo::new(connection)
+                .get_for_run(owner, &id)
+                .unwrap()
+                .unwrap();
             let result = read_analysis_result(root, receipt.source_revision(), &id).unwrap();
             assert_eq!(result.reference, reference);
             assert_eq!(result.receipt.id, id);

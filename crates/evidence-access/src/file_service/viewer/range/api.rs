@@ -2,7 +2,7 @@ use std::io::Read;
 
 use domain::evidence_io::{FileRange, FileRangeRequest};
 use domain::{FileEntry, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 
 use crate::file_service::{

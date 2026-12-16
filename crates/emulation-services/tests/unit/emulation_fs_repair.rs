@@ -2,7 +2,8 @@ use super::*;
 
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_emulation::{CowDiskConfig, ParentIdentity};
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 

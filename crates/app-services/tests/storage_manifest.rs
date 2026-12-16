@@ -1,7 +1,8 @@
-use source_kernel::storage_manifest::{
-    initialize_case, validate_case, StorageManifestError, STORAGE_FORMAT_VERSION,
-    STORAGE_MANIFEST_FILE,
-};
+use source_kernel::storage::initialize_case;
+use source_kernel::storage::validate_case;
+use source_kernel::storage::StorageManifestError;
+use source_kernel::storage::STORAGE_FORMAT_VERSION;
+use source_kernel::storage::STORAGE_MANIFEST_FILE;
 use tempfile::tempdir;
 
 #[test]

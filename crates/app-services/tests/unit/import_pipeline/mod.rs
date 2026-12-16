@@ -9,9 +9,10 @@ use crate::{case_service, search_service};
 use chrono::{DateTime, TimeZone, Utc};
 use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, PartialResult};
 use domain::source_query::DataSourceSummary;
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::TimelineRepo;
 use persistence_source::store::{FileEntryRecord, ScanDirection};
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use structure_runtime::{
@@ -41,7 +42,7 @@ fn single_imported_data_source_id(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     case_id: &domain::CaseId,
 ) -> persistence_sqlite::DbResult<domain::DataSourceId> {
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+    persistence_sqlite::repositories::DataSourceRepo::new(conn)
         .find_by_case(case_id)?
         .into_iter()
         .next()
@@ -782,11 +783,10 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
     use domain::structure::{
         CapabilityKind, RunState, StructureGoal, StructureGoalFailure, TargetFailure, TargetStatus,
     };
-    use persistence_sqlite::repositories::{
-        catalog_publication_repo::CatalogPublicationRepo,
-        storage_control_repo::{StorageControlRepo, StorageOperationState},
-        structure_run_repo::StructureRunRepo,
-    };
+    use persistence_sqlite::repositories::CatalogPublicationRepo;
+    use persistence_sqlite::repositories::StorageControlRepo;
+    use persistence_sqlite::repositories::StorageOperationState;
+    use persistence_sqlite::repositories::StructureRunRepo;
 
     let tmp = import_workspace();
     let image_path = tmp.path().join("unsupported.img");
@@ -868,10 +868,9 @@ fn image_import_without_supported_filesystem_retains_only_verified_probe() {
             assert!(CatalogPublicationRepo::new(&*conn)
                 .find(&data_source_id)?
                 .is_none());
-            let storage =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
-                    .find_storage(&data_source_id)?
-                    .expect("captured source storage");
+            let storage = persistence_sqlite::repositories::DataSourceRepo::new(&*conn)
+                .find_storage(&data_source_id)?
+                .expect("captured source storage");
             assert_eq!(storage.import_state, "failed");
             assert_eq!(
                 storage.last_error,
@@ -954,28 +953,35 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
                 active_case_id: &active.meta.id,
                 owner: &created.run.registration.owner,
                 cancel: &cancel,
-                capabilities: &crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
+                capabilities:
+                    &crate::structure_run_capabilities::StructureRunCapabilityPort::ordinary(),
             })
             .unwrap();
             assert_eq!(state, domain::structure::RunState::Succeeded);
 
-            let data_sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
-                .find_by_case(&active.meta.id)?.into_iter()
-                .filter(|source| source.kind == domain::DataSourceKind::LogicalDirectory).count();
+            let data_sources = persistence_sqlite::repositories::DataSourceRepo::new(&*conn)
+                .find_by_case(&active.meta.id)?
+                .into_iter()
+                .filter(|source| source.kind == domain::DataSourceKind::LogicalDirectory)
+                .count();
             assert_eq!(data_sources, 1);
             let data_source_id = single_imported_data_source_id(conn, &active.meta.id)?;
             let source_conn =
                 persistence_source::control::open_source_db(&active.case_root, &data_source_id)
                     .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
 
-            let legacy = persistence_sqlite::test_fixtures::app_services::unit::lifecycle::legacy_import_storage_counts(conn)?;
+            let legacy = persistence_sqlite::test_fixtures::legacy_import_storage_counts(conn)?;
             let file_entries = legacy[0];
             assert_eq!(file_entries, 0, "app.db must not own source file entries");
-            let source_file_entries = persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
-                .find_by_data_source(&data_source_id)?.into_iter().filter(|entry| entry.is_file()).count();
+            let source_file_entries = persistence_source::repositories::FileRepo::new(&source_conn)
+                .find_by_data_source(&data_source_id)?
+                .into_iter()
+                .filter(|entry| entry.is_file())
+                .count();
             assert_eq!(source_file_entries, 2);
-            let source_detail_tables = persistence_source::test_fixtures::app_services::unit::legacy_detail_table_count(&source_conn)?;
-            assert_eq!(source_detail_tables,0);
+            let source_detail_tables =
+                persistence_source::test_fixtures::legacy_detail_table_count(&source_conn)?;
+            assert_eq!(source_detail_tables, 0);
             let fjall_layout = persistence_source::store::SourceBuildLayout::for_case_source(
                 &active.case_root,
                 &data_source_id.0,
@@ -990,7 +996,9 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
             .expect("open published Fjall source generation");
             let generation = fjall
                 .verify_source_generation_with_control(
-                    &data_source_id.0, &std::sync::atomic::AtomicBool::new(false), |_, _| {},
+                    &data_source_id.0,
+                    &std::sync::atomic::AtomicBool::new(false),
+                    |_, _| {},
                 )
                 .expect("published Fjall source generation is valid");
             assert_eq!(generation.projection_batch_digest.len(), 64);
@@ -1007,30 +1015,50 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
             assert_eq!(published.attempt_id, job_id.0);
             assert_eq!(published.projection_batch_digest.len(), 64);
             let timeline_events = legacy[1];
-            assert_eq!(timeline_events, 0, "app.db must not own source timeline events");
+            assert_eq!(
+                timeline_events, 0,
+                "app.db must not own source timeline events"
+            );
             let app_graph_nodes = legacy[2];
             assert_eq!(app_graph_nodes, 0, "app.db must not own source-local graph");
-            let source_timeline_events = persistence_source::repositories::timeline_repo::TimelineRepo::new(&source_conn).count()?;
+            let source_timeline_events =
+                persistence_source::repositories::TimelineRepo::new(&source_conn).count()?;
             assert!(source_timeline_events > 0);
-            let source_graph_nodes = persistence_source::test_fixtures::app_services::unit::graph_node_count(&source_conn)?;
-            assert!(source_graph_nodes > 0, "source.db should own source-local graph");
+            let source_graph_nodes =
+                persistence_source::test_fixtures::unit_graph_node_count(&source_conn)?;
+            assert!(
+                source_graph_nodes > 0,
+                "source.db should own source-local graph"
+            );
 
-            let index_dir = persistence_source::control::source_index_dir(&active.case_root, &data_source_id);
+            let index_dir =
+                persistence_source::control::source_index_dir(&active.case_root, &data_source_id);
             let index = search::SearchIndex::open(&index_dir)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
             assert_eq!(
-                index.document_count().map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?,
-                persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
-                    .find_by_data_source(&data_source_id)?.len() as u64
+                index
+                    .document_count()
+                    .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?,
+                persistence_source::repositories::FileRepo::new(&source_conn)
+                    .find_by_data_source(&data_source_id)?
+                    .len() as u64
             );
-            let content_index = search::SearchIndex::open(&persistence_source::control::source_content_index_dir(&index_dir))
+            let content_index = search::SearchIndex::open(
+                &persistence_source::control::source_content_index_dir(&index_dir),
+            )
+            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let session = content_index
+                .file_query_session(&search::FileSearchOptions {
+                    query: marker.into(),
+                    ..Default::default()
+                })
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let session = content_index.file_query_session(&search::FileSearchOptions { query: marker.into(), ..Default::default() })
-                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let content = session.rank_after(None, 10)
+            let content = session
+                .rank_after(None, 10)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(content.total_count, 1);
-            let first = session.materialize(content.hits.into_iter().next().unwrap())
+            let first = session
+                .materialize(content.hits.into_iter().next().unwrap())
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert!(first.path.ends_with("notes.txt"));
 
@@ -1056,18 +1084,14 @@ fn logical_import_post_pipeline_indexes_marker_and_completes_platform_artifacts(
             assert_eq!(file_search.items[0].name, "notes.txt");
             assert!(file_search.coverage.complete);
 
-            let metrics = case_service::get_case_metrics_for_case(
-                conn,
-                &active.case_root,
-                &active.meta.id,
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
+            let metrics =
+                case_service::get_case_metrics_for_case(conn, &active.case_root, &active.meta.id)
+                    .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(metrics.data_source_count, 1);
             assert!(metrics.indexed_file_count > 0);
             assert!(metrics.timeline_event_count > 0);
             assert!(metrics.artifact_count > 0);
-            let artifact_repo =
-                persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source_conn);
+            let artifact_repo = persistence_source::repositories::ArtifactRepo::new(&source_conn);
             assert!(artifact_repo
                 .families()?
                 .iter()
@@ -1170,7 +1194,7 @@ fn logical_import_reports_progress_through_tauri_free_sink() {
             let source_connection =
                 persistence_source::control::open_source_db(&active.case_root, &source)?;
             let actual_catalog =
-                persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
+                persistence_source::repositories::FileRepo::new(&source_connection)
                     .count_by_data_source(&source)?;
             assert!(TimelineRepo::new(&source_connection).count()? > 0);
             assert!(timeline.iter().any(|progress| {
@@ -1241,35 +1265,36 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
                 imported_at: chrono::Utc::now(),
                 provenance: domain::DataSourceProvenance::unknown(),
             };
-            let mut storage =
-                persistence_source::control::source_storage(
-                    &data_source_id.0,
-                    Some("windows"),
-                    None,
-                );
+            let mut storage = persistence_source::control::source_storage(
+                &data_source_id.0,
+                Some("windows"),
+                None,
+            );
             storage.import_state = "ready".to_string();
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
-                .insert_with_storage(&active.meta.id, &data_source, &storage)?;
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
-                .bind(
-                    &active.meta.id.0,
-                    &data_source_id.0,
-                    &domain::structure::SourceRevisionContent::observed(
-                        domain::structure::AcquisitionId(data_source_id.0.clone()),
-                        image_path.metadata().unwrap().len(),
-                        None,
-                    ),
-                    false,
-                )?;
+            persistence_sqlite::repositories::DataSourceRepo::new(&*conn).insert_with_storage(
+                &active.meta.id,
+                &data_source,
+                &storage,
+            )?;
+            persistence_sqlite::repositories::SourceRevisionRepo::new(&*conn).bind(
+                &active.meta.id.0,
+                &data_source_id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId(data_source_id.0.clone()),
+                    image_path.metadata().unwrap().len(),
+                    None,
+                ),
+                false,
+            )?;
             let source_db_path =
                 persistence_source::control::source_db_path(&active.case_root, &data_source_id);
             let source_conn =
                 persistence_source::control::open_source_db(&active.case_root, &data_source_id)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&active.meta.id, &data_source)?;
-            persistence_source::repositories::file_repo::FileRepo::new(&source_conn).insert_batch(
-                &[domain::FileEntry {
+            persistence_source::repositories::FileRepo::new(&source_conn).insert_batch(&[
+                domain::FileEntry {
                     id: domain::FileEntryId("raw-file-1".to_string()),
                     parent_id: None,
                     data_source_id: data_source_id.clone(),
@@ -1290,23 +1315,28 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
                     accessed_at: Some(chrono::Utc.with_ymd_and_hms(2026, 1, 3, 0, 0, 0).unwrap()),
                     changed_at: Some(chrono::Utc.with_ymd_and_hms(2026, 1, 4, 0, 0, 0).unwrap()),
                     hash_sha256: None,
-                }],
-            )?;
+                },
+            ])?;
             seal_metadata_catalog(&source_conn, &data_source_id.0, cancel.as_ref());
             drop(source_conn);
-            persistence_sqlite::repositories::graph_repo::GraphRepo::new(&*conn)
-                .insert_nodes_batch(&[domain::GraphNode {
-                    id: "raw-file-1".into(), case_id: active.meta.id.0.clone(),
-                    node_type: domain::NodeType::File, label: "SYSTEM".into(),
-                    summary: String::new(), tags: Vec::new(), created_at: Utc::now().to_rfc3339(),
-                }])?;
+            persistence_sqlite::repositories::GraphRepo::new(&*conn).insert_nodes_batch(&[
+                domain::GraphNode {
+                    id: "raw-file-1".into(),
+                    case_id: active.meta.id.0.clone(),
+                    node_type: domain::NodeType::File,
+                    label: "SYSTEM".into(),
+                    summary: String::new(),
+                    tags: Vec::new(),
+                    created_at: Utc::now().to_rfc3339(),
+                },
+            ])?;
 
             let index_dir = active.case_root.join("indexes").join("tantivy");
             let counts =
                 import_analysis::run_search_index_phase(import_analysis::SearchIndexPhaseOptions {
-                    scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+                    scope: source_kernel::source_runtime::acquire_published_scope(
                         &active.case_root,
-                        &persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
+                        &persistence_sqlite::repositories::SourceRevisionRepo::new(&*conn)
                             .current(&active.meta.id.0, &data_source_id.0)?
                             .0,
                     )
@@ -1325,10 +1355,9 @@ fn metadata_only_post_import_does_not_lazy_materialize_timeline() {
             assert_eq!(counts.failed_count, 0);
             assert_eq!(counts.skipped_count, 0);
             let mut source_conn =
-                persistence_source::control::opening::open_existing_source_database(&source_db_path)?;
+                persistence_source::control::open_existing_source_database(&source_db_path)?;
             assert_eq!(
-                persistence_source::repositories::timeline_repo::TimelineRepo::new(&source_conn)
-                    .count()?,
+                persistence_source::repositories::TimelineRepo::new(&source_conn).count()?,
                 0
             );
 
@@ -1379,10 +1408,8 @@ fn seal_metadata_catalog(
     source_id: &str,
     cancel: &AtomicBool,
 ) {
-    persistence_source::test_fixtures::app_services::unit::seal_metadata_catalog(
-        connection, source_id, cancel,
-    )
-    .unwrap();
+    persistence_source::test_fixtures::seal_metadata_catalog(connection, source_id, cancel)
+        .unwrap();
 }
 
 #[test]

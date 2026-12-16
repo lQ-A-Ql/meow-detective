@@ -1,6 +1,6 @@
-use persistence_sqlite::repositories::ceph_rbd_lineage_repo::{
-    CephRbdLineageAggregate, CephRbdLineageRecord, CephRbdReplicaRecord,
-};
+use persistence_sqlite::repositories::CephRbdLineageAggregate;
+use persistence_sqlite::repositories::CephRbdLineageRecord;
+use persistence_sqlite::repositories::CephRbdReplicaRecord;
 
 use super::{lineage_fingerprint, load_proven_rbd_policy, RbdReplicaPolicy};
 

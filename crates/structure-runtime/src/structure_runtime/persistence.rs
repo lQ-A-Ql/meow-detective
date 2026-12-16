@@ -1,14 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{ActivityState, RunOwner};
-use persistence_sqlite::repositories::{
-    structure_activity_repo::{ActivityRecord, StructureActivityRepo},
-    structure_run_repo::{
-        RunActivity, RunActivityRegistration, RunPageRequest, RunRepoError, StructureRunRepo,
-        MAX_DEPENDENCIES, MAX_RECORD_BYTES, MAX_REGISTRATION_BATCH, MAX_REGISTRATION_BYTES,
-        MAX_REGISTRATION_DEPENDENCIES,
-    },
-};
+use persistence_sqlite::repositories::ActivityRecord;
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::RunActivityRegistration;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::StructureActivityRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::repositories::MAX_DEPENDENCIES;
+use persistence_sqlite::repositories::MAX_RECORD_BYTES;
+use persistence_sqlite::repositories::MAX_REGISTRATION_BATCH;
+use persistence_sqlite::repositories::MAX_REGISTRATION_BYTES;
+use persistence_sqlite::repositories::MAX_REGISTRATION_DEPENDENCIES;
 
 use super::{ActivityDag, ActivityDefinition, ExecutionContext, RuntimeError, RuntimeStart};
 
@@ -82,7 +86,7 @@ pub(super) fn register(
         String,
         String,
         String,
-        persistence_sqlite::repositories::structure_run_repo::RunBindingProgress,
+        persistence_sqlite::repositories::RunBindingProgress,
     )>,
 ) -> Result<BTreeMap<String, ActivityState>, RuntimeError> {
     if keys.is_empty() {
@@ -128,20 +132,20 @@ pub(super) fn register(
         })
         .collect::<Result<Vec<_>, RuntimeError>>()?;
     let owner = start.owner;
-    start.connection.with_immediate_tx(|transaction| -> Result<(), RuntimeError> {
-        register_batches(transaction, owner, &definitions)?;
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            transaction,
-        )
-        .record_work_members_in_transaction(owner, keys)
-        .map_err(super::target_control::TargetControlError::from)?;
-        if let Some((adapter, operation, anchor, progress)) = binding {
-            StructureRunRepo::new(transaction).save_binding_progress_in_transaction(
-                owner, adapter, operation, anchor, *progress,
-            )?;
-        }
-        Ok(())
-    })?;
+    start
+        .connection
+        .with_immediate_tx(|transaction| -> Result<(), RuntimeError> {
+            register_batches(transaction, owner, &definitions)?;
+            persistence_sqlite::repositories::StructureRunControlRepo::new(transaction)
+                .record_work_members_in_transaction(owner, keys)
+                .map_err(super::target_control::TargetControlError::from)?;
+            if let Some((adapter, operation, anchor, progress)) = binding {
+                StructureRunRepo::new(transaction).save_binding_progress_in_transaction(
+                    owner, adapter, operation, anchor, *progress,
+                )?;
+            }
+            Ok(())
+        })?;
     let repository = StructureActivityRepo::new(&*start.connection);
     keys.iter()
         .map(|key| {

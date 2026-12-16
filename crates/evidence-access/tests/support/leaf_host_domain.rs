@@ -1,9 +1,8 @@
 use std::{fs::File, io::Read, sync::atomic::AtomicBool};
 
 use evidence_core::EvidenceReader;
-use source_kernel::source_runtime::{
-    identify_host_io_domain as identify, leaf_admission::global_leaf_admission,
-};
+use source_kernel::source_runtime::global_leaf_admission;
+use source_kernel::source_runtime::identify_host_io_domain as identify;
 
 use super::support::{demand, registered_source::bytes, Fixture};
 
@@ -64,7 +63,7 @@ fn verify_registered_host_domain(e01: bool) {
     );
     assert_eq!(after.callers, 0);
     assert_eq!(
-        source_kernel::resource_budget::global_pool()
+        source_kernel::resources::global_pool()
             .snapshot()
             .0
             .io_domains,

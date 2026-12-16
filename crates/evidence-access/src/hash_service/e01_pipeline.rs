@@ -46,8 +46,8 @@ pub(super) fn digest_logical(
     let lane_count = digest_lane_count(
         length,
         available,
-        crate::runtime_resources::current_rss_mb(),
-        crate::runtime_resources::default_memory_soft_limit_mb(),
+        source_kernel::resources::current_rss_mb(),
+        source_kernel::resources::default_memory_soft_limit_mb(),
     );
     let mut readers = Vec::with_capacity(lane_count);
     readers.push(reader.without_chunk_cache());

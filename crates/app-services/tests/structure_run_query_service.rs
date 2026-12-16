@@ -13,7 +13,8 @@ use domain::{
     structure_query::{ActivityPlan, RunEventPayload, RunRequest},
 };
 use fixture::{request, Fixture, LARGE_START, PRIVATE_LOCATOR, PRIVATE_PASSWORD};
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 use std::collections::BTreeSet;
 use structure_runtime::structure_run_query_service::{
     StructureRunQueryError as Error, StructureRunQueryService,
@@ -384,12 +385,7 @@ fn pagination_validation_and_readonly_errors_are_typed_and_sanitized() {
         service.list_activities(&fixture.active, &request(513), codec::activity_sizing()),
         Err(Error::InvalidRequest)
     ));
-    fixture.db(|conn| {
-        persistence_sqlite::test_fixtures::app_services::structure::query::remove_run_event_storage(
-            conn,
-        )
-        .unwrap()
-    });
+    fixture.db(|conn| persistence_sqlite::test_fixtures::remove_run_event_storage(conn).unwrap());
     let error = service
         .list_events(&fixture.active, &request(1), codec::event_sizing())
         .unwrap_err();

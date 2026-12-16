@@ -2,14 +2,15 @@ use app_services::case_service;
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::partition_query_service::PartitionQueryRepo;
-use persistence_source::store::{
-    test_fixtures::{encode_key, KeyPart, VersionedEnvelope},
-    PartitionRecord, PersistMode,
-};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    storage_control_repo::{StorageControlRepo, StorageOperationRecord, StorageOperationState},
-};
+use persistence_source::store::PartitionRecord;
+use persistence_source::store::PersistMode;
+use persistence_source::test_fixtures::encode_key;
+use persistence_source::test_fixtures::KeyPart;
+use persistence_source::test_fixtures::VersionedEnvelope;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationRecord;
+use persistence_sqlite::repositories::StorageOperationState;
 
 #[test]
 fn published_partition_reads_use_fjall_and_unpublished_sources_fail() {
@@ -64,7 +65,7 @@ fn published_partition_reads_use_fjall_and_unpublished_sources_fail() {
     );
     let receipt = source
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             encode_key("projection", &[KeyPart::Text(source_id.0.clone())]).unwrap(),
             &marker,
             PersistMode::SyncAll,
@@ -143,7 +144,7 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
     let source_connection =
         persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source_id)
             .unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
+    persistence_source::repositories::DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&active.meta.id, &data_source)
         .unwrap();
     let published =
@@ -156,8 +157,7 @@ fn active_import_partition_queries_preserve_the_connection_generation() {
         )
         .unwrap();
     let (keyspace, key, marker) =
-        persistence_source::runtime::partition_marker::partition_projection_marker(&source_id.0)
-            .unwrap();
+        persistence_source::runtime::partition_projection_marker(&source_id.0).unwrap();
     let receipt = published
         .write_envelope(keyspace, key, &marker, PersistMode::SyncAll)
         .unwrap();

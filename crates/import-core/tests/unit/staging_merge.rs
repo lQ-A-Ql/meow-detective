@@ -4,7 +4,8 @@ use crate::staging::{
     set_staging_meta, StagingError, StagingManifest,
 };
 use domain::EntryType;
-use persistence_source::staging::test_fixtures::{self, StagingFile};
+use persistence_source::test_fixtures;
+use persistence_source::test_fixtures::StagingFile;
 
 #[test]
 fn staging_merge_honors_cancellation_before_writing() {
@@ -128,7 +129,7 @@ fn staging_merge_projects_fjall_before_committing_sqlite_projection() {
     )
     .unwrap();
 
-    let detail_tables = test_fixtures::merge::source_detail_table_count(&source.conn).unwrap();
+    let detail_tables = test_fixtures::source_detail_table_count(&source.conn).unwrap();
     assert_eq!(detail_tables, 0);
     let records = source.catalog_records();
     assert_eq!(records.len(), 2);
@@ -233,7 +234,7 @@ fn staging_merge_conflict_is_visible_and_rolls_back() {
     let tmp = tempfile::TempDir::new().unwrap();
     let ds_id = "ds-conflict";
     let mut source = NativeSourceFixture::new(tmp.path(), ds_id);
-    persistence_source::repositories::file_repo::FileRepo::new(&source.conn)
+    persistence_source::repositories::FileRepo::new(&source.conn)
         .insert_batch(&[domain::FileEntry {
             id: domain::FileEntryId("existing".into()),
             parent_id: None,

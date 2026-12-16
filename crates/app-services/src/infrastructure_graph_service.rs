@@ -3,10 +3,9 @@ use domain::infrastructure_graph::{
     InfrastructureNetworkFact,
 };
 use domain::CaseId;
-use persistence_sqlite::{
-    repositories::infrastructure_graph_repo::InfrastructureGraphRepo, CaseReadAccess,
-    CaseWriteSession,
-};
+use persistence_sqlite::repositories::InfrastructureGraphRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteSession;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod kubernetes_network_facts;
@@ -90,24 +89,25 @@ pub fn get_infrastructure_graph(
             evidence: Vec::new(),
         })
         .collect::<Vec<_>>();
-    let network_facts = persistence_sqlite::repositories::infrastructure_network_fact_repo::InfrastructureNetworkFactRepo::new(connection)
-        .list_for_case(&case_id.0)?
-        .into_iter()
-        .map(|fact| InfrastructureNetworkFact {
-            id: fact.id,
-            data_source_id: fact.data_source_id,
-            environment_object_id: fact.environment_object_id,
-            evidence_ref: fact.evidence_ref,
-            source_path: fact.source_path,
-            line_number: fact.line_number,
-            fact_kind: fact.fact_kind,
-            subject: fact.subject,
-            value: fact.value,
-            assertion_kind: fact.assertion_kind,
-            confidence: fact.confidence,
-            parser: fact.parser,
-        })
-        .collect::<Vec<_>>();
+    let network_facts =
+        persistence_sqlite::repositories::InfrastructureNetworkFactRepo::new(connection)
+            .list_for_case(&case_id.0)?
+            .into_iter()
+            .map(|fact| InfrastructureNetworkFact {
+                id: fact.id,
+                data_source_id: fact.data_source_id,
+                environment_object_id: fact.environment_object_id,
+                evidence_ref: fact.evidence_ref,
+                source_path: fact.source_path,
+                line_number: fact.line_number,
+                fact_kind: fact.fact_kind,
+                subject: fact.subject,
+                value: fact.value,
+                assertion_kind: fact.assertion_kind,
+                confidence: fact.confidence,
+                parser: fact.parser,
+            })
+            .collect::<Vec<_>>();
     structure_facts::append(connection, case_root, case_id, &mut nodes, &mut edges)?;
     storage_projection::append(connection, case_root, case_id, &mut nodes, &mut edges)?;
     provenance::enrich(&case_id.0, &mut nodes, &mut edges)?;

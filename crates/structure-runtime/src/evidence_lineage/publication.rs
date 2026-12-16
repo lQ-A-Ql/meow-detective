@@ -1,9 +1,10 @@
 use domain::evidence_lineage::ExecutionEvidenceLink;
 use domain::structure::RunOwner;
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AssertionPublication, EvidenceLineageRepo, HeadExpectation, ProjectionRequest,
-    SnapshotExecutionEvidence,
-};
+use persistence_sqlite::repositories::AssertionPublication;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::HeadExpectation;
+use persistence_sqlite::repositories::ProjectionRequest;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 use persistence_sqlite::CaseWriteTx;
 
 use crate::structure_runtime::{ActivityDefinition, ActivityOutput};

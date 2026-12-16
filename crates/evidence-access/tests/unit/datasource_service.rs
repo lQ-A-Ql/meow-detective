@@ -1,7 +1,8 @@
 use super::lvm::source_identity::lvm_pv_source_key;
 use super::*;
 use domain::{CaseId, CaseMeta, DataSourceHashStatus, DataSourceKind, DataSourceProvenanceStatus};
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use tempfile::TempDir;
 fn setup_case() -> (persistence_sqlite::CaseWriteSession, CaseId) {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();

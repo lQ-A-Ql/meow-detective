@@ -1,5 +1,5 @@
 use domain::FileEntry;
-use persistence_sqlite::connection::DbResult;
+use persistence_sqlite::DbResult;
 
 use super::FileRepo;
 
@@ -81,9 +81,7 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
             record.encrypted = previous.encrypted;
             catalog
                 .upsert(&record, persistence_fjall::PersistMode::SyncAll)
-                .map_err(|error| {
-                    persistence_sqlite::connection::DbError::System(error.to_string())
-                })?;
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             return Ok(());
         }
         Err(persistence_sqlite::DbError::System(

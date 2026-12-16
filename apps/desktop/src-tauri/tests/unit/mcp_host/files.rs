@@ -8,8 +8,8 @@ use domain::{
 };
 use evidence_access::file_service;
 use persistence_source::control::{self as source_db, GlobalFileId};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use transport::proto::meow::{evidence::v1 as evidence_wire, mcp::v1 as wire};
@@ -52,7 +52,7 @@ fn attach_evidence(state: &AppState, temporary: &tempfile::TempDir) -> String {
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
     let mut conn = source_db::open_source_db(&case.case_root, &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    persistence_source::repositories::DataSourceRepo::new(&conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let fs = evidence_core::LogicalFsReader::open(&source.source_path, "evidence").unwrap();
@@ -317,7 +317,7 @@ async fn http_reads_evidence_and_preserves_tool_settings_case_scope_and_audit() 
         "MCP_TOOL_DISABLED"
     );
     let connection = state.get_connection().unwrap();
-    let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(connection.session())
+    let events = persistence_sqlite::repositories::AuditRepo::new(connection.session())
         .query(None, Some("mcp.tool.call"), 20, 0)
         .unwrap();
     assert_eq!(events.len(), 17);

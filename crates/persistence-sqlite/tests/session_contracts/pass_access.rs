@@ -14,11 +14,11 @@ pub fn steps(
 }
 
 pub fn repository_read(session: &persistence_sqlite::CaseReadSession) {
-    let _ = persistence_sqlite::repositories::case_repo::CaseRepo::new(session).list_all();
+    let _ = persistence_sqlite::repositories::CaseRepo::new(session).list_all();
 }
 
 pub fn repository_write(session: &persistence_sqlite::CaseWriteSession) {
-    let repository = persistence_sqlite::repositories::case_repo::CaseRepo::new(session);
+    let repository = persistence_sqlite::repositories::CaseRepo::new(session);
     let case = repository.list_all().unwrap().remove(0);
     repository.delete(&case.id).unwrap();
 }

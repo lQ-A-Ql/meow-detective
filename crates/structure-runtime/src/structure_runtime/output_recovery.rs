@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{ActivityState, TargetFailure};
-use persistence_sqlite::repositories::{
-    structure_activity_repo::StructureActivityRepo, structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::StructureActivityRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{
     coordinator::Coordinator, stored_output::StoredOutput, ActivityDefinition, ActivityOutput,

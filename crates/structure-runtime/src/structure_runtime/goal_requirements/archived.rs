@@ -2,7 +2,8 @@ use domain::structure::{
     ActivityState, StructureGoal, StructureGoalFailure, StructureGoalResult, TargetStatus,
 };
 use import_core::native_processing_service::NativeProcessingKind;
-use persistence_sqlite::repositories::structure_run_repo::{RunActivity, StructureRunRepo};
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::super::{
     frontier::CapabilityEntry, native_processing::NATIVE_PROCESSING_ADAPTER, RuntimeError,

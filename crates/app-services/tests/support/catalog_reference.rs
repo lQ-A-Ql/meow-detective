@@ -10,5 +10,5 @@ pub fn from_published(
     let native = persistence_source::runtime::ReadOnlyStorageRuntime::open(store.database().path())
         .unwrap()
         .source();
-    source_kernel::source_runtime::read_scope::catalog_generation(revision, &native).unwrap()
+    source_kernel::source_runtime::catalog_generation(revision, &native).unwrap()
 }

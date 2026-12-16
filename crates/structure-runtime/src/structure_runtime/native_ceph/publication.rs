@@ -9,12 +9,12 @@ use domain::{
 };
 use import_core::native_catalog_service::CatalogNamespaceLocator;
 use persistence_source::store::SourceGenerationManifest;
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::super::{frontier::CapabilityEntry, RuntimeError};
 use super::{NativeRbdPlan, NativeRbdPublication};

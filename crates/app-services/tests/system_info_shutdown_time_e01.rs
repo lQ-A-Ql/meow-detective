@@ -41,7 +41,7 @@ fn liuyang_system_info_reports_final_shutdown_time() {
         &domain::DataSourceId("ds-1".into()),
     )
     .unwrap();
-    persistence_source::repositories::file_repo::FileRepo::new(&conn)
+    persistence_source::repositories::FileRepo::new(&conn)
         .insert_batch(&[domain::FileEntry {
             id: FileEntryId("file:system".into()),
             parent_id: None,

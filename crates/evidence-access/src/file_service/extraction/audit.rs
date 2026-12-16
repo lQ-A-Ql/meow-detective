@@ -1,4 +1,5 @@
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
 use persistence_sqlite::CaseWriteAccess;
 
 use crate::file_service::FileServiceError;

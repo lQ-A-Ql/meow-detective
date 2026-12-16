@@ -3,14 +3,11 @@ use domain::{
     DataSourceId,
 };
 use persistence_source::SourceWriteSession;
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-        structure_intake_repo::StructureIntakeRepo,
-    },
-    CaseReadAccess,
-};
-use source_kernel::source_runtime::lease::SourcePublicationLease;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::CaseReadAccess;
+use source_kernel::source_runtime::SourcePublicationLease;
 
 use super::{
     capture::CapturedIntake, locator::IntakeLocator, persistence, registration,
@@ -32,10 +29,8 @@ pub(super) fn complete(
         &capture.source,
         &captured.content,
     )?;
-    let physical = persistence_source::repositories::physical_content_repo::read_physical_content(
-        control,
-        &capture.source,
-    )?;
+    let physical =
+        persistence_source::repositories::read_physical_content(control, &capture.source)?;
     if serde_json::from_slice::<evidence_access::source_runtime::content::SourceContent>(
         &physical.manifest,
     )? != captured.content

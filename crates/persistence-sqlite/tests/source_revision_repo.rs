@@ -2,8 +2,8 @@ use domain::structure::{
     AcquisitionId, DigestVerification, SourceRevisionContent, SourceRevisionRef,
 };
 use persistence_sqlite::{
-    repositories::{case_repo::CaseRepo, source_revision_repo::SourceRevisionRepo},
-    test_fixtures::{insert_case, insert_source, metadata},
+    repositories::{CaseRepo, SourceRevisionRepo},
+    test_fixtures::{self as metadata, insert_case, insert_source},
     CaseWriteAccess, CaseWriteSession, DbError,
 };
 

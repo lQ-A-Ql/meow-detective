@@ -5,10 +5,9 @@ mod validation;
 
 use std::sync::Arc;
 
-use persistence_source::repositories::{
-    ceph_bluestore_semantic_repo::{CephBluestoreObjectReadPlan, CephBluestoreReadPlanSession},
-    ceph_fs_metadata_inventory_repo::CephFsMetadataInventoryRepo,
-};
+use persistence_source::repositories::CephBluestoreObjectReadPlan;
+use persistence_source::repositories::CephBluestoreReadPlanSession;
+use persistence_source::repositories::CephFsMetadataInventoryRepo;
 use persistence_source::runtime::ReadOnlySourceStorageHandle;
 use persistence_source::SourceReadAccess;
 
@@ -389,7 +388,10 @@ fn ensure_session(runtime: &mut SourceRuntime) -> Result<(), CephFsObjectReadErr
 fn fjall_metadata_projection(
     runtime: &SourceRuntime,
     canonical: &str,
-) -> Result<Option<persistence_source::repositories::ceph_fs_metadata_inventory_repo::CephFsMetadataObjectProjection>, CephFsObjectReadError>{
+) -> Result<
+    Option<persistence_source::repositories::CephFsMetadataObjectProjection>,
+    CephFsObjectReadError,
+> {
     let Some(storage) = runtime.fjall.as_ref() else {
         return Ok(None);
     };
@@ -424,7 +426,7 @@ fn fjall_metadata_projection(
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
     };
-    let projection = persistence_source::repositories::ceph_fs_metadata_inventory_repo::CephFsMetadataObjectProjection {
+    let projection = persistence_source::repositories::CephFsMetadataObjectProjection {
         object_identity_sha256: text("object_identity_sha256")
             .ok_or_else(|| inventory_unavailable(runtime))?,
         locator: text("locator").ok_or_else(|| inventory_unavailable(runtime))?,
@@ -436,8 +438,7 @@ fn fjall_metadata_projection(
             .ok_or_else(|| inventory_unavailable(runtime))?,
         classification_state: text("classification_state")
             .ok_or_else(|| inventory_unavailable(runtime))?,
-        classifier_rule: text("classifier_rule")
-            .ok_or_else(|| inventory_unavailable(runtime))?,
+        classifier_rule: text("classifier_rule").ok_or_else(|| inventory_unavailable(runtime))?,
         record_sha256: text("record_sha256").ok_or_else(|| inventory_unavailable(runtime))?,
     };
     if projection.locator != canonical {

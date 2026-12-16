@@ -16,11 +16,12 @@ use import_core::{
     import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
 };
 use persistence_source::analysis_results::{read_analysis_result_with_scope, AnalysisResultScope};
-use persistence_sqlite::repositories::{
-    job_repo::{JobRepo, JobSummaryRow},
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::JobSummaryRow;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use source_reconstruction::cluster_service::{
     plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
 };

@@ -21,9 +21,9 @@ use domain::{
 use import_core::{
     import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_with_kind,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_import_service::{
     submit_structure_import, StructureImportRequest,
 };
@@ -93,14 +93,13 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     let owner = run.run.registration.owner;
     let stored: StructureSubmission =
         serde_json::from_value(run.run.registration.request.payload).unwrap();
-    let registered = persistence_sqlite::test_fixtures::app_services::structure::import::unpublished_input_counts(
-        &fixture.connection,
-    ).unwrap();
+    let registered =
+        persistence_sqlite::test_fixtures::unpublished_input_counts(&fixture.connection).unwrap();
     assert_eq!(registered, (0, 0, 0));
     assert_eq!(stored.import_options.as_ref().unwrap().sources.len(), 1);
     assert_eq!(
         stored.resource_policy.cpu as usize,
-        source_kernel::resource_budget::default_cpu_budget()
+        source_kernel::resources::default_cpu_budget()
     );
     assert_eq!(
         stored.import_options.as_ref().unwrap().max_import_workers,
@@ -134,7 +133,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
                 .list_activities(
                     &owner.key,
                     &owner.attempt_id,
-                    persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
+                    persistence_sqlite::repositories::RunPageRequest::default(),
                 )
                 .unwrap()
                 .entries
@@ -154,7 +153,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
             .list_activities(
                 &owner.key,
                 &owner.attempt_id,
-                persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
+                persistence_sqlite::repositories::RunPageRequest::default(),
             )
             .unwrap()
             .entries
@@ -172,11 +171,9 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
     assert_eq!(sources.len(), 1);
     let source = &sources[0];
     let (revision, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &fixture.connection,
-        )
-        .current(&fixture.case_id.0, &source.id.0)
-        .unwrap();
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.connection)
+            .current(&fixture.case_id.0, &source.id.0)
+            .unwrap();
     assert_eq!(content.logical_sha256_status, DigestVerification::Missing);
     assert_eq!(content.logical_sha256, None);
     assert_eq!(
@@ -240,7 +237,7 @@ fn verify_public_image_import(image: &Path, logical: &Path, workers: usize) {
         .list_activities(
             &owner.key,
             &owner.attempt_id,
-            persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
+            persistence_sqlite::repositories::RunPageRequest::default(),
         )
         .unwrap();
     assert!(activities.entries.iter().all(|value| {
@@ -276,10 +273,7 @@ fn verify_all_iso_file_bytes(
     logical_path: &Path,
 ) {
     let logical = std::fs::read(logical_path).unwrap();
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &fixture.connection,
-        )
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.connection)
         .current(&fixture.case_id.0, &source.0)
         .unwrap()
         .0;
@@ -366,7 +360,7 @@ fn import_job_replay_preserves_the_run_and_rejects_changed_analysis_settings() {
     assert_eq!(options.max_analysis_workers, Some(4));
     assert_eq!(
         stored.resource_policy.cpu as usize,
-        source_kernel::resource_budget::default_cpu_budget()
+        source_kernel::resources::default_cpu_budget()
     );
     assert!(submit(ImportAnalysisMode::FullContent, Some(1), Some(4)).is_err());
     assert!(submit(ImportAnalysisMode::MetadataOnly, Some(2), Some(4)).is_err());

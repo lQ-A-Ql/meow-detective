@@ -5,16 +5,17 @@ use ceph_wire::{
     decode_bluestore_latest_value, BlueStoreCollectionId, BlueStoreDecodedRecord,
     BlueStoreKeySpace, BlueStoreSemanticLimits, BlueStoreSharedBlobRecord,
 };
-use persistence_source::repositories::{
-    ceph_bluestore_semantic_repo::{
-        canonical_collection_identity, latest_state_set_sha256, semantic_aggregate_sha256,
-        CephBluestoreCollectionRecord, CephBluestoreSemanticAggregate,
-        CephBluestoreSemanticScanRecord, CephBluestoreSharedBlobRecord,
-        CephBluestoreSharedBlobRefRecord, BLUESTORE_SEMANTIC_DECODE_PROFILE,
-        BLUESTORE_SEMANTIC_SCHEMA_VERSION,
-    },
-    ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord,
-};
+use persistence_source::repositories::canonical_collection_identity;
+use persistence_source::repositories::latest_state_set_sha256;
+use persistence_source::repositories::semantic_aggregate_sha256;
+use persistence_source::repositories::CephBluestoreCollectionRecord;
+use persistence_source::repositories::CephBluestoreSemanticAggregate;
+use persistence_source::repositories::CephBluestoreSemanticScanRecord;
+use persistence_source::repositories::CephBluestoreSharedBlobRecord;
+use persistence_source::repositories::CephBluestoreSharedBlobRefRecord;
+use persistence_source::repositories::CephRocksdbLatestStateRecord;
+use persistence_source::repositories::BLUESTORE_SEMANTIC_DECODE_PROFILE;
+use persistence_source::repositories::BLUESTORE_SEMANTIC_SCHEMA_VERSION;
 
 use super::{
     object::{finalize_objects, observe_object, PendingObject},

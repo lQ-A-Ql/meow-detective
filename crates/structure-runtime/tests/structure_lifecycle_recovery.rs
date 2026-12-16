@@ -6,12 +6,11 @@ use std::collections::BTreeSet;
 use domain::structure::{
     canonical_identity, ByteRange, RunState, StructureGoal, StructureSubmission, TargetSelector,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_lifecycle_repo::StructureLifecycleRepo,
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::{
     structure_run_control_service::{cancel_source_runs, recover_case_runs},
     structure_run_service::submit_structure_run,

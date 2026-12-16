@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, sync::Mutex};
 
 use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{canonical_identity, StructureBootstrapSourceKind, StructureGoal};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use structure_runtime::structure_runtime::{
     frontier::{self, CapabilityIndex},
     native_discovery::{
@@ -79,12 +79,10 @@ fn an_unmatched_actual_raw_probe_keeps_its_observation_without_publishing_a_cata
         .iter()
         .all(|result| result.status != domain::structure::TargetStatus::Verified));
     assert!(
-        persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo::new(
-            &fixture.connection,
-        )
-        .find(&domain::DataSourceId(capture.source.source_id))
-        .unwrap()
-        .is_none()
+        persistence_sqlite::repositories::CatalogPublicationRepo::new(&fixture.connection,)
+            .find(&domain::DataSourceId(capture.source.source_id))
+            .unwrap()
+            .is_none()
     );
 }
 
@@ -359,7 +357,7 @@ fn assert_native(profile: &str, prefix: &str, expected: &str) {
         )
         .unwrap();
         assert!(
-            persistence_source::repositories::physical_content_repo::read_physical_content_binding(
+            persistence_source::repositories::read_physical_content_binding(
                 &control,
                 &result.capture.source
             )
@@ -490,30 +488,24 @@ fn materialized_md_range_uses_its_proven_capture_with_only_physical_inputs_autho
         .required_capabilities
         .contains(&CapabilityKind::BlockRange));
     let receipt_id = target.evidence_ids.first().unwrap();
-    let owner = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &fixture.connection,
-    )
-    .find_owner_by_activity_run_id(&fixture.case_id.0, &report.run_id)
-    .unwrap()
-    .unwrap();
-    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-        receipt,
-    ) = persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-        &fixture.connection,
-    )
-    .get_for_run(&owner, receipt_id)
-    .unwrap()
-    .unwrap()
+    let owner = persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection)
+        .find_owner_by_activity_run_id(&fixture.case_id.0, &report.run_id)
+        .unwrap()
+        .unwrap();
+    let persistence_sqlite::repositories::StoredStructureReceipt::Range(receipt) =
+        persistence_sqlite::repositories::StructureReceiptRepo::new(&fixture.connection)
+            .get_for_run(&owner, receipt_id)
+            .unwrap()
+            .unwrap()
     else {
         panic!("range receipt required")
     };
-    let source =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
-            .find_by_case(&fixture.case_id)
-            .unwrap()
-            .into_iter()
-            .find(|source| source.id.0 == derived.capture.source.source_id)
-            .unwrap();
+    let source = persistence_sqlite::repositories::DataSourceRepo::new(&fixture.connection)
+        .find_by_case(&fixture.case_id)
+        .unwrap()
+        .into_iter()
+        .find(|source| source.id.0 == derived.capture.source.source_id)
+        .unwrap();
     let mut reader = evidence_access::source_runtime::open_factory_with_cancel(
         &source.source_path,
         &source.kind,
@@ -535,7 +527,7 @@ fn materialized_md_range_uses_its_proven_capture_with_only_physical_inputs_autho
 #[test]
 fn revoking_the_second_md_input_during_collection_commit_prevents_its_new_receipt() {
     use domain::structure::{ActivityState, ConflictReason, RunKey, TargetFailure};
-    use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+    use persistence_sqlite::repositories::StructureRunRepo;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -570,16 +562,13 @@ fn revoking_the_second_md_input_during_collection_commit_prevents_its_new_receip
     let collection_key = key.clone();
     let revocations = Arc::new(AtomicUsize::new(0));
     let calls = revocations.clone();
-    persistence_sqlite::test_fixtures::runtime::after_activity_success(
-        &fixture.connection,
-        move |key| {
-            if key == collection_key {
-                calls.fetch_add(1, Ordering::AcqRel);
-                source_kernel::source_runtime::invalidate_source(&case_id, &revoked_source);
-            }
-            Ok(())
-        },
-    )
+    persistence_sqlite::test_fixtures::after_activity_success(&fixture.connection, move |key| {
+        if key == collection_key {
+            calls.fetch_add(1, Ordering::AcqRel);
+            source_kernel::source_runtime::invalidate_source(&case_id, &revoked_source);
+        }
+        Ok(())
+    })
     .unwrap();
     let report = runtime(&mut fixture, captures, "collection-race");
     assert_eq!(revocations.load(Ordering::Acquire), 1);
@@ -684,7 +673,7 @@ fn replace_physical_parent(
     use std::io::{Read, Seek, SeekFrom, Write};
 
     use evidence_access::source_runtime::content;
-    use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+    use persistence_sqlite::repositories::DataSourceRepo;
 
     let sources = DataSourceRepo::new(&fixture.connection);
     let id = domain::DataSourceId(parent.source_id.clone());
@@ -770,12 +759,10 @@ fn replacing_a_real_probe_source_retains_the_exact_target_conflict() {
     );
     assert!(report.target_results.is_empty());
     assert!(
-        persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo::new(
-            &fixture.connection,
-        )
-        .find(&domain::DataSourceId(capture.source.source_id.clone()))
-        .unwrap()
-        .is_none()
+        persistence_sqlite::repositories::CatalogPublicationRepo::new(&fixture.connection,)
+            .find(&domain::DataSourceId(capture.source.source_id.clone()))
+            .unwrap()
+            .is_none()
     );
     assert_eq!(std::fs::read(&path).unwrap(), [0x5au8; 64 * 1024]);
     let observation = report
@@ -809,7 +796,7 @@ fn an_unobserved_collection_member_preserves_an_independent_target() {
     use domain::structure::{
         ByteRange, CapabilityKind, RunKey, TargetFailure, TargetSelector, TargetStatus,
     };
-    use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+    use persistence_sqlite::repositories::StructureRunRepo;
     use structure_runtime::structure_runtime::{
         frontier::CapabilityEntry, native_discovery::STORAGE_MEMBER_ROLE, registered_registry,
         registered_source_seed,
@@ -1009,7 +996,7 @@ fn a_failed_real_collection_blocks_both_consumers_and_preserves_independent_byte
     let calls = revocations.clone();
     let case = fixture.case_id.0.clone();
     let parent = captures[1].source.source_id.clone();
-    persistence_sqlite::test_fixtures::runtime::before_collection_execution(
+    persistence_sqlite::test_fixtures::before_collection_execution(
         &fixture.connection,
         move || {
             calls.fetch_add(1, Ordering::AcqRel);
@@ -1053,20 +1040,14 @@ fn a_failed_real_collection_blocks_both_consumers_and_preserves_independent_byte
         .find(|result| result.target_id == request.targets[2].identity().unwrap())
         .unwrap();
     assert_eq!(result.status, TargetStatus::Verified);
-    let receipt =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &fixture.connection,
-        )
+    let receipt = persistence_sqlite::repositories::StructureReceiptRepo::new(&fixture.connection)
         .get_native(
             &fixture.case_id.0,
             result.evidence_ids.iter().next().unwrap(),
         )
         .unwrap()
         .unwrap();
-    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-        receipt,
-    ) = receipt
-    else {
+    let persistence_sqlite::repositories::StoredStructureReceipt::Range(receipt) = receipt else {
         panic!("actual range receipt");
     };
     assert_eq!(receipt.bytes_verified, bytes.len() as u64);
@@ -1115,7 +1096,7 @@ fn run_request(
 #[test]
 fn final_unrelated_probe_wakes_an_incomplete_native_member_group() {
     use domain::structure::{CapabilityKind, RunKey};
-    use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+    use persistence_sqlite::repositories::StructureRunRepo;
     use structure_runtime::structure_runtime::{
         frontier::CapabilityEntry, native_discovery::STORAGE_MEMBER_ROLE, ActivityDefinition,
     };
@@ -1256,7 +1237,8 @@ fn mapped_inputs_reject_a_new_physical_parent_revision() {
         datasource_service::{CollectionPlanError, FrozenCollectionSource},
         source_runtime::{collection_input::CollectionInput, content::ContentError},
     };
-    use persistence_sqlite::{repositories::storage_object_repo::StorageObjectRepo, DbError};
+    use persistence_sqlite::repositories::StorageObjectRepo;
+    use persistence_sqlite::DbError;
 
     let _budget = NATIVE_BUDGET.lock().unwrap();
     for (profile, prefix, name) in [

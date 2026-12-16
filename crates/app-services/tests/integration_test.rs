@@ -2,18 +2,18 @@ use app_services::{case_service, timeline_service};
 use domain::report::{ExportReportRequest, ReportScope as ReportScopeDto};
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::JobRepo;
 #[path = "support/source_generation.rs"]
 mod source_generation;
 
 fn open_source_connection(
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     data_source: &domain::DataSource,
 ) -> Result<persistence_source::SourceWriteSession, persistence_sqlite::DbError> {
     let connection =
         persistence_source::SourceWriteSession::open_or_create(&active.case_root, &data_source.id)?;
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&active.meta.id, data_source)?;
     Ok(connection)
 }
@@ -50,12 +50,11 @@ fn full_case_lifecycle() {
             };
 
             // Insert data source record to satisfy FK
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-                .insert_with_storage(
-                    &case_id,
-                    &data_source,
-                    &persistence_source::control::source_storage(&data_source.id.0, None, None),
-                )?;
+            persistence_sqlite::repositories::DataSourceRepo::new(conn).insert_with_storage(
+                &case_id,
+                &data_source,
+                &persistence_source::control::source_storage(&data_source.id.0, None, None),
+            )?;
             let mut source_conn = open_source_connection(&active, &data_source)?;
 
             // Import

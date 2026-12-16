@@ -5,10 +5,10 @@ use std::{
 };
 
 use domain::{graph::GraphNode, graph_query::ListGraphNodesRequest, DataSourceId};
-use persistence_source::{
-    repositories::graph_repo::{GraphNodePageCursor, GraphRepo},
-    SourceReadAccess, SourceReadSession,
-};
+use persistence_source::repositories::GraphNodePageCursor;
+use persistence_source::repositories::GraphRepo;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceReadSession;
 use persistence_sqlite::CaseReadAccess;
 
 use source_kernel::source_db;

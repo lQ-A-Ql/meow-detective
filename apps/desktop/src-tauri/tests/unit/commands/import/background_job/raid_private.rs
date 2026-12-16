@@ -10,14 +10,14 @@ use domain::{
     structure::{RunOwner, RunState},
     CaseId, DataSourceKind,
 };
-use persistence_source::{repositories::file_repo::FileRepo, SourceReadAccess, SourceReadSession};
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo, job_repo::JobRepo,
-        linux_import_set_repo::LinuxImportSetRepo, source_revision_repo::SourceRevisionRepo,
-    },
-    CaseReadAccess,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceReadSession;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::CaseReadAccess;
 use source_kernel::source_db;
 use source_reconstruction::cluster_service;
 use structure_runtime::{

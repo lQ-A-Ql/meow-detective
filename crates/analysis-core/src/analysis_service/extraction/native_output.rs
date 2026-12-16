@@ -151,10 +151,7 @@ impl StreamingGeneration {
             let records = artifacts
                 .iter()
                 .map(|artifact| {
-                    persistence_source::repositories::artifact_repo::artifact_record(
-                        artifact,
-                        &self.source_id,
-                    )
+                    persistence_source::repositories::artifact_record(artifact, &self.source_id)
                 })
                 .collect::<Vec<_>>();
             ArtifactRecordStore::from_source_store(self.store.clone())
@@ -171,10 +168,7 @@ impl StreamingGeneration {
             let records = events
                 .iter()
                 .map(|event| {
-                    persistence_source::repositories::timeline_repo::timeline_record(
-                        event,
-                        &self.source_id,
-                    )
+                    persistence_source::repositories::timeline_record(event, &self.source_id)
                 })
                 .collect::<Vec<_>>();
             TimelineRecordStore::from_source_store(self.store.clone())
@@ -269,7 +263,7 @@ pub(super) fn begin_streaming(
     progress: impl FnMut(SourceCloneProgress),
 ) -> Result<StreamingGeneration, AnalysisServiceError> {
     crate::analysis_service::cancellation::ensure_not_cancelled(cancel_token)?;
-    let owner = persistence_source::control::identity::source_id(conn)?
+    let owner = persistence_source::control::source_id(conn)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
     if owner != source_id {
         return Err(AnalysisServiceError::InvalidInput(format!(
@@ -285,7 +279,7 @@ pub(super) fn begin_streaming(
     let staged = PendingGeneration::create(&layout, metadata)?;
     let snapshot = Arc::new(snapshot);
     let (store, verified_clone) =
-        persistence_source::store::generation::clone_verified_generation_from_read_default(
+        persistence_source::store::clone_verified_generation_from_read_default(
             &source,
             &snapshot,
             source_id,
@@ -328,7 +322,7 @@ pub(super) fn stage(
     let (metadata, snapshot) = metadata::MetadataPublication::capture(Arc::new(source.clone()))?;
     let staged = PendingGeneration::create(&layout, metadata)?;
     let (store, verified_clone) =
-        persistence_source::store::generation::clone_verified_generation_from_read_default(
+        persistence_source::store::clone_verified_generation_from_read_default(
             &source,
             &snapshot,
             source_id,
@@ -373,9 +367,7 @@ fn replace_records(
     )?;
     let artifact_records = artifacts
         .iter()
-        .map(|artifact| {
-            persistence_source::repositories::artifact_repo::artifact_record(artifact, source_id)
-        })
+        .map(|artifact| persistence_source::repositories::artifact_record(artifact, source_id))
         .collect::<Vec<_>>();
     ArtifactRecordStore::from_source_store(store.clone())
         .upsert_batch(
@@ -385,9 +377,7 @@ fn replace_records(
         .map_err(|error| AnalysisServiceError::Other(error.to_string()))?;
     let timeline_records = events
         .iter()
-        .map(|event| {
-            persistence_source::repositories::timeline_repo::timeline_record(event, source_id)
-        })
+        .map(|event| persistence_source::repositories::timeline_record(event, source_id))
         .collect::<Vec<_>>();
     TimelineRecordStore::from_source_store(store.clone())
         .upsert_batch(

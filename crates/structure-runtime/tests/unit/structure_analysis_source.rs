@@ -12,7 +12,7 @@ use domain::structure::{
     StructureRequest,
 };
 use evidence_access::structure_access::{verify_registered_access, RegisteredAccessRequest};
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 
 use crate::structure_runtime::{
     frontier::CapabilityIndex, registered_registry, registered_source_seed,
@@ -82,13 +82,11 @@ fn with_context(
 }
 
 fn read_proof(fixture: &Fixture, capture: &SourceCaptureRef) -> Arc<ActivityProof> {
-    let size = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &fixture.connection,
-    )
-    .current(&capture.source.case_id, &capture.source.source_id)
-    .unwrap()
-    .1
-    .logical_size;
+    let size = persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.connection)
+        .current(&capture.source.case_id, &capture.source.source_id)
+        .unwrap()
+        .1
+        .logical_size;
     let request = fixture.request(vec![capture.clone()]);
     let demand = ReadDemand::new(
         capture.source.clone(),

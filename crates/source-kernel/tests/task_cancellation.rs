@@ -8,7 +8,7 @@ use std::{
 };
 
 use source_kernel::{
-    resource_budget::{ResourceError, ResourcePool, Resources},
+    resources::{ResourceError, ResourcePool, Resources},
     task_runtime::{
         TaskCancellationError, TaskCancellationReason, TaskCancellationScope, TaskManager,
         TaskScope,

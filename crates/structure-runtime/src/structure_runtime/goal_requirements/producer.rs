@@ -90,7 +90,7 @@ pub(super) fn evaluate(
 fn validate_output(
     context: &GoalContext<'_>,
     definition: &ActivityDefinition,
-    activity: &persistence_sqlite::repositories::structure_activity_repo::ActivityRecord,
+    activity: &persistence_sqlite::repositories::ActivityRecord,
     kind: Option<NativeProcessingKind>,
 ) -> Result<bool, RuntimeError> {
     let analysis = context

@@ -31,20 +31,16 @@ fn completion_confirms_all_captured_requests_and_preserves_new_versions() {
             let mut attempt = owner.clone();
             attempt.key.run_id = format!("projection-{version}");
             let mut registration =
-                persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-                    &fixture.connection,
-                )
-                .get(&owner.key)
-                .unwrap()
-                .unwrap()
-                .registration;
+                persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection)
+                    .get(&owner.key)
+                    .unwrap()
+                    .unwrap()
+                    .registration;
             registration.owner = attempt.clone();
             registration.client_request_key = attempt.key.run_id.clone();
-            persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-                &fixture.connection,
-            )
-            .create(&registration)
-            .unwrap();
+            persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection)
+                .create(&registration)
+                .unwrap();
             repository
                 .enqueue_followup(&attempt, "case-graph", 1)
                 .unwrap();
@@ -88,7 +84,8 @@ fn failed_completion_keeps_every_captured_request_pending() {
         let pending = repository
             .list_pending_followups(&fixture.case_id.0)
             .unwrap();
-        persistence_sqlite::test_fixtures::app_services::unit::lifecycle::reject_projection_confirmation(&fixture.connection).unwrap();
+        persistence_sqlite::test_fixtures::reject_projection_confirmation(&fixture.connection)
+            .unwrap();
         pending
     };
     assert!(complete(&mut fixture.connection, &fixture.case_id.0, &pending).is_err());

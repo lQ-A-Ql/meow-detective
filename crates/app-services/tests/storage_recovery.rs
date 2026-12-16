@@ -1,10 +1,10 @@
 use app_services::storage_recovery_service::{repair_operation, scan_case, RecoveryDisposition};
 use chrono::Utc;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::repositories::storage_control_repo::{
-    StorageControlRepo, StorageOperationRecord, StorageOperationState,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationRecord;
+use persistence_sqlite::repositories::StorageOperationState;
 
 #[test]
 fn startup_recovery_reports_repair_for_an_unbound_open_operation() {
@@ -122,9 +122,9 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     let source_control =
         persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source_id)
             .unwrap();
-    persistence_source::control::import_state::record_import_target(
+    persistence_source::control::record_import_target(
         &source_control,
-        persistence_source::control::import_state::ImportedSourceState::Ready,
+        persistence_source::control::ImportedSourceState::Ready,
     )
     .unwrap();
     drop(source_control);
@@ -138,14 +138,14 @@ fn startup_recovery_publishes_a_sealed_import_generation_and_finishes_its_operat
     std::fs::create_dir_all(layout.build_path()).unwrap();
     let build = persistence_source::store::SourceStore::open(
         layout.build_path(),
-        persistence_source::store::test_fixtures::DatabaseConfig::default(),
+        persistence_source::test_fixtures::DatabaseConfig::default(),
     )
     .unwrap();
     let projection_receipt = build
         .database()
         .write_batch(
-            &[persistence_source::store::test_fixtures::WriteAction::Put {
-                keyspace: persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            &[persistence_source::test_fixtures::WriteAction::Put {
+                keyspace: persistence_source::test_fixtures::KeyspaceName::Meta,
                 key: b"projection-complete".to_vec(),
                 value: b"source-import".to_vec(),
             }],
@@ -254,14 +254,14 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
     std::fs::create_dir_all(layout.build_path()).unwrap();
     let build = persistence_source::store::SourceStore::open(
         layout.build_path(),
-        persistence_source::store::test_fixtures::DatabaseConfig::default(),
+        persistence_source::test_fixtures::DatabaseConfig::default(),
     )
     .unwrap();
     let receipt = build
         .database()
         .write_batch(
-            &[persistence_source::store::test_fixtures::WriteAction::Put {
-                keyspace: persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            &[persistence_source::test_fixtures::WriteAction::Put {
+                keyspace: persistence_source::test_fixtures::KeyspaceName::Meta,
                 key: b"projection-complete".to_vec(),
                 value: b"source-import".to_vec(),
             }],
@@ -281,7 +281,7 @@ fn startup_recovery_reports_a_missing_generation_seal_without_aborting() {
     std::fs::remove_file(
         layout
             .build_path()
-            .join(persistence_source::store::test_fixtures::SOURCE_GENERATION_SEAL_FILE),
+            .join(persistence_source::test_fixtures::SOURCE_GENERATION_SEAL_FILE),
     )
     .unwrap();
 

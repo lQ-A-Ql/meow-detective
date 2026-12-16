@@ -1,4 +1,5 @@
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
 use transport::CommandError;
 
 use crate::state::AppState;

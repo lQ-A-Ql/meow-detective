@@ -5,16 +5,20 @@ use ceph_reconstruction::ceph_reconstruction::{
     CephFsObjectSource, CephFsPoolBinding, CephFsPoolProvenance, CephFsPoolRole,
 };
 use domain::DataSourceId;
-use persistence_source::repositories::{
-    ceph_bluestore_semantic_repo::{
-        latest_state_set_sha256, object_identity_sha256, semantic_aggregate_sha256,
-        CephBluestoreBlobRecord, CephBluestoreLogicalExtentRecord, CephBluestoreObjectRecord,
-        CephBluestorePhysicalExtentRecord, CephBluestoreSemanticAggregate,
-        CephBluestoreSemanticRepo, CephBluestoreSemanticScanRecord, CephBluestoreSuperRecord,
-        BLUESTORE_SEMANTIC_DECODE_PROFILE, BLUESTORE_SEMANTIC_SCHEMA_VERSION,
-    },
-    ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord,
-};
+use persistence_source::repositories::latest_state_set_sha256;
+use persistence_source::repositories::object_identity_sha256;
+use persistence_source::repositories::semantic_aggregate_sha256;
+use persistence_source::repositories::CephBluestoreBlobRecord;
+use persistence_source::repositories::CephBluestoreLogicalExtentRecord;
+use persistence_source::repositories::CephBluestoreObjectRecord;
+use persistence_source::repositories::CephBluestorePhysicalExtentRecord;
+use persistence_source::repositories::CephBluestoreSemanticAggregate;
+use persistence_source::repositories::CephBluestoreSemanticRepo;
+use persistence_source::repositories::CephBluestoreSemanticScanRecord;
+use persistence_source::repositories::CephBluestoreSuperRecord;
+use persistence_source::repositories::CephRocksdbLatestStateRecord;
+use persistence_source::repositories::BLUESTORE_SEMANTIC_DECODE_PROFILE;
+use persistence_source::repositories::BLUESTORE_SEMANTIC_SCHEMA_VERSION;
 
 pub const DEVICE_SIZE: usize = 1024 * 1024;
 pub const PHYSICAL_OFFSET: usize = 4096;
@@ -144,8 +148,12 @@ fn seed_control_plane(
     source: &str,
     inventory: &str,
 ) {
-    persistence_source::test_fixtures::app_services::support::cephfs_object_reader::seed_object_reader_control_plane(
-        conn, source, inventory, DEVICE_SIZE as u64, &latest_state(inventory),
+    persistence_source::test_fixtures::seed_object_reader_control_plane(
+        conn,
+        source,
+        inventory,
+        DEVICE_SIZE as u64,
+        &latest_state(inventory),
     );
 }
 

@@ -1,6 +1,6 @@
 use std::{path::PathBuf, sync::Arc};
 
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use tempfile::TempDir;
 use transport::CommandError;
 
@@ -20,7 +20,7 @@ fn fixture(name: &str) -> Fixture {
     let temp = tempfile::tempdir_in(directory).unwrap();
     let active = app_services::case_service::create_case(temp.path(), name, None).unwrap();
     let db_path = active.db_path();
-    let connection = source_kernel::connection::open_existing_case_db(&db_path).unwrap();
+    let connection = source_kernel::source_db::open_existing_case_db(&db_path).unwrap();
     let job_id = JobRepo::new(&connection)
         .create(&active.meta.id.0, "Analysis test")
         .unwrap();
@@ -34,7 +34,7 @@ fn fixture(name: &str) -> Fixture {
 }
 
 fn status(fixture: &Fixture) -> String {
-    let connection = source_kernel::connection::open_existing_case_db(&fixture.db_path).unwrap();
+    let connection = source_kernel::source_db::open_existing_case_db(&fixture.db_path).unwrap();
     JobRepo::new(&connection).list_recent(1).unwrap()[0]
         .status
         .clone()
@@ -108,7 +108,7 @@ fn published_partial_result_keeps_its_value_and_marks_job_failed() {
     )
     .unwrap();
     assert_eq!(value, 7);
-    let connection = source_kernel::connection::open_existing_case_db(&fixture.db_path).unwrap();
+    let connection = source_kernel::source_db::open_existing_case_db(&fixture.db_path).unwrap();
     let jobs = JobRepo::new(&connection).list_recent(1).unwrap();
     assert_eq!(jobs[0].status, "failed");
     assert_eq!(jobs[0].warning_count, 2);
@@ -129,7 +129,7 @@ fn committed_warning_only_result_marks_job_completed_with_counts() {
         |_, _| Ok(AnalysisTaskOutcome::with_counts((), 2, 0)),
     )
     .unwrap();
-    let connection = source_kernel::connection::open_existing_case_db(&fixture.db_path).unwrap();
+    let connection = source_kernel::source_db::open_existing_case_db(&fixture.db_path).unwrap();
     let jobs = JobRepo::new(&connection).list_recent(1).unwrap();
     assert_eq!(jobs[0].status, "completed");
     assert_eq!(jobs[0].warning_count, 2);

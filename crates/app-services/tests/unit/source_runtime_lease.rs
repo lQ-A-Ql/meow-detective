@@ -1,7 +1,8 @@
 use domain::{DataSourceId, DataSourceKind};
 use evidence_access::source_runtime::{open_factory, SourceIdentity, SourceRuntime};
-use persistence_sqlite::test_fixtures::app_services::unit::lifecycle as fixtures;
-use source_kernel::source_runtime::lease::{invalidate_case, invalidate_source};
+use persistence_sqlite::test_fixtures as fixtures;
+use source_kernel::source_runtime::invalidate_case;
+use source_kernel::source_runtime::invalidate_source;
 use std::sync::{atomic::AtomicBool, Arc};
 
 fn runtime(temp: &tempfile::TempDir) -> SourceRuntime {
@@ -184,7 +185,9 @@ fn preview_refresh_preserves_import_lease_but_source_retirement_revokes_it() {
 
 #[test]
 fn scoped_raw_reader_survives_workspace_and_factory_then_returns_its_bytes() {
-    use source_kernel::resource_budget::{ResourcePool, Resources, MIB};
+    use source_kernel::resources::ResourcePool;
+    use source_kernel::resources::Resources;
+    use source_kernel::resources::MIB;
     use std::io::Read;
     let temp = resource_test_root();
     let runtime = runtime(&temp);
@@ -223,7 +226,9 @@ fn scoped_raw_reader_survives_workspace_and_factory_then_returns_its_bytes() {
 }
 #[test]
 fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
-    use source_kernel::resource_budget::{ResourcePool, Resources, MIB};
+    use source_kernel::resources::ResourcePool;
+    use source_kernel::resources::Resources;
+    use source_kernel::resources::MIB;
     use std::io::{Read, Seek, SeekFrom};
     let path = testing::fixtures::tiny_e01_image();
     let temp = resource_test_root();
@@ -275,7 +280,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     );
     assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
     assert_eq!(root.snapshot().0.bytes, resident);
-    let preview_workspace = source_kernel::resource_budget::global_pool()
+    let preview_workspace = source_kernel::resources::global_pool()
         .bounded_scope(
             Resources {
                 bytes: 64 * MIB,
@@ -288,8 +293,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
         .unwrap();
     let preview_pool = preview_workspace.pool();
     let routing = preview_pool.enter();
-    let mut preview =
-        source_kernel::e01_reader_cache::open_e01_reader_cached(&path, &case).unwrap();
+    let mut preview = source_kernel::resources::open_e01_reader_cached(&path, &case).unwrap();
     drop(routing);
     assert_eq!(preview_pool.snapshot().0.bytes, resident);
     assert_eq!(preview_pool.snapshot().0.readers, 1);
@@ -306,7 +310,7 @@ fn factory_e01_plan_is_reused_inside_workspace_without_metadata_reparse() {
     actual.clear();
     imported.read_to_end(&mut actual).unwrap();
     assert_eq!(actual, expected);
-    source_kernel::e01_reader_cache::clear_e01_reader_cache_for_case(&case);
+    source_kernel::resources::clear_e01_reader_cache_for_case(&case);
     drop(runtime);
     drop(factory);
     assert_eq!(pool.snapshot().0, imported_charge);

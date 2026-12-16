@@ -3,10 +3,9 @@ use super::{
     RuntimeError,
 };
 use domain::structure::StructureAttemptRef;
-use source_kernel::source_runtime::{
-    read_scope::SourceReadScope,
-    snapshot_analysis::{SnapshotAnalysisProof, SnapshotAnalysisSession},
-};
+use source_kernel::source_runtime::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisSession;
+use source_kernel::source_runtime::SourceReadScope;
 use std::sync::Arc;
 
 impl ExecutionContext<'_> {

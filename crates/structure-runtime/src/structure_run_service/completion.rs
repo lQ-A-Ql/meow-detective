@@ -1,10 +1,9 @@
 use crate::structure_runtime::RuntimeReport;
 use domain::structure::{RunOwner, RunState, StructureSubmission, TargetStatus};
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo, structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::StructureRunRepo,
-};
-use source_kernel::source_runtime::lease::SourcePublicationFence;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_runtime::SourcePublicationFence;
 
 use super::StructureRunServiceError;
 

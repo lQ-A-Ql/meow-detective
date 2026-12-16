@@ -1,3 +1,3 @@
 // error-code: E0603
-// error-message: open_database
+// error-message: connection
 use persistence_sqlite::connection::open_database;

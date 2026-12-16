@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use domain::{CaseId, DataSource, DataSourceId};
-use persistence_source::publication::catalog_publication::CatalogProjection;
+use persistence_source::publication::CatalogProjection;
 
 use persistence_source::publication as source_db;
 
@@ -118,15 +118,14 @@ fn finalize_source_generation(
         summary,
     )?;
     super::ensure_not_cancelled(request.cancel_token)?;
-    let publication_digest =
-        persistence_source::publication::catalog_publication::seal_catalog_generation(
-            &source_conn,
-            &request.data_source.id,
-            request.catalog_attempt.attempt_id(),
-            &super::catalog_manifest::catalog_fingerprint_for_source(request.lineage_fingerprint),
-            CatalogProjection::Partition,
-            request.cancel_token,
-        )?;
+    let publication_digest = persistence_source::publication::seal_catalog_generation(
+        &source_conn,
+        &request.data_source.id,
+        request.catalog_attempt.attempt_id(),
+        &super::catalog_manifest::catalog_fingerprint_for_source(request.lineage_fingerprint),
+        CatalogProjection::Partition,
+        request.cancel_token,
+    )?;
     source_db::finalize_source_build_db(&source_conn)?;
     Ok(publication_digest)
 }
@@ -153,7 +152,7 @@ fn prepare_fjall_source(
         .ok_or_else(|| {
             DerivedSourceError::InconsistentState("source generation component is missing".into())
         })?;
-    persistence_source::control::generation::bind_generation(conn, name)?;
+    persistence_source::control::bind_generation(conn, name)?;
     std::fs::create_dir_all(&root)?;
     let source = persistence_source::runtime::open_source_read_write_at_path(&root)
         .map_err(|error| DerivedSourceError::Reconstruction(error.to_string()))?;
@@ -167,14 +166,12 @@ fn discard_failed_source_build(
     attempt_id: &str,
     primary_error: &DerivedSourceError,
 ) {
-    if let Err(cleanup_error) =
-        persistence_source::publication::catalog_publication::discard_unpublished_catalog_build(
-            &case_conn,
-            case_root,
-            data_source_id,
-            attempt_id,
-        )
-    {
+    if let Err(cleanup_error) = persistence_source::publication::discard_unpublished_catalog_build(
+        &case_conn,
+        case_root,
+        data_source_id,
+        attempt_id,
+    ) {
         tracing::warn!(
             data_source_id = %data_source_id.0,
             error = %cleanup_error,

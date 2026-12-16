@@ -1,11 +1,10 @@
 use domain::DataSourceId;
-use persistence_sqlite::{
-    repositories::processing_phase_repo::{
-        DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
-        ProcessingPhaseCompletion, ProcessingPhaseTransition,
-    },
-    CaseWriteAccess,
-};
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseClaim;
+use persistence_sqlite::repositories::ProcessingPhaseCompletion;
+use persistence_sqlite::repositories::ProcessingPhaseTransition;
+use persistence_sqlite::CaseWriteAccess;
 use sha2::{Digest, Sha256};
 
 use super::{CephFsSourceError, CephFsSourceResult, MaterializedCephFsSource};

@@ -85,7 +85,7 @@ impl CapabilityProgress {
 
     fn active(&self) {
         let result =
-            source_kernel::connection::open_existing_case_db(&self.work.root.join("app.db"))
+            source_kernel::source_db::open_existing_case_db(&self.work.root.join("app.db"))
                 .map_err(super::PostImportError::from)
                 .and_then(|connection| super::result::active(&connection, &self.work));
         if let Err(cause) = result {

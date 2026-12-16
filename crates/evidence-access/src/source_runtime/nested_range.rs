@@ -3,12 +3,11 @@ use std::path::PathBuf;
 
 use domain::{structure::SourceRevisionRef, CaseId, DataSourceId, DataSourceKind, FileEntryId};
 use evidence_core::{EvidenceReader, EvidenceReaderFactory, ReaderCapabilities, ReaderInfo};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    nested_evidence_repo::{NestedEvidenceRepo, NestedRangeLocator},
-};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::NestedEvidenceRepo;
+use persistence_sqlite::repositories::NestedRangeLocator;
+use source_kernel::source_runtime::SourceReadScope;
 
 use crate::digest_service::{identity, DigestTarget};
 use crate::file_service::{read_file_bytes_for_case, SourceReadContext, SourceReadSession};
@@ -107,7 +106,7 @@ impl NestedRangeFactory {
                 .map_err(io::Error::other)?
                 == DataSourceKind::LogicalDirectory
             {
-                let source = crate::source_db::open_ready_source_read_only_by_id(
+                let source = source_kernel::source_db::open_ready_source_read_only_by_id(
                     &transaction,
                     &self.case_root,
                     &self.case_id,

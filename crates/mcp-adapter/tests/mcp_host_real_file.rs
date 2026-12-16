@@ -11,7 +11,7 @@ use mcp_adapter::{
     McpFileReadTarget, McpHostFileQueryContext, McpHostQueryContext,
 };
 use persistence_source::control::GlobalFileId;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use sha2::{Digest, Sha256};
 
 #[test]

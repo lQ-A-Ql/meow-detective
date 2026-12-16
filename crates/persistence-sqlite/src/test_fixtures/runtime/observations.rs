@@ -50,14 +50,6 @@ pub fn canonical_fact_count(session: &(impl CaseReadAccess + ?Sized)) -> DbResul
     Ok(crate::session::read_conn(session).query_row("SELECT COUNT(*) FROM provenance_assertion_versions WHERE version_json NOT LIKE '%sealed-native-execution-facts%'", [], |row| row.get(0))?)
 }
 
-pub fn assertion_version_count(session: &(impl CaseReadAccess + ?Sized)) -> DbResult<u64> {
-    Ok(crate::session::read_conn(session).query_row(
-        "SELECT COUNT(*) FROM provenance_assertion_versions",
-        [],
-        |row| row.get(0),
-    )?)
-}
-
 pub fn native_content_assertion_ids(
     session: &(impl CaseReadAccess + ?Sized),
     case_id: &str,

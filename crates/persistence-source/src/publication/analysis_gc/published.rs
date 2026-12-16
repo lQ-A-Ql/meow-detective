@@ -4,10 +4,11 @@ use std::{
 };
 
 use domain::DataSourceId;
-use persistence_sqlite::{
-    repositories::{datasource_repo::DataSourceRepo, source_capability_repo::SourceCapabilityRepo},
-    CaseReadSession, DbError, DbResult,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::CaseReadSession;
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 
 pub(super) fn generations(directory: &Path, source: &DataSourceId) -> DbResult<HashSet<PathBuf>> {
     let root = directory

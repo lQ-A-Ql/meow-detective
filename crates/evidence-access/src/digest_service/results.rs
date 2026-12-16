@@ -30,14 +30,12 @@ pub fn list(
             Ok(global.encode().0)
         })
         .transpose()?;
-    let records =
-        persistence_sqlite::repositories::evidence_digest_repo::EvidenceDigestRepo::new(conn)
-            .list(
-                &case.0,
-                &request.data_source_id,
-                file_id.as_deref(),
-                request.partition_index,
-            )?;
+    let records = persistence_sqlite::repositories::EvidenceDigestRepo::new(conn).list(
+        &case.0,
+        &request.data_source_id,
+        file_id.as_deref(),
+        request.partition_index,
+    )?;
     let mut fingerprints = BTreeMap::new();
     records
         .into_iter()

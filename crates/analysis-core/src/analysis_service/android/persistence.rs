@@ -21,7 +21,7 @@ pub(super) fn persist_android_analysis(
     cancel: &AtomicBool,
 ) -> Result<(), AnalysisServiceError> {
     ensure_not_cancelled(cancel)?;
-    let owner = persistence_source::control::identity::source_id(source_conn)?;
+    let owner = persistence_source::control::source_id(source_conn)?;
     if owner.as_deref() != Some(data_source_id.0.as_str()) {
         return Err(AnalysisServiceError::InvalidInput(
             "Android output source does not match the bound source writer".into(),

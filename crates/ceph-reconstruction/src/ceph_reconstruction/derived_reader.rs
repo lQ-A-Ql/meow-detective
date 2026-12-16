@@ -1,11 +1,10 @@
 use std::path::Path;
 
 use domain::{CaseId, DataSourceId};
-use persistence_source::repositories::ceph_osd_repo::CephOsdRepo;
-use persistence_sqlite::{
-    repositories::ceph_rbd_lineage_repo::{CephRbdLineageAggregate, CephRbdLineageRepo},
-    CaseReadAccess,
-};
+use persistence_source::repositories::CephOsdRepo;
+use persistence_sqlite::repositories::CephRbdLineageAggregate;
+use persistence_sqlite::repositories::CephRbdLineageRepo;
+use persistence_sqlite::CaseReadAccess;
 use thiserror::Error;
 
 use super::{build_derived_rbd_runtime, RadosReplicaSource, RbdImageDescriptor, ReplicaIdentity};

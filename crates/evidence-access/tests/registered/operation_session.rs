@@ -7,10 +7,9 @@ use domain::structure::{ReadOperation, SourceRevisionRef, NATIVE_READ_PAGE_BYTES
 use evidence_access::structure_access::{
     open_verified_view, plan_registered_access, RegisteredAccessRequest,
 };
-use persistence_source::store::instrumentation;
-use source_kernel::source_runtime::{
-    leaf_admission::global_leaf_admission, leaf_cache::global_leaf_cache,
-};
+use persistence_source::instrumentation;
+use source_kernel::source_runtime::global_leaf_admission;
+use source_kernel::source_runtime::global_leaf_cache;
 
 use crate::support::{demand, Fixture};
 
@@ -85,7 +84,7 @@ fn cross_pv_lvm_md_eight_deferred_pages_keep_four_reader_budget_and_exact_parent
         ),
         Err(
             evidence_access::structure_access::RegisteredMappingError::Resource(
-                source_kernel::resource_budget::ResourceError::Limit {
+                source_kernel::resources::ResourceError::Limit {
                     resource: domain::structure::ResourceKind::ReadOperations,
                     required: 4097,
                     limit: 4096,
@@ -93,10 +92,10 @@ fn cross_pv_lvm_md_eight_deferred_pages_keep_four_reader_budget_and_exact_parent
             )
         )
     ));
-    let parent = source_kernel::resource_budget::global_pool();
+    let parent = source_kernel::resources::global_pool();
     let resources = parent
         .bounded_scope(
-            source_kernel::resource_budget::Resources {
+            source_kernel::resources::Resources {
                 readers: 4,
                 ..parent.limits()
             },

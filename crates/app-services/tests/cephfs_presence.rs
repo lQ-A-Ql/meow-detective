@@ -8,12 +8,12 @@ use ceph_reconstruction::ceph_reconstruction::{
 };
 use chrono::Utc;
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::DataSourceRepo,
-    linux_topology_membership_repo::{LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo},
-    linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 
 const CAPTURED_AT: &str = "2026-07-19T00:00:00Z";
 
@@ -480,13 +480,11 @@ fn retained_pve_cluster_has_no_cephfs_presence_proof() {
         .next()
         .expect("retained case");
     let ceph_scope_id: String =
-        persistence_sqlite::test_fixtures::app_services::integration::ceph::first_ceph_scope_id(
-            &case_conn,
-            &case_id.id.0,
-        )
-        .expect("retained cluster");
-    let source_count_before: u64 = persistence_sqlite::test_fixtures::app_services::integration::ceph::registered_source_count(&case_conn)
-        .expect("count retained sources before assessment");
+        persistence_sqlite::test_fixtures::first_ceph_scope_id(&case_conn, &case_id.id.0)
+            .expect("retained cluster");
+    let source_count_before: u64 =
+        persistence_sqlite::test_fixtures::registered_source_count(&case_conn)
+            .expect("count retained sources before assessment");
 
     let assessment = assess_cephfs_presence_for_scope(
         &case_conn,
@@ -504,10 +502,12 @@ fn retained_pve_cluster_has_no_cephfs_presence_proof() {
                 | CephFsPresenceDiagnostic::SourceUnavailable { .. }
         )
     }));
-    let source_count_after: u64 = persistence_sqlite::test_fixtures::app_services::integration::ceph::registered_source_count(&case_conn)
-        .expect("count retained sources after assessment");
-    let cephfs_source_count: u64 = persistence_sqlite::test_fixtures::app_services::integration::ceph::registered_cephfs_source_count(&case_conn)
-        .expect("count retained CephFS sources");
+    let source_count_after: u64 =
+        persistence_sqlite::test_fixtures::registered_source_count(&case_conn)
+            .expect("count retained sources after assessment");
+    let cephfs_source_count: u64 =
+        persistence_sqlite::test_fixtures::registered_cephfs_source_count(&case_conn)
+            .expect("count retained CephFS sources");
     assert_eq!(source_count_after, source_count_before);
     assert_eq!(cephfs_source_count, 0);
 }

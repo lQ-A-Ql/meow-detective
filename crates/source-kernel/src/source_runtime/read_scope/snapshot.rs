@@ -4,11 +4,11 @@ use domain::{
     structure::{canonical_identity_digest, SourceRevisionRef},
     DataSourceId,
 };
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,
-    structure_view_attempt_repo::StructureViewAttemptRepo,
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::repositories::StructureViewAttemptRepo;
 use serde::Serialize;
 
 #[derive(PartialEq, Eq)]

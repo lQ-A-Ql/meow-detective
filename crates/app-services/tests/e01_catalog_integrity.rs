@@ -23,7 +23,7 @@ use evidence_access::datasource_service::{
 use evidence_access::file_service;
 use evidence_access::file_service::PreviewRuntimeRegistry;
 use image_e01::E01Reader;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -142,7 +142,7 @@ fn enumerate_staged_catalog(
     };
     let mut connection =
         persistence_sqlite::CaseWriteSession::open_existing(&case_root.join("app.db"))?;
-    let case = persistence_source::repositories::datasource_repo::DataSourceRepo::new(source_conn)
+    let case = persistence_source::repositories::DataSourceRepo::new(source_conn)
         .case_id(data_source_id)?;
     let source = DataSourceRepo::new(&connection)
         .find_by_case(&case)?
@@ -159,8 +159,8 @@ fn enumerate_staged_catalog(
         import_core::import_precheck::ImportSourceConfig::from_registered(&source, platform, None)
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
     config.prepared_probe = Some(probe.clone());
-    let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
-        .create(&case.0, env_name)?;
+    let job =
+        persistence_sqlite::repositories::JobRepo::new(&connection).create(&case.0, env_name)?;
     let result = build_native_catalog(NativeCatalogRequest {
         connection: &mut connection,
         case_id: &case,
@@ -236,7 +236,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             let source_conn = persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             let cancel_token = Arc::new(AtomicBool::new(false));
@@ -308,7 +308,7 @@ fn run_catalog_integrity_test(env_name: &str, platform: DataSourcePlatform) {
                     &key_store,
                 );
                 for partition_index in bitlocker_indices.iter().copied() {
-                    let revision = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+                    let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
                         .current(&case_id.0, &source.id.0)?.0;
                     let volume = app_services::bitlocker_service::resolve_bitlocker_volume(
                         case_conn, &active.case_root, &revision, partition_index,
@@ -440,7 +440,10 @@ fn assert_source_file_extraction(
     bitlocker_runtime: &Arc<BitLockerUnlockRegistry>,
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
-    let candidates = persistence_source::test_fixtures::app_services::integration::catalog::bounded_extraction_candidates(source_conn, data_source_id)?;
+    let candidates = persistence_source::test_fixtures::bounded_extraction_candidates(
+        source_conn,
+        data_source_id,
+    )?;
 
     let export_root = TempDir::new()?;
     let mut failures = Vec::new();
@@ -558,7 +561,11 @@ fn assert_bitlocker_analysis_and_recovery(
 
     let analysis_partition = partition_indices[0];
     catalog_generation::prepare_update(source_conn);
-    persistence_source::test_fixtures::app_services::integration::catalog::retain_catalog_partition(source_conn, data_source_id, analysis_partition)?;
+    persistence_source::test_fixtures::retain_catalog_partition(
+        source_conn,
+        data_source_id,
+        analysis_partition,
+    )?;
     source_generation::seal(source_conn, data_source_id);
     let locked_runtime = analysis_core::analysis_service::AnalysisSourceReadRuntime::default();
     let locked = analysis_core::analysis_service::get_file_classification_board(
@@ -775,11 +782,7 @@ fn read_catalog_counts(
     conn: &impl persistence_source::SourceReadAccess,
     data_source_id: &DataSourceId,
 ) -> persistence_sqlite::DbResult<CatalogCounts> {
-    let counts =
-        persistence_source::test_fixtures::app_services::integration::catalog::catalog_counts(
-            conn,
-            data_source_id,
-        )?;
+    let counts = persistence_source::test_fixtures::catalog_counts(conn, data_source_id)?;
     Ok(CatalogCounts {
         rows: counts.rows,
         files: counts.files,
@@ -801,11 +804,7 @@ fn assert_windows_root_names(
     env_name: &str,
 ) -> persistence_sqlite::DbResult<()> {
     let root_child_count = |name: &str| {
-        persistence_source::test_fixtures::app_services::integration::catalog::root_child_name_count(
-            conn,
-            data_source_id,
-            name,
-        )
+        persistence_source::test_fixtures::root_child_name_count(conn, data_source_id, name)
     };
     for expected in [
         "Program Files",

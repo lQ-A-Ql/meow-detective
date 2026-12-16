@@ -30,7 +30,7 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
     request.analysis_profiles.insert("native-artifacts".into());
     request.resource_policy.active_work_items = 128;
     request.resource_policy.page_rows = 4;
-    request.resource_policy.cpu = source_kernel::resource_budget::default_cpu_budget() as u32;
+    request.resource_policy.cpu = source_kernel::resources::default_cpu_budget() as u32;
     request.resource_policy.readers = u32::MAX;
     request.resource_policy.handles = u32::MAX;
     request.resource_policy.io_domains = u32::MAX;
@@ -157,13 +157,13 @@ fn real_artifacts_reverse_through_md_lvm_versions_to_both_original_pvs() {
 }
 
 fn assert_member_facts(case: &mut fixture::Fixture, source: &domain::structure::SourceRevisionRef) {
-    use persistence_sqlite::repositories::evidence_lineage_repo::{
-        AdjacencyQuery, EvidenceLineageRepo, LineagePageRequest,
-    };
+    use persistence_sqlite::repositories::AdjacencyQuery;
+    use persistence_sqlite::repositories::EvidenceLineageRepo;
+    use persistence_sqlite::repositories::LineagePageRequest;
     let (members, member_facts) = {
         let repo = EvidenceLineageRepo::new(&case.connection);
         let object =
-            source_kernel::source_runtime::object_version::for_revision(&case.connection, source)
+            source_kernel::source_runtime::object_version_for_revision(&case.connection, source)
                 .unwrap()
                 .unwrap();
         let subject = EvidenceRef::object_version(&case.case_id.0, object.id).unwrap();
@@ -249,9 +249,8 @@ fn assert_frozen_pv_queries(
     report: &structure_runtime::structure_runtime::RuntimeReport,
     parents: &[domain::structure::SourceCaptureRef],
 ) {
-    use persistence_sqlite::repositories::{
-        datasource_repo::DataSourceRepo, structure_run_repo::StructureRunRepo,
-    };
+    use persistence_sqlite::repositories::DataSourceRepo;
+    use persistence_sqlite::repositories::StructureRunRepo;
     let failures = report
         .activities
         .iter()

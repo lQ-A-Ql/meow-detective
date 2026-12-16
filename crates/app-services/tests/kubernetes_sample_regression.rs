@@ -1,7 +1,7 @@
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::RunState;
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use source_reconstruction::cluster_service;
 use std::{
     path::PathBuf,
@@ -93,10 +93,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
     );
     timed_stage("validate_registered_members", || {
         shared.validate_snapshot().unwrap();
-        let members =
-            persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
-                &*conn,
-            );
+        let members = persistence_sqlite::repositories::LinuxImportSetRepo::new(&*conn);
         let stored = members.find_members(&plan.import_set_id).unwrap();
         assert_eq!(stored.len(), plan.members.len());
         for member in &plan.members {
@@ -111,10 +108,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
             assert_eq!(stored.import_state, "ready");
             assert_eq!(stored.source_kind, member.source_kind.to_string());
             assert_eq!(PathBuf::from(&stored.source_path), member.source_path);
-            let revisions =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    &*conn,
-                );
+            let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&*conn);
             let (reference, content) = revisions.current(&active.meta.id.0, &source_id).unwrap();
             revisions.require_current(&reference).unwrap();
             let expected = shared
@@ -137,7 +131,7 @@ fn real_kubernetes_e01_import_matches_external_identity_and_auto_analysis() {
         }
         shared.validate_snapshot().unwrap();
     });
-    let sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
+    let sources = persistence_sqlite::repositories::DataSourceRepo::new(&*conn)
         .find_by_case(&active.meta.id)
         .unwrap()
         .into_iter()
@@ -161,7 +155,7 @@ fn retained_kubernetes_case_matches_external_facts_and_auto_artifacts() {
     let mut conn =
         persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
     let case = domain::CaseId(
-        persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+        persistence_sqlite::repositories::CaseRepo::new(&conn)
             .list_all()
             .unwrap()
             .first()
@@ -170,8 +164,6 @@ fn retained_kubernetes_case_matches_external_facts_and_auto_artifacts() {
             .0
             .clone(),
     );
-    let import_set =
-        persistence_sqlite::test_fixtures::app_services::support::first_import_set_id(&conn)
-            .unwrap();
+    let import_set = persistence_sqlite::test_fixtures::first_import_set_id(&conn).unwrap();
     kubernetes_acceptance::process_and_verify(&mut conn, &root, &case, &import_set);
 }

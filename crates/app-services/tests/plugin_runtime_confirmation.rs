@@ -28,18 +28,19 @@ use domain::{
     DataSourcePlatform,
 };
 use import_core::native_processing_service::{NativeProcessingProgress, NativeProcessingResult};
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
-use persistence_sqlite::repositories::{
-    source_capability_repo::SourceCapabilityRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_receipt_repo::StructureReceiptRepo,
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::task_runtime::TaskManager;
 use structure_runtime::AnalysisExecutionPort;
 
-use persistence_sqlite::test_fixtures::app_services::unit::lifecycle as fixtures;
+use persistence_sqlite::test_fixtures as fixtures;
 use plugin_runtime::PluginCase;
 
 #[test]
@@ -262,9 +263,7 @@ fn plugin_increment_inherits_confirmed_result_and_excludes_visible_unconfirmed_r
     assert_eq!(result.counts.artifact_records, 1);
     assert_eq!(result.details["plugins"].as_array().unwrap().len(), 2);
     let connection = fixture.active.write_session().unwrap();
-    let lineage = persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo::new(
-        &*connection,
-    );
+    let lineage = persistence_sqlite::repositories::EvidenceLineageRepo::new(&*connection);
     let prior_assertion = lineage
         .analysis_output_assertion(&baseline.receipt)
         .unwrap()
@@ -430,7 +429,7 @@ fn cancellation_after_generation_binding_preserves_the_confirmed_receipt() {
     )
     .unwrap();
     assert_ne!(
-        persistence_source::control::generation::generation_name(&control).unwrap(),
+        persistence_source::control::generation_name(&control).unwrap(),
         prior.manifest.generation
     );
     let activities = StructureRunRepo::new(&*connection)
@@ -485,7 +484,7 @@ fn assert_no_confirmed_plugin_output(
 }
 
 fn assert_unconfirmed_plugin_activity(
-    activities: &[persistence_sqlite::repositories::structure_run_repo::RunActivity],
+    activities: &[persistence_sqlite::repositories::RunActivity],
 ) {
     let plugin = activities
         .iter()

@@ -1,7 +1,8 @@
 //! Enumerates sources admitted by the ready-source policy.
 
 use domain::DataSource;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceStorage;
 use persistence_sqlite::CaseReadAccess;
 
 use super::ready::{validate_ready_storage, ReadySourceError};

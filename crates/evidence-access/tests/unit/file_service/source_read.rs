@@ -3,7 +3,8 @@ crate::native_source_test_support!();
 use domain::{
     DataSourceId as DomainDataSourceId, DataSourceKind, EntryType, FileEntry, FileEntryId,
 };
-use persistence_source::{repositories::datasource_repo::DataSourceRepo, SourceReadAccess};
+use persistence_source::repositories::DataSourceRepo;
+use persistence_source::SourceReadAccess;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -129,12 +130,11 @@ fn catalog_scope(
     root: &std::path::Path,
     case_id: &CaseId,
     source_id: &DataSourceId,
-) -> source_kernel::source_runtime::read_scope::SourceReadScope {
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case)
-            .current(&case_id.0, &source_id.0)
-            .unwrap()
-            .0;
+) -> source_kernel::source_runtime::SourceReadScope {
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(case)
+        .current(&case_id.0, &source_id.0)
+        .unwrap()
+        .0;
     crate::source_runtime::content::acquire_catalog_scope(case, root, &reference).unwrap()
 }
 
@@ -226,7 +226,7 @@ fn partition_metadata_fast_path_builds_and_caches_descriptor_without_file_entry_
             image_path.display().to_string(),
         )
         .expect("build direct descriptor");
-    persistence_source::test_fixtures::evidence_access::delete_source_metadata(&source_conn)
+    persistence_source::test_fixtures::delete_source_metadata(&source_conn)
         .expect("remove source location after cache fill");
     let second = context
         .descriptor_for_hint(
@@ -665,7 +665,7 @@ fn locked_bitlocker_candidate_fails_before_plaintext_filesystem_open() {
     std::fs::write(&raw_path, vec![0u8; 4096]).expect("write bounded raw image");
     let case_id = CaseId("case-1".to_string());
     let source_id = DataSourceId("source-a".to_string());
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(
             &case_id,
             &domain::DataSource {

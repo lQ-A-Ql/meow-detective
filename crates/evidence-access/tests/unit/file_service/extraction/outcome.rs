@@ -1,8 +1,9 @@
 use super::*;
 
 use evidence_core::LogicalFsReader;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{audit_repo::AuditRepo, datasource_repo::DataSourceRepo};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use tempfile::TempDir;
 
 fn extraction() -> FileExtractionResult {
@@ -160,10 +161,8 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                 &active.case_root,
                 &data_source_id,
             )?;
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(
-                &source_connection,
-            )
-            .upsert_source_local_metadata(&active.meta.id, &data_source)?;
+            persistence_source::repositories::DataSourceRepo::new(&source_connection)
+                .upsert_source_local_metadata(&active.meta.id, &data_source)?;
 
             let filesystem = LogicalFsReader::open(&evidence_dir, "evidence")
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
@@ -172,10 +171,7 @@ fn audited_extraction_writes_destination_and_persists_audit() {
                 &data_source_id,
                 &filesystem,
             )?;
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                connection,
-            )
-            .bind(
+            persistence_sqlite::repositories::SourceRevisionRepo::new(connection).bind(
                 &active.meta.id.0,
                 &data_source_id.0,
                 &domain::structure::SourceRevisionContent::observed(
@@ -187,18 +183,18 @@ fn audited_extraction_writes_destination_and_persists_audit() {
             )?;
             let store = persistence_source::runtime::open_store_for_write(&source_connection)?
                 .expect("source storage exists");
-            let key = persistence_source::store::test_fixtures::encode_key(
+            let key = persistence_source::test_fixtures::encode_key(
                 "projection",
-                &[persistence_source::store::test_fixtures::KeyPart::Text(
+                &[persistence_source::test_fixtures::KeyPart::Text(
                     data_source_id.0.clone(),
                 )],
             )
             .unwrap();
             store
                 .write_envelope(
-                    persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                    persistence_source::test_fixtures::KeyspaceName::Meta,
                     key,
-                    &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                    &persistence_source::test_fixtures::VersionedEnvelope::new(
                         "source_projection_complete",
                         1,
                         format!("projection:{}", data_source_id.0),

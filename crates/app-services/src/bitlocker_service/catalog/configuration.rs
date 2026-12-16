@@ -24,9 +24,8 @@ pub(crate) fn configure(
     let scope = source_scope_id(request)?;
     for selection in selections.values() {
         let capture = &selection.capture;
-        let kind =
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-                .source_kind(&domain::DataSourceId(capture.source.source_id.clone()))?;
+        let kind = persistence_sqlite::repositories::DataSourceRepo::new(connection)
+            .source_kind(&domain::DataSourceId(capture.source.source_id.clone()))?;
         super::super::source::validate_source_kind(&kind).map_err(|_| {
             RuntimeError::Target(domain::structure::TargetFailure::UnsupportedFeature {
                 capability: CapabilityKind::Namespace,

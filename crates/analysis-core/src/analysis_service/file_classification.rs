@@ -147,9 +147,7 @@ fn classification_entries(
                 None => unknown += 1,
                 Some(false) => {}
             }
-            entries.push(persistence_source::repositories::file_repo::file_entry(
-                record,
-            ));
+            entries.push(persistence_source::repositories::file_entry(record));
         }
         Ok(())
     })?;

@@ -1,10 +1,9 @@
 use std::collections::BTreeSet;
 
 use domain::{structure::SourceCaptureRef, DataSourceId, DataSourcePlatform};
-use persistence_source::repositories::ceph_osd_repo::CephOsdRepo;
-use persistence_sqlite::repositories::{
-    ceph_fs_lineage_repo::CephFsDerivedLineageRepo, datasource_repo::DataSourceRepo,
-};
+use persistence_source::repositories::CephOsdRepo;
+use persistence_sqlite::repositories::CephFsDerivedLineageRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::super::{LayerAnalysisProfile, RuntimeError};

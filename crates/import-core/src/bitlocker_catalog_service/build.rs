@@ -1,10 +1,10 @@
 use domain::{CaseId, DataSourceId};
-use persistence_source::{
-    repositories::datasource_repo::DataSourceRepo,
-    store::generation::clone_catalog_generation_from_read_default,
-    store::{SourceGenerationManifest, SourceReadHandle},
-    SourceReadAccess, SourceWriteSession,
-};
+use persistence_source::repositories::DataSourceRepo;
+use persistence_source::store::clone_catalog_generation_from_read_default;
+use persistence_source::store::SourceGenerationManifest;
+use persistence_source::store::SourceReadHandle;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceWriteSession;
 use persistence_sqlite::CaseReadAccess;
 use std::path::PathBuf;
 
@@ -125,17 +125,14 @@ impl CatalogBuild {
         control: &(impl SourceReadAccess + ?Sized),
     ) -> Result<Self, BitLockerCatalogError> {
         let id = &request.source.id;
-        let parent_generation = persistence_source::control::generation::generation_name(control)?;
+        let parent_generation = persistence_source::control::generation_name(control)?;
         let parent_store = persistence_source::runtime::require_source_store(control)?;
         let parent_manifest = parent_store.pin_verified_immutable_catalog(&id.0, request.cancel)?;
         let parent_sequence = parent_store.catalog_update_sequence()?;
         let attempt = uuid::Uuid::new_v4().to_string();
         let generation = format!("source.fjall.build.{attempt}");
-        let database = persistence_source::publication::build::source_build_db_path(
-            request.case_root,
-            id,
-            &attempt,
-        )?;
+        let database =
+            persistence_source::publication::source_build_db_path(request.case_root, id, &attempt)?;
         let database = persistence_source::control::safe_case_managed_destination(
             request.case_root,
             &database,
@@ -179,7 +176,7 @@ impl CatalogBuild {
         case: &(impl CaseReadAccess + ?Sized),
         stats: evidence_access::file_service::EnumerationStats,
     ) -> Result<CatalogRecord, BitLockerCatalogError> {
-        let storage = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(case)
+        let storage = persistence_sqlite::repositories::DataSourceRepo::new(case)
             .find_storage(&DataSourceId(identity.capture.source.source_id.clone()))?
             .ok_or(BitLockerCatalogError::Identity)?;
         domain::DataSourcePlatform::from_storage_str(Some(&storage.platform))

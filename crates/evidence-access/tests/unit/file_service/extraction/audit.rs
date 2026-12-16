@@ -1,5 +1,5 @@
 use super::*;
-use persistence_sqlite::repositories::audit_repo::AuditRepo;
+use persistence_sqlite::repositories::AuditRepo;
 
 #[test]
 fn audit_record_preserves_case_resource_and_details() {

@@ -133,7 +133,7 @@ pub(super) fn seal(
     context: &ExecutionContext<'_>,
     result: super::NativeCephResult,
 ) -> Result<super::super::ActivityOutput, RuntimeError> {
-    use source_kernel::source_runtime::read_scope::SourceReadScope;
+    use source_kernel::source_runtime::SourceReadScope;
     let scope = if result.is_derived() {
         evidence_access::structure_access::acquire_registered_scope(
             &context.connection,

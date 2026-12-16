@@ -5,7 +5,7 @@ use super::{group_title, rule_group_confidence, timeline_context::TimelineContex
 use crate::correlation::rules::{build_artifact_rule_matches, FileLookup};
 use domain::FileEntryId;
 use domain::{artifact_query::ArtifactRow, timeline::query::TimelineRow};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 use rayon::prelude::*;
 use std::cmp::Reverse;

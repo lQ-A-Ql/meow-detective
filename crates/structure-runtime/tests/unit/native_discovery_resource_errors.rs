@@ -1,5 +1,6 @@
 use super::*;
-use source_kernel::resource_budget::{ResourcePool, Resources};
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
 
 #[test]
 fn collection_lvm_contention_returns_to_runtime_admission() {

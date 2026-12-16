@@ -219,7 +219,7 @@ fn preview_refresh_rejects_the_original_open_token_and_accepts_a_new_open() {
     let case_id = CaseId(format!("case-refresh-{}", uuid::Uuid::new_v4()));
     let source_id = DataSourceId("source".into());
     let read_lease =
-        source_kernel::source_runtime::lease::SourceReadLease::acquire(&case_id.0, &source_id.0);
+        source_kernel::source_runtime::SourceReadLease::acquire(&case_id.0, &source_id.0);
     let original = registry.begin_session(&case_id, &source_id).unwrap();
     registry.refresh_source(&case_id.0, &source_id.0).unwrap();
     read_lease.validate().unwrap();

@@ -10,7 +10,8 @@ use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::{
     ActivityState, ByteRange, RunState, StructureSubmission, TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,
 };

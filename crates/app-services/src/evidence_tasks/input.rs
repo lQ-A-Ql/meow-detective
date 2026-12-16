@@ -6,9 +6,9 @@ use domain::{
     structure::SourceBinding,
     CaseId, DataSourceId,
 };
-use source_kernel::source_runtime::read_scope::{
-    binding_for_scope, require_match, SourceReadScope,
-};
+use source_kernel::source_runtime::binding_for_scope;
+use source_kernel::source_runtime::require_match;
+use source_kernel::source_runtime::SourceReadScope;
 
 pub struct PreparedTaskInput {
     scope: SourceReadScope,
@@ -30,7 +30,7 @@ impl PreparedRegistryInput {
         let generation = session.file_ref.generation().ok_or_else(|| {
             EvidenceTaskError::InvalidInput("registry file generation is required".into())
         })?;
-        source_kernel::source_runtime::read_scope::require_generation(&scope, generation)?;
+        source_kernel::source_runtime::require_generation(&scope, generation)?;
         if session.session_id.trim().is_empty() || session.source_fingerprint.trim().is_empty() {
             return Err(EvidenceTaskError::InvalidInput(
                 "registry session identity is required".into(),
@@ -136,7 +136,7 @@ pub(super) fn prepare(
 ) -> Result<PreparedTaskInput, EvidenceTaskError> {
     request.validate(&case.0)?;
     let revision = request.source().expect("validated task source");
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
         .require_current(revision)?;
     let file = match request {
         EvidenceTaskRequest::Digest(request) => match &request.target {
@@ -170,7 +170,7 @@ pub(super) fn prepare(
             if session.file_ref != request.file_ref || session.session_id != request.session_id {
                 return Err(changed());
             }
-            source_kernel::source_runtime::read_scope::require_generation(
+            source_kernel::source_runtime::require_generation(
                 &scope,
                 request
                     .file_ref
@@ -201,8 +201,7 @@ fn bind_file(
     scope: SourceReadScope,
 ) -> Result<SourceReadScope, EvidenceTaskError> {
     let id = DataSourceId(scope.source().source_id.clone());
-    let repository =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection);
+    let repository = persistence_sqlite::repositories::DataSourceRepo::new(connection);
     let path = match repository.source_kind(&id)? {
         domain::DataSourceKind::LogicalDirectory => {
             let global = persistence_source::control::GlobalFileId::new(

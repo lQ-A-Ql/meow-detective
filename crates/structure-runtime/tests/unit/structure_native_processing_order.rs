@@ -4,7 +4,7 @@ use domain::structure::{ActivityState, StructureSubmission};
 use import_core::{
     import_analysis::ImportAnalysisMode, native_processing_service::NativeProcessingResult,
 };
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{support, Fixture};
 use crate::structure_runtime::{run, RuntimeStart};
@@ -59,7 +59,7 @@ fn native_import_search_waits_for_analysis_and_timeline_publication_on_each_sour
         executions.insert(result.kind.as_str(), key.as_str());
     }
     let events = |kind: &str, state: &str| -> u64 {
-        persistence_sqlite::test_fixtures::runtime::activity_state_event_sequence(
+        persistence_sqlite::test_fixtures::activity_state_event_sequence(
             &fixture.connection,
             &owner,
             executions[kind],

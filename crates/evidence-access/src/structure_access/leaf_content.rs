@@ -8,11 +8,12 @@ use domain::structure::{
     NativeReadServiceKind, ReadDemand, ReadOperationPlan,
 };
 use evidence_core::{EvidenceReader, ReaderInfo};
-use source_kernel::source_runtime::{
-    leaf_cache::{LeafCacheError, VerifiedLeafBuffer},
-    leaf_schedule::{HostIoDomainId, LeafReadIdentity, LeafReadKey},
-    read_scope::SourceReadScope,
-};
+use source_kernel::source_runtime::HostIoDomainId;
+use source_kernel::source_runtime::LeafCacheError;
+use source_kernel::source_runtime::LeafReadIdentity;
+use source_kernel::source_runtime::LeafReadKey;
+use source_kernel::source_runtime::SourceReadScope;
+use source_kernel::source_runtime::VerifiedLeafBuffer;
 
 use crate::source_runtime::content::PreparedContent;
 
@@ -257,10 +258,8 @@ fn cache_io(error: LeafCacheError) -> io::Error {
         LeafCacheError::DeadlineExceeded => io::ErrorKind::TimedOut,
         LeafCacheError::Io(error) => error.kind(),
         LeafCacheError::Resource(error) => match error.as_ref() {
-            source_kernel::resource_budget::ResourceError::Busy => io::ErrorKind::WouldBlock,
-            source_kernel::resource_budget::ResourceError::DeadlineExceeded => {
-                io::ErrorKind::TimedOut
-            }
+            source_kernel::resources::ResourceError::Busy => io::ErrorKind::WouldBlock,
+            source_kernel::resources::ResourceError::DeadlineExceeded => io::ErrorKind::TimedOut,
             _ => io::ErrorKind::OutOfMemory,
         },
         LeafCacheError::UnitTooLarge { .. } | LeafCacheError::EntryLimit { .. } => {

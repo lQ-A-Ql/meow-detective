@@ -1,13 +1,13 @@
 use domain::DataSourceId;
 use evidence_access::mdraid::MdRaidPlanError;
-use persistence_sqlite::repositories::processing_phase_repo::{
-    DataSourceProcessingPhaseRecord, DataSourceProcessingPhaseRepo, ProcessingPhase,
-    ProcessingPhaseCompletion, ProcessingPhaseTransition,
-};
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRecord;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseCompletion;
+use persistence_sqlite::repositories::ProcessingPhaseTransition;
 
-use persistence_source::publication::catalog_publication::{
-    StructurePublicationAttempt, StructurePublicationError,
-};
+use persistence_source::publication::StructurePublicationAttempt;
+use persistence_source::publication::StructurePublicationError;
 
 pub(super) const VERSION: u32 = 2;
 

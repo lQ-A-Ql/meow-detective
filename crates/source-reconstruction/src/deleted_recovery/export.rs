@@ -2,7 +2,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use domain::{deleted_recovery::DeletedRecoveryExport, CaseId, DataSourceId};
-use persistence_source::repositories::deleted_recovery_repo::DeletedRecoveryRecord;
+use persistence_source::repositories::DeletedRecoveryRecord;
 
 use sha2::{Digest, Sha256};
 

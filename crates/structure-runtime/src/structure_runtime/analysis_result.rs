@@ -16,7 +16,7 @@ impl LayerAnalysisResult {
                 &self.receipt,
             )?;
             if result.kind != import_core::native_processing_service::NativeProcessingKind::Search {
-                persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(transaction)
+                persistence_sqlite::repositories::StructureLifecycleRepo::new(transaction)
                     .request_case_projection(owner)?;
             }
         }

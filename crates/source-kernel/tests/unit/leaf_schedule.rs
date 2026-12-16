@@ -6,14 +6,27 @@ use domain::{
     },
     CaseId,
 };
-use source_kernel::resource_budget::Resources;
+use source_kernel::resources::Resources;
 
-use source_kernel::source_runtime::leaf_schedule::{
-    sweep_leaf_ranges, ClassSnapshot, ConsumerTarget, GoalId, HostIoDomainId, LeafConsumer,
-    LeafInterval, LeafRangeDemand, LeafReadIdentity, LeafReadKey, LeafScheduleError, LeafScheduler,
-    LeafWorkRequest, ReadyTicket, SchedulerLimits, SweepBudget, SweepResult, TicketId,
-    LEAF_QUANTUM_BYTES,
-};
+use crate::source_runtime::leaf_schedule::LeafScheduler;
+use source_kernel::source_runtime::sweep_leaf_ranges;
+use source_kernel::source_runtime::ClassSnapshot;
+use source_kernel::source_runtime::ConsumerTarget;
+use source_kernel::source_runtime::GoalId;
+use source_kernel::source_runtime::HostIoDomainId;
+use source_kernel::source_runtime::LeafConsumer;
+use source_kernel::source_runtime::LeafInterval;
+use source_kernel::source_runtime::LeafRangeDemand;
+use source_kernel::source_runtime::LeafReadIdentity;
+use source_kernel::source_runtime::LeafReadKey;
+use source_kernel::source_runtime::LeafScheduleError;
+use source_kernel::source_runtime::LeafWorkRequest;
+use source_kernel::source_runtime::ReadyTicket;
+use source_kernel::source_runtime::SchedulerLimits;
+use source_kernel::source_runtime::SweepBudget;
+use source_kernel::source_runtime::SweepResult;
+use source_kernel::source_runtime::TicketId;
+use source_kernel::source_runtime::LEAF_QUANTUM_BYTES;
 
 const Q: u64 = LEAF_QUANTUM_BYTES;
 const I: ReadPriority = ReadPriority::Interactive;

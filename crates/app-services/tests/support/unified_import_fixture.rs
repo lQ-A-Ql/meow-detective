@@ -7,10 +7,10 @@ use std::{
 
 use domain::{structure::RunState, CaseId, JobId};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck::ImportSourceConfig};
-use persistence_sqlite::{
-    repositories::job_repo::{JobRepo, JobSummaryRow},
-    DbError, DbResult,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::JobSummaryRow;
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 use structure_runtime::{
     structure_import_service::{
         publish_import_outcome, submit_structure_import, StructureImportRequest,
@@ -37,10 +37,9 @@ pub fn execute(
 ) -> DbResult<JobSummaryRow> {
     let outcome = execute_terminal(connection, case_id, case_root, config, job_id, settings)?;
     if outcome.state != RunState::Succeeded {
-        let goals =
-            persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(connection)
-                .goal_results(&outcome.owner.key, &outcome.owner.attempt_id)
-                .map_err(|error| DbError::System(error.to_string()))?;
+        let goals = persistence_sqlite::repositories::StructureRunRepo::new(connection)
+            .goal_results(&outcome.owner.key, &outcome.owner.attempt_id)
+            .map_err(|error| DbError::System(error.to_string()))?;
         let processing = processing_diagnostics(connection, case_root, &outcome.owner)?;
         return Err(DbError::System(format!(
             "unified import run {} ended with {:?}: {goals:?}; {processing:?}",
@@ -55,7 +54,8 @@ fn processing_diagnostics(
     case_root: &Path,
     owner: &domain::structure::RunOwner,
 ) -> DbResult<Vec<serde_json::Value>> {
-    use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+    use persistence_sqlite::repositories::RunPageRequest;
+    use persistence_sqlite::repositories::StructureRunRepo;
     let page = StructureRunRepo::new(connection)
         .list_activities(&owner.key, &owner.attempt_id, RunPageRequest::default())
         .map_err(|error| DbError::System(error.to_string()))?;

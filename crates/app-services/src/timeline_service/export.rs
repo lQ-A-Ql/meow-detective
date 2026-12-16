@@ -9,7 +9,10 @@ use super::pagination::{query_timeline_filtered_for_case, query_timeline_for_cas
 use super::query::{query_timeline, query_timeline_filtered};
 use super::{TimelineQuery, TimelineServiceError};
 use persistence_source::control::encode_source_scoped_id;
-use source_kernel::performance::{measure_rows, metric, report, PerfSample};
+use source_kernel::resources::measure_rows;
+use source_kernel::resources::metric;
+use source_kernel::resources::report;
+use source_kernel::resources::PerfSample;
 
 #[derive(Debug, Clone)]
 pub struct InstrumentedPage<T> {

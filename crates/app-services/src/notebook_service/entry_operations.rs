@@ -1,5 +1,6 @@
 use domain::NotebookEntry;
-use persistence_sqlite::repositories::notebook_repo::{NotebookEntryFilters, NotebookRepo};
+use persistence_sqlite::repositories::NotebookEntryFilters;
+use persistence_sqlite::repositories::NotebookRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteAccess};
 use uuid::Uuid;
 
@@ -105,7 +106,7 @@ pub fn list_entries(
         bounded.after = state.after().cloned();
         let entries = repo.list_entries(case_id, &bounded)?;
         state.finish(entries, limit, |entry| {
-            persistence_sqlite::repositories::notebook_repo::NotebookPageKey {
+            persistence_sqlite::repositories::NotebookPageKey {
                 timestamp: entry.created_at.clone(),
                 id: entry.id.clone(),
             }
@@ -134,7 +135,7 @@ pub fn get_thread(
         )?;
         let entries = repository.get_thread_page(case_id, entry_id, state.after(), limit + 1)?;
         let page = state.finish(entries, limit, |(entry, depth)| {
-            persistence_sqlite::repositories::notebook_repo::NotebookThreadKey {
+            persistence_sqlite::repositories::NotebookThreadKey {
                 depth: *depth,
                 timestamp: entry.created_at.clone(),
                 id: entry.id.clone(),

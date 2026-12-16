@@ -8,7 +8,8 @@ use domain::{
     DataSourceId, DataSourceKind,
 };
 use evidence_core::{reader::NativeReadLog, EvidenceReader};
-use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseReadAccess};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::CaseReadAccess;
 
 use super::{
     source_bound_lvm::CaseScopedFilesystemEvidenceOpener, BoundEvidenceOpenError,

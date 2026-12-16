@@ -5,8 +5,9 @@ use std::sync::Arc;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -76,7 +77,11 @@ fn run_order_isolation_case(linux_first: bool) {
             assert_source_db_is_local(&active.case_root, &windows_id)?;
             assert_source_db_is_local(&active.case_root, &linux_id)?;
 
-            assert_eq!(persistence_sqlite::test_fixtures::app_services::integration::case_state::case_detail_table_presence(case_conn)?, [false; 3], "app.db must not own source detail tables");
+            assert_eq!(
+                persistence_sqlite::test_fixtures::case_detail_table_presence(case_conn)?,
+                [false; 3],
+                "app.db must not own source detail tables"
+            );
 
             let summaries = evidence_access::file_service::get_data_sources_for_case(
                 case_conn,
@@ -98,7 +103,7 @@ fn run_order_isolation_case(linux_first: bool) {
 
 fn import_source(
     case_conn: &mut persistence_sqlite::CaseWriteSession,
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     source_path: &Path,
     platform: DataSourcePlatform,
 ) -> persistence_sqlite::DbResult<DataSourceId> {

@@ -13,9 +13,8 @@ use evidence_access::structure_access::{
     acquire_registered_scope, plan_registered_read_operations, RegisteredMappingError,
     TargetAccessError,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageRangeServiceError {

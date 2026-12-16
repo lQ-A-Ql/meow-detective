@@ -1,6 +1,6 @@
 use domain::structure::{ResourceKind, TargetFailure};
 use import_core::native_catalog_service::NativeCatalogError;
-use source_kernel::resource_budget::ResourceError;
+use source_kernel::resources::ResourceError;
 
 use super::{catalog_error, RuntimeError};
 

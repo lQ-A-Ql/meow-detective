@@ -10,16 +10,16 @@ use domain::structure::{
     ReadIntent, ReadOperationPlan, ReadPriority, ReadVerification, SourceRevisionRef,
     StructureAttemptRef, StructureResourcePolicy, VerificationReceipt,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 use structure_runtime::structure_runtime::native_read_trace::{
     NativeTraceFactory, NativeTraceOutcome, NativeTraceReader,
 };
 
 pub fn policy() -> StructureResourcePolicy {
     StructureResourcePolicy {
-        bytes: source_kernel::resource_budget::GLOBAL_BYTES,
+        bytes: source_kernel::resources::GLOBAL_BYTES,
         readers: 2,
         handles: 64,
         cpu: 2,
@@ -101,8 +101,7 @@ pub fn assert_sealed(
     let mut counts = TraceCounts::default();
     let mut readers = std::collections::BTreeMap::new();
     let mut verified_plans = BTreeSet::new();
-    let measurement =
-        persistence_source::store::instrumentation::ProcessMeasurement::start().unwrap();
+    let measurement = persistence_source::instrumentation::ProcessMeasurement::start().unwrap();
     let started = std::time::Instant::now();
     let mut next_index = manifest.page_count;
     while let Some(page) = reader.next_page().unwrap() {

@@ -37,7 +37,7 @@ fn reference(
     connection: &impl persistence_sqlite::CaseWriteAccess,
     case: &fixture::EvidenceCase,
 ) -> SourceRevisionRef {
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
         .current(&case.active.meta.id.0, "source")
         .unwrap()
         .0
@@ -161,20 +161,18 @@ fn replaced_source_revision_is_rejected_before_task_registration() {
     case.active
         .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = reference(connection, &case);
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                connection,
-            )
-            .bind(
-                &case.active.meta.id.0,
-                "source",
-                &domain::structure::SourceRevisionContent::observed(
-                    domain::structure::AcquisitionId("replacement".into()),
-                    14,
-                    None,
-                ),
-                true,
-            )
-            .unwrap();
+            persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
+                .bind(
+                    &case.active.meta.id.0,
+                    "source",
+                    &domain::structure::SourceRevisionContent::observed(
+                        domain::structure::AcquisitionId("replacement".into()),
+                        14,
+                        None,
+                    ),
+                    true,
+                )
+                .unwrap();
             assert!(evidence_tasks::plan(
                 connection,
                 &case.active.case_root,
@@ -183,8 +181,7 @@ fn replaced_source_revision_is_rejected_before_task_registration() {
                 None
             )
             .is_err());
-            let count: u64 =
-                persistence_sqlite::test_fixtures::app_services::integration::evidence::evidence_task_count(&*connection)?;
+            let count: u64 = persistence_sqlite::test_fixtures::evidence_task_count(&*connection)?;
             assert_eq!(count, 0);
             Ok(())
         })
@@ -242,8 +239,8 @@ fn prepared_task_rejects_a_changed_digest_algorithm_before_execution() {
         unreachable!()
     };
     changed.algorithm = model::DigestAlgorithm::Sha1;
-    let before: u64 = persistence_sqlite::test_fixtures::app_services::integration::evidence::evidence_digest_count(&*connection)
-        .unwrap();
+    let before: u64 =
+        persistence_sqlite::test_fixtures::evidence_digest_count(&*connection).unwrap();
     assert!(matches!(
         evidence_tasks::execute_digest(
             &mut connection,
@@ -256,8 +253,8 @@ fn prepared_task_rejects_a_changed_digest_algorithm_before_execution() {
         ),
         Err(evidence_tasks::EvidenceTaskError::InputChanged)
     ));
-    let after: u64 = persistence_sqlite::test_fixtures::app_services::integration::evidence::evidence_digest_count(&*connection)
-        .unwrap();
+    let after: u64 =
+        persistence_sqlite::test_fixtures::evidence_digest_count(&*connection).unwrap();
     assert_eq!(before, after);
 }
 
@@ -321,7 +318,7 @@ fn task_completion_requires_the_same_prepared_request_and_preserves_both_jobs() 
         let task = evidence_tasks::get(&*connection, &case.active.meta.id, id).unwrap();
         assert_eq!(task.state, EvidenceTaskState::Queued);
         assert!(task.result.is_none());
-        let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&*connection)
+        let job = persistence_sqlite::repositories::JobRepo::new(&*connection)
             .find_by_id(&domain::JobId(id.clone()))
             .unwrap()
             .unwrap();

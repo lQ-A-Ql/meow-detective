@@ -1,6 +1,6 @@
 use analysis_core::analysis_service;
 use domain::DataSourceKind;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use sha2::{Digest, Sha256};
 use source_kernel::source_db;
 use source_reconstruction::cluster_service;
@@ -28,7 +28,7 @@ fn retained_kubernetes_artifacts_publish_complete_results_and_reuse_parallel_che
     let mut conn =
         persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
     let case = domain::CaseId(
-        persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+        persistence_sqlite::repositories::CaseRepo::new(&conn)
             .list_all()
             .unwrap()
             .first()
@@ -130,7 +130,7 @@ fn artifact_inventory(
         persistence_source::SourceReadSession::open_registered(case, root, source).unwrap();
     let mut digest = Sha256::new();
     let mut count = 0;
-    persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+    persistence_source::repositories::ArtifactRepo::new(&control)
         .visit_by_family(None, |artifact| {
             let bytes = serde_json::to_vec(&artifact).unwrap();
             digest.update((bytes.len() as u64).to_be_bytes());

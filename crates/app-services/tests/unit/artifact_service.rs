@@ -4,7 +4,7 @@ use domain::{
     Artifact, ArtifactId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
     FileEntryId,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::{collections::BTreeMap, sync::atomic::Ordering};
 
 #[path = "artifact_family_facets.rs"]
@@ -28,7 +28,7 @@ fn in_memory_case_db() -> persistence_sqlite::CaseWriteSession {
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+    persistence_sqlite::repositories::CaseRepo::new(&conn)
         .create(&case)
         .unwrap();
     let source = domain::DataSource {
@@ -39,14 +39,14 @@ fn in_memory_case_db() -> persistence_sqlite::CaseWriteSession {
         imported_at: Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    persistence_sqlite::repositories::DataSourceRepo::new(&conn)
         .insert_with_storage(
             &domain::CaseId("case-1".to_string()),
             &source,
             &persistence_source::control::source_storage(&source.id.0, Some("linux"), None),
         )
         .unwrap();
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::ready_source(
+    persistence_sqlite::test_fixtures::ready_source(
         &conn,
         &source.id,
         domain::DataSourcePlatform::Linux,
@@ -101,7 +101,7 @@ fn register_ready_source(
         .unwrap();
     query_identity::register(case_conn, &domain::CaseId("case-1".into()), &source.id).unwrap();
     let source_conn = persistence_source::control::open_source_db(case_root, &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&domain::CaseId("case-1".to_string()), &source)
         .unwrap();
     seal_source(&source_conn);
@@ -118,15 +118,14 @@ fn open_fixture_source(
 }
 
 fn seal_source(connection: &(impl persistence_source::SourceWriteAccess + ?Sized)) {
-    persistence_source::test_fixtures::app_services::unit::seal_artifacts(connection).unwrap();
+    persistence_source::test_fixtures::seal_artifacts(connection).unwrap();
 }
 
 fn delete_native_artifact(
     connection: &(impl persistence_source::SourceWriteAccess + ?Sized),
     artifact_id: &str,
 ) {
-    persistence_source::test_fixtures::app_services::unit::delete_artifact(connection, artifact_id)
-        .unwrap();
+    persistence_source::test_fixtures::delete_artifact(connection, artifact_id).unwrap();
 }
 
 fn persist_fixture_artifacts(
@@ -135,7 +134,7 @@ fn persist_fixture_artifacts(
     case_id: &str,
     source_id: &str,
 ) -> Result<(), persistence_sqlite::DbError> {
-    persistence_source::repositories::artifact_repo::ArtifactRepo::new(connection)
+    persistence_source::repositories::ArtifactRepo::new(connection)
         .insert_batch(artifacts, case_id, source_id)
 }
 
@@ -575,8 +574,7 @@ fn case_artifact_cursor_rejects_equal_count_replacement() {
     }
     source_conn
         .with_immediate_tx(|transaction| {
-            let repository =
-                persistence_source::repositories::artifact_repo::ArtifactRepo::new(transaction);
+            let repository = persistence_source::repositories::ArtifactRepo::new(transaction);
             assert_eq!(
                 repository.delete_analysis_outputs_in_transaction("shared-source", "test.")?,
                 3

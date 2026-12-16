@@ -1,8 +1,7 @@
 //! Recovery operations for persisted data-source processing phases.
 
-use persistence_sqlite::{
-    repositories::processing_phase_repo::DataSourceProcessingPhaseRepo, DbError,
-};
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::DbError;
 
 const INTERRUPTED_REASON: &str = "Interrupted: application exited unexpectedly";
 

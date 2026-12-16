@@ -1,20 +1,20 @@
 pub mod analysis_results;
 pub mod control;
 mod detail;
-pub mod directory_queue;
+pub(crate) mod directory_queue;
 mod error;
-pub mod migrations;
+pub(crate) mod migrations;
 pub mod publication;
 pub mod recovery_spool;
 pub mod repositories;
 pub mod runtime;
-pub mod session;
+mod session;
 pub mod staging;
 pub mod store;
-#[cfg(feature = "test-support")]
 pub mod test_fixtures;
 
 pub use error::{Result, SourceError};
+pub use persistence_fjall::instrumentation;
 pub use session::{
     ReadOnly, ReadWrite, SourceAccessMode, SourceInterruptHandle, SourceReadAccess, SourceReadRef,
     SourceReadSession, SourceReadSnapshot, SourceReadView, SourceWriteAccess, SourceWriteMode,

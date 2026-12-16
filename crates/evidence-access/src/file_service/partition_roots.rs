@@ -1,7 +1,8 @@
 use crate::datasource_service;
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
 use evidence_core::FsNode;
-use persistence_source::repositories::{catalog_file_repo::CatalogFileRepo, file_repo::FileRepo};
+use persistence_source::repositories::CatalogFileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceWriteAccess;
 use persistence_sqlite::DbResult;
 use std::sync::atomic::AtomicBool;

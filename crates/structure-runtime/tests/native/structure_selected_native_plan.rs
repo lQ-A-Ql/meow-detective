@@ -28,7 +28,7 @@ fn actual_full_md_expansion_reports_its_read_operation_budget() {
         &AtomicBool::new(false),
     )
     .unwrap_err();
-    let RegisteredMappingError::Resource(source_kernel::resource_budget::ResourceError::Limit {
+    let RegisteredMappingError::Resource(source_kernel::resources::ResourceError::Limit {
         resource,
         required,
         limit,
@@ -214,7 +214,7 @@ fn native_continuation_binds_selected_plan_position_budget_and_current_version()
             &cancel,
         ),
         Err(RegisteredMappingError::Resource(
-            source_kernel::resource_budget::ResourceError::Limit {
+            source_kernel::resources::ResourceError::Limit {
                 resource: domain::structure::ResourceKind::Bytes,
                 required,
                 limit,
@@ -222,9 +222,7 @@ fn native_continuation_binds_selected_plan_position_budget_and_current_version()
         )) if required == NATIVE_OPERATION_PAGE_BYTES + 1 && limit == NATIVE_OPERATION_PAGE_BYTES
     ));
     let parent = &native.parents[0];
-    let repo = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &native.case.connection,
-    );
+    let repo = persistence_sqlite::repositories::SourceRevisionRepo::new(&native.case.connection);
     let (_, mut content) = repo.current(&parent.case_id, &parent.source_id).unwrap();
     content.metadata_identity = Some("replaced-parent-metadata".into());
     content.metadata_identity_status = domain::structure::DigestVerification::Recorded;
@@ -316,8 +314,8 @@ fn cancelled_deferred_page_does_not_expand_or_read_native_metadata() {
         error
             .get_ref()
             .and_then(|cause| cause
-                .downcast_ref::<source_kernel::source_runtime::range_view::RangeReadError>()),
-        Some(source_kernel::source_runtime::range_view::RangeReadError::Cancelled)
+                .downcast_ref::<source_kernel::source_runtime::RangeReadError>()),
+        Some(source_kernel::source_runtime::RangeReadError::Cancelled)
     ));
     assert!(observer.events().is_empty());
     assert!(observer.plans.lock().unwrap().is_empty());

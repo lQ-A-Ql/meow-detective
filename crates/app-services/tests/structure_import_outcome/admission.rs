@@ -2,10 +2,9 @@ use super::fixture;
 
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::structure::{RunOwner, RunState};
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use std::sync::{atomic::AtomicBool, Arc};
 use structure_runtime::{
     structure_run_control_service::{execute_and_publish, StructureRunControlError},

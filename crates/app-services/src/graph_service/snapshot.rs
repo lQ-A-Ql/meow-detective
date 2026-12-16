@@ -1,5 +1,6 @@
 use domain::graph_query::GraphSnapshot;
-use persistence_source::{repositories::graph_repo::GraphRepo, SourceReadAccess};
+use persistence_source::repositories::GraphRepo;
+use persistence_source::SourceReadAccess;
 
 use super::GraphServiceError;
 

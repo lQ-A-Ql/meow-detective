@@ -1,6 +1,7 @@
 use super::ReportError;
 use domain::report::{ReportHistoryItem, ReportStatus};
-use persistence_sqlite::repositories::report_repo::{ReportRecord, ReportRepo};
+use persistence_sqlite::repositories::ReportRecord;
+use persistence_sqlite::repositories::ReportRepo;
 use persistence_sqlite::CaseReadAccess;
 
 pub fn get_report_history(

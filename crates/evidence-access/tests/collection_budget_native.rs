@@ -6,7 +6,8 @@ use std::{
 
 use domain::DataSourceKind;
 use evidence_access::datasource_service::{ImageCollectionPlan, LvmDiscoverySource};
-use source_kernel::resource_budget::{global_pool, Resources};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::Resources;
 
 #[test]
 fn native_shared_collection_plan_releases_after_reader_and_source_retirement() {

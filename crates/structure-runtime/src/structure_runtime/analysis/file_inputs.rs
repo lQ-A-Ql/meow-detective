@@ -28,7 +28,7 @@ pub(in crate::structure_runtime) fn page(
         request
             .resource_policy
             .page_bytes
-            .min(persistence_sqlite::repositories::structure_run_repo::MAX_RECORD_BYTES as u64)
+            .min(persistence_sqlite::repositories::MAX_RECORD_BYTES as u64)
             / 4,
         queries.cancel,
     )

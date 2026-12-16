@@ -44,7 +44,7 @@ impl NativeProcessingProgress for TimelinePublicationObservation {
                 .expect("timeline observation database");
             connection
                 .with_read_snapshot(|snapshot| {
-                    persistence_sqlite::test_fixtures::runtime::timeline_projection_states(
+                    persistence_sqlite::test_fixtures::timeline_projection_states(
                         snapshot,
                         case_id,
                         source_id,

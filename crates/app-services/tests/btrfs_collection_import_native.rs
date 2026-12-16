@@ -15,13 +15,13 @@ use evidence_access::structure_access::{
     verify_registered_access, RegisteredAccessRequest, RegisteredFileSession,
     BTRFS_FILE_TARGET_PREFIX,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 use source_reconstruction::cluster_service;
 
 #[path = "support/native_member_catalog.rs"]
@@ -120,8 +120,12 @@ fn exercise(profile: &str, members: usize) {
         let (reference, _) = SourceRevisionRepo::new(&*connection)
             .current(&case.meta.id.0, &source.id.0)
             .unwrap();
-        assert!(persistence_sqlite::repositories::structure_observation_repo::StructureObservationRepo::new(&*connection)
-            .count_published(&reference).unwrap() > 0);
+        assert!(
+            persistence_sqlite::repositories::StructureObservationRepo::new(&*connection)
+                .count_published(&reference)
+                .unwrap()
+                > 0
+        );
         let source_connection =
             persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source.id)
                 .unwrap();
@@ -176,7 +180,8 @@ fn exercise(profile: &str, members: usize) {
         domain::structure::NativeVersion::Btrfs { .. }
     ));
     assert_eq!(version.parent_source_revisions.len(), members);
-    persistence_sqlite::test_fixtures::app_services::integration::case_state::prepare_catalog_recovery(&*connection, &source.id.0).unwrap();
+    persistence_sqlite::test_fixtures::prepare_catalog_recovery(&*connection, &source.id.0)
+        .unwrap();
     DataSourceRepo::new(&*connection)
         .update_import_state(&source.id, "pending", None)
         .unwrap();
@@ -200,11 +205,14 @@ fn exercise(profile: &str, members: usize) {
         &source.id,
         &cancel,
     );
-    let processing = persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRepo::new(&*connection)
-        .list_for_data_source(&source.id).unwrap();
+    let processing =
+        persistence_sqlite::repositories::DataSourceProcessingPhaseRepo::new(&*connection)
+            .list_for_data_source(&source.id)
+            .unwrap();
     assert_eq!(processing.len(), 1);
-    assert!(processing.iter().all(|phase| phase.state
-        == persistence_sqlite::repositories::processing_phase_repo::ProcessingPhaseState::Ready));
+    assert!(processing
+        .iter()
+        .all(|phase| phase.state == persistence_sqlite::repositories::ProcessingPhaseState::Ready));
     let source_connection = persistence_source::SourceWriteSession::open_registered(
         &*connection,
         &case.case_root,
@@ -414,13 +422,15 @@ fn exercise(profile: &str, members: usize) {
         )
         .is_err());
         let original_publication =
-        persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo::new(
+            persistence_sqlite::repositories::CatalogPublicationRepo::new(&*connection)
+                .find(&source.id)
+                .unwrap()
+                .unwrap();
+        persistence_sqlite::test_fixtures::set_catalog_publication_digest(
             &*connection,
+            &source.id.0,
+            &"f".repeat(64),
         )
-        .find(&source.id)
-        .unwrap()
-        .unwrap();
-        persistence_sqlite::test_fixtures::app_services::integration::case_state::set_catalog_publication_digest(&*connection, &source.id.0, &"f".repeat(64))
         .unwrap();
         assert!(cluster_service::materialize_btrfs_pool(
             &mut connection,
@@ -431,7 +441,11 @@ fn exercise(profile: &str, members: usize) {
             &cancel
         )
         .is_err());
-        persistence_sqlite::test_fixtures::app_services::integration::case_state::set_catalog_publication_digest(&*connection, &source.id.0, &original_publication.catalog_digest)
+        persistence_sqlite::test_fixtures::set_catalog_publication_digest(
+            &*connection,
+            &source.id.0,
+            &original_publication.catalog_digest,
+        )
         .unwrap();
         assert_eq!(stream.read(&mut []).unwrap(), 0);
         let revisions = SourceRevisionRepo::new(&*connection);

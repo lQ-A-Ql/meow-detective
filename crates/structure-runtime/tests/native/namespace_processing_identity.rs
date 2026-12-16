@@ -20,12 +20,12 @@ fn repeated_namespace_processing_reuses_verified_immutable_catalog_without_pagin
         persistence_source::runtime::open_source_read_only(fixture.root.path(), "namespace")
             .unwrap();
     let _held = store.read_handle();
-    persistence_source::store::instrumentation::enable();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::enable();
+    persistence_source::instrumentation::reset();
     let second =
         validate_namespace_for_processing(fixture.root.path(), &source.source, &cancel).unwrap();
-    let counters = persistence_source::store::instrumentation::snapshot();
-    persistence_source::store::instrumentation::disable();
+    let counters = persistence_source::instrumentation::snapshot();
+    persistence_source::instrumentation::disable();
     assert_eq!(counters.scan_entries, 0);
     assert_eq!(first.receipt().target_id, second.receipt().target_id);
     assert_ne!(
@@ -60,7 +60,7 @@ fn published_catalog_replacement_invalidates_the_previous_namespace_proof() {
         &AtomicBool::new(false),
     )
     .unwrap();
-    let mut entry = persistence_source::repositories::file_repo::FileRepo::new(&control)
+    let mut entry = persistence_source::repositories::FileRepo::new(&control)
         .find_by_id(&domain::FileEntryId("namespace-file-0".into()))
         .unwrap()
         .unwrap();
@@ -96,19 +96,18 @@ fn publishing_results_preserves_the_namespace_target_and_previous_scope() {
     let original = persistence_source::runtime::require_source_store(&control).unwrap();
     let name = format!("source.fjall.build.analysis-{}", uuid::Uuid::new_v4());
     let path = original.path().parent().unwrap().join(&name);
-    let (results, seal) =
-        persistence_source::store::generation::clone_verified_generation_from_read_default(
-            &original,
-            &original.read_snapshot(),
-            "namespace",
-            path,
-            &cancel,
-            |_| {},
-        )
-        .unwrap();
+    let (results, seal) = persistence_source::store::clone_verified_generation_from_read_default(
+        &original,
+        &original.read_snapshot(),
+        "namespace",
+        path,
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
     results
         .write_raw(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             b"analysis".to_vec(),
             b"new result".to_vec(),
             persistence_source::store::PersistMode::SyncAll,
@@ -116,7 +115,7 @@ fn publishing_results_preserves_the_namespace_target_and_previous_scope() {
         .unwrap();
     seal.seal(&results, &name, &cancel).unwrap();
     drop(results);
-    persistence_source::control::generation::bind_generation(&control, &name).unwrap();
+    persistence_source::control::bind_generation(&control, &name).unwrap();
     first.validate().unwrap();
     let second =
         validate_namespace_for_processing(fixture.root.path(), &source.source, &cancel).unwrap();

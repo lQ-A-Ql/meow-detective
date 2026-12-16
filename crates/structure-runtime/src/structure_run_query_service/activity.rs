@@ -4,7 +4,7 @@ use domain::{
     structure::RunOwner,
     structure_query::{ActivityPlan, StandardActivityPlan, StructureActivity},
 };
-use persistence_sqlite::repositories::structure_run_repo::RunActivity;
+use persistence_sqlite::repositories::RunActivity;
 use persistence_sqlite::CaseReadAccess;
 
 pub(super) fn project(

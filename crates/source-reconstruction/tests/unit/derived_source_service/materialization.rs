@@ -9,30 +9,26 @@ use domain::structure::{AcquisitionId, SourceRevisionContent};
 use domain::{
     DataSourceKind, DataSourcePlatform, DataSourceProvenance, EntryType, FileEntry, FileEntryId,
 };
-use persistence_sqlite::repositories::catalog_publication_repo::{
-    seal_for, CatalogPublication, CatalogPublicationRepo,
-};
-use persistence_sqlite::repositories::ceph_rbd_lineage_repo::{
-    CephRbdLineageRepo, CephRbdReplicaRecord,
-};
-use persistence_sqlite::repositories::processing_phase_repo::{
-    DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseState,
-};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-use persistence_sqlite::{
-    repositories::{
-        linux_topology_membership_repo::{
-            LinuxTopologyMembershipRecord, LinuxTopologyMembershipRepo,
-        },
-        linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
-        storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-    },
-    test_fixtures::{
-        insert_case,
-        reconstruction::{self, CatalogCorruption, ImportStateFailure},
-    },
-    CaseWriteSession,
-};
+use persistence_sqlite::repositories::seal_for;
+use persistence_sqlite::repositories::CatalogPublication;
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::CephRbdLineageRepo;
+use persistence_sqlite::repositories::CephRbdReplicaRecord;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseState;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::test_fixtures as reconstruction;
+use persistence_sqlite::test_fixtures::insert_case;
+use persistence_sqlite::test_fixtures::CatalogCorruption;
+use persistence_sqlite::test_fixtures::ImportStateFailure;
+use persistence_sqlite::CaseWriteSession;
 
 use super::registration::lineage_aggregate;
 
@@ -258,24 +254,14 @@ fn setup_recoverable_catalog(
         case_root, &source.id, attempt_id,
     )
     .expect("open source database");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
+    persistence_source::repositories::DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
         .expect("insert source-local metadata");
-    persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
+    persistence_source::repositories::FileRepo::new(&source_connection)
         .insert_batch(&catalog_rows(&source))
         .expect("insert source catalog");
-    persistence_source::repositories::catalog_file_repo::set_partition_index(
-        &source_connection,
-        "root",
-        0,
-    )
-    .unwrap();
-    persistence_source::repositories::catalog_file_repo::set_partition_index(
-        &source_connection,
-        "file",
-        0,
-    )
-    .unwrap();
+    persistence_source::repositories::set_partition_index(&source_connection, "root", 0).unwrap();
+    persistence_source::repositories::set_partition_index(&source_connection, "file", 0).unwrap();
     let fjall_source =
         persistence_source::runtime::open_source_for_build(&source_connection, &source.id)
             .expect("open Fjall source storage");
@@ -325,16 +311,15 @@ fn setup_recoverable_catalog(
     drop(fjall_source);
     let catalog_fingerprint =
         super::super::catalog_manifest::catalog_fingerprint_for_source(&fingerprint);
-    let publication_digest =
-        persistence_source::publication::catalog_publication::seal_catalog_generation(
-            &source_connection,
-            &source.id,
-            attempt_id,
-            &catalog_fingerprint,
-            persistence_source::publication::catalog_publication::CatalogProjection::Partition,
-            &std::sync::atomic::AtomicBool::new(false),
-        )
-        .expect("seal fixture generation");
+    let publication_digest = persistence_source::publication::seal_catalog_generation(
+        &source_connection,
+        &source.id,
+        attempt_id,
+        &catalog_fingerprint,
+        persistence_source::publication::CatalogProjection::Partition,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .expect("seal fixture generation");
     persistence_source::publication::finalize_source_build_db(&source_connection)
         .expect("finalize fixture source database");
     drop(source_connection);
@@ -361,21 +346,19 @@ fn setup_recoverable_catalog(
         },
     )
     .expect("insert catalog publication seal");
-    persistence_sqlite::repositories::structure_view_attempt_repo::StructureViewAttemptRepo::new(
-        &connection,
-    )
-    .bind(
-        "case-1",
-        &domain::structure::StructureViewAttempt {
-            derived_source_id: source.id.0.clone(),
-            input_fingerprint: catalog_fingerprint,
-            attempt_id: attempt_id.to_string(),
-            owner_id: "fixture-owner".to_string(),
-            generation: "source.fjall".to_string(),
-            receipt: publication_digest,
-        },
-    )
-    .expect("bind fixture view attempt");
+    persistence_sqlite::repositories::StructureViewAttemptRepo::new(&connection)
+        .bind(
+            "case-1",
+            &domain::structure::StructureViewAttempt {
+                derived_source_id: source.id.0.clone(),
+                input_fingerprint: catalog_fingerprint,
+                attempt_id: attempt_id.to_string(),
+                owner_id: "fixture-owner".to_string(),
+                generation: "source.fjall".to_string(),
+                receipt: publication_digest,
+            },
+        )
+        .expect("bind fixture view attempt");
     (connection, source, fingerprint, persisted_summary)
 }
 
@@ -416,11 +399,10 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
         &descriptor,
     )
     .unwrap();
-    let version =
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&conn)
-            .version_for_source("case-1", &source.id.0)
-            .unwrap()
-            .unwrap();
+    let version = persistence_sqlite::repositories::StorageObjectRepo::new(&conn)
+        .version_for_source("case-1", &source.id.0)
+        .unwrap()
+        .unwrap();
     assert_eq!(version.parent_source_revisions.len(), 3);
     assert_eq!(version.acquisition_ids.len(), 3);
     assert_eq!(version.mapping_sha256, fingerprint);
@@ -462,7 +444,7 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
         .unwrap()
         .is_some());
     assert!(
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&conn)
+        persistence_sqlite::repositories::StorageObjectRepo::new(&conn)
             .find(&version.storage_object_id)
             .unwrap()
             .is_some()
@@ -471,7 +453,7 @@ fn rbd_registration_binds_public_native_version_and_all_parent_acquisitions() {
         .delete_cascade_with_audit(&DataSourceId(SOURCE_ID.into()), "{}")
         .unwrap();
     assert!(
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&conn)
+        persistence_sqlite::repositories::StorageObjectRepo::new(&conn)
             .find(&version.storage_object_id)
             .unwrap()
             .is_none()
@@ -591,10 +573,10 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
         attempt.attempt_id(),
     )
     .unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&build)
+    persistence_source::repositories::DataSourceRepo::new(&build)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
-    persistence_source::repositories::file_repo::FileRepo::new(&build)
+    persistence_source::repositories::FileRepo::new(&build)
         .insert_batch(&catalog_rows(&source))
         .unwrap();
     let storage = persistence_source::runtime::open_source_for_build(&build, &source.id).unwrap();
@@ -603,12 +585,12 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
             .unwrap();
     persist_current_source_manifest(&build, &storage, &fingerprint, &expected).unwrap();
     drop(storage);
-    let receipt = persistence_source::publication::catalog_publication::seal_catalog_generation(
+    let receipt = persistence_source::publication::seal_catalog_generation(
         &build,
         &source.id,
         attempt.attempt_id(),
         &super::super::catalog_manifest::catalog_fingerprint_for_source(&fingerprint),
-        persistence_source::publication::catalog_publication::CatalogProjection::Partition,
+        persistence_source::publication::CatalogProjection::Partition,
         &std::sync::atomic::AtomicBool::new(false),
     )
     .unwrap();
@@ -641,8 +623,10 @@ fn first_rbd_publication_recovers_its_sealed_build_after_control_commit_failure(
         .unwrap();
     assert_eq!(publication.state, "prepared");
     assert_eq!(publication.catalog_digest, receipt);
-    let view = persistence_sqlite::repositories::structure_view_attempt_repo::StructureViewAttemptRepo
-        ::new(&connection).find("case-1", &source.id.0).unwrap().unwrap();
+    let view = persistence_sqlite::repositories::StructureViewAttemptRepo::new(&connection)
+        .find("case-1", &source.id.0)
+        .unwrap()
+        .unwrap();
     assert_eq!(view.owner_id, attempt.owner_id());
     assert_eq!(view.attempt_id, attempt.attempt_id());
     record_catalog_failure(&mut connection, &source.id, &fingerprint, &attempt, &error);
@@ -817,10 +801,7 @@ fn catalog_recovery_rejects_view_receipt_tampering_without_deleting_source() {
     let temp = tempfile::tempdir().expect("create temporary case root");
     let (mut connection, source, _, _) = setup_recoverable_catalog(temp.path());
     let source_path = persistence_source::control::source_db_path(temp.path(), &source.id);
-    let repo =
-        persistence_sqlite::repositories::structure_view_attempt_repo::StructureViewAttemptRepo::new(
-            &connection,
-        );
+    let repo = persistence_sqlite::repositories::StructureViewAttemptRepo::new(&connection);
     let attempt = repo
         .find("case-1", &source.id.0)
         .expect("read view attempt")

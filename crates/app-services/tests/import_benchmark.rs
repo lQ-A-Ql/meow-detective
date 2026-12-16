@@ -24,12 +24,11 @@ use evidence_access::file_service;
 use import_core::native_catalog_service::ImportEventSink;
 use import_core::native_catalog_service::ImportProfiler;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_source::test_fixtures::app_services::support::benchmark::{
-    BenchmarkValue as Value, GraphQuery,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_source::test_fixtures::BenchmarkValue as Value;
+use persistence_source::test_fixtures::GraphQuery;
 use persistence_source::{SourceReadAccess, SourceReadSession, SourceWriteSession};
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::CaseWriteSession;
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -211,8 +210,7 @@ fn with_import_context<T>(
                 result.unwrap_or_else(|error| panic!("synthetic import failed: {error}"));
                 // Capture import RSS before the correctness oracle allocates snapshots.
                 let report = profiler.report();
-                let sources =
-                    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn);
+                let sources = persistence_sqlite::repositories::DataSourceRepo::new(&*conn);
                 let registered = sources.find_by_case(&active.meta.id)?;
                 assert_eq!(registered.len(), 1);
                 let source_id = registered[0].id.0.clone();
@@ -295,7 +293,7 @@ fn canonical_replacements(
 fn native_catalog_records(
     conn: &(impl SourceReadAccess + ?Sized),
 ) -> Vec<persistence_source::store::FileEntryRecord> {
-    let source_id = persistence_source::control::identity::source_id(conn)
+    let source_id = persistence_source::control::source_id(conn)
         .unwrap()
         .expect("source identity");
     let store = persistence_source::runtime::require_source_store(conn).unwrap();
@@ -390,7 +388,7 @@ fn native_timeline_snapshot(
     conn: &(impl SourceReadAccess + ?Sized),
     replacements: &[(String, String)],
 ) -> Vec<Vec<Value>> {
-    let source_id = persistence_source::control::identity::source_id(conn)
+    let source_id = persistence_source::control::source_id(conn)
         .unwrap()
         .expect("source identity");
     let store = persistence_source::runtime::require_source_store(conn).unwrap();
@@ -466,10 +464,7 @@ fn snapshot(
     query: GraphQuery,
     replacements: &[(String, String)],
 ) -> Vec<Vec<Value>> {
-    let rows = persistence_source::test_fixtures::app_services::support::benchmark::graph_rows(
-        conn, query,
-    )
-    .unwrap();
+    let rows = persistence_source::test_fixtures::graph_rows(conn, query).unwrap();
     snapshot_rows(rows, replacements)
 }
 
@@ -746,7 +741,7 @@ fn oracle_normalizes_generated_generic_ids_and_preserves_native_mft_ids() {
         let conn =
             persistence_source::SourceWriteSession::open_or_create(fixture_root.path(), &source_id)
                 .unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+        persistence_source::repositories::DataSourceRepo::new(&conn)
             .upsert_source_local_metadata(
                 &domain::CaseId("case".into()),
                 &domain::DataSource {
@@ -929,7 +924,7 @@ fn parallel_raw_and_e01_keep_the_serial_catalog_graph_and_timeline() {
             .filter(|sample| sample.phase == Phase::MftReaderOpen)
             .map(|sample| sample.full_image_opens)
             .sum();
-        if source_kernel::resource_budget::default_cpu_budget() > 1 {
+        if source_kernel::resources::default_cpu_budget() > 1 {
             assert!(opens > 1);
         }
     }
@@ -969,9 +964,10 @@ fn cancellation_before_enumeration_does_not_register_or_open_a_source() {
                 },
             )
             .is_err());
-            let (sources, revisions, operations) = persistence_sqlite::test_fixtures::app_services::support::cancelled_import_inventory(&*conn)?;
+            let (sources, revisions, operations) =
+                persistence_sqlite::test_fixtures::cancelled_import_inventory(&*conn)?;
             assert_eq!((sources, revisions, operations), (0, 0, 0));
-            let state = persistence_sqlite::test_fixtures::app_services::support::single_import_run_state(&*conn)?;
+            let state = persistence_sqlite::test_fixtures::single_import_run_state(&*conn)?;
             assert_eq!(state, "cancelled");
             assert_eq!(
                 JobRepo::new(conn).find_by_id(&job)?.unwrap().status,

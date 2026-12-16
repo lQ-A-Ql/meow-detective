@@ -9,9 +9,9 @@ use domain::structure::{
     ActivityState, ConflictReason, StorageObjectVersion, StructureAttemptRef, StructureGoal,
     StructureIdentityError, TargetFailure, TargetStatus, VersionSelection,
 };
-use persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 use structure_runtime::structure_runtime::{
     registered_registry, registered_source_seed, run, run_resources::RunResources, source_scope_id,
     target_control::ActivityConsumers, ExecutionContext, RuntimeError, RuntimeStart,
@@ -117,12 +117,12 @@ fn assert_immutable_record(native: &NativeDerived) -> StorageObjectVersion {
         .version_for_source(&native.case.case_id.0, &native.source.id.0)
         .unwrap()
         .unwrap();
-    let update = persistence_sqlite::test_fixtures::metadata::attempt_storage_object_adapter_update(
+    let update = persistence_sqlite::test_fixtures::attempt_storage_object_adapter_update(
         &native.case.connection,
     );
-    assert!(update.as_ref().is_err_and(|error| {
-        persistence_sqlite::test_fixtures::runtime::is_constraint_failure(error)
-    }));
+    assert!(update
+        .as_ref()
+        .is_err_and(|error| { persistence_sqlite::test_fixtures::is_constraint_failure(error) }));
     assert_eq!(
         repo.version_by_id(&native.case.case_id.0, &version.id.0)
             .unwrap()
@@ -260,12 +260,11 @@ pub fn assert_raw_source_execution() {
             &domain::DataSourceId(capture.source.source_id.clone()),
         )
         .unwrap();
-        let binding =
-            persistence_source::repositories::physical_content_repo::read_physical_content_binding(
-                &control,
-                &capture.source,
-            )
-            .unwrap();
+        let binding = persistence_source::repositories::read_physical_content_binding(
+            &control,
+            &capture.source,
+        )
+        .unwrap();
         assert_eq!(
             output.capabilities[0].capability.integrity,
             domain::structure::CapabilityIntegrity::ContentVerified {

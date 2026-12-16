@@ -21,10 +21,10 @@ use domain::{
 use evidence_core::RawImageReader;
 use sha2::{Digest, Sha256};
 use source_kernel::{
-    resource_budget::{ResourceError, ResourcePool, Resources},
+    resources::{ResourceError, ResourcePool, Resources},
     source_runtime::{
-        leaf_cache::{LeafCache, LeafCacheError, LeafCacheLimits, VerifiedLeafBuffer},
-        leaf_schedule::{LeafReadIdentity, LeafReadKey},
+        LeafCache, LeafCacheError, LeafCacheLimits, LeafReadIdentity, LeafReadKey,
+        VerifiedLeafBuffer,
     },
 };
 
@@ -692,7 +692,7 @@ fn empty_oversized_and_wrong_length_units_fail_without_success_entries() {
 
 #[test]
 fn revoked_source_lease_rejects_a_cached_hit_and_preserves_the_original_error() {
-    use source_kernel::source_runtime::lease::{SourceInvalidated, SourceReadLease};
+    use source_kernel::source_runtime::{SourceInvalidated, SourceReadLease};
 
     let fixture = Fixture::new();
     let (cache, _) = cache(UNIT, 1);
@@ -755,7 +755,7 @@ fn actual_checksum_failure_cannot_publish_a_successful_cache_entry() {
 
 #[test]
 fn post_load_source_revocation_prevents_publication() {
-    use source_kernel::source_runtime::lease::SourceReadLease;
+    use source_kernel::source_runtime::SourceReadLease;
 
     let fixture = Fixture::new();
     let (cache, resources) = cache(UNIT, 1);
@@ -935,7 +935,7 @@ fn case_and_source_clear_keep_unrelated_cached_units_and_exact_stats() {
 
 #[test]
 fn global_cache_is_one_shared_bounded_instance_without_starting_a_worker() {
-    use source_kernel::source_runtime::leaf_cache::global_leaf_cache;
+    use source_kernel::source_runtime::global_leaf_cache;
 
     assert!(std::ptr::eq(global_leaf_cache(), global_leaf_cache()));
 }

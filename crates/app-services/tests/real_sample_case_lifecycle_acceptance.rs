@@ -26,15 +26,13 @@ fn retained_real_case_lifecycle_acceptance() {
     let output = root.parent().unwrap().parent().unwrap();
     let (source, original, completion) = {
         let connection = active.write_session().unwrap();
-        let current = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-            &*connection,
-        )
-        .get(&domain::structure::RunKey {
-            case_id: active.meta.id.0.clone(),
-            run_id: std::env::var("FORENSICS_LIFECYCLE_RUN_ID").unwrap(),
-        })
-        .unwrap()
-        .unwrap();
+        let current = persistence_sqlite::repositories::StructureRunRepo::new(&*connection)
+            .get(&domain::structure::RunKey {
+                case_id: active.meta.id.0.clone(),
+                run_id: std::env::var("FORENSICS_LIFECYCLE_RUN_ID").unwrap(),
+            })
+            .unwrap()
+            .unwrap();
         let completion = completion::require_confirmed_completion(&*connection, &root, &current);
         let source =
             case_lifecycle::select_source(&*connection, &active.case_root, &active.meta.id);

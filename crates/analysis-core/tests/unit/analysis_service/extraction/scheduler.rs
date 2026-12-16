@@ -128,7 +128,7 @@ fn oversized_work_can_be_skipped_without_reordering_remaining_inputs() {
 
 #[test]
 fn scheduling_policy_throttles_workers_at_the_memory_soft_limit() {
-    let cpu_bound = source_kernel::resource_budget::default_cpu_budget().min(6);
+    let cpu_bound = source_kernel::resources::default_cpu_budget().min(6);
     let normal = ExtractionSchedulingPolicy::for_runtime(6, 384, 1536);
     assert_eq!(normal.worker_count, cpu_bound);
     assert_eq!(normal.max_in_flight_items, cpu_bound);

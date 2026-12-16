@@ -1,5 +1,5 @@
 use domain::structure::{ResourceKind, TargetFailure};
-use source_kernel::source_runtime::namespace_snapshot::NamespaceSnapshotError;
+use source_kernel::source_runtime::NamespaceSnapshotError;
 
 use super::{namespace_error, snapshot_error, NamespaceRunError, RuntimeError};
 

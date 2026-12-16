@@ -4,12 +4,11 @@ use std::{
 };
 
 use evidence_core::{FileSystemDirectoryLocator, FileSystemFileLocator, FsNode};
-use persistence_source::repositories::filesystem_locator_repo::FilesystemLocatorRepo;
+use persistence_source::repositories::FilesystemLocatorRepo;
 
 use super::*;
-use persistence_source::test_fixtures::evidence_access::{
-    corrupt_directory_locator, reject_locator_rewrites,
-};
+use persistence_source::test_fixtures::corrupt_directory_locator;
+use persistence_source::test_fixtures::reject_locator_rewrites;
 crate::native_source_test_support!();
 use crate::file_service::filesystem_locators::{
     restore_directory_locators, restore_file_locators, RestoredFilesystemLocatorCounts,
@@ -244,10 +243,12 @@ fn rejected_locator_seed_is_not_marked_as_persisted() {
             2,
             "xfs",
             &locator_scope,
-            &[persistence_source::repositories::filesystem_locator_repo::FilesystemDirectoryLocatorRecord {
-                path: "etc".to_string(),
-                locator: "128".to_string(),
-            }],
+            &[
+                persistence_source::repositories::FilesystemDirectoryLocatorRecord {
+                    path: "etc".to_string(),
+                    locator: "128".to_string(),
+                },
+            ],
         )
         .expect("persist locator");
     let filesystem = MutableLocatorFilesystem {
@@ -281,10 +282,12 @@ fn rejected_file_locator_seed_is_not_marked_as_persisted() {
             2,
             "xfs",
             &locator_scope,
-            &[persistence_source::repositories::filesystem_locator_repo::FilesystemFileLocatorRecord {
-                path: "etc/hosts".to_string(),
-                locator: "129".to_string(),
-            }],
+            &[
+                persistence_source::repositories::FilesystemFileLocatorRecord {
+                    path: "etc/hosts".to_string(),
+                    locator: "129".to_string(),
+                },
+            ],
         )
         .expect("persist file locator");
     let filesystem = MutableLocatorFilesystem {

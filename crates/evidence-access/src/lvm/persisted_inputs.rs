@@ -1,8 +1,7 @@
 use std::path::Path;
 
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::plan::LvmPlanError;
 
@@ -32,10 +31,9 @@ pub(crate) fn validate(
     let revisions = SourceRevisionRepo::new(&conn);
     revisions.require_current_inputs(&case_id.0, &source_id.0)?;
     let (_, output_revision) = revisions.current(&case_id.0, &source_id.0)?;
-    let version =
-        persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(&conn)
-            .version_for_source(&case_id.0, &source_id.0)?
-            .ok_or(LvmPlanError::InvalidPublication)?;
+    let version = persistence_sqlite::repositories::StorageObjectRepo::new(&conn)
+        .version_for_source(&case_id.0, &source_id.0)?
+        .ok_or(LvmPlanError::InvalidPublication)?;
     let plan = super::descriptor::read_lvm_descriptor(&descriptor)?;
     let fingerprint = super::plan::lvm_volume_fingerprint(&plan)?;
     if version.mapping_sha256 != fingerprint

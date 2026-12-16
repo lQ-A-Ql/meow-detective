@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::CephMetadataError;
 use ceph_wire::BlueStoreOmapKeyFamily;
-use persistence_source::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbAggregate;
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_bluefs_replay::{BluefsReplayFile, BluefsReplaySnapshot};

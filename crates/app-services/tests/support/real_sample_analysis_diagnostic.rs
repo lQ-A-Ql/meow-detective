@@ -2,9 +2,10 @@ use analysis_core::analysis_service;
 use app_services::case_service;
 use domain::{DataSourceId, DataSourcePlatform};
 use persistence_source::store::{CatalogRecordStore, ScanDirection};
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use serde_json::json;
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use std::{
     collections::BTreeMap,
     fs::OpenOptions,
@@ -298,7 +299,7 @@ fn selected_source(
                 source_id,
             )?;
             assert_eq!(
-                persistence_source::control::identity::source_id(&sql)?.as_deref(),
+                persistence_source::control::source_id(&sql)?.as_deref(),
                 Some(source_id.0.as_str())
             );
             Ok((source, platform))
@@ -318,7 +319,7 @@ fn source_bindings(active: &ActiveCase) -> BTreeMap<String, String> {
                         &active.case_root,
                         &source.id,
                     )?;
-                    let binding = persistence_source::control::generation::generation_name(&sql)?;
+                    let binding = persistence_source::control::generation_name(&sql)?;
                     Ok((source.id.0, binding))
                 })
                 .collect()

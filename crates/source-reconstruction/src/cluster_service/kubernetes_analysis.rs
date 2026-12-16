@@ -5,9 +5,8 @@ use domain::analysis_query::{
     KubernetesClusterSummaryDto,
 };
 use domain::{CaseId, DataSourceId, KubernetesScopeId};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, linux_topology_scope_repo::LinuxTopologyScopeRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 
 use super::kubernetes_inventory::discover_kubernetes_cluster_artifacts;
 use super::{Result, TopologyScopeKind};

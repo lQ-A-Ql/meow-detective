@@ -1,9 +1,8 @@
 use super::emulation_boot_binding::{inspect_assets, BootVolume};
 use super::EmulationPlanError;
 use evidence_core::{EvidenceReader, FileSystemReader};
-use source_kernel::partition_probe::{
-    probe::detect_image_filesystem_from_tables, tables::PartitionTables,
-};
+use source_kernel::partition_probe::detect_image_filesystem_from_tables;
+use source_kernel::partition_probe::PartitionTables;
 use std::io::{Seek, SeekFrom};
 
 #[derive(Default)]

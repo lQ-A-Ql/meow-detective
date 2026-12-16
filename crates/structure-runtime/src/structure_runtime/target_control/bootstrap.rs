@@ -4,10 +4,8 @@ use domain::structure::{
     RunOwner, StructureBootstrapResult, StructureInputRef, StructureSubmission, TargetCoverage,
     TargetFailure, TargetResult, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::StructureRunControlRepo,
-    structure_run_input_repo::StructureRunInputRepo,
-};
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
 
 use persistence_sqlite::CaseReadAccess;
 

@@ -13,9 +13,8 @@ use domain::{
     structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent},
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 impl Fixture {
     pub fn source(&self, id: &str, bytes: &[u8]) -> SourceCaptureRef {
@@ -36,7 +35,7 @@ impl Fixture {
             .unwrap();
         let control =
             persistence_source::control::open_source_db(self.root.path(), &source.id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+        persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&self.case_id, &source)
             .unwrap();
         let content = evidence_access::source_runtime::content::capture(
@@ -73,18 +72,16 @@ impl Fixture {
                 .unwrap(),
         )
         .unwrap();
-        let key = persistence_source::store::test_fixtures::encode_key(
+        let key = persistence_source::test_fixtures::encode_key(
             "projection",
-            &[persistence_source::store::test_fixtures::KeyPart::Text(
-                id.into(),
-            )],
+            &[persistence_source::test_fixtures::KeyPart::Text(id.into())],
         )
         .unwrap();
         store
             .write_envelope(
-                persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                persistence_source::test_fixtures::KeyspaceName::Meta,
                 key,
-                &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                &persistence_source::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{id}"),

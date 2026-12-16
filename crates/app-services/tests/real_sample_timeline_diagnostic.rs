@@ -1,6 +1,8 @@
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
-use persistence_source::repositories::graph_repo::GraphRepo;
-use persistence_source::store::{test_fixtures::DatabaseConfig, SourceStore, TimelineRecordStore};
+use persistence_source::repositories::GraphRepo;
+use persistence_source::store::SourceStore;
+use persistence_source::store::TimelineRecordStore;
+use persistence_source::test_fixtures::DatabaseConfig;
 use serde_json::json;
 use std::{path::PathBuf, time::Instant};
 
@@ -28,11 +30,8 @@ fn retained_timeline_graph_diagnostic() {
     let snapshot = timeline.read_snapshot();
     let mut connection =
         persistence_source::SourceWriteSession::open_existing_at_path(&database).unwrap();
-    persistence_source::test_fixtures::app_services::support::configure_timeline_diagnostic(
-        &connection,
-    )
-    .unwrap();
-    let case = persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::test_fixtures::configure_timeline_diagnostic(&connection).unwrap();
+    let case = persistence_source::repositories::DataSourceRepo::new(&connection)
         .case_id(&domain::DataSourceId(source.clone()))
         .unwrap()
         .0;
@@ -46,8 +45,8 @@ fn retained_timeline_graph_diagnostic() {
             let mut edges_time = std::time::Duration::ZERO;
             let mut reports = Vec::new();
             let created = chrono::Utc::now().to_rfc3339();
-            persistence_source::store::instrumentation::enable();
-            persistence_source::store::instrumentation::reset();
+            persistence_source::instrumentation::enable();
+            persistence_source::instrumentation::reset();
             for page_index in 0..128 {
                 let read_started = Instant::now();
                 let page = timeline
@@ -115,8 +114,8 @@ fn retained_timeline_graph_diagnostic() {
         })
         .unwrap();
     let commit_ms = commit_ms.elapsed().as_millis();
-    let storage = persistence_source::store::instrumentation::snapshot();
-    persistence_source::store::instrumentation::disable();
+    let storage = persistence_source::instrumentation::snapshot();
+    persistence_source::instrumentation::disable();
 
     assert_eq!(
         storage.point_reads, 0,

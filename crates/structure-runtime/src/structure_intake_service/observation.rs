@@ -5,9 +5,8 @@ use domain::{
     DataSource,
 };
 use evidence_core::SharedReaderFactory;
-use persistence_sqlite::repositories::structure_intake_repo::{
-    StructureIntakeRepo, StructureIntakeState,
-};
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeState;
 
 use super::{
     capture::{check_cancel, input_io, snapshot_io},
@@ -128,13 +127,11 @@ pub fn begin_structure_intake_observation(
     let (logical_size, metadata_identity) =
         observe_input(&locator, factory.as_ref(), execution.cancel)?;
     let control = registration::open(&mut execution, &locator)?;
-    let source = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-        &*execution.connection,
-    )
-    .find_by_case(execution.active_case_id)?
-    .into_iter()
-    .find(|source| source.id.0 == input.source_id)
-    .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
+    let source = persistence_sqlite::repositories::DataSourceRepo::new(&*execution.connection)
+        .find_by_case(execution.active_case_id)?
+        .into_iter()
+        .find(|source| source.id.0 == input.source_id)
+        .ok_or(StructureIntakeServiceError::InvalidAuthorization)?;
     let observed = StructureIntakeObservation {
         definition: execution.definition.clone(),
         owner_id: execution.owner_id.into(),
@@ -218,7 +215,7 @@ fn sparse_error(error: image_android::SparseImageError) -> StructureIntakeServic
     match error {
         image_android::SparseImageError::Io(error) => input_io(error),
         image_android::SparseImageError::MetadataLimit { required, limit } => {
-            source_kernel::resource_budget::ResourceError::Limit {
+            source_kernel::resources::ResourceError::Limit {
                 resource: domain::structure::ResourceKind::Bytes,
                 required,
                 limit,

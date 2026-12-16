@@ -23,7 +23,8 @@ fn projection_recovery_skips_completed_cases_and_propagates_storage_errors() {
             .unwrap()
             .is_none()
     );
-    persistence_sqlite::test_fixtures::app_services::integration::case_state::drop_followup_projections(&*case.write_session().unwrap()).unwrap();
+    persistence_sqlite::test_fixtures::drop_followup_projections(&*case.write_session().unwrap())
+        .unwrap();
     assert!(matches!(
         recover_pending_case_projections(&runtime, &case.meta.id.0, &case.case_root),
         Err(CaseProjectionScheduleError::Database(_))
@@ -44,7 +45,7 @@ fn source_publication_requests_survive_reopen_and_preserve_newer_generations() {
     );
     source
         .with_deferred_tx(|transaction| {
-            persistence_source::publication::case_projection::request_in_transaction(
+            persistence_source::publication::request_case_projection_in_transaction(
                 transaction,
                 "generation-a",
             )
@@ -52,21 +53,18 @@ fn source_publication_requests_survive_reopen_and_preserve_newer_generations() {
         .unwrap();
     source
         .with_deferred_tx(|transaction| {
-            persistence_source::publication::case_projection::request_in_transaction(
+            persistence_source::publication::request_case_projection_in_transaction(
                 transaction,
                 "generation-b",
             )
         })
         .unwrap();
-    let repository =
-        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
-            &*connection,
-        );
+    let repository = persistence_sqlite::repositories::StructureLifecycleRepo::new(&*connection);
     repository
         .complete_source_projection(&case.active.meta.id.0, "source", "generation-a")
         .unwrap();
     assert_eq!(
-        persistence_source::publication::case_projection::requested(&source)
+        persistence_source::publication::case_projection_requested(&source)
             .unwrap()
             .as_deref(),
         Some("generation-b")

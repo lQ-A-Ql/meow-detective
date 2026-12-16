@@ -3,10 +3,10 @@ use analysis_core::analysis_service::{
     AnalysisSourceReadRuntime,
 };
 use domain::{CaseId, DataSourceId, DataSourcePlatform, EntryType, FileEntry};
-use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
-};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::TimelineRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -57,7 +57,7 @@ impl NativeSource {
         let mut connection =
             persistence_sqlite::CaseWriteSession::open_existing(&active.case_root.join("app.db"))
                 .unwrap();
-        let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
+        let job = persistence_sqlite::repositories::JobRepo::new(&connection)
             .create(&active.meta.id.0, "Native Windows catalog")
             .unwrap();
         let config = import_core::import_precheck::prepare_import_source_config_from_path(

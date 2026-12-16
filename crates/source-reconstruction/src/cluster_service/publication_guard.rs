@@ -1,7 +1,6 @@
 use domain::{CaseId, DataSource};
-use persistence_source::publication::catalog_publication::{
-    StructurePublicationError, StructurePublicationValidator,
-};
+use persistence_source::publication::StructurePublicationError;
+use persistence_source::publication::StructurePublicationValidator;
 
 pub type PublicationGuard<'a> =
     dyn Fn(persistence_sqlite::CaseReadView<'_>) -> Result<(), StructurePublicationError> + 'a;

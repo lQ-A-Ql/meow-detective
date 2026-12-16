@@ -3,10 +3,9 @@ use std::path::{Path, PathBuf};
 use app_services::case_service;
 use evidence_access::file_service;
 use evidence_core::LogicalFsReader;
-use persistence_source::repositories::{
-    datasource_repo::DataSourceRepo as SourceDataSourceRepo, file_repo::FileRepo,
-};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::DataSourceRepo as SourceDataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use tempfile::TempDir;
 
 use crate::state::AppState;
@@ -15,7 +14,7 @@ pub(super) fn test_state_with_case(case_id: &str, case_root: impl Into<PathBuf>)
     let state = AppState::default();
     let connection =
         persistence_sqlite::CaseWriteSession::open_in_memory().expect("runtime cache test db");
-    let active = source_kernel::active_case::ActiveCase::new(
+    let active = source_kernel::source_db::ActiveCase::new(
         domain::CaseMeta {
             id: domain::CaseId(case_id.to_string()),
             name: "Test Case".to_string(),

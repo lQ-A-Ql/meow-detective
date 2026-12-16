@@ -1,9 +1,8 @@
 use domain::evidence_lineage::{
     AssertionIdentity, EvidenceRef, LineageEntry as Entry, LineageFact,
 };
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AssertionVersionRecord, EvidenceLineageRepo,
-};
+use persistence_sqlite::repositories::AssertionVersionRecord;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
 
 use super::{
     cursor::Continuation, cursor::ExecutionPage, EvidenceLineageQueryError as Error, Result,

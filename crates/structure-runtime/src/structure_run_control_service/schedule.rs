@@ -7,7 +7,8 @@ use domain::{
     structure::{RunOwner, RunReference, RunState},
     CaseId, JobId,
 };
-use persistence_sqlite::repositories::{job_repo::JobRepo, structure_run_repo::StructureRunRepo};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use source_kernel::task_runtime::{TaskPriority, TaskRegistrationError, TaskScope};
 

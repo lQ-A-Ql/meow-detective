@@ -5,7 +5,8 @@ use domain::structure::SourceRevisionRef;
 use persistence_source::analysis_results::{read_analysis_result, AnalysisResultRef};
 use serde::Deserialize;
 use serde_json::Value;
-use source_kernel::resource_budget::{current_pool, Resources};
+use source_kernel::resources::current_pool;
+use source_kernel::resources::Resources;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -35,7 +36,7 @@ pub fn visit_analysis_pages(
         )
         .map_err(|error| RuntimeError::Io(error.into_io()))?;
     while let Some(reference) = cursor {
-        source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+        source_kernel::source_runtime::check_active(cancel, None)?;
         let stored = read_analysis_result(root, source, &reference.receipt_id)?;
         if stored.reference != reference
             || stored.receipt.source_revision != *source

@@ -4,7 +4,8 @@ use crate::staging::{
     StagingManifest,
 };
 use domain::EntryType;
-use persistence_source::staging::test_fixtures::{self, StagingFile};
+use persistence_source::test_fixtures;
+use persistence_source::test_fixtures::StagingFile;
 
 #[test]
 fn staging_manifest_serialization_roundtrip() {
@@ -60,7 +61,7 @@ fn staging_schema_supports_rows_and_metadata() {
 fn staging_enum_bulk_schema_has_no_secondary_indexes() {
     let tmp = tempfile::TempDir::new().unwrap();
     let conn = open_partition_staging(tmp.path(), "ds-index", 0).unwrap();
-    let indexes = test_fixtures::merge::index_names(&conn).unwrap();
+    let indexes = test_fixtures::index_names(&conn).unwrap();
 
     for forbidden in [
         "idx_staging_parent",

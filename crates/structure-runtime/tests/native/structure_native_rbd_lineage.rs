@@ -8,10 +8,9 @@ use domain::structure::{
     ByteRange, NativeObjectReadState, NativeReadObservation, StructureGoal, StructureSubmission,
     TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::EvidenceLineageRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 use structure_runtime::structure_runtime::{
     native_catalog::register_native_catalog,
     native_ceph::{register_native_ceph, NativeCephResult},
@@ -213,7 +212,7 @@ fn native_three_osd_rbd_records_real_object_versions_sparse_proofs_and_leaf_read
     assert_eq!(devices.len(), 3);
     assert!(objects > 1 && holes > 1);
     let repo = EvidenceLineageRepo::new(&fixture.connection);
-    let ids = persistence_sqlite::test_fixtures::runtime::native_content_assertion_ids(
+    let ids = persistence_sqlite::test_fixtures::native_content_assertion_ids(
         &fixture.connection,
         &fixture.case_id.0,
     )

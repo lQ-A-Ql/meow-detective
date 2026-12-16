@@ -2,10 +2,11 @@ use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
 use evidence_core::{EvidenceReader, ReaderInfo};
-use persistence_source::repositories::ceph_bluestore_semantic_repo::{
-    CephBluestoreBlobRecord, CephBluestoreLogicalExtentRecord, CephBluestoreObjectReadPlan,
-    CephBluestoreObjectRecord, CephBluestorePhysicalExtentRecord,
-};
+use persistence_source::repositories::CephBluestoreBlobRecord;
+use persistence_source::repositories::CephBluestoreLogicalExtentRecord;
+use persistence_source::repositories::CephBluestoreObjectReadPlan;
+use persistence_source::repositories::CephBluestoreObjectRecord;
+use persistence_source::repositories::CephBluestorePhysicalExtentRecord;
 
 use super::*;
 

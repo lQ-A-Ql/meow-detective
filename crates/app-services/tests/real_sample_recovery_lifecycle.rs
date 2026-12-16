@@ -3,7 +3,7 @@ use domain::{
     structure::RunKey,
     structure_query::{RetryRunRequest, RunScope},
 };
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::task_runtime::TaskManager;
 use std::{fs::OpenOptions, path::PathBuf, sync::Arc, time::Duration};
 use structure_runtime::structure_run_control_service::StructureRunControlService;

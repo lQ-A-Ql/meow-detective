@@ -1,8 +1,10 @@
 use super::*;
-use persistence_source::store::test_fixtures::{KeyspaceName, WriteAction};
-use persistence_source::store::{
-    test_fixtures::DatabaseConfig, PersistMode, SourceBuildLayout, SourceStore,
-};
+use persistence_source::store::PersistMode;
+use persistence_source::store::SourceBuildLayout;
+use persistence_source::store::SourceStore;
+use persistence_source::test_fixtures::DatabaseConfig;
+use persistence_source::test_fixtures::KeyspaceName;
+use persistence_source::test_fixtures::WriteAction;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
@@ -43,9 +45,8 @@ fn native_digest_page_cancellation_preserves_an_existing_generation_manifest() {
     .unwrap();
     let path = layout.published_path();
     let manifest_path =
-        path.join(persistence_source::store::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE);
-    let seal_path =
-        path.join(persistence_source::store::test_fixtures::SOURCE_GENERATION_SEAL_FILE);
+        path.join(persistence_source::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE);
+    let seal_path = path.join(persistence_source::test_fixtures::SOURCE_GENERATION_SEAL_FILE);
     let manifest = std::fs::read(&manifest_path).unwrap();
     let seal = std::fs::read(&seal_path).unwrap();
     let cancel = AtomicBool::new(false);

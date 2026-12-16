@@ -4,7 +4,7 @@ use evidence_access::file_service::{CaseFileExtractionRequest, FileExtractionDes
 use persistence_source::store::{CatalogEntryType, ScanDirection};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use std::{path::Path, sync::Arc};
 
 pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {

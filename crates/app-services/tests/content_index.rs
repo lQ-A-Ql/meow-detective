@@ -3,7 +3,7 @@ mod fixture;
 use app_services::{content_index_service, search_service};
 use domain::file_search::SearchFilesRequest;
 use domain::{Artifact, ArtifactId, EntryType, FileEntryId};
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use std::sync::atomic::{AtomicBool, Ordering};
 fn setup() -> fixture::EvidenceCase {
     let case = fixture::EvidenceCase::new();
@@ -109,14 +109,11 @@ fn setup() -> fixture::EvidenceCase {
                 }])
                 .unwrap();
             writer.commit().unwrap();
-            let reference =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
+            let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
                 .current(&case.active.meta.id.0, "source")
                 .unwrap()
                 .0;
-            let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+            let scope = source_kernel::source_runtime::acquire_published_scope(
                 &case.active.case_root,
                 &reference,
             )
@@ -170,7 +167,7 @@ fn reference(
     connection: &impl persistence_sqlite::CaseReadAccess,
     case: &domain::CaseId,
 ) -> domain::structure::SourceRevisionRef {
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
         .current(&case.0, "source")
         .unwrap()
         .0
@@ -200,11 +197,17 @@ fn complete_generation_reports_every_skip_reason_and_truthful_field_matches() {
     let case = setup();
     case.active
         .with_write::<_, persistence_sqlite::DbError>(|conn| {
-            let summary = { let prepared_input = input(conn, &case.active.case_root, &case.active.meta.id);
-                content_index_service::build(conn, &case.active.case_root, &case.active.meta.id, &prepared_input,
-                &AtomicBool::new(false),
-                &|_, _| {},
-            ) }
+            let summary = {
+                let prepared_input = input(conn, &case.active.case_root, &case.active.meta.id);
+                content_index_service::build(
+                    conn,
+                    &case.active.case_root,
+                    &case.active.meta.id,
+                    &prepared_input,
+                    &AtomicBool::new(false),
+                    &|_, _| {},
+                )
+            }
             .unwrap();
             assert_eq!(
                 (
@@ -248,8 +251,7 @@ fn complete_generation_reports_every_skip_reason_and_truthful_field_matches() {
             assert!(coverage.summary.complete);
             assert!(!coverage.stale);
             assert_eq!(
-                persistence_sqlite::test_fixtures::app_services::integration::evidence::content_index_entry_count(&*conn)
-                .unwrap(),
+                persistence_sqlite::test_fixtures::content_index_entry_count(&*conn).unwrap(),
                 7
             );
             Ok(())
@@ -262,32 +264,43 @@ fn cancellation_preserves_the_published_index_and_retries_from_checkpoint() {
     case.active
         .with_write::<_, persistence_sqlite::DbError>(|conn| {
             let cancel = AtomicBool::new(false);
-            let result = { let prepared_input = input(conn, &case.active.case_root, &case.active.meta.id);
-                content_index_service::build(conn, &case.active.case_root, &case.active.meta.id, &prepared_input,
-                &cancel,
-                &|_, _| cancel.store(true, Ordering::Release),
-            ) };
+            let result = {
+                let prepared_input = input(conn, &case.active.case_root, &case.active.meta.id);
+                content_index_service::build(
+                    conn,
+                    &case.active.case_root,
+                    &case.active.meta.id,
+                    &prepared_input,
+                    &cancel,
+                    &|_, _| cancel.store(true, Ordering::Release),
+                )
+            };
             assert!(matches!(
                 result.unwrap_err(),
                 content_index_service::ContentIndexError::Cancelled
             ));
             assert_eq!(search(conn, &case, "named").len(), 1);
             assert!(search(conn, &case, "distinctive").is_empty());
-            let before = persistence_sqlite::test_fixtures::app_services::integration::evidence::content_index_entry_count(&*conn)
-                .unwrap();
+            let before =
+                persistence_sqlite::test_fixtures::content_index_entry_count(&*conn).unwrap();
             assert_eq!(before, 7);
-            let resumed = { let prepared_input = input(conn, &case.active.case_root, &case.active.meta.id);
-                content_index_service::build(conn, &case.active.case_root, &case.active.meta.id, &prepared_input,
-                &AtomicBool::new(false),
-                &|_, _| {},
-            ) }
+            let resumed = {
+                let prepared_input = input(conn, &case.active.case_root, &case.active.meta.id);
+                content_index_service::build(
+                    conn,
+                    &case.active.case_root,
+                    &case.active.meta.id,
+                    &prepared_input,
+                    &AtomicBool::new(false),
+                    &|_, _| {},
+                )
+            }
             .unwrap();
             assert!(resumed.complete);
             assert_eq!(resumed.expected, 7);
             assert_eq!(search(conn, &case, "distinctive").len(), 1);
             assert_eq!(
-                persistence_sqlite::test_fixtures::app_services::integration::evidence::content_index_entry_count(&*conn)
-                .unwrap(),
+                persistence_sqlite::test_fixtures::content_index_entry_count(&*conn).unwrap(),
                 before
             );
             Ok(())
@@ -440,20 +453,32 @@ fn committed_directory_recovers_after_process_exit_without_reading_evidence_agai
     assert_eq!(status.code(), Some(73));
     case.active
         .with_write::<_, persistence_sqlite::DbError>(|connection| {
-            let before: String = persistence_sqlite::test_fixtures::app_services::integration::evidence::sealed_unpublished_content_generation(connection).unwrap();
+            let before: String =
+                persistence_sqlite::test_fixtures::sealed_unpublished_content_generation(
+                    connection,
+                )
+                .unwrap();
             let reads = std::sync::atomic::AtomicU64::new(0);
-            let summary = { let prepared_input = input(connection, &case.active.case_root, &case.active.meta.id);
-                content_index_service::build(connection, &case.active.case_root, &case.active.meta.id, &prepared_input,
-                &AtomicBool::new(false),
-                &|_, _| {
-                    reads.fetch_add(1, Ordering::Relaxed);
-                },
-            ) }
+            let summary = {
+                let prepared_input =
+                    input(connection, &case.active.case_root, &case.active.meta.id);
+                content_index_service::build(
+                    connection,
+                    &case.active.case_root,
+                    &case.active.meta.id,
+                    &prepared_input,
+                    &AtomicBool::new(false),
+                    &|_, _| {
+                        reads.fetch_add(1, Ordering::Relaxed);
+                    },
+                )
+            }
             .unwrap();
             assert!(summary.complete);
             assert_eq!(reads.load(Ordering::Relaxed), 0);
-            let after: String = persistence_sqlite::test_fixtures::app_services::integration::evidence::published_content_generation(connection)
-                .unwrap();
+            let after: String =
+                persistence_sqlite::test_fixtures::published_content_generation(connection)
+                    .unwrap();
             assert_eq!(before, after);
             assert_eq!(search(connection, &case, "distinctive").len(), 1);
             Ok(())
@@ -468,7 +493,7 @@ fn content_index_publication_process_worker() {
         std::path::PathBuf::from(std::env::var_os("FORENSICS_CONTENT_INDEX_PROCESS_ROOT").unwrap());
     let active = app_services::case_service::open_case(&root).unwrap();
     let mut connection = active.write_session().unwrap();
-    persistence_sqlite::test_fixtures::app_services::integration::evidence::exit_before_content_publication(&connection, 73).unwrap();
+    persistence_sqlite::test_fixtures::exit_before_content_publication(&connection, 73).unwrap();
     let prepared_input = input(&mut connection, &root, &active.meta.id);
     content_index_service::build(
         &mut connection,

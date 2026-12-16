@@ -111,7 +111,7 @@ fn read_files(database: &std::path::Path, count: usize) -> WorkerResult {
     let connection = persistence_source::SourceReadSession::open_at_path(database).unwrap();
     let cache = FileHeaderReadCache::new(CASE_ID);
     let mut peak_entries = 0;
-    let mut peak_rss = crate::runtime_resources::current_rss_mb();
+    let mut peak_rss = source_kernel::resources::current_rss_mb();
     log_phase("read-start", 0, count, started.elapsed(), started.elapsed());
     let mut report_started = Instant::now();
     for index in 0..count {
@@ -122,7 +122,7 @@ fn read_files(database: &std::path::Path, count: usize) -> WorkerResult {
         assert!(entries <= MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES);
         peak_entries = peak_entries.max(entries);
         if index % 256 == 0 {
-            peak_rss = peak_rss.max(crate::runtime_resources::current_rss_mb());
+            peak_rss = peak_rss.max(source_kernel::resources::current_rss_mb());
         }
         if (index + 1) % 10_000 == 0 || index + 1 == count {
             log_phase(

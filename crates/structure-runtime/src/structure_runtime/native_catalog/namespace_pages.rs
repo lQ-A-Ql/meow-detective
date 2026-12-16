@@ -9,10 +9,10 @@ use persistence_source::analysis_results::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use source_kernel::{
-    resource_budget::{current_pool, ResourcePermit, Resources},
-    source_runtime::namespace_snapshot::NamespaceSnapshotPage,
-};
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
+use source_kernel::source_runtime::NamespaceSnapshotPage;
 
 use super::{super::RuntimeError, namespace_result::NativeNamespaceResult};
 
@@ -107,7 +107,7 @@ impl<'a> NativeNamespacePages<'a> {
     }
 
     pub fn next_page(&mut self) -> Result<Option<NativeNamespacePage>, RuntimeError> {
-        source_kernel::source_runtime::range_view::check_active(self.cancel, self.deadline_unix_ms)
+        source_kernel::source_runtime::check_active(self.cancel, self.deadline_unix_ms)
             .map_err(super::super::proof_state::classify)?;
         let Some(id) = &self.receipt else {
             if self.remaining != 0

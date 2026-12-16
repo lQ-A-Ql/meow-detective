@@ -22,8 +22,8 @@ impl SourceReadContext<'_> {
         descriptor: &PreviewDescriptor,
     ) -> Result<Option<ParallelSourceReaders>, FileServiceError> {
         self.validate_scope()?;
-        let rss_mb = crate::runtime_resources::current_rss_mb();
-        let soft_limit_mb = crate::runtime_resources::default_memory_soft_limit_mb();
+        let rss_mb = source_kernel::resources::current_rss_mb();
+        let soft_limit_mb = source_kernel::resources::default_memory_soft_limit_mb();
         let worker_count = parallel_worker_count(
             descriptor.entry_size,
             std::thread::available_parallelism()

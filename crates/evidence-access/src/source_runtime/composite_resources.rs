@@ -2,10 +2,9 @@ use std::{io, path::Path, sync::Arc};
 
 use domain::DataSourceKind;
 use evidence_core::reader::ReaderAllocationScope;
-use source_kernel::{
-    resource_budget::current_pool,
-    source_runtime::resources::{raw_parse_request, WorkspaceAdmission},
-};
+use source_kernel::resources::current_pool;
+use source_kernel::source_runtime::raw_parse_request;
+use source_kernel::source_runtime::WorkspaceAdmission;
 
 use super::{
     collection_input::{CollectionInput, NativeCollectionMapping},

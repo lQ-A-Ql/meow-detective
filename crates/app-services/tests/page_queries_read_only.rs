@@ -9,10 +9,11 @@ use domain::{
     FileEntryId,
 };
 use persistence_source::control as source_db;
-use persistence_source::repositories::graph_repo::GraphRepo;
-use persistence_source::repositories::{file_repo::FileRepo, timeline_repo::TimelineRepo};
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::GraphRepo;
+use persistence_source::repositories::TimelineRepo;
 use persistence_source::{SourceReadAccess, SourceReadSession, SourceWriteAccess};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteAccess};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -53,7 +54,7 @@ fn source(
         .unwrap();
     query_identity::register(case, case_id, &source.id).unwrap();
     let db = persistence_source::SourceWriteSession::open_or_create(root, &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&db)
+    persistence_source::repositories::DataSourceRepo::new(&db)
         .upsert_source_local_metadata(case_id, &source)
         .unwrap();
     FileRepo::new(&db)
@@ -97,7 +98,7 @@ fn source(
         .insert_batch_with_case(&[event], &case_id.0)
         .unwrap();
     publish_source_generation(&db, &source.id);
-    persistence_source::test_fixtures::app_services::timeline::use_delete_journal(&db).unwrap();
+    persistence_source::test_fixtures::use_delete_journal(&db).unwrap();
     source.id
 }
 
@@ -119,14 +120,14 @@ fn publish_source_generation(conn: &(impl SourceWriteAccess + ?Sized), source_id
         |_, _| {},
     )
     .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source_id.0),
@@ -136,7 +137,7 @@ fn publish_source_generation(conn: &(impl SourceWriteAccess + ?Sized), source_id
     );
     store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             persistence_source::store::PersistMode::SyncAll,
@@ -152,7 +153,7 @@ fn assert_source_unchanged(root: &Path, id: &DataSourceId, read: impl FnOnce()) 
     read();
     assert_eq!(observer.data_version().unwrap(), version);
     assert_eq!(
-        persistence_source::test_fixtures::app_services::timeline::journal_mode(&observer).unwrap(),
+        persistence_source::test_fixtures::journal_mode(&observer).unwrap(),
         "delete"
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -283,10 +284,9 @@ fn retired_receipt(
     case_id: &domain::CaseId,
     source_id: &DataSourceId,
 ) -> domain::evidence_lineage::ReceiptRef {
-    let (revision, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
-            .current(&case_id.0, &source_id.0)
-            .unwrap();
+    let (revision, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
+        .current(&case_id.0, &source_id.0)
+        .unwrap();
     domain::evidence_lineage::ReceiptRef::new(
         domain::evidence_lineage::ReceiptKind::SnapshotAnalysis,
         domain::evidence_lineage::GenerationRef::new(revision, "missing").unwrap(),

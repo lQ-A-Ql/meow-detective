@@ -35,11 +35,11 @@ pub enum FileServiceError {
     #[error(transparent)]
     Session(#[from] EvidenceSessionError),
     #[error(transparent)]
-    Binding(#[from] source_kernel::source_runtime::read_scope::BindingError),
+    Binding(#[from] source_kernel::source_runtime::BindingError),
     #[error("database error: {0}")]
     Db(#[from] DbError),
     #[error(transparent)]
-    Run(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    Run(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
     #[error("not found: {0}")]
@@ -111,17 +111,17 @@ impl From<domain::evidence_io::FileRangeError> for FileServiceError {
     }
 }
 
-impl From<crate::source_db::ReadySourceError> for FileServiceError {
-    fn from(error: crate::source_db::ReadySourceError) -> Self {
+impl From<source_kernel::source_db::ReadySourceError> for FileServiceError {
+    fn from(error: source_kernel::source_db::ReadySourceError) -> Self {
         match error {
-            crate::source_db::ReadySourceError::Db(error) => Self::Db(error),
-            crate::source_db::ReadySourceError::NotFound { .. } => {
+            source_kernel::source_db::ReadySourceError::Db(error) => Self::Db(error),
+            source_kernel::source_db::ReadySourceError::NotFound { .. } => {
                 Self::NotFound(error.to_string())
             }
-            crate::source_db::ReadySourceError::NotReady { .. } => {
+            source_kernel::source_db::ReadySourceError::NotReady { .. } => {
                 Self::InvalidInput(error.to_string())
             }
-            crate::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
+            source_kernel::source_db::ReadySourceError::UnsupportedPlatform { .. } => {
                 Self::Unsupported(error.to_string())
             }
         }
@@ -152,13 +152,9 @@ impl From<ceph_reconstruction::ceph_reconstruction::CephFsSourceError> for FileS
     }
 }
 
-impl From<persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepoError>
-    for FileServiceError
-{
-    fn from(
-        error: persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepoError,
-    ) -> Self {
-        use persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepoError;
+impl From<persistence_source::repositories::CephFsNamespaceRepoError> for FileServiceError {
+    fn from(error: persistence_source::repositories::CephFsNamespaceRepoError) -> Self {
+        use persistence_source::repositories::CephFsNamespaceRepoError;
 
         match error {
             CephFsNamespaceRepoError::Database(error) => Self::Db(error),

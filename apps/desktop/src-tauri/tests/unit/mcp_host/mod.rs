@@ -251,7 +251,7 @@ async fn http_can_cancel_an_existing_case_job() {
     let job = {
         let active = crate::state::case_access::require_active_case(&state).unwrap();
         let connection = state.get_connection().unwrap();
-        persistence_sqlite::repositories::job_repo::JobRepo::new(connection.session())
+        persistence_sqlite::repositories::JobRepo::new(connection.session())
             .create(&active.meta.id.0, "Content index")
             .unwrap()
     };

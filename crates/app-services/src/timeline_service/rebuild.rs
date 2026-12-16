@@ -7,7 +7,7 @@
 
 use domain::timeline::query::TimelineProjectionStatus;
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::{
     collections::HashSet,
@@ -97,8 +97,8 @@ pub fn rebuild_timeline_projection_with_progress(
         }
         let mut ready =
             source_db::open_ready_source_by_id(case_conn, case_root, case_id, &source.id)?;
-        let _budget = source_kernel::resource_budget::global_pool().acquire(
-            source_kernel::resource_budget::Resources {
+        let _budget = source_kernel::resources::global_pool().acquire(
+            source_kernel::resources::Resources {
                 bytes: import_core::timeline_projection::plan_required_bytes(),
                 workers: 1,
                 ..Default::default()

@@ -32,7 +32,7 @@ impl NativeAnalysisFixture {
             imported_at: chrono::Utc::now(),
             provenance: DataSourceProvenance::unknown(),
         };
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+        persistence_source::repositories::DataSourceRepo::new(&connection)
             .upsert_source_local_metadata(&domain::CaseId(case_id.to_owned()), &source)
             .expect("persist native analysis source metadata");
         let fixture = Self {
@@ -46,7 +46,7 @@ impl NativeAnalysisFixture {
 
     pub(crate) fn insert_file(&self, entry: FileEntry) {
         self.prepare_catalog_update();
-        persistence_source::repositories::file_repo::FileRepo::new(&self.connection)
+        persistence_source::repositories::FileRepo::new(&self.connection)
             .insert_batch(&[entry])
             .expect("insert native analysis catalog entry");
         self.refresh_generation();
@@ -54,7 +54,7 @@ impl NativeAnalysisFixture {
 
     pub(crate) fn insert_partitioned_file(&self, entry: FileEntry, partition_index: usize) {
         self.prepare_catalog_update();
-        persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
+        persistence_source::repositories::upsert_files_with_partition(
             &self.connection,
             &[entry],
             partition_index,
@@ -75,7 +75,7 @@ impl NativeAnalysisFixture {
     }
 
     pub(crate) fn reject_partition_index_above_u32(&self, entry: FileEntry) {
-        persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
+        persistence_source::repositories::upsert_files_with_partition(
             &self.connection,
             &[entry],
             u32::MAX as usize + 1,
@@ -121,14 +121,14 @@ impl NativeAnalysisFixture {
             &"a".repeat(64),
         )
         .expect("refresh native analysis generation");
-        let key = persistence_source::store::test_fixtures::encode_key(
+        let key = persistence_source::test_fixtures::encode_key(
             "projection",
-            &[persistence_source::store::test_fixtures::KeyPart::Text(
+            &[persistence_source::test_fixtures::KeyPart::Text(
                 self.source_id.clone(),
             )],
         )
         .expect("encode native projection key");
-        let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+        let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
             "source_projection_complete",
             1,
             format!("projection:{}", self.source_id),
@@ -138,7 +138,7 @@ impl NativeAnalysisFixture {
         );
         store
             .write_envelope(
-                persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                persistence_source::test_fixtures::KeyspaceName::Meta,
                 key,
                 &marker,
                 persistence_source::store::PersistMode::SyncAll,

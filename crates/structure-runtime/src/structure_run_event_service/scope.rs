@@ -1,9 +1,9 @@
 use crate::structure_runtime::ActivityDefinition;
 use domain::structure::{ActivitySubject, BootstrapActivityDefinition, RunOwner};
 use domain::structure_query::RunSignalScope;
-use persistence_sqlite::repositories::structure_run_repo::{
-    RunEvent, RunRepoError, StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunEvent;
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::StructureRunEventError;
 

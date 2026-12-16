@@ -37,7 +37,7 @@ pub(crate) fn project(
 pub(crate) fn event_counts(
     connection: &(impl SourceReadAccess + ?Sized),
 ) -> Result<(u64, u64), NativeProcessingError> {
-    let source = persistence_source::control::identity::source_id(connection)?.ok_or(
+    let source = persistence_source::control::source_id(connection)?.ok_or(
         NativeProcessingError::OutputUnavailable("timeline source identity"),
     )?;
     let repository = persistence_source::runtime::open_source_for_read(connection)?;

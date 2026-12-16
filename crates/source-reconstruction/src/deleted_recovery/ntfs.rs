@@ -1,6 +1,6 @@
-use persistence_source::repositories::deleted_recovery_repo::{
-    DeletedRecoveryAggregate, DeletedRecoveryRecord, RecoveryScanRecord,
-};
+use persistence_source::repositories::DeletedRecoveryAggregate;
+use persistence_source::repositories::DeletedRecoveryRecord;
+use persistence_source::repositories::RecoveryScanRecord;
 use sha2::{Digest, Sha256};
 
 mod content;

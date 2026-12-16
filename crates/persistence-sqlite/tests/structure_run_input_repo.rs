@@ -14,23 +14,17 @@ use domain::{
     },
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_source::{
-    repositories::source_meta_repo::SourceMetaRepo, SourceReadSession, SourceWriteSession,
-};
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::SourceReadSession;
+use persistence_source::SourceWriteSession;
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_activity_repo::StructureActivityRepo,
-    structure_intake_repo::{StructureIntakeRecord, StructureIntakeRepo},
-    structure_run_input_repo::{
-        RunInputPageRequest, RunInputSourceReceipt, StructureRunInputError, StructureRunInputRepo,
-    },
-    structure_run_repo::{
-        RunActivityUpdate, RunEvent, RunPageRequest, RunRegistration, StructureRunRepo,
-    },
+    DataSourceRepo, RunActivityUpdate, RunEvent, RunInputPageRequest, RunInputSourceReceipt,
+    RunPageRequest, RunRegistration, SourceRevisionRepo, StructureActivityRepo,
+    StructureIntakeRecord, StructureIntakeRepo, StructureRunInputError, StructureRunInputRepo,
+    StructureRunRepo,
 };
 use persistence_sqlite::{
-    test_fixtures::{self, structure::receipt as receipt_fixtures},
+    test_fixtures::{self as receipt_fixtures, self},
     CaseWriteAccess, CaseWriteSession, DbError, DbResult,
 };
 use serde::Serialize;
@@ -1163,7 +1157,7 @@ fn a_later_attempt_records_the_original_freeze_owner_without_rewriting_the_recei
 
 #[test]
 fn deleting_a_case_cascades_its_actual_bootstrap_input_history() {
-    use persistence_sqlite::repositories::case_repo::CaseRepo;
+    use persistence_sqlite::repositories::CaseRepo;
     let mut fixture = Fixture::new(1);
     let result = fixture.freeze(0);
     fixture.record(0, &result);
@@ -1185,9 +1179,7 @@ fn deleting_a_case_cascades_its_actual_bootstrap_input_history() {
 
 #[test]
 fn attempt_input_statistics_count_only_the_actual_selected_input_members() {
-    use persistence_sqlite::repositories::structure_run_control_repo::{
-        RunAttemptSelection, StructureRunControlRepo,
-    };
+    use persistence_sqlite::repositories::{RunAttemptSelection, StructureRunControlRepo};
     let mut fixture = Fixture::new(2);
     fixture.record(0, &fixture.freeze(0));
     fixture.record(1, &fixture.fail(1, TargetFailure::IoUnavailable));

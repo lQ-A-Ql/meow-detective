@@ -1,4 +1,7 @@
-use persistence_source::store::test_fixtures::{encode_key, KeyPart, KeyspaceName, WriteAction};
+use persistence_source::test_fixtures::encode_key;
+use persistence_source::test_fixtures::KeyPart;
+use persistence_source::test_fixtures::KeyspaceName;
+use persistence_source::test_fixtures::WriteAction;
 
 use super::*;
 use crate::analysis_service::{
@@ -70,7 +73,7 @@ fn verify_publication(records: bool) {
             }
         );
         assert!(
-            persistence_source::publication::case_projection::requested(&connection)
+            persistence_source::publication::case_projection_requested(&connection)
                 .unwrap()
                 .is_none()
         );

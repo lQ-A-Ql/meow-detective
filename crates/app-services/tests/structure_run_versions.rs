@@ -26,11 +26,12 @@ use import_core::{
     import_precheck::prepare_import_source_config_with_kind,
     native_catalog_service::{published_catalog_result, CatalogBuildResult},
 };
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
-    source_revision_repo::SourceRevisionRepo, structure_run_repo::StructureRunRepo,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
 use structure_runtime::{
     structure_run_query_service::StructureRunQueryService,
     structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},

@@ -14,12 +14,13 @@ use app_services::{
 };
 use chrono::{TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::store::{
-    test_fixtures::{timeline_projection_marker_envelope, KeyspaceName},
-    PersistMode, TimelineProjectionState, TimelineRecord,
-};
+use persistence_source::store::PersistMode;
+use persistence_source::store::TimelineProjectionState;
+use persistence_source::store::TimelineRecord;
+use persistence_source::test_fixtures::timeline_projection_marker_envelope;
+use persistence_source::test_fixtures::KeyspaceName;
 use persistence_source::{control::open_source_db, runtime::open_source_for_build};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -35,10 +36,9 @@ fn rejected_reference(
     source: &str,
     local: &str,
 ) -> domain::evidence_lineage::EvidenceRef {
-    let (revision, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
-            .current(&case_id.0, source)
-            .unwrap();
+    let (revision, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
+        .current(&case_id.0, source)
+        .unwrap();
     domain::evidence_lineage::EvidenceRef::timeline(
         domain::evidence_lineage::GenerationRef::new(revision, "unavailable-projection").unwrap(),
         domain::TimelineEventId(local.into()),
@@ -66,7 +66,7 @@ fn record(source_id: &str, id: &str, when: chrono::DateTime<Utc>) -> TimelineRec
 /// Register, open, populate, and seal a fixture source. When `marker` is given
 /// the explicit timeline projection state marker is written.
 fn publish_source(
-    case: &source_kernel::active_case::ActiveCase,
+    case: &source_kernel::source_db::ActiveCase,
     source_id: &str,
     records: &[TimelineRecord],
     marker: Option<(TimelineProjectionState, Option<String>)>,
@@ -88,7 +88,7 @@ fn publish_source(
     })
     .unwrap();
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let fjall = open_source_for_build(&source_conn, &source.id).unwrap();
@@ -125,7 +125,7 @@ fn publish_source(
 }
 
 fn run_with_conn<T>(
-    case: &source_kernel::active_case::ActiveCase,
+    case: &source_kernel::source_db::ActiveCase,
     f: impl FnOnce(&mut CaseWriteSession) -> Result<T, TimelineServiceError>,
 ) -> T {
     case.with_write(|connection| {

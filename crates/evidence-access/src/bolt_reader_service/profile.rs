@@ -1,5 +1,5 @@
-use crate::resource_budget::MIB;
 use containers_bolt::{BoltReadOptions, BoltWorkerInput, BoltWorkerLimits};
+use source_kernel::resources::MIB;
 
 #[derive(Debug, Clone, Copy)]
 pub enum BoltReadMode {

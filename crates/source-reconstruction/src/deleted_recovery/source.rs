@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use domain::{DataSourceId, DataSourceKind, DataSourcePlatform};
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::EvidenceReader;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use evidence_access::datasource_service::{
     ImageFilesystemCandidate, ImageFilesystemKind, ImageFilesystemSource, LvmLogicalVolumeIdentity,

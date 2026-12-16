@@ -1,3 +1,3 @@
 // error-code: E0603
-// error-message: open_in_memory
+// error-message: connection
 use persistence_sqlite::connection::open_in_memory;

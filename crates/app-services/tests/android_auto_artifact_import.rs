@@ -8,8 +8,9 @@ use import_core::{
     import_analysis::ImportAnalysisMode,
     import_precheck::{prepare_import_source_config_from_path, ImportSourceMode},
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use source_kernel::source_db;
 use std::{
     fs,

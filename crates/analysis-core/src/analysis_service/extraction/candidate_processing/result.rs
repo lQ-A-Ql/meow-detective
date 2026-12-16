@@ -2,7 +2,7 @@ use super::{
     AnalysisCapability, AnalysisServiceError, EvidenceCandidate, PersistedExtractionOutcome,
 };
 use crate::analysis_service::extraction::PluginExtractFailure;
-use persistence_source::repositories::analysis_scan_repo::CompleteAnalysisCandidateScan;
+use persistence_source::repositories::CompleteAnalysisCandidateScan;
 
 pub(super) struct CandidateCompletion {
     pub(super) candidate: EvidenceCandidate,
@@ -22,9 +22,7 @@ pub(super) enum CandidateCompletionKind {
     },
     Blocked(String),
     Warning(String),
-    ReplayDiagnostic(
-        persistence_source::repositories::analysis_scan_repo::DiagnosticAnalysisCandidateScan,
-    ),
+    ReplayDiagnostic(persistence_source::repositories::DiagnosticAnalysisCandidateScan),
     ReplayClean,
     ReplayComplete(CompleteAnalysisCandidateScan),
     Failed(AnalysisServiceError),

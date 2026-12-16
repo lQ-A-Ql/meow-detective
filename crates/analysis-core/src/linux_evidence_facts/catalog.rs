@@ -1,5 +1,5 @@
 use domain::{DataSourceId, FileEntry};
-use persistence_source::repositories::file_repo::MAX_FILE_QUERY_ROWS;
+use persistence_source::repositories::MAX_FILE_QUERY_ROWS;
 use persistence_source::store::{CatalogRecordStore, FileEntryRecord};
 use persistence_sqlite::{DbError, DbResult};
 
@@ -25,9 +25,7 @@ fn read_entries(
     source: &DataSourceId,
     limit: usize,
 ) -> DbResult<Vec<FileEntry>> {
-    if persistence_source::control::identity::source_id(connection)?.as_deref()
-        != Some(source.0.as_str())
-    {
+    if persistence_source::control::source_id(connection)?.as_deref() != Some(source.0.as_str()) {
         return Err(DbError::System("source catalog owner mismatch".into()));
     }
     let handle = persistence_source::runtime::require_source_store(connection)?;
@@ -37,7 +35,7 @@ fn read_entries(
     for query in NAMES.into_iter().map(Some).chain(std::iter::once(None)) {
         let mut cursor = None;
         loop {
-            persistence_sqlite::read_operation::ensure_active()?;
+            persistence_sqlite::ensure_active()?;
             let page = if let Some((name, exact)) = query {
                 catalog.facts_by_name(
                     &snapshot,
@@ -64,9 +62,7 @@ fn read_entries(
                             "Linux facts exceed catalog query limit".into(),
                         ));
                     }
-                    entries.push(persistence_source::repositories::file_repo::file_entry(
-                        record,
-                    ));
+                    entries.push(persistence_source::repositories::file_entry(record));
                 }
             }
             cursor = page.next_cursor;

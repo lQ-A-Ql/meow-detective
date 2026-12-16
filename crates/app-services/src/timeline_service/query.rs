@@ -1,7 +1,7 @@
 use domain::timeline::query::TimelineRow;
 use domain::QueryPage;
 use infrastructure::paging::validate_page_offset;
-use persistence_source::repositories::timeline_repo::TimelineRepo;
+use persistence_source::repositories::TimelineRepo;
 use persistence_source::SourceReadAccess;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
@@ -124,7 +124,7 @@ pub fn get_timeline_event_by_id_for_case(
         .map_err(|error| TimelineServiceError::Other(error.to_string()))?;
     identity.require_current(
         case_conn,
-        &persistence_source::control::generation::generation_name(&ready.connection)?,
+        &persistence_source::control::generation_name(&ready.connection)?,
         fjall.timeline_cursor_revision(&fjall.snapshot())?,
     )?;
     event

@@ -1,8 +1,7 @@
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-    structure_observation_repo::{ObservationState, StructureObservationRepo},
-};
+use persistence_sqlite::repositories::ObservationState;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::repositories::StructureObservationRepo;
 
 use super::{PreparedSourceObservations, StructureObservationError};
 

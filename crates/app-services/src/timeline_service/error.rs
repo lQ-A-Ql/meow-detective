@@ -7,7 +7,7 @@ pub enum TimelineServiceError {
     #[error("source storage error: {0}")]
     Storage(#[from] persistence_source::store::StorageError),
     #[error(transparent)]
-    Resources(#[from] source_kernel::resource_budget::ResourceError),
+    Resources(#[from] source_kernel::resources::ResourceError),
     #[error("not found: {0}")]
     NotFound(String),
     #[error("invalid input: {0}")]

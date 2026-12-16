@@ -18,9 +18,8 @@ use domain::{
     structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent},
     CaseId, DataSource, DataSourceKind, DataSourcePlatform, JobId,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 pub(crate) fn workspace() -> tempfile::TempDir {
     let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -161,7 +160,7 @@ impl Fixture {
             .unwrap();
         let control =
             persistence_source::control::open_source_db(&self.case_root, &self.source.id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+        persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&self.case_id, &self.source)
             .unwrap();
         evidence_access::source_runtime::content::persist_registered_content(
@@ -180,12 +179,10 @@ impl Fixture {
             .current(&self.case_id.0, &self.source.id.0)
             .unwrap()
             .0;
-        let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
-            &self.case_root,
-            &reference,
-        )
-        .unwrap();
-        let capture = source_kernel::source_runtime::read_scope::binding_for_scope(&scope)
+        let scope =
+            source_kernel::source_runtime::acquire_published_scope(&self.case_root, &reference)
+                .unwrap();
+        let capture = source_kernel::source_runtime::binding_for_scope(&scope)
             .capture()
             .clone();
         NativeProcessingRequest {
@@ -194,7 +191,7 @@ impl Fixture {
             capture,
             scope,
             cancel: self.cancel.clone(),
-            run_budget: source_kernel::resource_budget::current_pool(),
+            run_budget: source_kernel::resources::current_pool(),
             kind,
             analysis_mode,
             projection_policy: Default::default(),

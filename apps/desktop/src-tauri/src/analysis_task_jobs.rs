@@ -3,7 +3,7 @@ use std::{
     sync::{atomic::AtomicBool, mpsc, Arc},
 };
 
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use tauri::AppHandle;
 use transport::CommandError;
 
@@ -39,7 +39,7 @@ where
         + 'static,
 {
     let db_path = request.case_root.join("app.db");
-    let connection = source_kernel::connection::open_existing_case_db(&db_path)
+    let connection = source_kernel::source_db::open_existing_case_db(&db_path)
         .map_err(CommandError::from_typed_service_error)?;
     let job_repo = JobRepo::new(&connection);
     let job_id = job_repo
@@ -110,7 +110,7 @@ where
         + Send
         + 'static,
 {
-    let mut connection = source_kernel::connection::open_existing_case_db(db_path)
+    let mut connection = source_kernel::source_db::open_existing_case_db(db_path)
         .map_err(CommandError::from_typed_service_error)?;
     let job = domain::JobId(job_id.to_string());
     let repo = JobRepo::new(&connection);
@@ -169,7 +169,7 @@ fn settle_registration_failure(
     job_id: &domain::JobId,
     error: &TaskRegistrationError,
 ) -> Result<(), CommandError> {
-    let connection = source_kernel::connection::open_existing_case_db(db_path)
+    let connection = source_kernel::source_db::open_existing_case_db(db_path)
         .map_err(CommandError::from_typed_service_error)?;
     let detail = format!("Analysis task registration failed: {error}");
     JobRepo::new(&connection)

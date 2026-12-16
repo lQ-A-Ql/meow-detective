@@ -55,7 +55,7 @@ pub struct FileHeaderReadCache {
         crate::file_service::BoundEvidenceReaderResolver,
     )>,
     pub(crate) descriptors: RefCell<BoundedCache<String, Value>>,
-    scopes: RefCell<HashMap<String, source_kernel::source_runtime::read_scope::SourceReadScope>>,
+    scopes: RefCell<HashMap<String, source_kernel::source_runtime::SourceReadScope>>,
 }
 
 impl FileHeaderReadCache {
@@ -129,8 +129,8 @@ impl FileHeaderReadCache {
     fn source_scope(
         &self,
         conn: &(impl SourceReadAccess + ?Sized),
-    ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, FileServiceError> {
-        let source = persistence_source::control::identity::source_id(conn)?.ok_or_else(|| {
+    ) -> Result<source_kernel::source_runtime::SourceReadScope, FileServiceError> {
+        let source = persistence_source::control::source_id(conn)?.ok_or_else(|| {
             FileServiceError::security("source-bound header read requires a source database")
         })?;
         if let Some(scope) = self.scopes.borrow().get(&source) {
@@ -141,9 +141,8 @@ impl FileHeaderReadCache {
             FileServiceError::security("source-bound header read requires a case workspace")
         })?;
         let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
-        let (reference, _) =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
-                .current(&self.case_id, &source)?;
+        let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(&case)
+            .current(&self.case_id, &source)?;
         let scope =
             crate::source_runtime::content::acquire_catalog_scope(&case, &root, &reference)?;
         if self.scopes.borrow().len() >= 64 {

@@ -1,6 +1,7 @@
 use domain::{CaseId, CaseMeta};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use source_reconstruction::cluster_service::{
     discover_linux_evidence_set_mdraid, materialize_mdraid_array, plan_linux_evidence_set_import,
 };
@@ -69,19 +70,18 @@ fn mdraid_btrfs_catalog_materializes_to_completion() {
                 &persistence_source::control::source_storage(&source.id.0, None, None),
             )
             .unwrap();
-        let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn)
-                .bind(
-                    &case_id.0,
-                    &source.id.0,
-                    &domain::structure::SourceRevisionContent::observed(
-                        domain::structure::AcquisitionId("btrfs".into()),
-                        content.logical_size,
-                        Some(content.metadata_identity()),
-                    ),
-                    true,
-                )
-                .unwrap();
+        let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&conn)
+            .bind(
+                &case_id.0,
+                &source.id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId("btrfs".into()),
+                    content.logical_size,
+                    Some(content.metadata_identity()),
+                ),
+                true,
+            )
+            .unwrap();
         inputs.push(reference);
     }
     let source = materialize_mdraid_array(&mut conn, &case_root, &case_id, &array, &inputs)

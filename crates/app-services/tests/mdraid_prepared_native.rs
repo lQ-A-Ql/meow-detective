@@ -47,12 +47,12 @@ fn prepared_native_md_filesystems_share_readers_with_only_64_mib_available() {
     let mut foreign = candidate.clone();
     foreign.offset += 512;
     assert!(prepared.filesystem(&foreign).is_err());
-    let pool = source_kernel::resource_budget::global_pool();
+    let pool = source_kernel::resources::global_pool();
     let occupied = pool.snapshot().0.bytes;
     let permit = pool
         .acquire(
-            source_kernel::resource_budget::Resources {
-                bytes: pool.limits().bytes - occupied - 64 * source_kernel::resource_budget::MIB,
+            source_kernel::resources::Resources {
+                bytes: pool.limits().bytes - occupied - 64 * source_kernel::resources::MIB,
                 ..Default::default()
             },
             None,

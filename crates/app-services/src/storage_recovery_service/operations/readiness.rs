@@ -1,9 +1,8 @@
 use crate::storage_recovery_service::StorageRecoveryError;
 use persistence_source::SourceReadSession;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::repositories::storage_control_repo::{
-    StorageControlRepo, StorageOperationState,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
 use persistence_sqlite::CaseWriteSession;
 use std::path::Path;
 
@@ -15,7 +14,7 @@ pub(super) fn finish_import_recovery(
 ) -> Result<(), StorageRecoveryError> {
     let source_id = domain::DataSourceId(source_id.to_owned());
     let source = SourceReadSession::open_registered(connection, case_root, &source_id)?;
-    let target = persistence_source::control::import_state::read_import_target(&source)?;
+    let target = persistence_source::control::read_import_target(&source)?;
     connection.with_immediate_tx(|transaction| {
         DataSourceRepo::new(transaction).update_import_state(&source_id, target.as_str(), None)?;
         StorageControlRepo::new(transaction).update_operation_state(

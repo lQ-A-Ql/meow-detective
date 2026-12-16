@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::structure::SourceCaptureRef;
-use persistence_sqlite::repositories::{
-    linux_import_set_repo::LinuxImportSetRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{super::RuntimeError, NativeInputBinding};
 

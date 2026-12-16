@@ -7,15 +7,13 @@ use persistence_source::analysis_results::{
     read_analysis_result_with_scope, write_analysis_result_with_scope, AnalysisResultRef,
     AnalysisResultScope,
 };
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::RunCheckpoint,
-};
+use persistence_sqlite::repositories::RunCheckpoint;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::snapshot_analysis::{
-    SnapshotAnalysisProof, SnapshotAnalysisSession,
-};
+use source_kernel::source_runtime::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisSession;
 
 use super::{
     frontier::CapabilityEntry, ActivityDefinition, ActivityOutput, ActivityProof,
@@ -89,11 +87,10 @@ fn prepare_snapshot(
             let ActivityProof::Snapshot(proof) = output.proof.as_ref() else {
                 return Err(RuntimeError::InvalidOutput);
             };
-            let kind =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-                    .source_kind(&domain::DataSourceId(
-                        native.source_capture().source.source_id.clone(),
-                    ))?;
+            let kind = persistence_sqlite::repositories::DataSourceRepo::new(connection)
+                .source_kind(&domain::DataSourceId(
+                    native.source_capture().source.source_id.clone(),
+                ))?;
             let scope = if matches!(native, NativeActivityResult::Observation(_))
                 && matches!(
                     kind,
@@ -188,7 +185,7 @@ impl StoredOutput {
         &self,
         start: &super::RuntimeStart<'_>,
         definition: &ActivityDefinition,
-        batch: &source_kernel::source_runtime::verification::VerificationBatch,
+        batch: &source_kernel::source_runtime::VerificationBatch,
         resources: &super::run_resources::RunResources,
         receipt_id: &str,
     ) -> Result<ActivityOutput, RuntimeError> {
@@ -204,7 +201,7 @@ impl RangeOutput {
         &self,
         start: &super::RuntimeStart<'_>,
         definition: &ActivityDefinition,
-        batch: &source_kernel::source_runtime::verification::VerificationBatch,
+        batch: &source_kernel::source_runtime::VerificationBatch,
         resources: &super::run_resources::RunResources,
         receipt_id: &str,
     ) -> Result<ActivityOutput, RuntimeError> {

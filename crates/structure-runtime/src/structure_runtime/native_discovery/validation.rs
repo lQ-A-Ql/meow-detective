@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{ConflictReason, SourceCaptureRef};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{super::RuntimeError, NativeInputBinding};
 

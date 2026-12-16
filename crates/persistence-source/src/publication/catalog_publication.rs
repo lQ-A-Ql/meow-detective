@@ -3,11 +3,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::{structure::StructureViewAttempt, CaseId, DataSource, DataSourceId};
 use persistence_fjall::{encode_key, KeyPart, KeyspaceName, PersistMode, VersionedEnvelope};
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::{seal_for, CatalogPublication, CatalogPublicationRepo},
-    datasource_repo::DataSourceRepo,
-    structure_view_attempt_repo::StructureViewAttemptRepo,
-};
+use persistence_sqlite::repositories::seal_for;
+use persistence_sqlite::repositories::CatalogPublication;
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StructureViewAttemptRepo;
 
 use persistence_sqlite::{CaseReadAccess, CaseReadView, CaseWriteSession, CaseWriteTx};
 
@@ -162,8 +162,7 @@ pub fn seal_catalog_generation(
         return Err(StructurePublicationError::InvalidPublication);
     }
     if projection == CatalogProjection::Partition {
-        let (keyspace, key, marker) =
-            crate::runtime::partition_marker::partition_projection_marker(&source_id.0)?;
+        let (keyspace, key, marker) = crate::runtime::partition_projection_marker(&source_id.0)?;
         store.write_envelope(keyspace, key, &marker, PersistMode::Buffer)?;
     }
     write_source_projection_complete(&store, &source_id.0)?;

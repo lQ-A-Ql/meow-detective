@@ -99,14 +99,12 @@ pub(super) fn persisted_result_matches(
         } => Some(*partition_index),
         _ => None,
     };
-    let values =
-        persistence_sqlite::repositories::evidence_digest_repo::EvidenceDigestRepo::new(connection)
-            .list(
-                &source.case_id,
-                &source.source_id,
-                file.as_deref(),
-                partition,
-            )?;
+    let values = persistence_sqlite::repositories::EvidenceDigestRepo::new(connection).list(
+        &source.case_id,
+        &source.source_id,
+        file.as_deref(),
+        partition,
+    )?;
     Ok(values.into_iter().any(|record| {
         record.case_id == source.case_id
             && record.data_source_id.as_deref() == Some(source.source_id.as_str())

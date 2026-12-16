@@ -5,7 +5,7 @@ use domain::{
     },
     structure::{ByteRangeSet, NativeReadTraceKind, ReadOperationNode, VerificationReceipt},
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::super::{
     definition::{semantic_version, Fact},

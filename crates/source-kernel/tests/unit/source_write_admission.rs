@@ -49,8 +49,7 @@ fn reconstruction_writer_requires_case_state_and_supported_platform() {
     DataSourceRepo::new(&case)
         .update_import_state(&source.id, "ready_metadata", None)
         .unwrap();
-    persistence_sqlite::test_fixtures::metadata::set_source_platform(&case, &source.id, "macos")
-        .unwrap();
+    persistence_sqlite::test_fixtures::set_source_platform(&case, &source.id, "macos").unwrap();
     assert!(matches!(
         open(&case_id),
         Err(ReadySourceError::UnsupportedPlatform { .. })

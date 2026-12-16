@@ -5,7 +5,7 @@ use std::{
 
 use chrono::Utc;
 use domain::{CaseId, CaseMeta};
-use persistence_sqlite::repositories::case_repo::CaseRepo;
+use persistence_sqlite::repositories::CaseRepo;
 
 pub struct Fixture {
     pub connection: persistence_sqlite::CaseWriteSession,

@@ -1,5 +1,5 @@
 use domain::FileEntry;
-use persistence_sqlite::connection::DbResult;
+use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 
 mod browse;
@@ -73,7 +73,7 @@ impl<'a, M: crate::session::SourceAccessMode> FileRepo<'a, M> {
         let mut cursor = None;
         let mut entries = Vec::new();
         loop {
-            persistence_sqlite::read_operation::ensure_active()?;
+            persistence_sqlite::ensure_active()?;
             let page = repository
                 .list_by_parent(
                     &snapshot,
@@ -107,7 +107,7 @@ impl<'a, M: crate::session::SourceAccessMode> FileRepo<'a, M> {
         let mut cursor = None;
         let mut entries = Vec::new();
         loop {
-            persistence_sqlite::read_operation::ensure_active()?;
+            persistence_sqlite::ensure_active()?;
             let page = repository
                 .list_orphan_directories(
                     &snapshot,

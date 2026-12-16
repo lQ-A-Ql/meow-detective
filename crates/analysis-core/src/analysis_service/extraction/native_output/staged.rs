@@ -46,12 +46,12 @@ impl StagedGeneration {
         let guard = GenerationPublicationGuard {
             _fence: self.pending.metadata.fence()?,
         };
-        persistence_source::control::generation::bind_generation_if_current(
+        persistence_source::control::bind_generation_if_current(
             connection,
             &self.pending.parent_generation,
             self.name(),
         )?;
-        persistence_source::publication::case_projection::request_in_transaction(
+        persistence_source::publication::request_case_projection_in_transaction(
             connection,
             self.name(),
         )?;

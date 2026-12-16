@@ -14,12 +14,11 @@ use domain::structure::{
     canonical_identity, ActivityState, ByteRange, RunOwner, RunState, StructureRequest,
     TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_receipt_repo::StructureReceiptRepo,
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     registered_source_seed, run, source_scope_id, ExecutableRegistry, RuntimeReport, RuntimeStart,
 };

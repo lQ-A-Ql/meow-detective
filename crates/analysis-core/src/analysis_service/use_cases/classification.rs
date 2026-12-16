@@ -37,10 +37,9 @@ pub fn get_file_classification_board(
     magic_read_limit: u32,
     runtime: &AnalysisSourceReadRuntime,
 ) -> Result<FileClassificationBoard, AnalysisServiceError> {
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
-            .current(&case_id.0, &data_source_id.0)?
-            .0;
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
+        .current(&case_id.0, &data_source_id.0)?
+        .0;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
         case_conn, case_root, &reference,
     )?;

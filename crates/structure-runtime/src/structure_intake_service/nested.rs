@@ -2,11 +2,10 @@ use std::{path::Path, sync::Arc};
 
 use domain::{structure::SourceCaptureRef, CaseId, DataSourceId, DataSourceKind, FileEntryId};
 use evidence_core::{EvidenceReaderFactory, SharedReaderFactory};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    nested_evidence_repo::{NestedEvidenceRepo, NestedRangeLocator},
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::NestedEvidenceRepo;
+use persistence_sqlite::repositories::NestedRangeLocator;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use serde::{Deserialize, Serialize};
 
 use super::{capture::input_io, locator::IntakeLocator, StructureIntakeServiceError};

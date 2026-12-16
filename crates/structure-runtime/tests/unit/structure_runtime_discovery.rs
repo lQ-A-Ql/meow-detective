@@ -20,7 +20,7 @@ use domain::structure::{
     canonical_identity, ActivityState, CapabilityKind, StructureAttemptRef, StructureGoal,
     StructureSubmission, TargetFailure, TargetStatus,
 };
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 
 use super::{Coordinator, RuntimeStart};
 use crate::structure_runtime::{
@@ -102,14 +102,13 @@ fn late_real_kv_reference_clears_the_coordinator_candidate_and_executes_one_nati
         &submission,
     )
     .unwrap();
-    let projection =
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-            &fixture.connection,
-            &fixture.case_id.0,
-            request.resource_policy.active_work_items as usize,
-            request.resource_policy.page_bytes as usize,
-        )
-        .unwrap();
+    let projection = persistence_sqlite::repositories::ProjectionSession::new(
+        &fixture.connection,
+        &fixture.case_id.0,
+        request.resource_policy.active_work_items as usize,
+        request.resource_policy.page_bytes as usize,
+    )
+    .unwrap();
     let mut runtime = Coordinator {
         recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(
@@ -332,14 +331,13 @@ fn production_namespace_input_activity_publishes_late_file_evidence_and_complete
         &submission,
     )
     .unwrap();
-    let projection =
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession::new(
-            &fixture.connection,
-            &fixture.case_id.0,
-            request.resource_policy.active_work_items as usize,
-            request.resource_policy.page_bytes as usize,
-        )
-        .unwrap();
+    let projection = persistence_sqlite::repositories::ProjectionSession::new(
+        &fixture.connection,
+        &fixture.case_id.0,
+        request.resource_policy.active_work_items as usize,
+        request.resource_policy.page_bytes as usize,
+    )
+    .unwrap();
     let mut runtime = Coordinator {
         recovery: Default::default(),
         report_identity: crate::structure_runtime::goal_requirements::RequestIdentity::new(

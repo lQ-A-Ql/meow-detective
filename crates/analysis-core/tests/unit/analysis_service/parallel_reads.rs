@@ -1,11 +1,10 @@
 use super::*;
 use domain::CaseId;
 use domain::{DataSource, DataSourceProvenance, EntryType, FileEntry, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::{SourceReadSession, SourceWriteSession};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseWriteSession;
 use sha2::{Digest, Sha256};
 
@@ -21,7 +20,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn scope(&self) -> source_kernel::source_runtime::read_scope::SourceReadScope {
+    fn scope(&self) -> source_kernel::source_runtime::SourceReadScope {
         let reference = SourceRevisionRepo::new(&self.conn)
             .current(&self.case.0, &self.source.0)
             .unwrap()
@@ -72,7 +71,7 @@ impl Fixture {
             .insert_with_storage(&case, &record, &storage)
             .unwrap();
         let control = SourceWriteSession::open_or_create(root.path(), &source).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+        persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &record)
             .unwrap();
         let mut candidates = Vec::new();
@@ -142,18 +141,18 @@ impl Fixture {
             &"a".repeat(64),
         )
         .unwrap();
-        let key = persistence_source::store::test_fixtures::encode_key(
+        let key = persistence_source::test_fixtures::encode_key(
             "projection",
-            &[persistence_source::store::test_fixtures::KeyPart::Text(
+            &[persistence_source::test_fixtures::KeyPart::Text(
                 source.0.clone(),
             )],
         )
         .unwrap();
         store
             .write_envelope(
-                persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                persistence_source::test_fixtures::KeyspaceName::Meta,
                 key,
-                &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                &persistence_source::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{}", source.0),
@@ -194,13 +193,13 @@ impl Fixture {
     fn bounded_runtime(
         &self,
     ) -> (
-        source_kernel::resource_budget::Workspace,
+        source_kernel::resources::Workspace,
         AnalysisSourceReadRuntime,
         source_kernel::source_runtime::SourcePublicationLease,
     ) {
         let session_handles =
             evidence_access::file_service::source_read_session_reservation().handles;
-        let budget = source_kernel::resource_budget::global_pool()
+        let budget = source_kernel::resources::global_pool()
             .bounded_scope(
                 Resources {
                     bytes: 512 * MIB,
@@ -243,7 +242,7 @@ fn bound_analysis_input_rejects_another_sources_connection_before_creating_outpu
     let other = Fixture::new();
     let mut source =
         SourceWriteSession::open_registered(&other.conn, other.root.path(), &other.source).unwrap();
-    let generation = persistence_source::control::generation::generation_name(&source).unwrap();
+    let generation = persistence_source::control::generation_name(&source).unwrap();
     let scope = expected.scope();
     let publication =
         source_kernel::source_runtime::SourcePublicationLease::acquire_verified_scope(
@@ -261,11 +260,11 @@ fn bound_analysis_input_rejects_another_sources_connection_before_creating_outpu
     assert!(matches!(result, Err(AnalysisServiceError::InvalidInput(_))));
     drop(result);
     assert_eq!(
-        persistence_source::control::generation::generation_name(&source).unwrap(),
+        persistence_source::control::generation_name(&source).unwrap(),
         generation
     );
     assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source)
+        persistence_source::repositories::ArtifactRepo::new(&source)
             .count()
             .unwrap(),
         0
@@ -375,12 +374,12 @@ fn sequential_candidates_reuse_connections_and_bound_descriptor_metadata_session
         );
     };
     read(&fixture.candidates[0]);
-    persistence_source::store::instrumentation::enable();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::enable();
+    persistence_source::instrumentation::reset();
     for candidate in &fixture.candidates {
         read(candidate);
     }
-    let counters = persistence_source::store::instrumentation::snapshot();
+    let counters = persistence_source::instrumentation::snapshot();
     assert_eq!(
         reads.metrics.opens.load(Ordering::Relaxed),
         fixture.candidates.len() as u64 + 1
@@ -531,7 +530,7 @@ fn one_cpu_native_extraction_publishes_all_log_records_within_its_run_budget() {
     )
     .unwrap();
     assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+        persistence_source::repositories::ArtifactRepo::new(&control)
             .count()
             .unwrap(),
         512
@@ -614,7 +613,7 @@ fn production_parallel_extraction_preserves_every_line_without_reusing_unconfirm
         SourceReadSession::open_registered(&fixture.conn, fixture.root.path(), &fixture.source)
             .unwrap();
     assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+        persistence_source::repositories::ArtifactRepo::new(&control)
             .count()
             .unwrap(),
         512

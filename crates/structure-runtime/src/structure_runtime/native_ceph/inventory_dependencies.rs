@@ -1,10 +1,9 @@
 use std::{collections::BTreeSet, path::Path};
 
 use domain::structure::{EvidenceRequirement, SourceCaptureRef};
-use persistence_source::repositories::ceph_osd_device_binding_repo::CephOsdDeviceBindingRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::repositories::CephOsdDeviceBindingRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::RuntimeError;
 use super::NativeCephInventory;

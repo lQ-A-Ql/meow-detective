@@ -8,7 +8,7 @@ use domain::structure::{
     CapabilityIntegrity, RunOwner, StructureRequest, TargetCoverage, TargetResult,
 };
 use persistence_sqlite::CaseReadAccess;
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 
 use super::{
     frontier::CapabilityEntry, ActivityDefinition, ActivityProof, NativeActivityResult,
@@ -29,7 +29,7 @@ pub struct ExecutionContext<'a> {
 
 impl<'a> ExecutionContext<'a> {
     pub(super) fn check_active(&self) -> Result<(), RuntimeError> {
-        source_kernel::source_runtime::range_view::check_active(
+        source_kernel::source_runtime::check_active(
             self.cancel,
             self.request.resource_policy.deadline_unix_ms,
         )

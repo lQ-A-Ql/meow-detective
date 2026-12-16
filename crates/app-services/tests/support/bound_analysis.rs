@@ -4,10 +4,10 @@ use std::path::Path;
 
 use analysis_core::analysis_service::{AnalysisInput, AnalysisServiceError};
 use domain::{structure::SourceCaptureRef, CaseId, DataSourceId, DataSourcePlatform};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
-use source_kernel::source_runtime::{read_scope::SourceReadScope, SourcePublicationLease};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use source_kernel::source_runtime::SourcePublicationLease;
+use source_kernel::source_runtime::SourceReadScope;
 
 pub struct PreparedAnalysis<'case> {
     pub(super) case: &'case mut CaseWriteSession,

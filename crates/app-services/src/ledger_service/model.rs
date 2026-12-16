@@ -10,8 +10,8 @@ pub struct LedgerSnapshot {
     pub head_sequence: u64,
     pub head_hash: Option<String>,
     pub next_cursor: Option<String>,
-    pub entries: Vec<persistence_sqlite::repositories::ledger_repo::LedgerEntry>,
-    pub batches: Vec<persistence_sqlite::repositories::ledger_repo::LedgerBatch>,
-    pub verification: persistence_sqlite::repositories::ledger_repo::LedgerVerification,
-    pub batch_verification: persistence_sqlite::repositories::ledger_repo::LedgerBatchVerification,
+    pub entries: Vec<persistence_sqlite::repositories::LedgerEntry>,
+    pub batches: Vec<persistence_sqlite::repositories::LedgerBatch>,
+    pub verification: persistence_sqlite::repositories::LedgerVerification,
+    pub batch_verification: persistence_sqlite::repositories::LedgerBatchVerification,
 }

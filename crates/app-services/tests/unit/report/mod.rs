@@ -5,8 +5,9 @@ use domain::report::{
     ReportStatus as ReportStatusDto, SaveReportRequest,
 };
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
-use persistence_sqlite::test_fixtures::app_services::unit::report as fixtures;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::test_fixtures as fixtures;
 use persistence_sqlite::CaseReadAccess;
 use std::sync::Arc;
 
@@ -17,13 +18,13 @@ mod lineage_owner;
 mod process;
 use crate::tests::unified_import_fixture;
 
-fn imported_case() -> (tempfile::TempDir, source_kernel::active_case::ActiveCase) {
+fn imported_case() -> (tempfile::TempDir, source_kernel::source_db::ActiveCase) {
     imported_case_with_sources(1)
 }
 
 fn imported_case_with_sources(
     count: usize,
-) -> (tempfile::TempDir, source_kernel::active_case::ActiveCase) {
+) -> (tempfile::TempDir, source_kernel::source_db::ActiveCase) {
     imported_case_with_evidence(count, |source_path, _| {
         let evidence = source_path.join("Windows/System32/config");
         std::fs::create_dir_all(&evidence).unwrap();
@@ -38,7 +39,7 @@ fn imported_case_with_sources(
 fn imported_case_with_evidence(
     count: usize,
     prepare: impl Fn(&std::path::Path, usize),
-) -> (tempfile::TempDir, source_kernel::active_case::ActiveCase) {
+) -> (tempfile::TempDir, source_kernel::source_db::ActiveCase) {
     let directory =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.codex-tmp/report-fixtures");
     std::fs::create_dir_all(&directory).unwrap();
@@ -83,10 +84,7 @@ fn imported_case_with_evidence(
             .find(|source| !existing.iter().any(|known| known.id == source.id))
             .unwrap()
             .id;
-        let row =
-            persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
-                &*connection,
-            )
+        let row = persistence_sqlite::repositories::SourceCapabilityRepo::new(&*connection)
             .get(&active.meta.id.0, &source.0, "artifacts")
             .unwrap()
             .unwrap();

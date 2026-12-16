@@ -29,7 +29,7 @@ pub enum CarvingError {
     #[error(transparent)]
     Access(#[from] evidence_access::structure_access::TargetAccessError),
     #[error(transparent)]
-    Resource(#[from] source_kernel::resource_budget::ResourceError),
+    Resource(#[from] source_kernel::resources::ResourceError),
     #[error(transparent)]
     Analysis(#[from] analysis_core::analysis_service::AnalysisServiceError),
     #[error(transparent)]
@@ -41,7 +41,7 @@ pub enum CarvingError {
     #[error(transparent)]
     Object(#[from] artifact_storage::ArtifactStorageError),
     #[error(transparent)]
-    Storage(#[from] source_kernel::artifact_storage_service::ArtifactStorageServiceError),
+    Storage(#[from] source_kernel::storage::ArtifactStorageServiceError),
     #[error(transparent)]
     Source(#[from] source_kernel::source_db::ReadySourceError),
 }

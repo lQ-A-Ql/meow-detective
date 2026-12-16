@@ -12,7 +12,8 @@ use domain::analysis_query::{
     AnalysisExtractionProgressDto, AnalysisWorkProgressDto, AnalysisWorkStageDto,
 };
 
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
 
 use super::extraction_progress::analysis_progress_dto;
 pub fn run_bound_analysis(
@@ -95,7 +96,7 @@ fn execute_with_readers(
     let mut extraction = processing.result;
     if extraction.is_ok() {
         request.baseline.require_reused_generation(
-            &persistence_source::control::generation::generation_name(input.source_connection())?,
+            &persistence_source::control::generation_name(input.source_connection())?,
         )?;
     }
     super::completion::finish(

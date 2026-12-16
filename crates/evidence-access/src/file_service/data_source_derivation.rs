@@ -4,9 +4,8 @@ use domain::source_query::{
     DataSourceDerivation, DataSourceDerivationLocator, DataSourceDerivationParent,
     DataSourceSummary,
 };
-use persistence_sqlite::repositories::{
-    nested_evidence_repo::NestedEvidenceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::NestedEvidenceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::FileServiceError;

@@ -15,9 +15,8 @@ use evidence_access::structure_access::{
     acquire_registered_scope, plan_registered_access, RegisteredAccessRequest, TargetAccessPlan,
 };
 use evidence_core::reader::{NativeReadTraceFailure, NativeReadTraceSink};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use sha2::{Digest, Sha256};
 
 use super::native::NativeDerived;

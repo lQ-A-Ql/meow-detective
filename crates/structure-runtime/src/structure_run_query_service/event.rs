@@ -1,8 +1,7 @@
 use super::{Result, StructureRunQueryError};
 use domain::structure_query::{GoalMetadata, GoalSupport, RunEvent, RunEventPayload};
-use persistence_sqlite::repositories::structure_run_repo::{
-    RunEvent as StoredEvent, RunEventRecord,
-};
+use persistence_sqlite::repositories::RunEvent as StoredEvent;
+use persistence_sqlite::repositories::RunEventRecord;
 
 pub(super) fn project(run_id: &str, record: RunEventRecord) -> Result<RunEvent> {
     let event = match record.event {

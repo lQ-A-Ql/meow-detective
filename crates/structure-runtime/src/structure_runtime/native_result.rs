@@ -3,7 +3,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 use domain::structure::SourceCaptureRef;
 use import_core::native_catalog_service::CatalogBuildResult;
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::{
     frontier::CapabilityEntry,

@@ -5,10 +5,10 @@ use domain::{CaseId, DataSource, DataSourceId};
 use evidence_access::mdraid::{
     mdraid_array_fingerprint, open_mdraid_reader, MdRaidArrayPlan, MdRaidPlanError,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim},
-};
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseClaim;
 
 mod build;
 mod catalog;
@@ -117,9 +117,8 @@ fn materialize_mdraid_source_catalog_guarded(
     }
     let plan = evidence_access::mdraid::read_mdraid_descriptor(&source.source_path)?;
     let fingerprint = mdraid_array_fingerprint(&plan)?;
-    let registered_inputs =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .inputs(&case_id.0, &source.id.0)?;
+    let registered_inputs = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+        .inputs(&case_id.0, &source.id.0)?;
     if source.id != registration::source_id(&plan, &fingerprint, &registered_inputs) {
         return Err(MdRaidPlanError::InvalidPublication);
     }

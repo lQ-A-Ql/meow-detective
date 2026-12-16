@@ -20,7 +20,7 @@ function Test-ReadySourceBatchRoute([string]$Content) {
     'open_ready_source_connections_with(case_conn,case_root,case_id,SourceWriteSession::open_registered_with_storage,)',
     'open_ready_source_connections_with(case_conn,case_root,case_id,SourceReadSession::open_registered_with_storage,)',
     'letsources=super::ready_data_sources(case_conn,case_id)?;',
-    'persistence_source::publication::catalog_publication::verify_registered_catalog(case_conn,case_root,case_id,&source.id,)',
+    'persistence_source::publication::verify_registered_catalog(case_conn,case_root,case_id,&source.id,)',
     'letconnection=open(case_root,&source.id,&storage)?;'
   )) {
     if (-not $compact.Contains($required)) { return $false }
@@ -36,7 +36,7 @@ $nativePublicationRequirements = @(
   'lease.validate()?',
   'case.with_immediate_tx(|transaction|',
   'control.with_immediate_tx(|source_transaction|',
-  'persistence_source::control::generation::bind_generation_if_current('
+  'persistence_source::control::bind_generation_if_current('
 )
 
 function Test-NativePublicationRoute([string]$Content) {
@@ -54,7 +54,7 @@ if ($SelfTest) {
     'super::ready_data_sources(case_conn, case_id)?',
     'SourceWriteSession::open_registered_with_storage',
     'SourceReadSession::open_registered_with_storage',
-    'persistence_source::publication::catalog_publication::verify_registered_catalog(',
+    'persistence_source::publication::verify_registered_catalog(',
     'open(case_root, &source.id, &storage)?'
   )) {
     if (Test-ReadySourceBatchRoute $source.Replace($required, 'removed_admission')) {
@@ -115,7 +115,7 @@ $nativeWriteRoutes = @{
     'storage.import_state != "ready"',
     'DataSourcePlatform::from_storage_str(Some(&storage.platform))?',
     'admit_kind(request.kind, platform)?',
-    'source_kernel::source_runtime::read_scope::binding_for_scope(&request.scope)',
+    'source_kernel::source_runtime::binding_for_scope(&request.scope)',
     'SourcePublicationLease::acquire_verified_scope(scope.clone())?'
   )
   'crates/import-core/src/bitlocker_catalog_service/publication.rs' = $nativePublicationRequirements

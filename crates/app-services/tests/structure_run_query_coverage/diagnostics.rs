@@ -9,7 +9,7 @@ use domain::structure::{
     TargetStatus,
 };
 use domain::structure_query::{RunEventPayload, RunPageRequest};
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,
 };

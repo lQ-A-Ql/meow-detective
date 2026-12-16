@@ -1,4 +1,4 @@
-use source_kernel::resource_budget::Workspace;
+use source_kernel::resources::Workspace;
 
 use super::{coordinator::Coordinator, lineage_completion, RuntimeError};
 use crate::evidence_lineage::{LineagePublicationError, RecoveredLineage};

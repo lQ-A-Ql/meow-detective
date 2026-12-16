@@ -3,10 +3,11 @@ mod fixture;
 
 use domain::error::ServiceErrorCategory;
 use domain::structure::SourceBinding;
-use source_kernel::source_runtime::{
-    invalidate_source,
-    read_scope::{binding_for_scope, require_match, BindingError, SourceReadScope},
-};
+use source_kernel::source_runtime::binding_for_scope;
+use source_kernel::source_runtime::invalidate_source;
+use source_kernel::source_runtime::require_match;
+use source_kernel::source_runtime::BindingError;
+use source_kernel::source_runtime::SourceReadScope;
 use transport::binding::{from_proto, to_proto};
 
 fn case() -> fixture::EvidenceCase {
@@ -34,10 +35,7 @@ fn binding_proto_round_trips_scope_identity() {
                 &evidence,
                 domain::DataSourceKind::LogicalDirectory,
             );
-            let reference =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
+            let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
                 .current(&case.active.meta.id.0, "source-a")
                 .unwrap()
                 .0;
@@ -70,10 +68,7 @@ fn binding_match_accepts_identical_scope() {
                 &evidence,
                 domain::DataSourceKind::LogicalDirectory,
             );
-            let reference =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
+            let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
                 .current(&case.active.meta.id.0, "source-a")
                 .unwrap()
                 .0;
@@ -99,10 +94,7 @@ fn binding_match_rejects_foreign_fingerprint() {
                 &evidence,
                 domain::DataSourceKind::LogicalDirectory,
             );
-            let reference =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
+            let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
                 .current(&case.active.meta.id.0, "source-a")
                 .unwrap()
                 .0;
@@ -135,10 +127,7 @@ fn binding_match_rejects_changed_acquisition() {
                 &evidence,
                 domain::DataSourceKind::LogicalDirectory,
             );
-            let reference =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
+            let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
                 .current(&case.active.meta.id.0, "source-a")
                 .unwrap()
                 .0;
@@ -179,7 +168,7 @@ fn binding_match_rejects_revoked_scope_with_or_without_expectation() {
                 domain::DataSourceKind::LogicalDirectory,
             );
             let reference =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                persistence_sqlite::repositories::SourceRevisionRepo::new(
                     conn,
                 )
                 .current(&case.active.meta.id.0, "source-a")

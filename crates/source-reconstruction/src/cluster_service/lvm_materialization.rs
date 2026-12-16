@@ -5,10 +5,10 @@ use domain::{CaseId, DataSource, DataSourceId};
 use evidence_access::lvm::{
     lvm_volume_fingerprint, open_lvm_volume_reader, LvmPlanError, LvmVolumePlan,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim},
-};
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseClaim;
 
 mod build;
 mod catalog;
@@ -111,9 +111,8 @@ fn materialize_lvm_source_catalog_guarded(
     }
     let plan = evidence_access::lvm::read_lvm_descriptor(&source.source_path)?;
     let fingerprint = lvm_volume_fingerprint(&plan)?;
-    let registered_inputs =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .inputs(&case_id.0, &source.id.0)?;
+    let registered_inputs = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+        .inputs(&case_id.0, &source.id.0)?;
     if source.id != registration::source_id(&plan, &fingerprint, &registered_inputs) {
         return Err(LvmPlanError::InvalidPublication);
     }
@@ -137,13 +136,13 @@ fn materialize_lvm_source_catalog_guarded(
                 return Err(LvmPlanError::InvalidPublication);
             }
             let validator = validator::LvmValidator { case_root };
-            persistence_source::publication::catalog_publication::verify_publication(
+            persistence_source::publication::verify_publication(
                 conn,
                 case_root,
                 &source,
                 &fingerprint,
                 &case_id,
-                persistence_source::publication::catalog_publication::CatalogProjection::Partition,
+                persistence_source::publication::CatalogProjection::Partition,
                 &validator,
             )
             .map_err(map_publication_error)?;
@@ -187,7 +186,7 @@ fn persist_catalog_failure(
     cancel: &AtomicBool,
     error: LvmPlanError,
 ) -> Result<(), LvmPlanError> {
-    use persistence_source::publication::catalog_publication::StructurePublicationAttempt;
+    use persistence_source::publication::StructurePublicationAttempt;
     let message = error.to_string();
     let cancelled = cancel.load(Ordering::Acquire) || matches!(error, LvmPlanError::Cancelled);
     conn.with_immediate_tx(|transaction| {
@@ -218,9 +217,9 @@ fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), LvmPlanError> {
 }
 
 fn map_publication_error(
-    error: persistence_source::publication::catalog_publication::StructurePublicationError,
+    error: persistence_source::publication::StructurePublicationError,
 ) -> LvmPlanError {
-    use persistence_source::publication::catalog_publication::StructurePublicationError;
+    use persistence_source::publication::StructurePublicationError;
     match error {
         StructurePublicationError::Database(error) => LvmPlanError::Database(error),
         StructurePublicationError::Storage(error) => LvmPlanError::Storage(error),

@@ -5,11 +5,10 @@ use domain::{
     structure::{canonical_identity_digest, RunKey},
     CaseId,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_lifecycle_repo::StructureLifecycleRepo,
-    structure_run_repo::{RunCreation, StructureRunRepo},
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunCreation;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_import_service::{
     submit_structure_processing_in_transaction, NativeProcessingSelection,
     StructureProcessingRequest,

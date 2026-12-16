@@ -1,11 +1,9 @@
 use persistence_sqlite::{
     repositories::{
-        catalog_publication_repo::{seal_for, CatalogPublicationRepo},
-        processing_phase_repo::{
-            DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
-        },
+        seal_for, CatalogPublicationRepo, DataSourceProcessingPhaseRepo, ProcessingPhase,
+        ProcessingPhaseClaim,
     },
-    test_fixtures::{insert_case, metadata},
+    test_fixtures::{self as metadata, insert_case},
     CaseWriteSession,
 };
 

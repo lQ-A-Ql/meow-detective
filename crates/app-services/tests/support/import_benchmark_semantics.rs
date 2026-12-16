@@ -163,11 +163,10 @@ pub(super) fn search_ids(
     // cases those ids are intentionally different. Fingerprint the canonical
     // result set in a disk-backed sorter; API ordering is verified separately.
     let temporary = tempfile::tempdir().unwrap();
-    let ids =
-        persistence_source::test_fixtures::app_services::support::benchmark::SearchIdSorter::open(
-            &temporary.path().join("search-ids.db"),
-        )
-        .unwrap();
+    let ids = persistence_source::test_fixtures::SearchIdSorter::open(
+        &temporary.path().join("search-ids.db"),
+    )
+    .unwrap();
     let mut count = 0u64;
     let mut coverage = [0u8; 32];
     loop {

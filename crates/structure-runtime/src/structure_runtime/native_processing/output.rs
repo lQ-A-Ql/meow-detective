@@ -6,7 +6,7 @@ use domain::{
 };
 use import_core::native_processing_service::NativeProcessingKind;
 use persistence_source::analysis_results::AnalysisResultRef;
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::{
     super::{

@@ -4,9 +4,9 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use search::{SearchFileDocument, SearchIndex};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use std::path::PathBuf;
 
 #[path = "search_catalog_publication.rs"]
@@ -50,10 +50,7 @@ impl SearchCase {
                     &source,
                     &storage,
                 )?;
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    connection,
-                )
-                .bind(
+                persistence_sqlite::repositories::SourceRevisionRepo::new(connection).bind(
                     &self.active.meta.id.0,
                     id,
                     &domain::structure::SourceRevisionContent::observed(
@@ -67,7 +64,7 @@ impl SearchCase {
                     &self.active.case_root,
                     &source.id,
                 )?;
-                persistence_source::repositories::datasource_repo::DataSourceRepo::new(&local)
+                persistence_source::repositories::DataSourceRepo::new(&local)
                     .upsert_source_local_metadata(&self.active.meta.id, &source)?;
                 Ok(())
             })
@@ -119,16 +116,19 @@ impl SearchCase {
         let mut writer = index.metadata_writer().unwrap();
         writer.add_documents(documents).unwrap();
         writer.commit().unwrap();
-        let scope = self.active.with_write(|connection| -> persistence_sqlite::DbResult<_> {
-            let (reference, _) =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(connection)
-                    .current(&self.active.meta.id.0, id)?;
-            source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
-                &self.active.case_root,
-                &reference,
-            )
-            .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
-        }).unwrap();
+        let scope = self
+            .active
+            .with_write(|connection| -> persistence_sqlite::DbResult<_> {
+                let (reference, _) =
+                    persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
+                        .current(&self.active.meta.id.0, id)?;
+                source_kernel::source_runtime::acquire_published_scope(
+                    &self.active.case_root,
+                    &reference,
+                )
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))
+            })
+            .unwrap();
         import_core::search_metadata_projection::publish_generation(
             &local,
             &scope,

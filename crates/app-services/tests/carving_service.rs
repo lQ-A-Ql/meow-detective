@@ -11,10 +11,10 @@ use domain::{
     evidence_task::{CarvingRequest, CarvingSummary, EvidenceTaskRequest, EvidenceTaskResult},
     DataSourceId, DataSourceKind,
 };
-use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
-};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::TimelineRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 use std::{io::Write, sync::atomic::AtomicBool};
 
@@ -176,13 +176,18 @@ fn writer_failure_rolls_back_artifacts_and_marks_the_task_failed() {
     case.active
         .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = case.source(connection, "source", &path, DataSourceKind::Raw);
-            persistence_source::test_fixtures::app_services::integration::ceph::reject_carving_graph_nodes(&source).unwrap();
+            persistence_source::test_fixtures::reject_carving_graph_nodes(&source).unwrap();
             drop(source);
-            assert!({ let carving_request = request(connection, &case, "source");
-                execute(connection, &case, carving_request,
-                false,
-                &AtomicBool::new(false),
-            ) }
+            assert!({
+                let carving_request = request(connection, &case, "source");
+                execute(
+                    connection,
+                    &case,
+                    carving_request,
+                    false,
+                    &AtomicBool::new(false),
+                )
+            }
             .is_err());
             let source = persistence_source::SourceReadSession::open_registered(
                 connection,
@@ -192,12 +197,10 @@ fn writer_failure_rolls_back_artifacts_and_marks_the_task_failed() {
             .unwrap();
             assert_eq!(ArtifactRepo::new(&source).count().unwrap(), 0);
             assert_eq!(
-                persistence_source::test_fixtures::app_services::integration::ceph::graph_node_count(&source)
-                    .unwrap(),
+                persistence_source::test_fixtures::ceph_graph_node_count(&source).unwrap(),
                 0
             );
-            let state: String =
-                persistence_sqlite::test_fixtures::app_services::integration::evidence::evidence_task_state(connection)?;
+            let state: String = persistence_sqlite::test_fixtures::evidence_task_state(connection)?;
             assert_eq!(state, "failed");
             Ok(())
         })
@@ -331,8 +334,7 @@ fn png_task_keeps_source_identity_and_exports_exact_bytes_without_catalog_change
             .unwrap();
             assert_eq!(ArtifactRepo::new(&source).count().unwrap(), 1);
             assert_eq!(
-                persistence_source::test_fixtures::app_services::integration::ceph::graph_node_count(&source)
-                    .unwrap(),
+                persistence_source::test_fixtures::ceph_graph_node_count(&source).unwrap(),
                 1
             );
             assert!(FileRepo::new(&source)
@@ -459,23 +461,34 @@ fn cancellation_and_invalid_addresses_never_publish_completed_tasks() {
     case.active
         .with_write::<_, persistence_sqlite::DbError>(|connection| {
             drop(case.source(connection, "source", &path, DataSourceKind::Raw));
-            let cancelled = { let carving_request = request(connection, &case, "source");
-                execute(connection, &case, carving_request,
-                false,
-                &AtomicBool::new(true),
-            ) }
+            let cancelled = {
+                let carving_request = request(connection, &case, "source");
+                execute(
+                    connection,
+                    &case,
+                    carving_request,
+                    false,
+                    &AtomicBool::new(true),
+                )
+            }
             .unwrap_err();
             assert_eq!(cancelled.category(), ErrorCategory::Cancelled);
             let mut invalid = request(connection, &case, "source");
             invalid.offset = Some(9_007_199_254_740_993);
             assert!(execute(connection, &case, invalid, false, &AtomicBool::new(false)).is_err());
-            let completed: u64 = persistence_sqlite::test_fixtures::app_services::integration::evidence::completed_evidence_task_count(connection)?;
+            let completed: u64 =
+                persistence_sqlite::test_fixtures::completed_evidence_task_count(connection)?;
             assert_eq!(completed, 0);
-            let result = { let carving_request = request(connection, &case, "source");
-                execute(connection, &case, carving_request,
-                false,
-                &AtomicBool::new(false),
-            ) }
+            let result = {
+                let carving_request = request(connection, &case, "source");
+                execute(
+                    connection,
+                    &case,
+                    carving_request,
+                    false,
+                    &AtomicBool::new(false),
+                )
+            }
             .unwrap();
             std::fs::write(&path, vec![0; 512]).unwrap();
             assert!(read_carved_artifact_range(

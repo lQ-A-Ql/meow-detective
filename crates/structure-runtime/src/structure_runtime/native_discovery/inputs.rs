@@ -4,7 +4,7 @@ use std::{
 };
 
 use evidence_access::source_runtime::collection_input::CollectionInput;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::super::{ActivityDefinition, ExecutionContext, RuntimeError};
 use super::{NativeInputBinding, NativePlanReference, NativeStoragePlan};

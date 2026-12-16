@@ -53,7 +53,7 @@ struct OpenedPreview {
     detected: Option<DetectedPreview>,
     effective_mime: Option<String>,
     global_file_id: String,
-    read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    read_scope: source_kernel::source_runtime::SourceReadScope,
 }
 
 fn open_preview_session_internal(
@@ -116,7 +116,7 @@ fn resolve_opened_preview(
     case_id: &CaseId,
     global_id: GlobalFileId,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-    read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    read_scope: source_kernel::source_runtime::SourceReadScope,
 ) -> Result<OpenedPreview, FileServiceError> {
     let descriptor = preview_descriptor_for_case(source_conn, &case_id.0, &global_id.local_id)?;
     let read_scope = bind_catalog_file_scope(
@@ -159,7 +159,7 @@ fn detect_preview(
     case_root: &Path,
     global_id: &GlobalFileId,
     bitlocker_runtime: Option<&Arc<crate::bitlocker_runtime::BitLockerUnlockRegistry>>,
-    read_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    read_scope: &source_kernel::source_runtime::SourceReadScope,
 ) -> Result<Option<DetectedPreview>, FileServiceError> {
     let context =
         SourceReadContext::new_bound(source_conn, case_conn, case_root, read_scope.clone())?

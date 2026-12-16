@@ -1,6 +1,6 @@
 use super::{push_bounded, visiting, ArtifactRepo};
 use domain::Artifact;
-use persistence_sqlite::connection::DbResult;
+use persistence_sqlite::DbResult;
 
 impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
     pub fn delete_analysis_outputs_in_transaction(

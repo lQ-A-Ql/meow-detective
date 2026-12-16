@@ -1,9 +1,8 @@
 use std::path::Path;
 
 use domain::{CaseId, CephScopeId};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, linux_topology_scope_repo::LinuxTopologyScopeRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 

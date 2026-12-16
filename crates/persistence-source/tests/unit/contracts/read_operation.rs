@@ -1,8 +1,8 @@
 use crate::control::opening::open_source_database_read_only_raw as open_existing_source_read_only;
-use persistence_sqlite::{
-    read_operation::{ensure_active, ReadCancellation, ReadStopReason},
-    DbError,
-};
+use persistence_sqlite::ensure_active;
+use persistence_sqlite::DbError;
+use persistence_sqlite::ReadCancellation;
+use persistence_sqlite::ReadStopReason;
 use rusqlite::{Connection, ErrorCode};
 use std::{
     sync::{mpsc, Arc},

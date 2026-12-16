@@ -86,7 +86,7 @@ async fn rejected_requests_return_typed_errors_and_audit_safe_metadata() {
         "CANCELLED"
     );
     let connection = state.get_connection().unwrap();
-    let events = persistence_sqlite::repositories::audit_repo::AuditRepo::new(connection.session())
+    let events = persistence_sqlite::repositories::AuditRepo::new(connection.session())
         .query(None, Some("mcp.tool.call"), 30, 0)
         .unwrap();
     assert_eq!(events.len(), 19);
@@ -209,10 +209,9 @@ async fn cancellation_interrupts_sql() {
     let task = tokio::task::spawn_blocking(move || {
         let mut conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
         let _guard = invocation.interrupt_sql(&conn);
-        persistence_sqlite::test_fixtures::desktop::run_interruptible_calculation(
-            &mut conn,
-            move || ready.send(()).unwrap(),
-        )
+        persistence_sqlite::test_fixtures::run_interruptible_calculation(&mut conn, move || {
+            ready.send(()).unwrap()
+        })
     });
     started.await.unwrap();
     cancel.cancel();
@@ -220,7 +219,7 @@ async fn cancellation_interrupts_sql() {
         .await
         .unwrap()
         .unwrap();
-    assert!(persistence_sqlite::test_fixtures::desktop::is_interrupt(
+    assert!(persistence_sqlite::test_fixtures::is_interrupt(
         &result.unwrap_err()
     ));
 }

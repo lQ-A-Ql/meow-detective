@@ -1,8 +1,7 @@
 use domain::{CaseId, DataSource};
 
-use persistence_source::publication::catalog_publication::{
-    StructurePublicationError, StructurePublicationValidator,
-};
+use persistence_source::publication::StructurePublicationError;
+use persistence_source::publication::StructurePublicationValidator;
 
 pub(super) struct LvmValidator<'a> {
     pub case_root: &'a std::path::Path,

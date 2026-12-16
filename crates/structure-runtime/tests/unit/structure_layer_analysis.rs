@@ -10,10 +10,10 @@ use std::sync::{atomic::AtomicBool, Arc};
 
 use capability_index_test_ext::CapabilityIndexTestExt;
 use domain::structure::{ActivityState, StructureGoal, TargetStatus};
-use persistence_sqlite::repositories::{
-    structure_activity_repo::ActivityRecord,
-    structure_run_repo::{RunActivityRegistration, RunActivityUpdate, StructureRunRepo},
-};
+use persistence_sqlite::repositories::ActivityRecord;
+use persistence_sqlite::repositories::RunActivityRegistration;
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     analysis_source_seeds, frontier::CapabilityIndex, register_layer_analysis, run,
     run_resources::RunResources, source_scope_id, target_control::ActivityConsumers,
@@ -226,7 +226,7 @@ fn running_analysis_activity_resumes_with_its_original_owner_and_attempt() {
 #[test]
 fn snapshot_analysis_proof_rejects_generation_invalidation_and_releases_ownership() {
     use domain::structure::StructureAttemptRef;
-    use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession;
+    use source_kernel::source_runtime::SnapshotAnalysisSession;
     use std::collections::BTreeSet;
     let fixture = Fixture::new();
     let capture = layers::logical_source(&fixture, "source", &[("etc/os-release", b"ID=debian\n")]);
@@ -328,7 +328,7 @@ fn exact_analysis_view_filters_other_sources_and_keeps_one_summary_proof() {
 
 #[test]
 fn namespace_summary_rejects_changed_counts_and_unbound_page_proofs() {
-    use source_kernel::source_runtime::verification::VerificationBatch;
+    use source_kernel::source_runtime::VerificationBatch;
     use std::collections::BTreeMap;
     use structure_runtime::structure_runtime::{
         frontier::CapabilityIndex, BindingContext, BindingDecision, ExecutionContext, RuntimeError,
@@ -553,8 +553,8 @@ fn guest_linux_uses_shared_artifact_parser_and_unknown_guest_does_not_block_meta
 
 fn assert_current_layer_facts_available(fixture: &Fixture) {
     use domain::evidence_lineage::{AssertionSemanticVersion, EvidenceRef, LineageEntry};
-    let active = source_kernel::active_case::ActiveCase::new(
-        persistence_sqlite::repositories::case_repo::CaseRepo::new(&fixture.connection)
+    let active = source_kernel::source_db::ActiveCase::new(
+        persistence_sqlite::repositories::CaseRepo::new(&fixture.connection)
             .find_by_id(&fixture.case_id)
             .unwrap()
             .unwrap(),
@@ -564,7 +564,7 @@ fn assert_current_layer_facts_available(fixture: &Fixture) {
     );
     let service = structure_runtime::evidence_lineage_service::EvidenceLineageService::new();
     let facts: Vec<AssertionSemanticVersion> =
-        persistence_sqlite::test_fixtures::runtime::assertion_versions(&fixture.connection)
+        persistence_sqlite::test_fixtures::assertion_versions(&fixture.connection)
             .unwrap()
             .into_iter()
             .map(|(_, json)| serde_json::from_str(&json).unwrap())

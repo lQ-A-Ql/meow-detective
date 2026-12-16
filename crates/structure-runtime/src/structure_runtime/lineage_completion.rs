@@ -1,4 +1,5 @@
-use persistence_sqlite::repositories::structure_run_repo::{RunCheckpoint, StructureRunRepo};
+use persistence_sqlite::repositories::RunCheckpoint;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use crate::evidence_lineage::{self, LineagePublicationError, PreparedLineage};
 
@@ -67,7 +68,7 @@ pub(super) fn save_checkpoint(
 pub(super) fn drain_page(
     start: &mut RuntimeStart<'_>,
     recovered: &mut crate::evidence_lineage::RecoveredLineage,
-    session: &mut persistence_sqlite::repositories::evidence_lineage_repo::ProjectionSession,
+    session: &mut persistence_sqlite::repositories::ProjectionSession,
 ) -> Result<bool, RuntimeError> {
     let report = evidence_lineage::drain_in_session(
         &mut *start.connection,

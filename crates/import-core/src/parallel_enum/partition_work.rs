@@ -180,8 +180,8 @@ fn failed_partition(
     error: ParallelEnumError,
 ) -> PartitionResult {
     if matches!(
-        source_kernel::resource_budget::ResourceError::find(&error),
-        Some(source_kernel::resource_budget::ResourceError::Busy)
+        source_kernel::resources::ResourceError::find(&error),
+        Some(source_kernel::resources::ResourceError::Busy)
     ) {
         return PartitionResult::failed(index, error);
     }

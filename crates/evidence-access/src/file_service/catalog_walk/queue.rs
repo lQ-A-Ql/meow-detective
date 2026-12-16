@@ -1,5 +1,6 @@
 use super::DirectoryWork;
-use persistence_source::directory_queue::{DirectoryQueueEntry, DirectoryQueueSpill};
+use persistence_source::staging::DirectoryQueueEntry;
+use persistence_source::staging::DirectoryQueueSpill;
 use persistence_sqlite::DbResult;
 use std::{
     collections::VecDeque,

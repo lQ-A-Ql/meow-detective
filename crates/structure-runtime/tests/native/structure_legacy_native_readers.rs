@@ -8,10 +8,9 @@ use domain::{
 };
 use evidence_access::source_runtime::content::SourceContent;
 use evidence_core::FileSystemReader;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use sha2::{Digest, Sha256};
 
 fn byte_digest(reader: &mut dyn Read) -> (u64, String) {

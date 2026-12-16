@@ -17,7 +17,8 @@ pub mod snapshot;
 pub use factory::{open_factory, open_factory_for_case, open_factory_with_cancel};
 pub use identity::{SourceIdentity, SourceRuntime};
 pub use partition::PartitionReadPlan;
-pub(crate) use source_kernel::source_runtime::lease::{
-    invalidate_case, invalidate_source, SourceInvalidated,
-};
-pub(crate) use source_kernel::source_runtime::{lease, resources};
+pub(crate) use source_kernel::source_runtime as lease;
+pub(crate) use source_kernel::source_runtime as resources;
+pub(crate) use source_kernel::source_runtime::invalidate_case;
+pub(crate) use source_kernel::source_runtime::invalidate_source;
+pub(crate) use source_kernel::source_runtime::SourceInvalidated;

@@ -20,16 +20,17 @@ use import_core::{
 use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo,
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    linux_import_set_repo::LinuxImportSetRepo,
-    source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunActivity, RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use source_reconstruction::cluster_service::{
     plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
 };
@@ -153,11 +154,11 @@ impl ImportedSet {
         assert_eq!(submission.inputs.len(), 2);
         assert_eq!(
             submission.resource_policy.bytes,
-            1536 * source_kernel::resource_budget::MIB
+            1536 * source_kernel::resources::MIB
         );
         assert_eq!(
             submission.resource_policy.cpu as usize,
-            source_kernel::resource_budget::default_cpu_budget()
+            source_kernel::resources::default_cpu_budget()
         );
         assert_eq!(submission.resource_policy.readers, u32::MAX);
         assert_eq!(submission.resource_policy.handles, u32::MAX);
@@ -566,7 +567,7 @@ impl ImportedSet {
             &id,
         )
         .unwrap();
-        let indexed = persistence_source::repositories::file_repo::FileRepo::new(&control)
+        let indexed = persistence_source::repositories::FileRepo::new(&control)
             .find_by_partition_and_path(&id, partition.partition_index as usize, "evidence.bin")
             .unwrap()
             .unwrap();
@@ -627,12 +628,10 @@ impl ImportedSet {
 
     pub fn read_complete_file(&self, file: &FileEntry) -> Vec<u8> {
         let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                &self.case.connection,
-            )
-            .current(&self.case.case_id.0, &file.data_source_id.0)
-            .unwrap()
-            .0;
+            persistence_sqlite::repositories::SourceRevisionRepo::new(&self.case.connection)
+                .current(&self.case.case_id.0, &file.data_source_id.0)
+                .unwrap()
+                .0;
         let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
             &self.case.connection,
             &self.case.root,
@@ -664,12 +663,10 @@ impl ImportedSet {
 
     pub fn assert_file_range(&self, file: &FileEntry, start: u64, expected: &[u8]) {
         let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                &self.case.connection,
-            )
-            .current(&self.case.case_id.0, &file.data_source_id.0)
-            .unwrap()
-            .0;
+            persistence_sqlite::repositories::SourceRevisionRepo::new(&self.case.connection)
+                .current(&self.case.case_id.0, &file.data_source_id.0)
+                .unwrap()
+                .0;
         let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
             &self.case.connection,
             &self.case.root,
@@ -693,13 +690,12 @@ impl ImportedSet {
 }
 
 fn physical_members(case: &Fixture, plan: &LinuxEvidenceSetImportPlan) -> Vec<SourceRevisionRef> {
-    let published =
-        persistence_sqlite::test_fixtures::app_services::structure::import::import_set_outcome(
-            &case.connection,
-            &case.case_id.0,
-            &plan.import_set_id,
-        )
-        .unwrap();
+    let published = persistence_sqlite::test_fixtures::import_set_outcome(
+        &case.connection,
+        &case.case_id.0,
+        &plan.import_set_id,
+    )
+    .unwrap();
     assert_eq!(published, ("ready".into(), 2, 0, None));
     let members = LinuxImportSetRepo::new(&case.connection)
         .find_members(&plan.import_set_id)

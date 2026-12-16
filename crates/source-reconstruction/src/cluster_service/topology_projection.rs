@@ -1,6 +1,6 @@
 use super::Result;
 use domain::{structure::SourceCaptureRef, DataSourceId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 
 mod ceph;
 mod facts;

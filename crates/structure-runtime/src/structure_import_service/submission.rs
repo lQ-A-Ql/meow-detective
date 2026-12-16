@@ -1,8 +1,7 @@
 use domain::structure::{RunKey, StructureInputRef, StructureSubmission};
-use persistence_sqlite::repositories::{
-    structure_lifecycle_repo::StructureLifecycleRepo,
-    structure_run_repo::{RunCreation, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunCreation;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteTx};
 use sha2::{Digest, Sha256};
 

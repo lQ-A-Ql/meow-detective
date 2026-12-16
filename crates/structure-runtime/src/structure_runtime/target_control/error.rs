@@ -1,9 +1,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum TargetControlError {
     #[error(transparent)]
-    Persistence(
-        #[from] persistence_sqlite::repositories::structure_run_control_repo::RunControlError,
-    ),
+    Persistence(#[from] persistence_sqlite::repositories::RunControlError),
     #[error(transparent)]
     Runtime(#[from] super::super::RuntimeError),
     #[error("target control requires the original validated request")]
@@ -26,7 +24,7 @@ pub enum TargetControlError {
 
 impl From<TargetControlError> for super::super::RuntimeError {
     fn from(error: TargetControlError) -> Self {
-        use persistence_sqlite::repositories::structure_run_control_repo::RunControlError;
+        use persistence_sqlite::repositories::RunControlError;
         match error {
             TargetControlError::Runtime(error) => error,
             TargetControlError::Persistence(RunControlError::LostOwner) => Self::LostOwner,

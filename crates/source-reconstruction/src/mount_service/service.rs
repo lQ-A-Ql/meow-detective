@@ -4,11 +4,11 @@ use super::{MountServiceError, PreparedPhysicalImageKind};
 use domain::{CaseId, DataSourceId};
 use evidence_block::{BlockProvider, EvidenceReaderBlockProvider, ReadOnlyScsiDevice};
 use evidence_mount::{MountReadPolicy, MountSession};
-use persistence_sqlite::{
-    repositories::{datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo},
-    CaseReadSession,
-};
-use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::CaseReadSession;
+use source_kernel::source_runtime::binding_for_scope;
+use source_kernel::source_runtime::SourceReadScope;
 
 pub struct MountService<'a> {
     connection: &'a mut CaseReadSession,

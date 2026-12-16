@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
 use super::CephMetadataError;
-use persistence_source::repositories::ceph_rocksdb_repo::{
-    CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbLiveSstRecord,
-    CephRocksdbManifestRecord,
-};
+use persistence_source::repositories::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbColumnFamilyRecord;
+use persistence_source::repositories::CephRocksdbLiveSstRecord;
+use persistence_source::repositories::CephRocksdbManifestRecord;
 
 use super::ceph_bluefs_replay::{BluefsReplayFile, BluefsReplaySnapshot};
 

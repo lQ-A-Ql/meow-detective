@@ -4,11 +4,12 @@ use super::{
     GRAPH_PROJECTION_KEY,
 };
 use domain::DataSourcePlatform;
-use persistence_source::{
-    repositories::timeline_projection_repo::TimelineProjectionRepo,
-    store::{CatalogRecordStore, SegmentedReplaceOutcome, SourceStore, TimelineRecordStore},
-    SourceWriteTx,
-};
+use persistence_source::repositories::TimelineProjectionRepo;
+use persistence_source::store::CatalogRecordStore;
+use persistence_source::store::SegmentedReplaceOutcome;
+use persistence_source::store::SourceStore;
+use persistence_source::store::TimelineRecordStore;
+use persistence_source::SourceWriteTx;
 use std::{sync::atomic::AtomicBool, time::Instant};
 
 pub(super) struct ProjectionWork<'a> {

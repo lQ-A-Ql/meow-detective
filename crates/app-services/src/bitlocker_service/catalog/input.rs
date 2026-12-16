@@ -4,7 +4,7 @@ use domain::{structure::SourceCaptureRef, CaseId};
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_core::EvidenceReader;
 use import_core::bitlocker_catalog_service::{BitLockerCatalogError, BitLockerCatalogIdentity};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use volume_bitlocker::{MetadataFingerprint, VolumeIdentity};
 
 use super::super::{

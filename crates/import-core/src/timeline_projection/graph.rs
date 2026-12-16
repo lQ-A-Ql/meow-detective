@@ -3,9 +3,10 @@ use super::{
 };
 use domain::graph::{GraphProvenance, GraphProvenanceKind};
 use domain::{EdgeType, GraphEdge, GraphNode, NodeType};
-use persistence_source::repositories::graph_repo::GraphRepo;
+use persistence_source::repositories as timeline_projection_ops;
+use persistence_source::repositories::GraphRepo;
 use persistence_source::store::{TimelineRecord, TimelineRecordStore};
-use persistence_source::{repositories::timeline_projection_ops, SourceWriteAccess};
+use persistence_source::SourceWriteAccess;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) fn project(

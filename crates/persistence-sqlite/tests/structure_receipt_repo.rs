@@ -12,20 +12,13 @@ use domain::structure::{
 use domain::{CaseId, DataSourceId};
 use persistence_sqlite::{
     repositories::{
-        audit_repo::AuditRepo,
-        case_repo::CaseRepo,
-        datasource_repo::DataSourceRepo,
-        ledger_repo::LedgerRepo,
-        source_revision_repo::SourceRevisionRepo,
-        structure_receipt_repo::{
-            StoredStructureReceipt, StructureReceiptCursor, StructureReceiptError,
-            StructureReceiptPageRequest, StructureReceiptRepo, StructureReceiptRunCursor,
-            StructureReceiptRunPageRequest, StructureReceiptScope,
-            MAX_STRUCTURE_RECEIPT_PAGE_BYTES, MAX_STRUCTURE_RECEIPT_PAGE_ROWS,
-        },
-        structure_run_repo::{RunRegistration, StructureRunRepo},
+        AuditRepo, CaseRepo, DataSourceRepo, LedgerRepo, RunRegistration, SourceRevisionRepo,
+        StoredStructureReceipt, StructureReceiptCursor, StructureReceiptError,
+        StructureReceiptPageRequest, StructureReceiptRepo, StructureReceiptRunCursor,
+        StructureReceiptRunPageRequest, StructureReceiptScope, StructureRunRepo,
+        MAX_STRUCTURE_RECEIPT_PAGE_BYTES, MAX_STRUCTURE_RECEIPT_PAGE_ROWS,
     },
-    test_fixtures::{self, structure::receipt as receipt_fixtures},
+    test_fixtures::{self as receipt_fixtures, self},
     CaseReadAccess, CaseWriteAccess, CaseWriteSession, DbError, DbResult,
 };
 use serde_json::json;

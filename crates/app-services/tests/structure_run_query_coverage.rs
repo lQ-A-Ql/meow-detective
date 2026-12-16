@@ -21,11 +21,10 @@ use domain::structure::{
     TargetFailure, TargetResult, TargetStatus,
 };
 use domain::structure_query::{RunPage, RunPageRequest, StructureTarget};
-use persistence_sqlite::{
-    repositories::{case_repo::CaseRepo, structure_run_repo::StructureRunRepo},
-    CaseWriteSession,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseWriteSession;
+use source_kernel::source_db::ActiveCase;
 use structure_runtime::{
     structure_run_query_service::StructureRunQueryService,
     structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},

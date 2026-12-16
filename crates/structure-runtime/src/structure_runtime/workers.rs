@@ -17,7 +17,7 @@ use std::{
 
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use domain::structure::{RunOwner, StructureRequest};
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 
 use super::{ExecutableRegistry, RuntimeError};
 

@@ -7,7 +7,9 @@ use std::{
 };
 
 use evidence_core::reader::{ReaderAllocationScope, ReaderResourceHold};
-use source_kernel::resource_budget::{ResourceError, ResourcePool, Resources};
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
 
 pub(super) struct RunReaderScope {
     pub pool: ResourcePool,
@@ -45,7 +47,7 @@ impl ReaderAllocationScope for RunReaderScope {
         if !self.active() {
             return Err(ResourceError::Cancelled.into_io());
         }
-        source_kernel::source_runtime::resources::WorkspaceAdmission(self.pool.clone())
+        source_kernel::source_runtime::WorkspaceAdmission(self.pool.clone())
             .require_reader_capacity(readers, handles)
     }
 

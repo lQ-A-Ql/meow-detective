@@ -1,9 +1,11 @@
 use std::{num::NonZeroUsize, sync::atomic::AtomicBool};
 
 use rayon::prelude::*;
-use source_kernel::resource_budget::{
-    current_pool, ResourceError, ResourcePermit, ResourcePool, Resources,
-};
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
 
 use super::LineagePublicationResult;
 

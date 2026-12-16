@@ -369,9 +369,7 @@ fn assert_native_import_windows(incomplete: bool) {
         goal_retirement_diagnostics(&fixture.connection, &owner, &restored)
     );
     assert_eq!(restored.failed_activity_count, 0);
-    let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &fixture.connection,
-    );
+    let runs = persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection);
     runs.record_goal_results(&owner, &restored.goal_completion_metadata().unwrap())
         .unwrap();
     let state = if incomplete {
@@ -382,11 +380,9 @@ fn assert_native_import_windows(incomplete: bool) {
     if incomplete {
         assert!(matches!(
             runs.transition(&owner, domain::structure::RunState::Running, state),
-            Err(
-                persistence_sqlite::repositories::structure_run_repo::RunRepoError::Invalid(
-                    "selected target has no persisted result"
-                )
-            )
+            Err(persistence_sqlite::repositories::RunRepoError::Invalid(
+                "selected target has no persisted result"
+            ))
         ));
     }
     for target in &restored.target_results {
@@ -402,7 +398,8 @@ fn goal_retirement_diagnostics(
     owner: &domain::structure::RunOwner,
     report: &RuntimeReport,
 ) -> String {
-    use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+    use persistence_sqlite::repositories::RunPageRequest;
+    use persistence_sqlite::repositories::StructureRunRepo;
     let repository = StructureRunRepo::new(connection);
     let mut activities = Vec::new();
     let mut cursor = None;
@@ -494,12 +491,12 @@ fn unknown_platform_is_rejected_before_a_native_catalog_is_registered() {
         ),
         Err(evidence_access::datasource_service::DataSourceError::UnsupportedPlatform(_))
     ));
-    assert!(persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-        &fixture.connection,
-    )
-    .find_by_case(&fixture.case_id)
-    .unwrap()
-    .is_empty());
+    assert!(
+        persistence_sqlite::repositories::DataSourceRepo::new(&fixture.connection,)
+            .find_by_case(&fixture.case_id)
+            .unwrap()
+            .is_empty()
+    );
     assert!(!fixture.root.path().join("sources").exists());
 }
 
@@ -633,19 +630,16 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
     assert_eq!(report.failed_activity_count, 0, "{:?}", report.goal_results);
     assert!(report.activity_count > report.activities.len() as u64);
     assert!(report.resident_window.peak_activities <= 16);
-    let derived_source =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
-            .find_by_case(&fixture.case_id)
-            .unwrap()
-            .into_iter()
-            .find(|source| source.kind == domain::DataSourceKind::BtrfsPool)
-            .unwrap();
-    let (source, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &fixture.connection,
-        )
-        .current(&fixture.case_id.0, &derived_source.id.0)
+    let derived_source = persistence_sqlite::repositories::DataSourceRepo::new(&fixture.connection)
+        .find_by_case(&fixture.case_id)
+        .unwrap()
+        .into_iter()
+        .find(|source| source.kind == domain::DataSourceKind::BtrfsPool)
         .unwrap();
+    let (source, content) =
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.connection)
+            .current(&fixture.case_id.0, &derived_source.id.0)
+            .unwrap();
     let derived = SourceCaptureRef::new(source, content.acquisition_id).unwrap();
     namespace_processing::validate_namespace_for_processing(
         fixture.root.path(),
@@ -733,10 +727,9 @@ fn automatic_btrfs_members_analyze_the_actual_derived_namespace() {
 
 #[test]
 fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_retry() {
-    use persistence_sqlite::repositories::{
-        structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-        structure_run_repo::StructureRunRepo,
-    };
+    use persistence_sqlite::repositories::RunControlScope;
+    use persistence_sqlite::repositories::StructureRunControlRepo;
+    use persistence_sqlite::repositories::StructureRunRepo;
     let mut fixture = Fixture::new();
     let capture = support::catalog_with_inputs(
         &mut fixture,
@@ -853,7 +846,8 @@ fn incomplete_full_namespace_analysis_preserves_range_result_and_supports_exact_
 #[test]
 fn goal_support_events_preserve_many_actual_receipts_within_the_existing_event_budget() {
     use domain::structure::{StructureGoalReport, StructureGoalResult, StructureSubmission};
-    use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+    use persistence_sqlite::repositories::RunPageRequest;
+    use persistence_sqlite::repositories::StructureRunRepo;
     let mut fixture = raw_fixture::Fixture::new();
     let capture = fixture.source("many-range-receipts", &[0x39; 4096]);
     let mut request = fixture.request(vec![capture.clone()]);
@@ -941,8 +935,10 @@ fn goal_support_events_preserve_many_actual_receipts_within_the_existing_event_b
             .unwrap();
         for event in page.entries {
             assert!(serde_json::to_vec(&event.event).unwrap().len() <= 4096);
-            supports += usize::from(matches!(event.event,
-                persistence_sqlite::repositories::structure_run_repo::RunEvent::GoalSupportRecorded { .. }));
+            supports += usize::from(matches!(
+                event.event,
+                persistence_sqlite::repositories::RunEvent::GoalSupportRecorded { .. }
+            ));
         }
         cursor = page.next_cursor;
         if cursor.is_none() {
@@ -959,10 +955,9 @@ fn goal_support_events_preserve_many_actual_receipts_within_the_existing_event_b
 
 #[test]
 fn explicit_analysis_cancellation_keeps_the_other_consumer_and_guards_late_publication() {
-    use persistence_sqlite::repositories::{
-        structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-        structure_run_repo::StructureRunRepo,
-    };
+    use persistence_sqlite::repositories::RunControlScope;
+    use persistence_sqlite::repositories::StructureRunControlRepo;
+    use persistence_sqlite::repositories::StructureRunRepo;
     let mut fixture = Fixture::new();
     let first = support::catalog_with_inputs(
         &mut fixture,
@@ -1175,17 +1170,13 @@ fn a_selected_full_namespace_requires_its_actual_control_metadata_analysis() {
     assert!(serde_json::to_string(&metadata.details)
         .unwrap()
         .contains("kube-apiserver"));
-    let owner = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &fixture.connection,
-    )
-    .find_owner_by_activity_run_id(&fixture.case_id.0, &report.run_id)
-    .unwrap()
-    .unwrap();
-    persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &fixture.connection,
-    )
-    .record_goal_results(&owner, &report.goal_completion_metadata().unwrap())
-    .unwrap();
+    let owner = persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection)
+        .find_owner_by_activity_run_id(&fixture.case_id.0, &report.run_id)
+        .unwrap()
+        .unwrap();
+    persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection)
+        .record_goal_results(&owner, &report.goal_completion_metadata().unwrap())
+        .unwrap();
 }
 
 #[test]
@@ -1336,7 +1327,7 @@ fn actual_bluestore_metadata_and_an_independent_namespace_complete_their_default
     )
     .unwrap();
     assert_eq!(
-        persistence_source::repositories::file_repo::FileRepo::new(&control)
+        persistence_source::repositories::FileRepo::new(&control)
             .count_all()
             .unwrap(),
         0

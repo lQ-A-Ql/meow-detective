@@ -3,11 +3,8 @@ use domain::structure::{
     SourceRevisionContent, SourceRevisionRef,
 };
 use persistence_sqlite::{
-    repositories::{
-        source_revision_repo::SourceRevisionRepo,
-        structure_observation_repo::{ObservationState, StructureObservationRepo},
-    },
-    test_fixtures::{insert_case, insert_source, structure::activity},
+    repositories::{ObservationState, SourceRevisionRepo, StructureObservationRepo},
+    test_fixtures::{self as activity, insert_case, insert_source},
     CaseWriteAccess, CaseWriteSession,
 };
 

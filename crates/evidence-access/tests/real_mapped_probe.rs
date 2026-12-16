@@ -1,7 +1,7 @@
 use domain::{structure::SourceCaptureRef, DataSourceId};
 use evidence_access::datasource_service::{FrozenCollectionSource, ImageCollectionPlan};
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
-use source_kernel::source_runtime::verification::VerificationBatch;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use source_kernel::source_runtime::VerificationBatch;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
 #[test]
@@ -10,7 +10,7 @@ fn retained_derived_probe_preserves_registered_verification_identity() {
     let root = PathBuf::from(std::env::var_os("FORENSICS_ANALYSIS_CASE_ROOT").unwrap());
     let source = DataSourceId(std::env::var("FORENSICS_ANALYSIS_SOURCE_ID").unwrap());
     let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
-    let case = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    let case = persistence_sqlite::repositories::DataSourceRepo::new(&connection)
         .case_id(&source)
         .unwrap();
     let (revision, content) = SourceRevisionRepo::new(&connection)

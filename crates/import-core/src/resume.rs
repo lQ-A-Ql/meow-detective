@@ -1,7 +1,8 @@
 //! Bind disposable import work to the physical member metadata seen by its owner.
 use evidence_core::EvidenceReaderFactory;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceWriteAccess};
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::SourceWriteAccess;
 
 const SOURCE_VIEW_KEY: &str = "import:physical-member-metadata:v1";
 const COLLECTION_VIEW_KEY: &str = "import:collection-logical-content:v1";

@@ -9,9 +9,8 @@ use domain::{
     structure::{RevisionReadLease, SnapshotAnalysisReceipt, SourceRevisionRef},
     DataSourceId,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 
 use super::{AnalysisResultError, AnalysisResultScope, DIRECTORY_NAME};

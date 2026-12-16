@@ -8,13 +8,12 @@ use domain::registry_browser::RegistryHiveListRequest;
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::{self, PreviewRuntimeRegistry};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::{
-    repositories::file_repo::FileRepo, store::instrumentation::ProcessMeasurement,
-};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo,
-    source_capability_repo::SourceCapabilityRepo, structure_receipt_repo::StructureReceiptRepo,
-};
+use persistence_source::instrumentation::ProcessMeasurement;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::CaseReadAccess;
 use serde_json::json;
 use std::{
@@ -403,10 +402,7 @@ fn verify_pages(case_root: &Path, report_path: &Path, receipt: &ReceiptRef) {
         &registry,
         &context,
         RegistryHiveListRequest {
-            source:
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    &connection,
-                )
+            source: persistence_sqlite::repositories::SourceRevisionRepo::new(&connection)
                 .current(&meta.id.0, &source_id.0)
                 .unwrap()
                 .0,

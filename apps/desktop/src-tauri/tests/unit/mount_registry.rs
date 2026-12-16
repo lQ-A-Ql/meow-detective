@@ -6,8 +6,11 @@ use std::time::{Duration, Instant};
 
 use domain::{DataSourceId, FileEntryId};
 use evidence_mount::{MountAccess, MountPath, MountReadPolicy};
-use persistence_source::{repositories::file_repo::FileRepo, SourceReadSession};
-use persistence_sqlite::{repositories::case_repo::CaseRepo, CaseReadAccess, CaseReadSession};
+use persistence_source::repositories::FileRepo;
+use persistence_source::SourceReadSession;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseReadSession;
 
 use super::{MountRegistry, MountRegistryError};
 use crate::mount_backend::MountBackendError;

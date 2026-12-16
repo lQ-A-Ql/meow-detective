@@ -14,13 +14,12 @@ pub(super) fn mirror_namespace_locators(
     cancel: &std::sync::atomic::AtomicBool,
     deadline_unix_ms: Option<u64>,
 ) -> Result<(), CatalogBuildError> {
-    let payloads =
-        persistence_source::repositories::cephfs_projection_ops::namespace_locator_payloads(
-            connection,
-            source_id,
-            cancel,
-            deadline_unix_ms,
-        )?;
+    let payloads = persistence_source::repositories::namespace_locator_payloads(
+        connection,
+        source_id,
+        cancel,
+        deadline_unix_ms,
+    )?;
     let mut batch = Vec::with_capacity(BATCH_SIZE);
     for (entry_id, payload) in payloads {
         super::generation::check_active(cancel, deadline_unix_ms)?;

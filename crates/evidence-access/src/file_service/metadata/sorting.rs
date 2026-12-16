@@ -1,5 +1,6 @@
 use domain::file_catalog::{FileSortDirection as Direction, FileSortKey as SortKey};
-use persistence_source::repositories::file_repo::{FileSortDirection, FileSortKey};
+use persistence_source::repositories::FileSortDirection;
+use persistence_source::repositories::FileSortKey;
 
 pub(crate) fn file_sort_key(sort: SortKey) -> FileSortKey {
     match sort {

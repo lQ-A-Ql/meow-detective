@@ -29,28 +29,27 @@ use domain::{
 use evidence_access::datasource_service::{self, ImageFilesystemKind, PartitionStatus};
 use import_core::import_analysis::ImportAnalysisMode;
 use persistence_source::control::{self as source_db, GlobalFileId};
-use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo,
-    ceph_bluefs_replay_repo::CephBluefsReplayRepo,
-    ceph_bluefs_repo::CephBluefsRepo,
-    ceph_bluestore_semantic_repo::{
-        latest_state_set_sha256, BLUESTORE_SEMANTIC_DECODE_PROFILE,
-        BLUESTORE_SEMANTIC_SCHEMA_VERSION,
-    },
-    ceph_osd_repo::CephOsdRepo,
-    ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRepo,
-    ceph_rocksdb_repo::CephRocksdbRepo,
-    ceph_rocksdb_sst_repo::CephRocksdbSstRepo,
-    ceph_rocksdb_wal_repo::CephRocksdbWalRepo,
-    file_repo::FileRepo,
-    timeline_repo::TimelineRepo,
-};
+use persistence_source::repositories::latest_state_set_sha256;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::CephBluefsReplayRepo;
+use persistence_source::repositories::CephBluefsRepo;
+use persistence_source::repositories::CephOsdRepo;
+use persistence_source::repositories::CephRocksdbLatestStateRepo;
+use persistence_source::repositories::CephRocksdbRepo;
+use persistence_source::repositories::CephRocksdbSstRepo;
+use persistence_source::repositories::CephRocksdbWalRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::TimelineRepo;
+use persistence_source::repositories::BLUESTORE_SEMANTIC_DECODE_PROFILE;
+use persistence_source::repositories::BLUESTORE_SEMANTIC_SCHEMA_VERSION;
 use persistence_source::{SourceReadAccess, SourceReadSession, SourceWriteSession};
-use persistence_sqlite::repositories::{
-    audit_repo::AuditRepo, case_repo::CaseRepo, ceph_rbd_lineage_repo::CephRbdLineageRepo,
-    datasource_repo::DataSourceRepo, job_repo::JobRepo, linux_import_set_repo::LinuxImportSetRepo,
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::CephRbdLineageRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession, CaseWriteSession};
 use source_reconstruction::cluster_service::{
     plan_linux_evidence_set_import, LinuxEvidenceSetImportPlan,
@@ -266,10 +265,7 @@ fn real_pve_cluster_import_attempts_every_member_and_isolates_source_databases()
     assert_eq!(state, RunState::Succeeded);
     publish_import_outcome(&mut case_conn, &case_root, &owner, state)
         .expect("publish PVE import outcome");
-    let import_set =
-        persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo::new(
-            &case_conn,
-        )
+    let import_set = persistence_sqlite::repositories::LinuxImportSetRepo::new(&case_conn)
         .find_members(&plan.import_set_id)
         .expect("query evidence-set members");
     eprintln!(
@@ -791,7 +787,7 @@ fn real_pve_cluster_asserts_retained_source_isolation_and_derived_rbd() {
         .expect("FORENSICS_PVE_RBD_CASE_ROOT must point to a retained PVE case root");
     let case_conn =
         CaseReadSession::open(&case_root.join("app.db")).expect("open retained PVE case database");
-    let ceph_scope_id = persistence_sqlite::test_fixtures::desktop::first_ceph_scope_id(&case_conn)
+    let ceph_scope_id = persistence_sqlite::test_fixtures::desktop_first_ceph_scope_id(&case_conn)
         .expect("query retained Ceph scope id")
         .expect("retained Ceph scope");
     let case_id = CaseRepo::new(&case_conn)
@@ -801,13 +797,12 @@ fn real_pve_cluster_asserts_retained_source_isolation_and_derived_rbd() {
         .next()
         .expect("retained case")
         .id;
-    plan.import_set_id =
-        persistence_sqlite::test_fixtures::desktop::linux_import_sets(&case_conn, &case_id)
-            .expect("query retained evidence sets")
-            .into_iter()
-            .next()
-            .expect("retained evidence set")
-            .id;
+    plan.import_set_id = persistence_sqlite::test_fixtures::linux_import_sets(&case_conn, &case_id)
+        .expect("query retained evidence sets")
+        .into_iter()
+        .next()
+        .expect("retained evidence set")
+        .id;
     plan.manifest_rel_path = format!(
         "import-sets/{}/import-set-manifest.json",
         plan.import_set_id
@@ -1074,9 +1069,8 @@ fn assert_job_outcome(case_conn: &(impl CaseReadAccess + ?Sized), job_id: &domai
 }
 
 fn assert_control_database_is_tree_free(case_conn: &(impl CaseReadAccess + ?Sized)) {
-    let catalog_objects =
-        persistence_sqlite::test_fixtures::desktop::file_catalog_object_count(case_conn)
-            .expect("inspect app catalog objects");
+    let catalog_objects = persistence_sqlite::test_fixtures::file_catalog_object_count(case_conn)
+        .expect("inspect app catalog objects");
     assert_eq!(
         catalog_objects, 0,
         "app.db must not contain a file catalog table or view"

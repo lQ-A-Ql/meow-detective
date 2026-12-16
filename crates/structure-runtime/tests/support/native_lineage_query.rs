@@ -2,10 +2,10 @@ use std::collections::{BTreeSet, VecDeque};
 
 use domain::evidence_lineage::{EvidenceRef, LineageDirection};
 use domain::structure::SourceCaptureRef;
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AdjacencyQuery, EvidenceLineageRepo, LineagePageRequest,
-};
-use persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt;
+use persistence_sqlite::repositories::AdjacencyQuery;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::LineagePageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
 
 pub fn assert_artifact_file(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),

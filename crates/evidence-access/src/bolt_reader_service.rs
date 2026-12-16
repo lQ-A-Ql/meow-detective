@@ -6,11 +6,12 @@ mod process;
 mod profile;
 mod validation;
 
-use crate::resource_budget::{ResourcePermit, Resources};
 pub use containers_bolt::BoltReadReport;
 pub use error::BoltReadError;
 pub use profile::BoltReadMode;
 use sha2::{Digest, Sha256};
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 use std::{
     io::Write,
     path::Path,
@@ -52,7 +53,7 @@ pub fn decode(
         handles: 16,
         ..Resources::default()
     };
-    let permit = crate::resource_budget::global_pool().acquire(resources, None)?;
+    let permit = source_kernel::resources::global_pool().acquire(resources, None)?;
     std::fs::create_dir_all(workspace)?;
     let mut copy = tempfile::NamedTempFile::new_in(workspace)?;
     copy.write_all(bytes)?;

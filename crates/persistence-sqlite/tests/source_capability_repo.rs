@@ -1,7 +1,7 @@
 use persistence_sqlite::{
-    repositories::source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
+    repositories::{SourceCapabilityRepo, SourceCapabilityRow},
     runner,
-    test_fixtures::{insert_case, insert_source, metadata},
+    test_fixtures::{self as metadata, insert_case, insert_source},
     CaseWriteSession,
 };
 

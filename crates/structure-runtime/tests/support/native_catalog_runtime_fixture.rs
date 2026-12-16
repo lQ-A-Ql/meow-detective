@@ -11,10 +11,9 @@ use domain::{
     },
     CaseId, JobId,
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_repo::{RunRegistration, StructureRunRepo},
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunRegistration;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 pub struct Fixture {
     pub connection: persistence_sqlite::CaseWriteSession,
@@ -112,7 +111,7 @@ impl Fixture {
 
 pub fn policy() -> StructureResourcePolicy {
     StructureResourcePolicy {
-        bytes: source_kernel::resource_budget::GLOBAL_BYTES,
+        bytes: source_kernel::resources::GLOBAL_BYTES,
         readers: 2,
         handles: 64,
         cpu: 1,

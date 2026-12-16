@@ -1,15 +1,17 @@
 use ceph_wire::CephFsJournalEventEncoding;
 use chrono::SecondsFormat;
-use persistence_source::repositories::{
-    ceph_fs_journal_repo::{
-        cephfs_journal_input_sha256, cephfs_journal_map_provenance_sha256,
-        cephfs_journal_projection_sha256, cephfs_journal_u64_hex, CephFsJournalEventRecord,
-        CephFsJournalEventSpanRecord, CephFsJournalMapProvenanceRecord,
-        CephFsJournalReplayManifest, CephFsJournalReplayProjection, CEPHFS_JOURNAL_DECODER_PROFILE,
-        CEPHFS_JOURNAL_SCHEMA_VERSION,
-    },
-    ceph_fs_metadata_inventory_repo::CephFsMetadataInventoryManifest,
-};
+use persistence_source::repositories::cephfs_journal_input_sha256;
+use persistence_source::repositories::cephfs_journal_map_provenance_sha256;
+use persistence_source::repositories::cephfs_journal_projection_sha256;
+use persistence_source::repositories::cephfs_journal_u64_hex;
+use persistence_source::repositories::CephFsJournalEventRecord;
+use persistence_source::repositories::CephFsJournalEventSpanRecord;
+use persistence_source::repositories::CephFsJournalMapProvenanceRecord;
+use persistence_source::repositories::CephFsJournalReplayManifest;
+use persistence_source::repositories::CephFsJournalReplayProjection;
+use persistence_source::repositories::CephFsMetadataInventoryManifest;
+use persistence_source::repositories::CEPHFS_JOURNAL_DECODER_PROFILE;
+use persistence_source::repositories::CEPHFS_JOURNAL_SCHEMA_VERSION;
 
 use super::super::CephFsDescriptor;
 use super::{

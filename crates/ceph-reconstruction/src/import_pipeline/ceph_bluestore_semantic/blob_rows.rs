@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use crate::import_pipeline::CephMetadataError;
 use ceph_wire::{BlueStoreBlob, BlueStoreBlobIdentity, BlueStoreBlobUseTracker};
-use persistence_source::repositories::ceph_bluestore_semantic_repo::{
-    CephBluestoreBlobRecord, CephBluestoreChecksumChunkRecord, CephBluestorePhysicalExtentRecord,
-};
+use persistence_source::repositories::CephBluestoreBlobRecord;
+use persistence_source::repositories::CephBluestoreChecksumChunkRecord;
+use persistence_source::repositories::CephBluestorePhysicalExtentRecord;
 
 use super::{
     digest::{checksum_type_name, checksum_word_size, use_tracker_sha256},

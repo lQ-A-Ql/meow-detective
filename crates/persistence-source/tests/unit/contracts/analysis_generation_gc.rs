@@ -4,11 +4,8 @@ use crate::{
     publication::{
         drain_analysis_generation_gc, reclaim_analysis_generations, request_analysis_generation_gc,
     },
-    store::{
-        seal_source_generation_with_control,
-        test_fixtures::{clone_verified_generation_with_control, DatabaseConfig},
-        SourceStore,
-    },
+    store::{seal_source_generation_with_control, SourceStore},
+    test_fixtures::{clone_verified_generation_with_control, DatabaseConfig},
     SourceReadSession, SourceWriteSession,
 };
 use domain::DataSourceId;
@@ -31,7 +28,7 @@ fn fixture() -> (tempfile::TempDir, PathBuf, SourceStore) {
     let source = connection.open_store_for_write().unwrap().unwrap();
     let receipt = source
         .write_raw(
-            crate::store::test_fixtures::KeyspaceName::Meta,
+            crate::test_fixtures::KeyspaceName::Meta,
             b"fixture".to_vec(),
             b"gc".to_vec(),
             crate::store::PersistMode::SyncAll,

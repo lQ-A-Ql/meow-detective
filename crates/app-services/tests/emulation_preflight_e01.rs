@@ -13,7 +13,8 @@ use domain::{DataSourceId, DataSourcePlatform};
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -25,7 +26,7 @@ fn sample_path() -> PathBuf {
         .expect("set FORENSICS_EMULATION_TEST_E01 or FORENSICS_E01_FIXTURE")
 }
 
-fn import_image(active: &source_kernel::active_case::ActiveCase, image: &Path) -> DataSourceId {
+fn import_image(active: &source_kernel::source_db::ActiveCase, image: &Path) -> DataSourceId {
     active
         .with_write::<_, persistence_sqlite::DbError>(|case_conn| {
             let config = import_core::import_precheck::prepare_import_source_config_from_path(
@@ -110,7 +111,10 @@ fn preflight_reads_the_import_catalog_of_a_real_image() {
                     &data_source_id,
                 )
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-                let rows = persistence_source::test_fixtures::app_services::integration::catalog::emulation_bypass_candidates(&source.connection, &data_source_id)?;
+                let rows = persistence_source::test_fixtures::emulation_bypass_candidates(
+                    &source.connection,
+                    &data_source_id,
+                )?;
                 for (path, deleted) in rows {
                     eprintln!("catalog match: deleted={deleted} {path}");
                 }

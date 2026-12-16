@@ -1,5 +1,7 @@
 use super::*;
-use source_kernel::resource_budget::{ResourceError, ResourcePool, Resources};
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
 
 #[test]
 fn exhausted_processing_resources_retain_admission_semantics_through_analysis_errors() {

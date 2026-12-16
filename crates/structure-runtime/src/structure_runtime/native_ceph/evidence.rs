@@ -2,14 +2,12 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use ceph_reconstruction::ceph_reconstruction::read_cephfs_presence_evidence;
 use domain::{structure::SourceCaptureRef, CaseId, DataSourceId, DataSourceKind};
-use persistence_source::repositories::{
-    ceph_bluestore_omap_repo::CephBluestoreOmapRepo, ceph_osd_repo::CephOsdRepo,
-    ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRepo,
-};
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::repositories::CephBluestoreOmapRepo;
+use persistence_source::repositories::CephOsdRepo;
+use persistence_source::repositories::CephRocksdbLatestStateRepo;
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::{native_catalog::PublishedCatalogPublication, RuntimeError};
 use super::{NativeCephInventory, NativeCephKvState, NativeCephSourceEvidence};
@@ -21,7 +19,7 @@ pub(super) fn query(
     cancel: &AtomicBool,
 ) -> Result<Option<NativeCephSourceEvidence>, RuntimeError> {
     require_capture(connection, capture)?;
-    source_kernel::source_runtime::range_view::check_active(cancel, None)
+    source_kernel::source_runtime::check_active(cancel, None)
         .map_err(super::super::proof_state::classify)?;
     let id = DataSourceId(capture.source.source_id.clone());
     let sources = DataSourceRepo::new(connection);
@@ -58,7 +56,7 @@ pub(super) fn query(
         | DataSourceKind::BtrfsPool
         | DataSourceKind::CephRbd
         | DataSourceKind::CephFs => {
-            persistence_source::publication::catalog_publication::verify_registered_catalog(
+            persistence_source::publication::verify_registered_catalog(
                 connection,
                 root,
                 &CaseId(capture.source.case_id.clone()),
@@ -115,7 +113,7 @@ fn namespace(
     if *kind != DataSourceKind::CephFs {
         return Ok(None);
     }
-    let source = persistence_source::repositories::datasource_repo::DataSourceRepo::new(control)
+    let source = persistence_source::repositories::DataSourceRepo::new(control)
         .find_by_case(&CaseId(capture.source.case_id.clone()))?
         .into_iter()
         .find(|source| source.id.0 == capture.source.source_id)
@@ -142,7 +140,7 @@ fn load_inventories(
 ) -> Result<Vec<NativeCephInventory>, RuntimeError> {
     let mut result = Vec::new();
     for record in CephOsdRepo::new(control).find_by_data_source(&id.0)? {
-        source_kernel::source_runtime::range_view::check_active(cancel, None)
+        source_kernel::source_runtime::check_active(cancel, None)
             .map_err(super::super::proof_state::classify)?;
         let omap = CephBluestoreOmapRepo::new(control).find_aggregate(&record.id)?;
         let kv = CephRocksdbLatestStateRepo::new(control)

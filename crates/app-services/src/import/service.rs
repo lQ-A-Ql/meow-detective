@@ -4,11 +4,11 @@ use domain::{
     structure::{RunOwner, RunReference, RunState},
     CaseId, JobId,
 };
-use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
-use source_kernel::{
-    active_case::ActiveCase,
-    task_runtime::{TaskManager, TaskScope},
-};
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
+use source_kernel::task_runtime::TaskManager;
+use source_kernel::task_runtime::TaskScope;
 use structure_runtime::structure_run_control_service::{
     schedule_owned_run, OwnedRunSchedule, RunTaskDispatch,
 };
@@ -61,7 +61,7 @@ impl ImportService {
         capabilities: Arc<dyn RuntimeCapabilityPort>,
     ) -> Result<RunReference, ImportError> {
         let task = self.submit(active, request)?;
-        let mut connection = source_kernel::connection::open_existing_case_db(&active.db_path())?;
+        let mut connection = source_kernel::source_db::open_existing_case_db(&active.db_path())?;
         let scheduled = schedule_owned_run(
             tasks,
             OwnedRunSchedule {

@@ -17,17 +17,16 @@ use domain::structure::{
     ActivityState, ConflictReason, RunOwner, RunState, SourceCaptureRef, SourceRevisionRef,
     StructureSubmission, TargetFailure, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_receipt_repo::{
-        StoredStructureReceipt, StructureReceiptPageRequest, StructureReceiptRepo,
-        StructureReceiptScope,
-    },
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
-use persistence_sqlite::test_fixtures::app_services::structure::revision_race::{
-    clear_coordinator_observer, RevisionRaceHook, RevisionRacePoint as RacePoint,
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptPageRequest;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureReceiptScope;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::test_fixtures::clear_coordinator_observer;
+use persistence_sqlite::test_fixtures::RevisionRaceHook;
+use persistence_sqlite::test_fixtures::RevisionRacePoint as RacePoint;
 use persistence_sqlite::CaseWriteAccess;
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,

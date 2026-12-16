@@ -3,10 +3,9 @@ use std::{path::Path, sync::atomic::AtomicBool};
 use domain::{
     structure::SourceCaptureRef, CaseId, DataSourceId, DataSourceKind, DataSourcePlatform,
 };
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{
     super::RuntimeError,
@@ -19,7 +18,7 @@ pub(super) fn query(
     capture: &SourceCaptureRef,
     cancel: &AtomicBool,
 ) -> Result<PublishedCatalogResult, RuntimeError> {
-    source_kernel::source_runtime::range_view::check_active(cancel, None)
+    source_kernel::source_runtime::check_active(cancel, None)
         .map_err(super::super::proof_state::classify)?;
     capture
         .validate()
@@ -58,7 +57,7 @@ pub(super) fn query(
     ) {
         return imported(connection, root, capture, cancel, source_kind);
     }
-    persistence_source::publication::catalog_publication::verify_registered_catalog(
+    persistence_source::publication::verify_registered_catalog(
         connection,
         root,
         &CaseId(capture.source.case_id.clone()),
@@ -94,7 +93,7 @@ pub(super) fn query(
         namespace,
         publication: PublishedCatalogPublication::Derived(publication.into()),
     };
-    source_kernel::source_runtime::range_view::check_active(cancel, None)
+    source_kernel::source_runtime::check_active(cancel, None)
         .map_err(super::super::proof_state::classify)?;
     Ok(result)
 }

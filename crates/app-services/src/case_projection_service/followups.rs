@@ -1,7 +1,9 @@
-use persistence_sqlite::{
-    repositories::structure_lifecycle_repo::{FollowupProjection, StructureLifecycleRepo},
-    CaseReadAccess, CaseWriteAccess, CaseWriteSession, DbResult,
-};
+use persistence_sqlite::repositories::FollowupProjection;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteAccess;
+use persistence_sqlite::CaseWriteSession;
+use persistence_sqlite::DbResult;
 
 pub(super) fn complete(
     connection: &mut CaseWriteSession,
@@ -29,8 +31,7 @@ pub(super) fn source_requests(
     case_id: &str,
 ) -> DbResult<Vec<(domain::DataSourceId, String)>> {
     let mut pending = Vec::new();
-    let sources =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection);
+    let sources = persistence_sqlite::repositories::DataSourceRepo::new(connection);
     for source in sources.find_by_case(&domain::CaseId(case_id.into()))? {
         if !sources.find_storage(&source.id)?.is_some_and(|storage| {
             matches!(storage.import_state.as_str(), "ready" | "ready_metadata")
@@ -41,7 +42,7 @@ pub(super) fn source_requests(
             connection, root, &source.id,
         )?;
         if let Some(generation) =
-            persistence_source::publication::case_projection::requested(&source_connection)?
+            persistence_source::publication::case_projection_requested(&source_connection)?
         {
             if StructureLifecycleRepo::new(connection)
                 .completed_source_projection(case_id, &source.id.0)?

@@ -10,10 +10,9 @@ use domain::{
         TargetStatus, VerificationReceipt,
     },
 };
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::EvidenceLineageRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 use structure_runtime::structure_runtime::{
     registered_registry, registered_source_seed, run, source_scope_id, RuntimeStart,
 };
@@ -96,7 +95,7 @@ pub fn execute(
     );
     assert_eq!(receipt.bytes_verified, range.length());
     let repository = EvidenceLineageRepo::new(&case.connection);
-    let ids = persistence_sqlite::test_fixtures::runtime::native_read_assertion_ids(
+    let ids = persistence_sqlite::test_fixtures::native_read_assertion_ids(
         &case.connection,
         &case.case_id.0,
     )

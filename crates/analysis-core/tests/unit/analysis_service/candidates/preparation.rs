@@ -1,6 +1,8 @@
 use super::*;
 use crate::analysis_service::candidates::evidence_candidates_for_categories_with_preparation_and_probe;
-use persistence_source::store::{instrumentation, CatalogRecordStore, PersistMode};
+use persistence_source::instrumentation;
+use persistence_source::store::CatalogRecordStore;
+use persistence_source::store::PersistMode;
 use std::sync::atomic::AtomicBool;
 crate::native_source_test_support!();
 

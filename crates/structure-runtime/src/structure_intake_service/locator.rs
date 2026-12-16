@@ -8,7 +8,7 @@ use domain::{
 };
 use evidence_access::source_runtime::snapshot::SourceSnapshot;
 use evidence_core::SharedReaderFactory;
-use persistence_sqlite::repositories::structure_intake_repo::StructureIntakeRecord;
+use persistence_sqlite::repositories::StructureIntakeRecord;
 use serde::{Deserialize, Serialize};
 
 use super::StructureIntakeServiceError;

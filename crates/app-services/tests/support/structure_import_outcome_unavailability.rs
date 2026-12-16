@@ -4,11 +4,10 @@ use std::sync::{
 };
 
 use domain::structure::{ActivityState, RunState, TargetFailure};
-use persistence_sqlite::repositories::{
-    linux_import_set_repo::LinuxImportSetRepo,
-    structure_receipt_repo::StructureReceiptRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::fixture::Fixture;
 
@@ -35,9 +34,10 @@ fn revoked_source_keeps_successful_output_checkpoints_and_projects_independent_m
         .clone();
     let revocation = install(&mut fixture, source.clone());
     let outcome = fixture.execute(false);
-    persistence_sqlite::test_fixtures::app_services::structure::import::clear_timeline_output_observer(
+    persistence_sqlite::test_fixtures::clear_timeline_output_observer(
         &mut fixture.runtime.connection,
-    ).unwrap();
+    )
+    .unwrap();
     assert!(
         revocation.fired.load(Ordering::Acquire),
         "source revocation must follow a committed timeline output: outcome={outcome:?}, pending={}, activities={:?}",
@@ -210,8 +210,9 @@ fn install(fixture: &mut Fixture, source: String) -> Arc<Revocation> {
     let observed = revocation.clone();
     let case_id = fixture.runtime.case_id.0.clone();
     let input = fixture.input_root.join("a-readable.raw");
-    persistence_sqlite::test_fixtures::app_services::structure::import::observe_committed_timeline_output(
-        &mut fixture.runtime.connection, &source.clone(),
+    persistence_sqlite::test_fixtures::observe_committed_timeline_output(
+        &mut fixture.runtime.connection,
+        &source.clone(),
         move |work_key, receipt| {
             let mut recorded = output.output.lock().unwrap();
             assert!(recorded.is_none());
@@ -225,6 +226,7 @@ fn install(fixture: &mut Fixture, source: String) -> Arc<Revocation> {
                 source_kernel::source_runtime::invalidate_source(&case_id, &source);
             }
         },
-    ).unwrap();
+    )
+    .unwrap();
     revocation
 }

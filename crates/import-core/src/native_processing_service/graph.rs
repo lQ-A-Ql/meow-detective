@@ -1,9 +1,10 @@
 use domain::DataSourceId;
-use persistence_source::{
-    repositories::graph_repo::{FileTreeProjectionPage, FileTreeProjectionRecord, GraphRepo},
-    store::{CatalogRecordStore, ScanDirection},
-    SourceWriteSession,
-};
+use persistence_source::repositories::FileTreeProjectionPage;
+use persistence_source::repositories::FileTreeProjectionRecord;
+use persistence_source::repositories::GraphRepo;
+use persistence_source::store::CatalogRecordStore;
+use persistence_source::store::ScanDirection;
+use persistence_source::SourceWriteSession;
 use persistence_sqlite::DbError;
 use std::sync::atomic::Ordering;
 

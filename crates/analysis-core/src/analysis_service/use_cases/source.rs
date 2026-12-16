@@ -2,7 +2,8 @@ use std::path::Path;
 
 use domain::{CaseId, DataSourceId, DataSourceKind, DataSourcePlatform};
 use persistence_source::{SourceReadAccess, SourceReadSession, SourceWriteSession};
-use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseReadAccess};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::CaseReadAccess;
 
 use crate::analysis_service::AnalysisServiceError;
 use source_kernel::source_db;

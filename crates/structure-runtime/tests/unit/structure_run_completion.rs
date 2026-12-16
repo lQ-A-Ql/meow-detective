@@ -1,4 +1,4 @@
-use persistence_sqlite::test_fixtures::runtime;
+use persistence_sqlite::test_fixtures as runtime;
 use persistence_sqlite::DbError;
 #[path = "../support/structure_runtime_fixture.rs"]
 mod fixture;
@@ -9,8 +9,11 @@ mod window_availability;
 use std::sync::{atomic::AtomicBool, Arc};
 
 use domain::structure::{RunOwner, RunState, StructureRequest, StructureSubmission, TargetStatus};
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
-use source_kernel::resource_budget::{global_pool, ResourceError, Resources};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::resources::global_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::Resources;
 
 use super::{commit_report, finish_outcome};
 use crate::structure_run_service::submit_structure_run;
@@ -77,7 +80,7 @@ fn a_revoked_input_prevents_atomic_report_publication_and_preserves_retry_state(
         .publication_guards
         .values()
         .all(|scope| scope.validate().is_ok()));
-    source_kernel::source_runtime::lease::invalidate_source(&fixture.case_id.0, "second");
+    source_kernel::source_runtime::invalidate_source(&fixture.case_id.0, "second");
     assert!(report
         .publication_guards
         .values()
@@ -178,23 +181,20 @@ fn a_group_commit_fence_checks_every_input_and_releases_the_connection_hook() {
         })
         .collect::<Vec<_>>();
     let outcome: Result<(), DbError> =
-        source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+        source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
             &mut fixture.connection,
             values.into_iter().map(Into::into).collect(),
             |session| {
                 session.with_immediate_tx(|transaction| {
                     runtime::set_case_name(transaction, &fixture.case_id.0, "not committed")?;
-                    source_kernel::source_runtime::lease::invalidate_source(
-                        &fixture.case_id.0,
-                        "second",
-                    );
+                    source_kernel::source_runtime::invalidate_source(&fixture.case_id.0, "second");
                     Ok(())
                 })
             },
         );
     assert!(outcome.is_err());
     assert!(!fixture.connection.in_transaction());
-    let name = persistence_sqlite::repositories::case_repo::CaseRepo::new(&fixture.connection)
+    let name = persistence_sqlite::repositories::CaseRepo::new(&fixture.connection)
         .find_by_id(&fixture.case_id)
         .unwrap()
         .unwrap()

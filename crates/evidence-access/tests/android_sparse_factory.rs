@@ -6,8 +6,10 @@ use std::{
 
 use domain::DataSourceKind;
 use evidence_core::SharedReaderFactory;
-use source_kernel::resource_budget::{global_pool, Resources, MIB};
-use source_kernel::source_runtime::resources::WorkspaceAdmission;
+use source_kernel::resources::global_pool;
+use source_kernel::resources::Resources;
+use source_kernel::resources::MIB;
+use source_kernel::source_runtime::WorkspaceAdmission;
 
 fn sparse_bytes() -> Vec<u8> {
     let mut bytes = Vec::new();

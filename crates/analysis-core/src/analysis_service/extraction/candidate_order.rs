@@ -2,8 +2,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use domain::DataSourcePlatform;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_source::repositories::filesystem_locator_repo::FilesystemLocatorRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::FilesystemLocatorRepo;
 
 use crate::analysis_service::candidates::{normalize_evidence_path, EvidenceCandidate};
 
@@ -53,11 +53,10 @@ fn load_derived_xfs_inode_hints(
     let file_repo = FileRepo::new(conn);
     let partition_query = PartitionRepo::new(conn);
     let locator_repo = FilesystemLocatorRepo::new(conn);
-    let catalog_fingerprint =
-        match source_kernel::derived_source_catalog::load_catalog_fingerprint(conn) {
-            Ok(Some(fingerprint)) => fingerprint,
-            Ok(None) | Err(_) => return HashMap::new(),
-        };
+    let catalog_fingerprint = match source_kernel::storage::load_catalog_fingerprint(conn) {
+        Ok(Some(fingerprint)) => fingerprint,
+        Ok(None) | Err(_) => return HashMap::new(),
+    };
     let mut hints = HashMap::new();
 
     for source_id in source_ids {

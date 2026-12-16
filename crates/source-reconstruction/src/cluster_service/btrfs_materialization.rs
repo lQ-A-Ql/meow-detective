@@ -4,18 +4,18 @@ mod registration;
 
 use domain::{structure::SourceRevisionRef, CaseId, DataSource};
 use evidence_access::btrfs_pool::{BtrfsPoolPlan, BtrfsSourceError};
-use persistence_source::publication::{
-    catalog_phase::CatalogPhaseAttempt,
-    catalog_publication::{
-        self as publication, CatalogProjection, StructureBuildRequest, StructurePublicationAttempt,
-        StructurePublicationError, StructurePublicationValidator,
-    },
-};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim},
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::publication;
+use persistence_source::publication::CatalogPhaseAttempt;
+use persistence_source::publication::CatalogProjection;
+use persistence_source::publication::StructureBuildRequest;
+use persistence_source::publication::StructurePublicationAttempt;
+use persistence_source::publication::StructurePublicationError;
+use persistence_source::publication::StructurePublicationValidator;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseClaim;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},

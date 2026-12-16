@@ -12,23 +12,14 @@ use std::{
 
 use domain::structure::RunState;
 use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_control_repo::{
-        RunControlError, RunControlScope, RunControlSnapshot, StructureRunControlRepo,
-    },
-    structure_run_repo::StructureRunRepo,
+    JobRepo, RunControlError, RunControlScope, RunControlSnapshot, StructureRunControlRepo,
+    StructureRunRepo,
 };
 use persistence_sqlite::{
     test_fixtures::{
-        insert_case,
-        structure::{
-            control::{
-                control_history_count, delete_control_history, delete_owned_cancellations,
-                retry_admission_counts, rewrite_retry_scope_as_run, run_cancellation_count,
-                ControlHistory,
-            },
-            legacy::foreign_key_violation_count,
-        },
+        control_history_count, delete_control_history, delete_owned_cancellations,
+        foreign_key_violation_count, insert_case, retry_admission_counts,
+        rewrite_retry_scope_as_run, run_cancellation_count, ControlHistory,
     },
     CaseWriteSession,
 };
@@ -337,34 +328,29 @@ fn immediate_completion_transaction_prevents_a_late_cancellation_write() {
     let scope = fixture.target(0);
     let writer_owner = owner.clone();
     let writer_barrier = Arc::clone(&barrier);
-    let writer =
-        fixture
-            .connection
-            .with_immediate_tx(
-                |transaction| -> Result<
-                    _,
-                    persistence_sqlite::repositories::structure_run_repo::RunRepoError,
-                > {
-                    assert!(StructureRunControlRepo::new(transaction)
-                        .snapshot(&owner)
-                        .unwrap()
-                        .cancellation
-                        .is_none());
-                    let writer = std::thread::spawn(move || {
-                        writer_barrier.wait();
-                        StructureRunControlRepo::new(&writer_connection)
-                            .cancel(&writer_owner, &scope)
-                    });
-                    barrier.wait();
-                    StructureRunRepo::new(transaction).transition_in_transaction(
-                        &owner,
-                        RunState::Queued,
-                        RunState::Cancelled,
-                    )?;
-                    Ok(writer)
-                },
-            )
-            .unwrap();
+    let writer = fixture
+        .connection
+        .with_immediate_tx(
+            |transaction| -> Result<_, persistence_sqlite::repositories::RunRepoError> {
+                assert!(StructureRunControlRepo::new(transaction)
+                    .snapshot(&owner)
+                    .unwrap()
+                    .cancellation
+                    .is_none());
+                let writer = std::thread::spawn(move || {
+                    writer_barrier.wait();
+                    StructureRunControlRepo::new(&writer_connection).cancel(&writer_owner, &scope)
+                });
+                barrier.wait();
+                StructureRunRepo::new(transaction).transition_in_transaction(
+                    &owner,
+                    RunState::Queued,
+                    RunState::Cancelled,
+                )?;
+                Ok(writer)
+            },
+        )
+        .unwrap();
     assert!(matches!(
         writer.join().unwrap(),
         Err(RunControlError::LostOwner)
@@ -407,9 +393,7 @@ fn a_colliding_historical_attempt_rejects_retry_without_readmitting_the_original
             "colliding-history",
         ),
         Err(RunControlError::Run(
-            persistence_sqlite::repositories::structure_run_repo::RunRepoError::Conflict(
-                "attempt_id"
-            )
+            persistence_sqlite::repositories::RunRepoError::Conflict("attempt_id")
         ))
     ));
     let current = StructureRunRepo::new(&fixture.connection)
@@ -485,9 +469,7 @@ fn a_registered_input_uses_its_actual_source_subject_for_content_control() {
 #[test]
 fn deleting_a_case_cascades_control_history_and_preserves_another_case() {
     use domain::CaseId;
-    use persistence_sqlite::repositories::{
-        case_repo::CaseRepo, structure_run_control_repo::RunAttemptSelection,
-    };
+    use persistence_sqlite::repositories::{CaseRepo, RunAttemptSelection};
     let fixture = Fixture::new();
     fixture.cancel_attempt();
     let previous = &fixture.run.registration.owner;

@@ -1,9 +1,8 @@
 //! Persist task-confirmed capability decisions through control-plane repositories.
 
 use crate::native_processing_service::ProcessingPublicationError;
-use persistence_sqlite::repositories::source_capability_repo::{
-    SourceCapabilityRepo, SourceCapabilityRow,
-};
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceCapabilityRow;
 use persistence_sqlite::CaseWriteAccess;
 
 use super::error::CatalogBuildError;

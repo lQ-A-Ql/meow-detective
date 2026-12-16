@@ -1,5 +1,6 @@
 use domain::TimelineEvent;
-use persistence_sqlite::connection::{DbError, DbResult};
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 
 mod analysis_outputs;
@@ -222,9 +223,7 @@ impl<'a, M: crate::session::SourceAccessMode> TimelineRepo<'a, M> {
                     &persistence_fjall::TimelineRecordStore::from_source_store((*store).clone())
                         .read_snapshot(),
                 )
-                .map_err(|error| {
-                    persistence_sqlite::connection::DbError::System(error.to_string())
-                });
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()));
         }
         Err(persistence_sqlite::DbError::System(
             "source detail storage is missing".into(),

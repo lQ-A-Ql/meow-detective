@@ -9,7 +9,7 @@ use domain::structure::{
     NativeReadTraceKind, NativeReadTraceSuccess, ReadOperationPlan, ReadPriority,
 };
 use evidence_core::reader::{NativeReadTraceFailure, NativeReadTraceSink};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 mod choice;
 mod selection;
@@ -49,7 +49,7 @@ pub(in crate::structure_access) struct Trace {
     selected_recorded: bool,
     priority: ReadPriority,
     hashed_output: Option<HashedOutput>,
-    _reservation: Option<source_kernel::resource_budget::ResourcePermit>,
+    _reservation: Option<source_kernel::resources::ResourcePermit>,
 }
 
 #[derive(Clone, Copy)]
@@ -110,16 +110,16 @@ impl Trace {
             ));
         }
         self._reservation = Some(
-            source_kernel::resource_budget::current_pool()
+            source_kernel::resources::current_pool()
                 .acquire(
-                    source_kernel::resource_budget::Resources {
+                    source_kernel::resources::Resources {
                         bytes: 1024 * 1024,
                         metadata: 1024 * 1024,
                         ..Default::default()
                     },
                     None,
                 )
-                .map_err(source_kernel::resource_budget::ResourceError::into_io)?,
+                .map_err(source_kernel::resources::ResourceError::into_io)?,
         );
         self.sink = Some(sink);
         Ok(true)
@@ -345,7 +345,7 @@ impl Trace {
 
     fn digest(&self, bytes: &[u8], control: TraceControl<'_>) -> io::Result<String> {
         use sha2::{Digest, Sha256};
-        let _cpu = source_kernel::source_runtime::work_admission::global_admission().acquire(
+        let _cpu = source_kernel::source_runtime::global_work_admission().acquire(
             self.priority,
             control.cancel,
             control.deadline,

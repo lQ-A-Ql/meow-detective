@@ -162,13 +162,11 @@ fn find_unique_data_source_id(conn: &(impl SourceReadAccess + ?Sized)) -> Option
 }
 
 fn unique_data_source_id_from_files(conn: &(impl SourceReadAccess + ?Sized)) -> Option<String> {
-    persistence_source::control::identity::source_id(conn)
-        .ok()
-        .flatten()
+    persistence_source::control::source_id(conn).ok().flatten()
 }
 
 fn unique_registered_data_source_id(conn: &(impl SourceReadAccess + ?Sized)) -> Option<String> {
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(conn)
+    persistence_source::repositories::DataSourceRepo::new(conn)
         .unique_registered_data_source_id()
         .ok()
         .flatten()

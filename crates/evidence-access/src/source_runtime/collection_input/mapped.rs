@@ -6,10 +6,9 @@ use std::{
 
 use domain::structure::{SourceCaptureRef, SourceRevisionRef, StorageObjectVersion};
 use evidence_core::{EvidenceReader, SharedReaderFactory};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use serde::{Deserialize, Serialize};
 
 use super::super::content::ContentError;
@@ -201,7 +200,7 @@ impl MappedCollectionInput {
         (
             SharedReaderFactory,
             Arc<super::MappedReads>,
-            Arc<source_kernel::resource_budget::ResourcePermit>,
+            Arc<source_kernel::resources::ResourcePermit>,
         ),
         ContentError,
     > {
@@ -211,9 +210,9 @@ impl MappedCollectionInput {
             .and_then(|bytes| bytes.checked_add(4096 + super::READ_RANGE_BYTES))
             .ok_or(ContentError::InvalidIdentity)?;
         let identity = Arc::new(
-            source_kernel::resource_budget::global_pool()
+            source_kernel::resources::global_pool()
                 .acquire(
-                    source_kernel::resource_budget::Resources {
+                    source_kernel::resources::Resources {
                         bytes,
                         metadata: bytes,
                         ..Default::default()

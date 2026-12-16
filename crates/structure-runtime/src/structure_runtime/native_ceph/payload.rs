@@ -7,7 +7,7 @@ use domain::structure::{SourceCaptureRef, StorageObjectVersion};
 use import_core::native_catalog_service::CatalogNamespaceLocator;
 use persistence_source::store::SourceGenerationManifest;
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::super::{
     frontier::CapabilityEntry,

@@ -14,7 +14,7 @@ use domain::{
     },
     CaseId, JobId,
 };
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use structure_runtime::structure_runtime::native_unlocked_catalog::UNLOCKED_CATALOG_ADAPTER;
 use structure_runtime::{
     structure_run_control_service::{self, OwnedRunSchedule, RunTaskDispatch},
@@ -206,14 +206,13 @@ pub fn finish_unlocked_catalog(
             None => break,
         }
     }
-    let mut connection = source_kernel::connection::open_existing_case_db(
-        &source_kernel::connection::case_db_path(&request.root),
+    let mut connection = source_kernel::source_db::open_existing_case_db(
+        &source_kernel::source_db::case_db_path(&request.root),
     )?;
-    let record =
-        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&connection)
-            .get(&request.owner.key)
-            .map_err(structure_runtime::structure_run_service::StructureRunServiceError::from)?
-            .ok_or(UnlockedCatalogImportError::RunNotFound)?;
+    let record = persistence_sqlite::repositories::StructureRunRepo::new(&connection)
+        .get(&request.owner.key)
+        .map_err(structure_runtime::structure_run_service::StructureRunServiceError::from)?
+        .ok_or(UnlockedCatalogImportError::RunNotFound)?;
     if record.registration.owner != request.owner {
         return Err(UnlockedCatalogImportError::OwnerChanged);
     }
@@ -235,10 +234,10 @@ pub fn finish_unlocked_catalog(
 
 fn policy() -> StructureResourcePolicy {
     StructureResourcePolicy {
-        bytes: source_kernel::resource_budget::GLOBAL_BYTES,
+        bytes: source_kernel::resources::GLOBAL_BYTES,
         readers: 12,
         handles: 256,
-        cpu: source_kernel::resource_budget::default_cpu_budget() as u32,
+        cpu: source_kernel::resources::default_cpu_budget() as u32,
         io_domains: 12,
         priority: ReadPriority::Interactive,
         deadline_unix_ms: None,

@@ -2,9 +2,10 @@ use std::path::Path;
 
 use domain::{CaseId, DataSourceId, DataSourceKind, DataSourcePlatform};
 use persistence_source::{SourceReadAccess, SourceWriteSession};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
-use source_kernel::source_runtime::{lease::SourcePublicationLease, read_scope::SourceReadScope};
+use source_kernel::source_runtime::SourcePublicationLease;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::AnalysisServiceError;
 
@@ -20,8 +21,8 @@ pub struct AnalysisInput<'case> {
 }
 
 pub(crate) struct ExtractionAdmission {
-    _buffers: source_kernel::resource_budget::ResourcePermit,
-    _e01: Option<std::sync::Arc<source_kernel::source_runtime::resources::SharedPlan>>,
+    _buffers: source_kernel::resources::ResourcePermit,
+    _e01: Option<std::sync::Arc<source_kernel::source_runtime::SharedPlan>>,
 }
 
 impl<'case> AnalysisInput<'case> {
@@ -50,7 +51,7 @@ impl<'case> AnalysisInput<'case> {
         }
         let case_id = CaseId(scope.source().case_id.clone());
         let source_id = DataSourceId(scope.source().source_id.clone());
-        let source_owner = persistence_source::control::identity::source_id(source_connection)?;
+        let source_owner = persistence_source::control::source_id(source_connection)?;
         if source_owner.as_deref() != Some(source_id.0.as_str()) {
             return Err(AnalysisServiceError::InvalidInput(
                 "analysis source connection differs from its bound scope".into(),
@@ -165,7 +166,7 @@ impl<'case> AnalysisInput<'case> {
         let sources = DataSourceRepo::new(&*self.case_connection);
         let e01 = if sources.source_kind(&self.source_id)? == DataSourceKind::E01 {
             let path = sources.source_path(&self.source_id)?;
-            Some(source_kernel::e01_reader_cache::acquire_analysis_plan(
+            Some(source_kernel::resources::acquire_analysis_plan(
                 Path::new(&path),
                 &self.case_id.0,
                 cancel,
@@ -177,14 +178,14 @@ impl<'case> AnalysisInput<'case> {
             .publication
             .resource_pool()
             .wait_for(
-                source_kernel::resource_budget::Resources {
-                    bytes: 384 * source_kernel::resource_budget::MIB,
+                source_kernel::resources::Resources {
+                    bytes: 384 * source_kernel::resources::MIB,
                     ..Default::default()
                 },
                 cancel,
             )
             .map_err(|error| match error {
-                source_kernel::resource_budget::ResourceError::Cancelled => {
+                source_kernel::resources::ResourceError::Cancelled => {
                     AnalysisServiceError::Cancelled
                 }
                 error => AnalysisServiceError::Io(error.into_io()),

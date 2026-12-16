@@ -5,10 +5,10 @@ use std::{
 
 use domain::DataSourceKind;
 use evidence_access::source_runtime::open_factory;
-use source_kernel::{
-    resource_budget::{global_pool, Resources, MIB},
-    source_runtime::resources::WorkspaceAdmission,
-};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::Resources;
+use source_kernel::resources::MIB;
+use source_kernel::source_runtime::WorkspaceAdmission;
 
 #[test]
 fn raw_factory_keeps_independent_handles_and_releases_every_reader_permit() {

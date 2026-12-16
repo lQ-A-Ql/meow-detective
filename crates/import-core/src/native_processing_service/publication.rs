@@ -1,7 +1,6 @@
 use domain::DataSourcePlatform;
-use persistence_sqlite::repositories::{
-    source_capability_repo::SourceCapabilityRepo, structure_receipt_repo::StructureReceiptRepo,
-};
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 use persistence_sqlite::CaseWriteAccess;
 
 use super::{NativeProcessingKind, NativeProcessingResult, ProcessingPublicationError};

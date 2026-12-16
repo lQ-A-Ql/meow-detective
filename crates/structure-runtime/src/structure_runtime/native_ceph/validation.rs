@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::structure::{canonical_identity, CapabilityKind};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::super::{frontier::CapabilityEntry, ActivityDefinition, RuntimeError};
 use super::NativeCephResult;

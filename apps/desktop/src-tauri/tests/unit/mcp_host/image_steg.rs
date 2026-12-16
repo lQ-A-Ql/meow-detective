@@ -3,8 +3,8 @@ use crate::state::AppState;
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::file_service;
 use persistence_source::control::{self as source_db, GlobalFileId};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use serde_json::json;
 use transport::proto::meow::evidence::v1 as evidence_wire;
 use transport::proto::meow::preview::steg::v1::{ImageSteg, Status};
@@ -49,7 +49,7 @@ fn attach_images(state: &AppState, directory: &std::path::Path) -> Vec<(String, 
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
     let mut connection = source_db::open_source_db(&case.case_root, &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let filesystem = evidence_core::LogicalFsReader::open(&source.source_path, "evidence").unwrap();

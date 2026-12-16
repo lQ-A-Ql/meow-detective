@@ -16,15 +16,15 @@ use import_core::native_catalog_service::{
 };
 use import_core::native_processing_service::NativeProcessingResult;
 use persistence_source::analysis_results::AnalysisResult;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    source_capability_repo::SourceCapabilityRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_receipt_repo::StructureReceiptRepo,
-    structure_run_repo::{RunRecord, StructureRunRepo},
-};
-use source_kernel::{active_case::ActiveCase, task_runtime::TaskManager};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
+use source_kernel::task_runtime::TaskManager;
 
 pub struct PluginCase {
     pub active: ActiveCase,

@@ -107,7 +107,7 @@ fn read_catalog_page(
                 .catalog_get(&owner.snapshot, source, id)?
                 .ok_or(NamespaceSnapshotError::MissingEntry)?;
             return Ok(vec![(
-                persistence_source::repositories::file_repo::file_entry(entry),
+                persistence_source::repositories::file_entry(entry),
                 None,
             )]);
         }
@@ -161,7 +161,7 @@ fn read_catalog_page(
         }
         .map_err(StorageRuntimeError::Source)?;
         result.push((
-            persistence_source::repositories::file_repo::file_entry(record),
+            persistence_source::repositories::file_entry(record),
             Some(Position::Key(key)),
         ));
     }
@@ -195,7 +195,7 @@ fn read_file_page(
     let mut eof = page.next_cursor.is_none();
     let mut result = Vec::with_capacity(page.records.len());
     for record in page.records {
-        let entry = persistence_source::repositories::file_repo::file_entry(record);
+        let entry = persistence_source::repositories::file_entry(record);
         if !entry.is_file() || entry.data_source_id.0 != *source {
             return Err(NamespaceSnapshotError::InvalidCatalog);
         }

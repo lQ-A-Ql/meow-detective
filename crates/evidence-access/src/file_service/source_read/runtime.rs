@@ -1,6 +1,6 @@
 use super::{DerivedRbdRuntime, SourceReadContext};
 use crate::file_service::FileServiceError;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 use std::sync::Arc;
 
 impl SourceReadContext<'_> {
@@ -12,8 +12,8 @@ impl SourceReadContext<'_> {
     pub fn require_read_scope(&self, scope: &SourceReadScope) -> Result<(), FileServiceError> {
         self.read_scope.validate_cached()?;
         scope.validate_cached()?;
-        if source_kernel::source_runtime::read_scope::binding_for_scope(scope)
-            != source_kernel::source_runtime::read_scope::binding_for_scope(&self.read_scope)
+        if source_kernel::source_runtime::binding_for_scope(scope)
+            != source_kernel::source_runtime::binding_for_scope(&self.read_scope)
         {
             return Err(FileServiceError::security(
                 "read scope belongs to another source or case",

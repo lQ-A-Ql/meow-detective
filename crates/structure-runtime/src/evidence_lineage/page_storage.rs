@@ -1,17 +1,14 @@
 use std::{num::NonZeroUsize, sync::atomic::AtomicBool};
 
-use persistence_source::{
-    analysis_results::SourcePageStorage,
-    runtime::SourceStorageHandle,
-    store::{
-        meta_records::{
-            read_meta_record, write_meta_record_idempotent, MetaKeySegment, MetaRecord,
-            MetaWriteOutcome,
-        },
-        WriteDurability,
-    },
-};
-use persistence_sqlite::repositories::evidence_lineage_repo::VerifiedLineagePage;
+use persistence_source::analysis_results::SourcePageStorage;
+use persistence_source::runtime::SourceStorageHandle;
+use persistence_source::store::read_meta_record;
+use persistence_source::store::write_meta_record_idempotent;
+use persistence_source::store::MetaKeySegment;
+use persistence_source::store::MetaRecord;
+use persistence_source::store::MetaWriteOutcome;
+use persistence_source::store::WriteDurability;
+use persistence_sqlite::repositories::VerifiedLineagePage;
 use serde::Serialize;
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};

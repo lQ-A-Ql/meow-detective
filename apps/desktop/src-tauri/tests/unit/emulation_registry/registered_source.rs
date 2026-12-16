@@ -1,13 +1,12 @@
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 
 pub struct RegisteredSource {
-    pub active: source_kernel::active_case::ActiveCase,
+    pub active: source_kernel::source_db::ActiveCase,
     pub source: DataSource,
     pub reference: domain::structure::SourceRevisionRef,
     pub _root: tempfile::TempDir,
@@ -45,7 +44,7 @@ impl RegisteredSource {
         let control =
             persistence_source::SourceWriteSession::open_or_create(&active.case_root, &source.id)
                 .unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+        persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&active.meta.id, &source)
             .unwrap();
         let content = evidence_access::source_runtime::content::capture(
@@ -90,18 +89,18 @@ impl RegisteredSource {
             &digest,
         )
         .unwrap();
-        let key = persistence_source::store::test_fixtures::encode_key(
+        let key = persistence_source::test_fixtures::encode_key(
             "projection",
-            &[persistence_source::store::test_fixtures::KeyPart::Text(
+            &[persistence_source::test_fixtures::KeyPart::Text(
                 source.id.0.clone(),
             )],
         )
         .unwrap();
         store
             .write_envelope(
-                persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                persistence_source::test_fixtures::KeyspaceName::Meta,
                 key,
-                &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                &persistence_source::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{}", source.id.0),

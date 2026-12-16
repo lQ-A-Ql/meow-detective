@@ -22,7 +22,7 @@ pub(crate) fn with_session_file<T>(
     let scope = session.read_scope()?;
     scope.validate_cached()?;
     let global = GlobalFileId::parse(&domain::FileEntryId(session.global_file_id().to_owned()))?;
-    let source = crate::source_db::SourceConnectionManager::new(root.to_owned())
+    let source = source_kernel::source_db::SourceConnectionManager::new(root.to_owned())
         .open_ready_read_only(connection, case_id, &global.data_source_id)?;
     let context = SourceReadContext::new_bound(&source, connection, root, scope)?
         .with_bitlocker_runtime(bitlocker.clone())

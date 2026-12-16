@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use transport::CommandError;
 
 use super::close::drain_active_case_jobs;

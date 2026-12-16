@@ -48,7 +48,7 @@ impl LinuxCatalogSnapshot {
         let mut files = Vec::new();
         let mut cursor = None;
         loop {
-            persistence_sqlite::read_operation::ensure_active()?;
+            persistence_sqlite::ensure_active()?;
             let page = catalog
                 .list_all(
                     &snapshot,

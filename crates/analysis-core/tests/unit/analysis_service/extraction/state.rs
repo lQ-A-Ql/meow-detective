@@ -2,10 +2,9 @@ use super::*;
 use crate::analysis_service::ANALYSIS_EXTRACTOR_VERSION;
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId};
-use persistence_source::{
-    repositories::{analysis_scan_repo::AnalysisScanRepo, artifact_repo::ArtifactRepo},
-    SourceReadAccess,
-};
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::SourceReadAccess;
 use std::collections::BTreeMap;
 
 crate::native_source_test_support!();
@@ -166,7 +165,7 @@ fn stored_plugin_result(family: &str) -> AnalysisExtractionRunDto {
     let mut digest =
         crate::analysis_service::extraction::output_digest::OutputDigestAccumulator::default();
     digest.record_artifact(&artifact);
-    persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source.connection)
+    persistence_source::repositories::ArtifactRepo::new(&source.connection)
         .insert_batch(&[artifact], "case-analysis", "source-linux")
         .unwrap();
     let capability =

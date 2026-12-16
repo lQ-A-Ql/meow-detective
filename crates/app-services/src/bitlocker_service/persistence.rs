@@ -1,8 +1,7 @@
 use domain::bitlocker::BitLockerVolumeStatus;
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::bitlocker_restore_intent_repo::{
-    BitLockerRestoreIntentRepo, BitLockerRestoreStatus,
-};
+use persistence_sqlite::repositories::BitLockerRestoreIntentRepo;
+use persistence_sqlite::repositories::BitLockerRestoreStatus;
 use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 use volume_bitlocker::{
     read_volume_identities, restore_volume_from_persisted_key, MetadataFingerprint, VerifiedUnlock,

@@ -90,7 +90,8 @@ fn deduplication_repoints_edges_and_persists_resolution() {
         EntityMergeEngine::deduplicate_entity_nodes(&mut conn, CASE_ID).expect("deduplicate"),
         1
     );
-    let counts = persistence_sqlite::test_fixtures::app_services::integration::case_state::entity_resolution_counts(&conn).expect("count persisted resolution");
+    let counts = persistence_sqlite::test_fixtures::entity_resolution_counts(&conn)
+        .expect("count persisted resolution");
     assert_eq!(counts, (1, 1));
 }
 

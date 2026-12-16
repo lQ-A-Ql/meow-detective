@@ -5,10 +5,9 @@ use domain::structure::{
     CapabilityRef, ConflictReason, MetadataFailure, NativeVersion, RevisionConsistency,
     SourceCaptureRef, StorageObjectVersion, StorageObjectVersionKind, TargetSelector,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 
 use super::super::{frontier::CapabilityEntry, RuntimeError};
 
@@ -60,7 +59,7 @@ pub(super) fn version(
         return Err(conflict(ConflictReason::InputChanged));
     }
     let version =
-        source_kernel::source_runtime::object_version::for_revision(connection, &capture.source)?
+        source_kernel::source_runtime::object_version_for_revision(connection, &capture.source)?
             .ok_or_else(|| conflict(ConflictReason::NativeVersion))?;
     validate_version(&version, capture, &kind)?;
     validate_parents(connection, capture, &version)?;

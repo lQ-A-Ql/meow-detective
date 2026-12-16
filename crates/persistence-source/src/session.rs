@@ -5,10 +5,11 @@ use crate::{
 };
 use domain::DataSourceId;
 use persistence_fjall::{SourceReadHandle, SourceStore};
-use persistence_sqlite::{
-    repositories::datasource_repo::{DataSourceRepo, DataSourceStorage},
-    CaseReadAccess, DbError, DbResult,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceStorage;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::fmt;
 use std::path::{Path, PathBuf};

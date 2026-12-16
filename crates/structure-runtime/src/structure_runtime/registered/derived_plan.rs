@@ -2,7 +2,7 @@ use domain::structure::{ByteRange, ConflictReason, MetadataFailure, SourceRevisi
 use evidence_access::structure_access::{
     prepare_registered_read_operations, RegisteredMappingError, RegisteredPreparedPlan,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::super::{ActivityDefinition, ExecutionContext, RuntimeError};
 
@@ -56,7 +56,7 @@ pub(super) fn build(
 }
 
 pub(super) fn mapping_error(error: RegisteredMappingError) -> RuntimeError {
-    if let Some(resource) = source_kernel::resource_budget::ResourceError::find(&error) {
+    if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
         return super::super::proof_state::classify(resource.into_io());
     }
     match error {

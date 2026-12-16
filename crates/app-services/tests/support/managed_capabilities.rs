@@ -1,4 +1,4 @@
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 pub fn assert_states(active: &ActiveCase, artifacts: domain::capability::CapabilityState) {
     let connection = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();

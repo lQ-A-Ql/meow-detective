@@ -30,7 +30,7 @@ impl Format {
 pub(crate) struct CarvingInput<'input> {
     pub range: super::access::CarvingRange<'input>,
     pub format: Format,
-    pub read_scope: &'input source_kernel::source_runtime::read_scope::SourceReadScope,
+    pub read_scope: &'input source_kernel::source_runtime::SourceReadScope,
     pub input_fingerprint: &'input str,
 }
 
@@ -50,9 +50,9 @@ pub(crate) fn execute(
     } = input;
     read_scope.validate_full()?;
     let (factory, scope) = super::access::prepare(conn, case, range, input_fingerprint)?;
-    let _permit = source_kernel::resource_budget::global_pool().acquire(
-        source_kernel::resource_budget::Resources {
-            bytes: 16 * source_kernel::resource_budget::MIB,
+    let _permit = source_kernel::resources::global_pool().acquire(
+        source_kernel::resources::Resources {
+            bytes: 16 * source_kernel::resources::MIB,
             workers: 1,
             ..Default::default()
         },
@@ -76,7 +76,7 @@ pub(crate) fn execute(
         range_length: scope.length,
         ..Default::default()
     };
-    let result = source_kernel::source_runtime::lease::SourcePublicationFence::with_source_guards(
+    let result = source_kernel::source_runtime::SourcePublicationFence::with_source_guards(
         &mut source.connection,
         vec![read_scope.clone().into()],
         |writer| {

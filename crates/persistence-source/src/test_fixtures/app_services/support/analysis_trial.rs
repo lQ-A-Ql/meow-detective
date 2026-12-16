@@ -89,7 +89,7 @@ pub fn reset_analysis_trial(session: &mut SourceWriteSession) -> DbResult<()> {
 }
 
 fn clear_linux_summary_cache(target: &crate::store::SourceStore) -> DbResult<()> {
-    use crate::store::test_fixtures::{decode_key, KeyspaceName, ScanBounds, WriteAction};
+    use crate::test_fixtures::{decode_key, KeyspaceName, ScanBounds, WriteAction};
     let snapshot = target.database().read_snapshot();
     let mut cursor = None;
     loop {

@@ -6,12 +6,8 @@ use domain::{
     CaseId, DataSourceKind,
 };
 use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo,
-        source_revision_repo::SourceRevisionRepo,
-        structure_run_repo::{RunRepoError, StructureRunRepo},
-    },
-    test_fixtures::{insert_case, structure::run::source_revision_count},
+    repositories::{DataSourceRepo, RunRepoError, SourceRevisionRepo, StructureRunRepo},
+    test_fixtures::{insert_case, run_source_revision_count as source_revision_count},
 };
 
 use fixture::{capture, derived_source, raw_source, register, source_activity, Fixture};

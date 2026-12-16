@@ -9,10 +9,9 @@ use std::{
 use domain::structure::{ByteRange, RunState, StructureGoal, StructureSubmission, TargetSelector};
 use domain::structure_query::{RunSignal, RunSignalScope};
 use import_core::native_processing_service::NativeProcessingProgress;
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::{
     structure_run_control_service::execute_and_publish,
     structure_run_event_service::{
@@ -166,7 +165,8 @@ fn control_start_and_queued_cancellation_observe_their_published_attempt() {
 
     use app_services::structure_run_capabilities::StructureRunCapabilityPort;
     use domain::structure_query::{CancelRunRequest, PlanRunRequest, RunRequest, RunScope};
-    use source_kernel::{active_case::ActiveCase, task_runtime::TaskManager};
+    use source_kernel::source_db::ActiveCase;
+    use source_kernel::task_runtime::TaskManager;
     use structure_runtime::structure_run_control_service::StructureRunControlService;
 
     for cancelled in [false, true] {

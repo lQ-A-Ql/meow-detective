@@ -2,11 +2,10 @@ use domain::{
     structure::{StructureInputRef, TargetFailure},
     CaseId, DataSourceId, JobId,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    storage_control_repo::{StorageControlRepo, StorageOperationState},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
 use persistence_sqlite::CaseWriteTx;
 
 use crate::import_pipeline::{runtime, setup};

@@ -1,11 +1,11 @@
 use persistence_sqlite::{
-    repositories::ceph_fs_lineage_repo::{
+    repositories::{
         cephfs_lineage_fingerprint, CephFsDerivedLineageAggregate, CephFsDerivedLineageRecord,
         CephFsDerivedLineageRepo, CephFsDerivedMapProvenanceRecord, CephFsDerivedPoolRecord,
         CephFsDerivedPoolSourceRecord,
     },
     runner,
-    test_fixtures::ceph_fs_lineage::{remove_derived_source, seed_lineage_case},
+    test_fixtures::{remove_derived_source, seed_lineage_case},
     CaseWriteSession,
 };
 

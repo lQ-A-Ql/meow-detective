@@ -25,11 +25,10 @@ use domain::structure::{
     StructureAttemptRef, StructureGoal, StructureRequest, TargetFailure, TargetSelector,
     TargetStatus, VersionSelection,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 use structure_runtime::structure_runtime::{
     frontier::{CapabilityEntry, CapabilityIndex},
     registered_registry, registered_source_seed, run,
@@ -464,9 +463,7 @@ fn verify_native(native: &mut NativeDerived, goal: StructureGoal) {
     );
     assert_eq!(report.activities.len(), receipts.len() * 2);
     let repository =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &native.case.connection,
-        );
+        persistence_sqlite::repositories::StructureReceiptRepo::new(&native.case.connection);
     let mut published_receipts = BTreeSet::new();
     let mut traced_parents = BTreeSet::new();
     for record in &report.activities {
@@ -477,9 +474,8 @@ fn verify_native(native: &mut NativeDerived, goal: StructureGoal) {
         if !published_receipts.insert(id.clone()) {
             continue;
         }
-        let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-            actual,
-        ) = repository.get_for_run(&owner, id).unwrap().unwrap()
+        let persistence_sqlite::repositories::StoredStructureReceipt::Range(actual) =
+            repository.get_for_run(&owner, id).unwrap().unwrap()
         else {
             panic!("range activity receipt");
         };
@@ -545,7 +541,7 @@ fn verify_native(native: &mut NativeDerived, goal: StructureGoal) {
     )
     .unwrap();
     assert!(
-        persistence_source::repositories::physical_content_repo::read_physical_content_binding(
+        persistence_source::repositories::read_physical_content_binding(
             &control,
             &receipts[0].source_revision,
         )
@@ -553,11 +549,9 @@ fn verify_native(native: &mut NativeDerived, goal: StructureGoal) {
     );
     drop(control);
     for parent in &native.parents {
-        let path = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-            &native.case.connection,
-        )
-        .source_path(&domain::DataSourceId(parent.source_id.clone()))
-        .unwrap();
+        let path = persistence_sqlite::repositories::DataSourceRepo::new(&native.case.connection)
+            .source_path(&domain::DataSourceId(parent.source_id.clone()))
+            .unwrap();
         std::fs::remove_file(&path).unwrap();
     }
     assert_eq!(report.target_results[0].status, TargetStatus::Verified);
@@ -759,12 +753,12 @@ fn a_real_md_parent_revision_change_revokes_an_attached_publication_guard() {
         "Guarded publication",
     )
     .unwrap();
-    let error = source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+    let error = source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
         &mut publication,
         vec![output.proof.publication_guard()],
         |publication| {
             publication.with_immediate_tx(|transaction| {
-                persistence_sqlite::test_fixtures::runtime::set_case_notes(
+                persistence_sqlite::test_fixtures::set_case_notes(
                     transaction,
                     "publication",
                     "pending",
@@ -787,12 +781,12 @@ fn a_real_md_parent_revision_change_revokes_an_attached_publication_guard() {
     .unwrap_err();
     assert!(matches!(error, RuntimeError::Database(_)));
     assert!(
-        persistence_sqlite::test_fixtures::runtime::case_notes(&publication, "publication")
+        persistence_sqlite::test_fixtures::case_notes(&publication, "publication")
             .unwrap()
             .is_none()
     );
     assert!(!publication.in_transaction());
-    persistence_sqlite::test_fixtures::runtime::set_case_notes(
+    persistence_sqlite::test_fixtures::set_case_notes(
         &publication,
         "publication",
         "independent commit",
@@ -868,9 +862,8 @@ fn binding_an_unadmitted_real_derived_source_rejects_its_target_and_keeps_the_in
         .publication_guards
         .values()
         .all(|guard| guard.source() == &independent.source));
-    let repository = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &native.case.connection,
-    );
+    let repository =
+        persistence_sqlite::repositories::StructureRunRepo::new(&native.case.connection);
     for target in &report.target_results {
         repository.record_target(&owner, target).unwrap();
         assert_eq!(
@@ -951,16 +944,11 @@ fn a_parent_revision_replacement_fails_the_derived_target_without_successful_byt
         .unwrap();
     assert_eq!(verified.status, TargetStatus::Verified);
     let stored =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &native.case.connection,
-        )
-        .get_for_run(&owner, verified.evidence_ids.iter().next().unwrap())
-        .unwrap()
-        .unwrap();
-    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-        receipt,
-    ) = stored
-    else {
+        persistence_sqlite::repositories::StructureReceiptRepo::new(&native.case.connection)
+            .get_for_run(&owner, verified.evidence_ids.iter().next().unwrap())
+            .unwrap()
+            .unwrap();
+    let persistence_sqlite::repositories::StoredStructureReceipt::Range(receipt) = stored else {
         panic!("actual independent bytes");
     };
     assert_eq!(
@@ -985,7 +973,7 @@ fn an_exact_derived_seed_rejects_a_conflicted_storage_object_before_reading() {
         .version_for_source(&native.case.case_id.0, &native.source.id.0)
         .unwrap()
         .unwrap();
-    persistence_sqlite::test_fixtures::runtime::conflict_storage_object(
+    persistence_sqlite::test_fixtures::conflict_storage_object(
         &native.case.connection,
         &version.storage_object_id,
     )
@@ -1037,7 +1025,7 @@ fn changed_exact_selection_version_parameters_and_owner_are_rejected_before_byte
 fn a_real_directory_source_has_no_registered_derived_block_capability() {
     use domain::structure::{AcquisitionId, SourceCaptureRef, SourceRevisionContent};
     use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-    use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+    use persistence_sqlite::repositories::DataSourceRepo;
     let fixture = fixture::Fixture::new();
     let path = fixture.root.path().join("real-directory");
     std::fs::create_dir(&path).unwrap();

@@ -14,7 +14,7 @@ use std::time::Instant;
 use app_services::structure_run_capabilities::StructureRunCapabilityPort;
 use domain::DataSourcePlatform;
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;

@@ -1,6 +1,6 @@
 use super::*;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 fn with_raw_exfat_case_file(
     test: impl FnOnce(
@@ -22,7 +22,7 @@ fn with_raw_exfat_case_file(
     let timestamp = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
         .unwrap()
         .with_timezone(&chrono::Utc);
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+    persistence_sqlite::repositories::CaseRepo::new(&conn)
         .create(&domain::CaseMeta {
             id: case_id.clone(),
             name: "Protocol Raw".to_string(),
@@ -53,7 +53,7 @@ fn with_raw_exfat_case_file(
 
     let mut source_conn =
         persistence_source::SourceWriteSession::open_or_create(tmp.path(), &ds_id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(
             &case_id,
             &domain::DataSource {

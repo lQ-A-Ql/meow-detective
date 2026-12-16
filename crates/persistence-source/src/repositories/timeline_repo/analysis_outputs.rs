@@ -6,7 +6,7 @@
 //! address them; plugin candidates replace outputs by exact id.
 
 use super::TimelineRepo;
-use persistence_sqlite::connection::DbResult;
+use persistence_sqlite::DbResult;
 
 impl<M: crate::session::SourceAccessMode> TimelineRepo<'_, M> {
     /// Delete one source's timeline events produced by one exact parser id.
@@ -20,7 +20,7 @@ impl<M: crate::session::SourceAccessMode> TimelineRepo<'_, M> {
     {
         if let Some(store) = crate::detail::open_store_for_write_raw(self.conn)? {
             let source_id = crate::detail::source_id_raw(self.conn)?.ok_or_else(|| {
-                persistence_sqlite::connection::DbError::System("source identity is missing".into())
+                persistence_sqlite::DbError::System("source identity is missing".into())
             })?;
             return persistence_fjall::TimelineRecordStore::from_source_store((*store).clone())
                 .delete_by_source_object_where(
@@ -29,11 +29,9 @@ impl<M: crate::session::SourceAccessMode> TimelineRepo<'_, M> {
                     persistence_fjall::PersistMode::SyncAll,
                     |event| event.parser_id.as_deref() == Some(parser_id),
                 )
-                .map_err(|error| {
-                    persistence_sqlite::connection::DbError::System(error.to_string())
-                });
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()));
         }
-        Err(persistence_sqlite::connection::DbError::System(
+        Err(persistence_sqlite::DbError::System(
             "source detail storage is missing".into(),
         ))
     }

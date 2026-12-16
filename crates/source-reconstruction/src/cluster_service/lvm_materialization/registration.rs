@@ -7,7 +7,7 @@ use evidence_access::lvm::{
     lvm_volume_fingerprint, open_lvm_volume_reader, read_lvm_descriptor, write_lvm_descriptor,
     LvmPlanError, LvmVolumePlan,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 pub(super) fn source_id(
     plan: &LvmVolumePlan,
@@ -47,8 +47,11 @@ pub(super) fn register_lvm_volume(
         if persisted != *plan {
             return Err(LvmPlanError::InvalidPublication);
         }
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .bind_inputs(&case_id.0, &existing.id.0, inputs)?;
+        persistence_sqlite::repositories::SourceRevisionRepo::new(conn).bind_inputs(
+            &case_id.0,
+            &existing.id.0,
+            inputs,
+        )?;
         super::object_version::bind(conn, case_id, &existing, plan, &fingerprint, inputs)?;
         return Ok(existing);
     }
@@ -79,10 +82,11 @@ pub(super) fn register_lvm_volume(
                 Some("lvm_logical_volume".to_string()),
             ),
         )?;
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            transaction,
-        )
-        .bind_inputs(&case_id.0, &source.id.0, inputs)?;
+        persistence_sqlite::repositories::SourceRevisionRepo::new(transaction).bind_inputs(
+            &case_id.0,
+            &source.id.0,
+            inputs,
+        )?;
         super::object_version::bind(transaction, case_id, &source, plan, &fingerprint, inputs)?;
 
         Ok::<_, LvmPlanError>(())

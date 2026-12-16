@@ -10,7 +10,7 @@ use evidence_access::{
 use evidence_core::{EvidenceReader, PartitionWindowReader};
 use image_e01::E01Reader;
 use memory_windows::{recover_vmks_structurally, TargetedKernelSearchLimits};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::{
@@ -243,7 +243,7 @@ fn private_liuyang_memory_image_completes_the_production_unlock_service() {
                 &source.id,
             )
             .expect("open isolated source DB");
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .expect("persist source-local metadata");
             let partition_storage = persistence_source::runtime::open_source_read_write(
@@ -268,10 +268,7 @@ fn private_liuyang_memory_image_completes_the_production_unlock_service() {
             let runtimes =
                 BitLockerRuntimeContext::new(&preview_runtime, &bitlocker_runtime, &key_store);
             let started = Instant::now();
-            let revision =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    case_conn,
-                )
+            let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
                 .current(&case_id.0, &source.id.0)?
                 .0;
             let volume = app_services::bitlocker_service::resolve_bitlocker_volume(
@@ -437,7 +434,7 @@ fn private_liuyang_memory_unlock_reconstructs_the_expected_recovery_password() {
                 &source.id,
             )
             .expect("open isolated source DB");
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+            persistence_source::repositories::DataSourceRepo::new(&source_conn)
                 .upsert_source_local_metadata(&case_id, &source)
                 .expect("persist source-local metadata");
             let partition_storage = persistence_source::runtime::open_source_read_write(
@@ -461,10 +458,7 @@ fn private_liuyang_memory_unlock_reconstructs_the_expected_recovery_password() {
 
             let runtimes =
                 BitLockerRuntimeContext::new(&preview_runtime, &bitlocker_runtime, &key_store);
-            let revision =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    case_conn,
-                )
+            let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
                 .current(&case_id.0, &source.id.0)?
                 .0;
             let volume = app_services::bitlocker_service::resolve_bitlocker_volume(

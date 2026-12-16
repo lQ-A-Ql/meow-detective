@@ -147,7 +147,7 @@ pub(super) fn fixture() -> Fixture {
         .collect::<Vec<_>>();
     let cancel = Arc::new(AtomicBool::new(false));
     let collection = {
-        let workspace = source_kernel::resource_budget::global_pool()
+        let workspace = source_kernel::resources::global_pool()
             .workspace(&cancel)
             .unwrap();
         let _resources = workspace.pool().enter();
@@ -275,12 +275,12 @@ pub(super) fn assert_unpublished(
     connection: &(impl CaseReadAccess + ?Sized),
     reference: &SourceRevisionRef,
 ) {
-    let count = persistence_sqlite::repositories::structure_observation_repo::StructureObservationRepo::new(connection)
-        .count_published(reference).unwrap();
+    let count = persistence_sqlite::repositories::StructureObservationRepo::new(connection)
+        .count_published(reference)
+        .unwrap();
     assert_eq!(count, 0);
     let (objects, versions) =
-        persistence_sqlite::test_fixtures::import_pipeline::storage_object_counts(connection)
-            .unwrap();
+        persistence_sqlite::test_fixtures::storage_object_counts(connection).unwrap();
     for count in [objects, versions] {
         assert_eq!(count, 0);
     }

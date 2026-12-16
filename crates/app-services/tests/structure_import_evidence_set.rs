@@ -326,14 +326,12 @@ fn assert_md_device(
     let NativeStoragePlan::Md(plan) = &derived.plan.plan else {
         panic!("the complete MD oracle requires the production MD plan");
     };
-    let source = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-        &imported.case.connection,
-    )
-    .find_by_case(&imported.case.case_id)
-    .unwrap()
-    .into_iter()
-    .find(|source| source.id.0 == derived.capture.source.source_id)
-    .unwrap();
+    let source = persistence_sqlite::repositories::DataSourceRepo::new(&imported.case.connection)
+        .find_by_case(&imported.case.case_id)
+        .unwrap()
+        .into_iter()
+        .find(|source| source.id.0 == derived.capture.source.source_id)
+        .unwrap();
     assert_eq!(
         evidence_access::mdraid::read_mdraid_descriptor(&source.source_path).unwrap(),
         *plan

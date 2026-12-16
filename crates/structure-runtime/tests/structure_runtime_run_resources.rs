@@ -13,12 +13,16 @@ use domain::structure::{
     SourceCaptureRef, SourceRevisionRef, StructureResourcePolicy, TargetFailure,
 };
 use evidence_core::EvidenceReader;
-use source_kernel::{
-    resource_budget::{global_pool, ResourceError, Resources, GLOBAL_BYTES, MIB},
-    source_runtime::leaf_schedule::{
-        ConsumerTarget, GoalId, LeafConsumer, LeafReadIdentity, LeafReadKey,
-    },
-};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::Resources;
+use source_kernel::resources::GLOBAL_BYTES;
+use source_kernel::resources::MIB;
+use source_kernel::source_runtime::ConsumerTarget;
+use source_kernel::source_runtime::GoalId;
+use source_kernel::source_runtime::LeafConsumer;
+use source_kernel::source_runtime::LeafReadIdentity;
+use source_kernel::source_runtime::LeafReadKey;
 use structure_runtime::structure_runtime::run_resources::RunResources;
 
 static GATE: Mutex<()> = Mutex::new(());
@@ -161,8 +165,7 @@ fn cached_e01_preview_after_run_completion_keeps_borrowed_import_permits_until_r
     );
     assert!(!cancel.load(Ordering::Acquire));
     let metadata = global_pool().snapshot().0.metadata;
-    let mut preview =
-        source_kernel::e01_reader_cache::open_e01_reader_cached(&path, &case).unwrap();
+    let mut preview = source_kernel::resources::open_e01_reader_cached(&path, &case).unwrap();
     assert_eq!(global_pool().snapshot().0.metadata, metadata);
     assert_eq!(global_pool().snapshot().0.readers, baseline.readers + 2);
     assert_eq!(pool.snapshot().0, imported_charge);
@@ -179,7 +182,7 @@ fn cached_e01_preview_after_run_completion_keeps_borrowed_import_permits_until_r
     actual.clear();
     imported.read_to_end(&mut actual).unwrap();
     assert_eq!(actual, expected);
-    source_kernel::e01_reader_cache::clear_e01_reader_cache_for_case(&case);
+    source_kernel::resources::clear_e01_reader_cache_for_case(&case);
     drop(factory);
     assert_eq!(pool.snapshot().0.readers, 1);
     drop(imported);
@@ -219,14 +222,13 @@ fn cancelled_e01_factory_keeps_its_route_while_new_preview_binds_the_current_run
     let preview_run = RunResources::new(&preview_policy).unwrap();
     let preview_pool = preview_run.pool();
     let routing = preview_run.enter();
-    let mut preview =
-        source_kernel::e01_reader_cache::open_e01_reader_cached(&path, &case).unwrap();
+    let mut preview = source_kernel::resources::open_e01_reader_cached(&path, &case).unwrap();
     assert_eq!(preview_pool.snapshot().0.readers, 1);
     assert_eq!(preview_pool.snapshot().0.handles, 1);
     assert_eq!(preview_pool.snapshot().0.metadata, 0);
     assert_eq!(pool.snapshot().0, imported_charge);
     assert!(matches!(
-        source_kernel::e01_reader_cache::open_e01_reader_cached(&path, &case),
+        source_kernel::resources::open_e01_reader_cached(&path, &case),
         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
     ));
     drop(routing);
@@ -241,7 +243,7 @@ fn cancelled_e01_factory_keeps_its_route_while_new_preview_binds_the_current_run
     assert!(
         matches!(factory.open_reader(), Err(error) if error.kind() == std::io::ErrorKind::Interrupted)
     );
-    source_kernel::e01_reader_cache::clear_e01_reader_cache_for_case(&case);
+    source_kernel::resources::clear_e01_reader_cache_for_case(&case);
     drop(preview);
     assert_eq!(preview_pool.snapshot().0, Resources::default());
     drop(imported);
@@ -326,9 +328,9 @@ fn explicit_memory_policy_rejects_the_real_raw_parser_before_any_reservation_is_
         }
     );
     failure.validate().unwrap();
-    let wrapped = std::io::Error::other(
-        source_kernel::source_runtime::leaf_cache::LeafCacheError::Io(Arc::new(error)),
-    );
+    let wrapped = std::io::Error::other(source_kernel::source_runtime::LeafCacheError::Io(
+        Arc::new(error),
+    ));
     assert_eq!(
         structure_runtime::structure_runtime::classify_input_error(&wrapped),
         Some(failure)
@@ -581,9 +583,8 @@ fn an_activity_larger_than_the_process_limit_fails_without_waiting() {
 
 #[test]
 fn actual_leaf_readers_wait_for_the_run_io_domain_budget_and_release_it() {
-    use source_kernel::source_runtime::{
-        identify_host_io_domain as identify, leaf_admission::global_leaf_admission,
-    };
+    use source_kernel::source_runtime::global_leaf_admission;
+    use source_kernel::source_runtime::identify_host_io_domain as identify;
     use std::time::{Duration, Instant};
 
     let _gate = GATE.lock().unwrap();
@@ -706,15 +707,15 @@ fn acquire_leaf<'cancel>(
     key: LeafReadKey,
     range: ByteRange,
     consumer: LeafConsumer,
-    domain: source_kernel::source_runtime::leaf_schedule::HostIoDomainId,
+    domain: source_kernel::source_runtime::HostIoDomainId,
     resources: Resources,
     cancel: &'cancel AtomicBool,
 ) -> Result<
-    source_kernel::source_runtime::leaf_admission::LeafIoPermit<'cancel>,
-    source_kernel::source_runtime::leaf_admission::LeafAdmissionError,
+    source_kernel::source_runtime::LeafIoPermit<'cancel>,
+    source_kernel::source_runtime::LeafAdmissionError,
 > {
     let _scope = run.enter();
-    source_kernel::source_runtime::leaf_admission::global_leaf_admission().acquire(
+    source_kernel::source_runtime::global_leaf_admission().acquire(
         key,
         range,
         consumer,

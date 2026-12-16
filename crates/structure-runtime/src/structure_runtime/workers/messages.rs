@@ -4,7 +4,7 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-use source_kernel::resource_budget::ResourcePool;
+use source_kernel::resources::ResourcePool;
 
 use super::super::{
     target_control::ActivityConsumers, ActivityDefinition, ActivityOutput, ActivityProof,
@@ -114,7 +114,7 @@ pub struct ActivityCompletion<P = ()> {
 }
 
 pub(in crate::structure_runtime) struct PreparedCompletion {
-    pub checkpoint: persistence_sqlite::repositories::structure_run_repo::RunCheckpoint,
+    pub checkpoint: persistence_sqlite::repositories::RunCheckpoint,
     pub lineage: Option<crate::evidence_lineage::PreparedLineage>,
 }
 

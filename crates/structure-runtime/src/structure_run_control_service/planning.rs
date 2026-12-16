@@ -1,6 +1,7 @@
 use domain::structure_query::{PlanRunRequest, RunPlan, RunSummary};
-use persistence_sqlite::repositories::{job_repo::JobRepo, structure_run_repo::StructureRunRepo};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
 
 use crate::structure_run_service::submit_structure_run;
 

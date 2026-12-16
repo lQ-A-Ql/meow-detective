@@ -67,7 +67,7 @@ fn production_sealed_md_and_lv_read_complete_oracles_with_selected_native_contin
             "native read starting source={} bytes={}",
             source.source_id, native.size
         );
-        let work = persistence_source::store::instrumentation::ProcessMeasurement::start().unwrap();
+        let work = persistence_source::instrumentation::ProcessMeasurement::start().unwrap();
         let first = read(false);
         let read_ms = started.elapsed().as_millis();
         eprintln!(

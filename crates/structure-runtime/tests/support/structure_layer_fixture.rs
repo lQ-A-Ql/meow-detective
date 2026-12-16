@@ -6,10 +6,9 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 
 use super::fixture::Fixture;
@@ -41,7 +40,7 @@ pub fn logical_source_with_platform(
         .unwrap();
     let control =
         persistence_source::control::open_source_db(fixture.root.path(), &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+    persistence_source::repositories::DataSourceRepo::new(&control)
         .upsert_source_local_metadata(&fixture.case_id, &source)
         .unwrap();
     let mut content = Sha256::new();
@@ -99,18 +98,16 @@ pub fn logical_source_with_platform(
         .unwrap()
         .unwrap();
     persistence_source::store::replace_source_generation(&store, id, "import", &digest).unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
-            id.into(),
-        )],
+        &[persistence_source::test_fixtures::KeyPart::Text(id.into())],
     )
     .unwrap();
     store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
-            &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+            &persistence_source::test_fixtures::VersionedEnvelope::new(
                 "source_projection_complete",
                 1,
                 format!("projection:{id}"),

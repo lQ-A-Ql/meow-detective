@@ -1,7 +1,8 @@
 use super::*;
 use crate::analysis_service::{extract_registry_candidate, EvidenceCandidate};
 use domain::FileEntryId;
-use persistence_source::store::{test_fixtures::KeyspaceName, PersistMode};
+use persistence_source::store::PersistMode;
+use persistence_source::test_fixtures::KeyspaceName;
 
 #[test]
 fn registry_fixture_projection_uses_extracted_system_fields() {
@@ -27,9 +28,7 @@ fn registry_fixture_projection_uses_extracted_system_fields() {
     let records = extracted
         .artifacts
         .iter()
-        .map(|artifact| {
-            persistence_source::repositories::artifact_repo::artifact_record(artifact, "source-1")
-        })
+        .map(|artifact| persistence_source::repositories::artifact_record(artifact, "source-1"))
         .collect::<Vec<_>>();
     ArtifactRecordStore::from_source_store(store.clone())
         .upsert_batch(&records, PersistMode::Buffer)

@@ -1,5 +1,5 @@
 use domain::DataSourceKind;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 #[test]
 #[ignore = "requires FORENSICS_K8S_RETAINED_CASE_ROOT with completed Linux artifact analysis"]
@@ -9,7 +9,7 @@ fn retained_kubernetes_catalog_contains_resolved_kubelet_units() {
     );
     let case = persistence_sqlite::CaseWriteSession::open_existing(&root.join("app.db")).unwrap();
     let case_id = domain::CaseId(
-        persistence_sqlite::repositories::case_repo::CaseRepo::new(&case)
+        persistence_sqlite::repositories::CaseRepo::new(&case)
             .list_all()
             .unwrap()
             .first()
@@ -26,7 +26,7 @@ fn retained_kubernetes_catalog_contains_resolved_kubelet_units() {
         let control =
             persistence_source::SourceReadSession::open_registered(&case, &root, &source.id)
                 .unwrap();
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&control)
+        persistence_source::repositories::ArtifactRepo::new(&control)
             .visit_by_family(Some("LinuxSystemConfig"), |artifact| {
                 let text = |key: &str| artifact.attrs.get(key).and_then(serde_json::Value::as_str).unwrap_or_default();
                 if text("name") == "kubelet.service" || text("sourcePath").contains("kubelet.service") {

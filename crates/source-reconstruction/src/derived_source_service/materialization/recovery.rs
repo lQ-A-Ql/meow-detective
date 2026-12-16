@@ -2,11 +2,10 @@ use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
 use domain::{CaseId, DataSource, DataSourceId};
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo,
-    datasource_repo::DataSourceRepo,
-    processing_phase_repo::{DataSourceProcessingPhaseRepo, ProcessingPhase},
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
 
 use super::{
     publication::{publication_request, RbdPublicationAttempt, RbdPublicationValidator},
@@ -62,7 +61,7 @@ pub(super) fn reuse_existing_catalog(
             if claim.attempt_id.as_deref() != Some(attempt.attempt_id()) {
                 return Err(DerivedSourceError::ProcessingBusy { phase: "catalog" });
             }
-            persistence_source::publication::catalog_publication::restore_prepared_build(
+            persistence_source::publication::restore_prepared_build(
                 case_conn,
                 case_root,
                 data_source_id,
@@ -154,13 +153,13 @@ fn recover_catalog(
             case_root,
             publication_guard,
         };
-        persistence_source::publication::catalog_publication::verify_publication(
+        persistence_source::publication::verify_publication(
             case_conn,
             case_root,
             &summary.data_source,
             &fingerprint,
             case_id,
-            persistence_source::publication::catalog_publication::CatalogProjection::Partition,
+            persistence_source::publication::CatalogProjection::Partition,
             &validator,
         )?;
         return Ok(Some(summary));
@@ -202,13 +201,11 @@ fn recover_catalog(
 }
 
 fn recover_publication(
-    request: &mut persistence_source::publication::catalog_publication::StructureBuildRequest<'_>,
+    request: &mut persistence_source::publication::StructureBuildRequest<'_>,
     attempt: &ProcessingPhaseAttempt,
     lineage_fingerprint: &str,
 ) -> DerivedSourceResult<()> {
-    match persistence_source::publication::catalog_publication::recover_prepared_publication(
-        request,
-    ) {
+    match persistence_source::publication::recover_prepared_publication(request) {
         Ok(true) => {}
         Ok(false) => {
             return Err(DerivedSourceError::InconsistentState(format!(

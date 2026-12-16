@@ -36,17 +36,17 @@ fn timeline_counts_include_file_activity_and_analysis_events() {
         attrs: std::collections::BTreeMap::new(),
     })
     .collect::<Vec<_>>();
-    persistence_source::repositories::timeline_repo::TimelineRepo::new(&connection)
+    persistence_source::repositories::TimelineRepo::new(&connection)
         .insert_batch_with_case(&events, "case-1")
         .unwrap();
 
-    persistence_source::store::instrumentation::enable();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::enable();
+    persistence_source::instrumentation::reset();
     assert_eq!(
         super::event_counts(&connection).expect("count timeline events"),
         (2, 2)
     );
-    let counters = persistence_source::store::instrumentation::snapshot();
+    let counters = persistence_source::instrumentation::snapshot();
     assert_eq!(counters.scan_entries, 0);
     assert_eq!(counters.scan_calls, 0);
     assert_eq!(counters.written_actions, 0);

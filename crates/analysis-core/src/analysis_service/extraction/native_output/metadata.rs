@@ -1,10 +1,11 @@
 use std::sync::{atomic::AtomicBool, Arc, RwLockWriteGuard};
 
-use persistence_source::{
-    store::analysis_baseline::{self, AnalysisBaselineError},
-    store::{SourceReadHandle, SourceReadSnapshot, SourceStore},
-};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use persistence_source::store as analysis_baseline;
+use persistence_source::store::AnalysisBaselineError;
+use persistence_source::store::SourceReadHandle;
+use persistence_source::store::SourceReadSnapshot;
+use persistence_source::store::SourceStore;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::{clone_error, AnalysisServiceError};
 use crate::analysis_service::ensure_not_cancelled;

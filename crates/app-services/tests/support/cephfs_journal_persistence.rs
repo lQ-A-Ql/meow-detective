@@ -10,11 +10,13 @@ use ceph_wire::{
     format_cephfs_journal_data_object_name, format_cephfs_journal_pointer_object_name,
     CephFsJournalLayout, CephMdsDaemon, CephMdsState, CEPHFS_JOURNAL_MAGIC,
 };
-use persistence_source::repositories::ceph_fs_metadata_inventory_repo::{
-    cephfs_metadata_inventory_sha256, CephFsMetadataInventory, CephFsMetadataInventoryManifest,
-    CephFsMetadataInventoryRepo, CephFsMetadataObjectProjection,
-    CEPHFS_METADATA_CLASSIFIER_PROFILE, CEPHFS_METADATA_SCHEMA_VERSION,
-};
+use persistence_source::repositories::cephfs_metadata_inventory_sha256;
+use persistence_source::repositories::CephFsMetadataInventory;
+use persistence_source::repositories::CephFsMetadataInventoryManifest;
+use persistence_source::repositories::CephFsMetadataInventoryRepo;
+use persistence_source::repositories::CephFsMetadataObjectProjection;
+use persistence_source::repositories::CEPHFS_METADATA_CLASSIFIER_PROFILE;
+use persistence_source::repositories::CEPHFS_METADATA_SCHEMA_VERSION;
 use persistence_source::{SourceWriteAccess, SourceWriteSession};
 
 pub const FILESYSTEM: &str = "ceph-fs:cluster-a:1:17:7";
@@ -260,9 +262,9 @@ fn metadata_object(
     }
 }
 
-use persistence_source::test_fixtures::app_services::support::cephfs_journal_persistence::insert_journal_object as insert_object;
+use persistence_source::test_fixtures::insert_journal_object as insert_object;
 
-use persistence_source::test_fixtures::app_services::support::cephfs_journal_persistence::seed_journal_source_chain as seed_source_chain;
+use persistence_source::test_fixtures::seed_journal_source_chain as seed_source_chain;
 
 fn descriptor() -> CephFsDescriptor {
     CephFsDescriptor {

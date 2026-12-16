@@ -7,7 +7,7 @@ use crate::analysis_service::{
 };
 use artifacts_linux::{LinuxArtifactError, LinuxServiceUnit, SystemdUnitCatalog, SystemdUnitFile};
 use domain::{DataSourceId, FileEntryId};
-use persistence_source::repositories::systemd_unit_repo::SystemdCatalogRow;
+use persistence_source::repositories::SystemdCatalogRow;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -77,14 +77,14 @@ impl SystemdPreload {
         &self,
         conn: &mut persistence_source::SourceWriteSession,
     ) -> Result<(), AnalysisServiceError> {
-        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(conn)
+        persistence_source::repositories::SourceMetaRepo::new(conn)
             .read("data_source_id")?
             .filter(|identity| !identity.is_empty())
             .ok_or_else(|| {
                 AnalysisServiceError::InvalidInput("source identity is missing".into())
             })?;
         conn.with_immediate_tx(|tx| -> Result<(), AnalysisServiceError> {
-            let metadata = persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(tx);
+            let metadata = persistence_source::repositories::SourceMetaRepo::new(tx);
             for (source, (count, complete)) in &self.markers {
                 metadata.write(
                     &format!("systemd.inventory:{source}"),

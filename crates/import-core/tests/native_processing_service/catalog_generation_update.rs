@@ -1,13 +1,15 @@
 use domain::DataSourcePlatform;
-use persistence_source::store::{
-    pin_verified_immutable_catalog, seal_source_generation_with_control,
-    source_generation_catalog_path,
-    test_fixtures::{
-        clone_catalog_generation_with_control, clone_verified_generation_with_control,
-        DatabaseConfig, KeyspaceName,
-    },
-    CatalogRecordStore, PersistMode, ScanDirection, SourceStore,
-};
+use persistence_source::store::pin_verified_immutable_catalog;
+use persistence_source::store::seal_source_generation_with_control;
+use persistence_source::store::source_generation_catalog_path;
+use persistence_source::store::CatalogRecordStore;
+use persistence_source::store::PersistMode;
+use persistence_source::store::ScanDirection;
+use persistence_source::store::SourceStore;
+use persistence_source::test_fixtures::clone_catalog_generation_with_control;
+use persistence_source::test_fixtures::clone_verified_generation_with_control;
+use persistence_source::test_fixtures::DatabaseConfig;
+use persistence_source::test_fixtures::KeyspaceName;
 use std::sync::atomic::AtomicBool;
 
 use super::fixture;

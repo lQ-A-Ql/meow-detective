@@ -8,14 +8,13 @@ use domain::{
     CaseId, DataSourceId, DataSourceKind, FileEntryId,
 };
 use evidence_core::EvidenceReader;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
-use source_kernel::source_runtime::{
-    read_scope::SourceReadScope,
-    verification::{ValidatedReceipt, VerificationBatch, VerificationRequest},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use source_kernel::source_runtime::SourceReadScope;
+use source_kernel::source_runtime::ValidatedReceipt;
+use source_kernel::source_runtime::VerificationBatch;
+use source_kernel::source_runtime::VerificationRequest;
 
 use super::{TargetAccessError, TargetAccessPlan};
 use crate::source_runtime::content::PreparedContent;
@@ -94,10 +93,7 @@ pub(super) fn verify_registered_access_in_scope(
     open: impl FnOnce() -> Result<Box<dyn EvidenceReader>, TargetAccessError>,
 ) -> Result<Arc<ValidatedReceipt>, TargetAccessError> {
     super::plan::check_cancel(cancel)?;
-    source_kernel::source_runtime::range_view::check_active(
-        cancel,
-        request.demand.deadline_unix_ms,
-    )?;
+    source_kernel::source_runtime::check_active(cancel, request.demand.deadline_unix_ms)?;
     validate_target(conn, root, request)?;
     if scope.source() != &request.demand.source_revision {
         return Err(TargetAccessError::UnsupportedTarget);
@@ -350,7 +346,7 @@ pub fn acquire_registered_scope(
     source: &domain::structure::SourceRevisionRef,
 ) -> Result<SourceReadScope, TargetAccessError> {
     let paths = crate::source_runtime::content::physical_backing_paths(conn, root, source)?;
-    let kind = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
+    let kind = persistence_sqlite::repositories::DataSourceRepo::new(conn)
         .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
     let scope = if matches!(
         kind,

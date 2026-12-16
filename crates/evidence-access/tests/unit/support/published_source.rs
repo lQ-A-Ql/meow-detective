@@ -1,8 +1,8 @@
 use domain::structure::{AcquisitionId, SourceRevisionContent};
 use persistence_source::SourceWriteAccess;
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 pub(crate) fn publish_source(
     source_connection: &(impl SourceWriteAccess + ?Sized),
@@ -10,12 +10,11 @@ pub(crate) fn publish_source(
 ) -> persistence_sqlite::CaseWriteSession {
     let root = source_connection.case_root().unwrap().unwrap();
     let source_id = domain::DataSourceId(
-        persistence_source::control::identity::source_id(source_connection)
+        persistence_source::control::source_id(source_connection)
             .unwrap()
             .unwrap(),
     );
-    let sources =
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(source_connection);
+    let sources = persistence_source::repositories::DataSourceRepo::new(source_connection);
     let case_id = sources.case_id(&source_id).unwrap();
     let source = sources
         .find_by_case(&case_id)

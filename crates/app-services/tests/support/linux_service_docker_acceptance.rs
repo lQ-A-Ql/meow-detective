@@ -53,7 +53,7 @@ pub fn write_json(path: &Path, value: &Value) {
 
 pub fn artifact_digest(source: &(impl SourceReadAccess + ?Sized)) -> String {
     let mut rows = Vec::new();
-    persistence_source::repositories::artifact_repo::ArtifactRepo::new(source)
+    persistence_source::repositories::ArtifactRepo::new(source)
         .visit_all_records(|record| {
             rows.push((
                 record
@@ -78,7 +78,7 @@ pub fn artifact_digest(source: &(impl SourceReadAccess + ?Sized)) -> String {
 
 pub fn catalog(source: &(impl SourceReadAccess + ?Sized)) -> Value {
     let mut entries = Vec::new();
-    persistence_source::repositories::file_repo::FileRepo::new(source)
+    persistence_source::repositories::FileRepo::new(source)
         .visit_all(None, |entry| {
             entries.push(entry);
             Ok(())

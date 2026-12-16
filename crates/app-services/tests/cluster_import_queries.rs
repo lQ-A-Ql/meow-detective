@@ -4,11 +4,11 @@ use domain::{
 };
 use evidence_access::datasource_service::{LvmLogicalVolumeIdentity, LvmPhysicalVolumeSource};
 use fs_lvm::mdraid::MdRaidSuperblock;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
-    notebook_repo::StepFilters,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
+use persistence_sqlite::repositories::LinuxImportSetRecord;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::StepFilters;
 use serde_json::Value;
 use source_reconstruction::cluster_service::{
     self, get_linux_evidence_set_summary, write_mdraid_descriptor, ClusterServiceError,
@@ -63,7 +63,7 @@ fn phase_ledger_preserves_results_and_retries_only_its_own_import_set_phase() {
         .len(),
         4
     );
-    persistence_sqlite::test_fixtures::app_services::integration::case_state::corrupt_first_investigation_step(&*conn).unwrap();
+    persistence_sqlite::test_fixtures::corrupt_first_investigation_step(&*conn).unwrap();
     assert!(matches!(
         cluster_service::record_linux_import_phase(
             &*conn,
@@ -133,7 +133,7 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
     let first = case_service::create_case(temporary.path(), "First", None).unwrap();
     let second = case_service::create_case(temporary.path(), "Second", None).unwrap();
     let conn = first.write_session().unwrap();
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&*conn)
+    persistence_sqlite::repositories::CaseRepo::new(&*conn)
         .create(&second.meta)
         .unwrap();
     for (case, id) in [(&first.meta.id, "source-a"), (&second.meta.id, "source-b")] {
@@ -179,7 +179,8 @@ fn member_binding_requires_matching_case_set_index_and_source_ownership() {
         ),
         Err(ClusterServiceError::InvalidMemberIndex)
     ));
-    persistence_sqlite::test_fixtures::app_services::integration::case_state::replace_import_member_source(&*conn, "set-a", 0, "source-b").unwrap();
+    persistence_sqlite::test_fixtures::replace_import_member_source(&*conn, "set-a", 0, "source-b")
+        .unwrap();
     assert_eq!(
         lookup(&first.meta.id, "set-a", 0),
         None,
@@ -215,19 +216,18 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
             &persistence_source::control::source_storage(&parent.id.0, Some("linux"), None),
         )
         .unwrap();
-    let parent_revision =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
-            .bind(
-                &case.meta.id.0,
-                &parent.id.0,
-                &domain::structure::SourceRevisionContent::observed(
-                    domain::structure::AcquisitionId(import_set_id.into()),
-                    0,
-                    None,
-                ),
-                true,
-            )
-            .unwrap();
+    let parent_revision = persistence_sqlite::repositories::SourceRevisionRepo::new(&*conn)
+        .bind(
+            &case.meta.id.0,
+            &parent.id.0,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId(import_set_id.into()),
+                0,
+                None,
+            ),
+            true,
+        )
+        .unwrap();
     LinuxImportSetRepo::new(&*conn)
         .insert(&LinuxImportSetRecord {
             id: import_set_id.into(),
@@ -335,7 +335,7 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
     DataSourceRepo::new(&*conn)
         .insert_with_storage(&case.meta.id, &source, &storage)
         .unwrap();
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(&*conn)
         .bind_inputs(&case.meta.id.0, &source.id.0, &[parent_revision])
         .unwrap();
 
@@ -374,9 +374,8 @@ fn summary_reads_persisted_mdraid_without_materializing_a_source() {
             last_error: None,
         })
         .unwrap();
-    use persistence_sqlite::repositories::linux_topology_scope_repo::{
-        LinuxTopologyScopeRecord, LinuxTopologyScopeRepo,
-    };
+    use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
+    use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
     for set in [import_set_id, sibling.as_str()] {
         for (prefix, kind, suffix) in [("pve", "pve", ""), ("os", "os_instance", ":0")] {
             LinuxTopologyScopeRepo::new(&*conn)

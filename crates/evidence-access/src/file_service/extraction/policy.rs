@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use domain::{CaseId, DataSourceKind};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadView;
 
 use crate::file_service::FileServiceError;

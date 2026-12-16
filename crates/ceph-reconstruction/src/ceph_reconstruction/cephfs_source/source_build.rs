@@ -2,13 +2,14 @@ use std::path::Path;
 
 use domain::cephfs::CephFsSourceCapability;
 use domain::{CaseId, DataSource, DataSourceId, EntryType, FileEntry};
-use persistence_source::repositories::{
-    ceph_fs_capability_repo::{CephFsSourceCapabilityRecord, CephFsSourceCapabilityRepo},
-    ceph_fs_namespace_assembly_repo::{CephFsNamespaceAssemblyRecord, CephFsNamespaceAssemblyRepo},
-    ceph_fs_namespace_repo::{CephFsNamespaceProjection, CephFsNamespaceRepo},
-    datasource_repo::DataSourceRepo,
-    file_repo::FileRepo,
-};
+use persistence_source::repositories::CephFsNamespaceAssemblyRecord;
+use persistence_source::repositories::CephFsNamespaceAssemblyRepo;
+use persistence_source::repositories::CephFsNamespaceProjection;
+use persistence_source::repositories::CephFsNamespaceRepo;
+use persistence_source::repositories::CephFsSourceCapabilityRecord;
+use persistence_source::repositories::CephFsSourceCapabilityRepo;
+use persistence_source::repositories::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
 
 use super::{CephFsSourceError, CephFsSourceResult, MaterializedCephFsSource};
 
@@ -38,14 +39,14 @@ pub(super) fn build_source_database(
         write_catalog_generation(&connection, &request)?;
         let publication_digest = if request.projection.manifest.published {
             Some(
-                persistence_source::publication::catalog_publication::seal_catalog_generation(
-                &connection,
-                &request.source.id,
-                request.attempt_id,
-                &super::catalog::catalog_input_fingerprint(request.lineage_fingerprint),
-                persistence_source::publication::catalog_publication::CatalogProjection::SourceOnly,
-                request.cancel,
-            )
+                persistence_source::publication::seal_catalog_generation(
+                    &connection,
+                    &request.source.id,
+                    request.attempt_id,
+                    &super::catalog::catalog_input_fingerprint(request.lineage_fingerprint),
+                    persistence_source::publication::CatalogProjection::SourceOnly,
+                    request.cancel,
+                )
                 .map_err(super::publication::map_error)?,
             )
         } else {

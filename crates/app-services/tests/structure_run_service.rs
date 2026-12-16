@@ -8,10 +8,10 @@ use domain::{
     structure::{RunState, StructureSubmission, TargetSelector, TargetStatus},
     CaseId,
 };
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution, StructureRunServiceError,
 };
@@ -156,9 +156,11 @@ fn actual_registered_bytes_produce_persisted_activity_definitions_events_and_tar
             .unwrap(),
         Some(StoredStructureReceipt::Range(receipt))
     );
-    let activity_count = persistence_sqlite::test_fixtures::app_services::structure::control::activity_definition_count(
-        &fixture.connection, &owner.key,
-    ).unwrap();
+    let activity_count = persistence_sqlite::test_fixtures::activity_definition_count(
+        &fixture.connection,
+        &owner.key,
+    )
+    .unwrap();
     assert_eq!(activity_count, 2);
     assert!(stored.event_sequence > activity_count);
 }
@@ -299,12 +301,11 @@ fn cancellation_before_execution_has_no_read_activities_and_is_persisted() {
         .unwrap(),
         RunState::Cancelled
     );
-    let activities =
-        persistence_sqlite::test_fixtures::app_services::structure::control::case_activity_count(
-            &fixture.connection,
-            &fixture.case_id.0,
-        )
-        .unwrap();
+    let activities = persistence_sqlite::test_fixtures::case_activity_count(
+        &fixture.connection,
+        &fixture.case_id.0,
+    )
+    .unwrap();
     assert_eq!(activities, 0);
 }
 

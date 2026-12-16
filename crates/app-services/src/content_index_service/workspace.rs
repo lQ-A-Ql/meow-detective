@@ -1,8 +1,7 @@
 use super::{encode, index_error, manifest, projection, ContentIndexError, ContentIndexSummary};
 use domain::DataSourceId;
-use persistence_sqlite::repositories::content_index_repo::{
-    ContentIndexCheckpoint, ContentIndexRepo,
-};
+use persistence_sqlite::repositories::ContentIndexCheckpoint;
+use persistence_sqlite::repositories::ContentIndexRepo;
 use search::SearchIndex;
 use std::{io::Write, path::Path};
 

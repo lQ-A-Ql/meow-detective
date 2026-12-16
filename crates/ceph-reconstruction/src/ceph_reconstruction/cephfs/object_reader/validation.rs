@@ -1,12 +1,10 @@
 use std::collections::HashSet;
 
-use persistence_source::repositories::{
-    ceph_bluestore_semantic_repo::CephBluestoreObjectReadPlan,
-    ceph_fs_metadata_inventory_repo::{
-        CephFsMetadataInventoryManifest, CephFsMetadataObjectProjection,
-        CEPHFS_METADATA_CLASSIFIER_PROFILE, CEPHFS_METADATA_SCHEMA_VERSION,
-    },
-};
+use persistence_source::repositories::CephBluestoreObjectReadPlan;
+use persistence_source::repositories::CephFsMetadataInventoryManifest;
+use persistence_source::repositories::CephFsMetadataObjectProjection;
+use persistence_source::repositories::CEPHFS_METADATA_CLASSIFIER_PROFILE;
+use persistence_source::repositories::CEPHFS_METADATA_SCHEMA_VERSION;
 
 use super::{CephFsObjectReadError, CephFsObjectSource, ResolvedReplica};
 use crate::ceph_reconstruction::{CephFsDescriptor, CephFsObjectLocator, CEPHFS_HEAD_SNAP_HEX};

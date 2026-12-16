@@ -1,9 +1,8 @@
 use std::{ops::Deref, path::Path};
 
 use domain::structure::{PhysicalContentBinding, SourceRevisionRef};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 
 use super::SourceContent;
@@ -11,7 +10,7 @@ use super::SourceContent;
 pub(crate) struct PreparedContent {
     pub content: SourceContent,
     pub binding: PhysicalContentBinding,
-    pub permit: source_kernel::resource_budget::ResourcePermit,
+    pub permit: source_kernel::resources::ResourcePermit,
     pub _store: persistence_source::store::SourceReadHandle,
 }
 
@@ -32,7 +31,7 @@ pub fn persist_registered_content(
     content.snapshot.validate().map_err(error)?;
     let payload = serde_json::to_vec(content).map_err(error)?;
     let manifest_sha256 = physical_manifest_sha256(content).map_err(error)?;
-    persistence_source::repositories::physical_content_repo::write_physical_content(
+    persistence_source::repositories::write_physical_content(
         conn,
         &PhysicalContentBinding {
             source: source.clone(),
@@ -54,10 +53,7 @@ pub fn load_registered_content(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
-) -> persistence_sqlite::DbResult<(
-    SourceContent,
-    source_kernel::resource_budget::ResourcePermit,
-)> {
+) -> persistence_sqlite::DbResult<(SourceContent, source_kernel::resources::ResourcePermit)> {
     let prepared = prepare_registered_content(conn, root, source)?;
     Ok((prepared.content, prepared.permit))
 }
@@ -71,9 +67,9 @@ pub(crate) fn prepare_registered_content(
     let (_, revision) =
         SourceRevisionRepo::new(conn).current(&source.case_id, &source.source_id)?;
     let bytes = SourceContent::estimated_bytes();
-    let permit = source_kernel::resource_budget::global_pool()
+    let permit = source_kernel::resources::global_pool()
         .acquire(
-            source_kernel::resource_budget::Resources {
+            source_kernel::resources::Resources {
                 bytes,
                 metadata: bytes,
                 ..Default::default()
@@ -86,9 +82,7 @@ pub(crate) fn prepare_registered_content(
         root,
         &domain::DataSourceId(source.source_id.clone()),
     )?;
-    let physical = persistence_source::repositories::physical_content_repo::read_physical_content(
-        &control, source,
-    )?;
+    let physical = persistence_source::repositories::read_physical_content(&control, source)?;
     let binding = physical.binding;
     let content: SourceContent = serde_json::from_slice(&physical.manifest).map_err(error)?;
     content.validate().map_err(error)?;
@@ -136,10 +130,7 @@ pub(crate) fn physical_backing_paths(
         let control =
             persistence_source::control::open_registered_source_db_read_only(conn, root, &id)?;
         let binding =
-            persistence_source::repositories::physical_content_repo::read_physical_content_binding(
-                &control,
-                &dependency,
-            )?;
+            persistence_source::repositories::read_physical_content_binding(&control, &dependency)?;
         let (_, revision) =
             SourceRevisionRepo::new(conn).current(&dependency.case_id, &dependency.source_id)?;
         if binding.logical_size != revision.logical_size
@@ -158,10 +149,9 @@ pub fn acquire_catalog_scope(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &Path,
     source: &SourceRevisionRef,
-) -> persistence_sqlite::DbResult<source_kernel::source_runtime::read_scope::SourceReadScope> {
+) -> persistence_sqlite::DbResult<source_kernel::source_runtime::SourceReadScope> {
     let mut scope =
-        source_kernel::source_runtime::read_scope::SourceReadScope::acquire(root, source)
-            .map_err(error)?;
+        source_kernel::source_runtime::SourceReadScope::acquire(root, source).map_err(error)?;
     let sources = DataSourceRepo::new(conn);
     let mut contents = Vec::new();
     let mut paths = std::collections::BTreeSet::new();

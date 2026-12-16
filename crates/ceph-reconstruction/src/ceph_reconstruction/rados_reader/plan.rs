@@ -3,10 +3,10 @@ use std::io::{self, SeekFrom};
 use std::mem::size_of;
 
 use evidence_core::EvidenceReader;
-use persistence_source::repositories::ceph_bluestore_semantic_repo::{
-    CephBluestoreBlobRecord, CephBluestoreChecksumChunkRecord, CephBluestoreObjectReadPlan,
-    CephBluestorePhysicalExtentRecord,
-};
+use persistence_source::repositories::CephBluestoreBlobRecord;
+use persistence_source::repositories::CephBluestoreChecksumChunkRecord;
+use persistence_source::repositories::CephBluestoreObjectReadPlan;
+use persistence_source::repositories::CephBluestorePhysicalExtentRecord;
 
 use super::{invalid_data, RadosReadError};
 

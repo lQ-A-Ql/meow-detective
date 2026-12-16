@@ -1,9 +1,8 @@
 use std::sync::atomic::AtomicBool;
 
-use persistence_source::{
-    store::analysis_baseline::{clear_unconfirmed_analysis_outputs, AnalysisBaselineError},
-    store::SourceStore,
-};
+use persistence_source::store::clear_unconfirmed_analysis_outputs;
+use persistence_source::store::AnalysisBaselineError;
+use persistence_source::store::SourceStore;
 
 use crate::analysis_service::AnalysisServiceError;
 

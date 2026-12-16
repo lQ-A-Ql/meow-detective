@@ -25,14 +25,12 @@ use domain::{
     },
     DataSourceId,
 };
-use persistence_sqlite::{
-    repositories::{
-        case_repo::CaseRepo, datasource_repo::DataSourceRepo,
-        structure_run_input_repo::StructureRunInputRepo, structure_run_repo::StructureRunRepo,
-    },
-    CaseWriteSession,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseWriteSession;
+use source_kernel::source_db::ActiveCase;
 use structure_runtime::structure_intake_service::{
     prepare_structure_intake, PrepareStructureIntake,
 };
@@ -221,10 +219,7 @@ fn actual_bootstrap_and_registered_activities_share_query_with_native_input_resu
         .filter(|entry| matches!(entry.plan, ActivityPlan::Standard(_)))
         .count();
     assert_eq!(native_count, 4);
-    let receipts =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &fixture.connection,
-        );
+    let receipts = persistence_sqlite::repositories::StructureReceiptRepo::new(&fixture.connection);
     let mut verified_new_input = 0;
     for entry in &page.entries {
         if !matches!(entry.plan, ActivityPlan::Standard(_)) {
@@ -234,9 +229,7 @@ fn actual_bootstrap_and_registered_activities_share_query_with_native_input_resu
             .get_for_run(&owner, entry.output_receipt.as_deref().unwrap())
             .unwrap()
             .unwrap();
-        let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-            verified,
-        ) = stored
+        let persistence_sqlite::repositories::StoredStructureReceipt::Range(verified) = stored
         else {
             panic!("registered RAW activities must retain their read receipts");
         };

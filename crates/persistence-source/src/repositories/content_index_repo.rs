@@ -52,7 +52,7 @@ impl<'a, M: crate::session::SourceAccessMode> ContentIndexRepo<'a, M> {
         for object_id in [local, global] {
             let mut cursor = None;
             loop {
-                persistence_sqlite::read_operation::ensure_active()?;
+                persistence_sqlite::ensure_active()?;
                 let page = repository
                     .list_by_source_object(
                         &snapshot,

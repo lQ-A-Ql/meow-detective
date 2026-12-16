@@ -2,10 +2,10 @@
 mod unified_import;
 use app_services::case_service;
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo,
-    source_capability_repo::SourceCapabilityRepo, structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use std::sync::{atomic::AtomicBool, Arc};
 use structure_runtime::structure_import_service::{
     submit_structure_processing, NativeProcessingSelection, StructureProcessingRequest,
@@ -54,11 +54,9 @@ fn close_cancels_queued_attempt_and_preserves_published_capabilities() {
         .create(&case.meta.id.0, "Source processing")
         .unwrap();
     let (revision, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection,
-        )
-        .current(&case.meta.id.0, &source.id.0)
-        .unwrap();
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+            .current(&case.meta.id.0, &source.id.0)
+            .unwrap();
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     let created = submit_structure_processing(StructureProcessingRequest {

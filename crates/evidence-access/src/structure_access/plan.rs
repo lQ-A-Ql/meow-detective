@@ -123,7 +123,7 @@ pub fn plan_target_access(
     cancel: &AtomicBool,
 ) -> Result<TargetAccessPlan, TargetAccessError> {
     check_cancel(cancel)?;
-    source_kernel::source_runtime::range_view::check_active(cancel, request.deadline_unix_ms)?;
+    source_kernel::source_runtime::check_active(cancel, request.deadline_unix_ms)?;
     let (fingerprint, reader) = open_target(request.target, cancel)?;
     let target_size = reader.info().size;
     let ranges = match request.ranges {

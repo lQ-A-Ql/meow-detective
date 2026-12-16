@@ -32,7 +32,9 @@ use evidence_core::{EvidenceReader, FileSystemReader, FsNode, PartitionWindowRea
 use fs_ntfs::mft_scanner::{MftRecord, MftScanner};
 use fs_ntfs::{NtfsDirectoryEntry, NtfsReader};
 use image_e01::E01Reader;
-use persistence_source::staging::{test_fixtures as fixtures, NtfsStagingRepo, StagingWriteAccess};
+use persistence_source::staging::NtfsStagingRepo;
+use persistence_source::staging::StagingWriteAccess;
+use persistence_source::test_fixtures as fixtures;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -307,7 +309,7 @@ fn test_default_worker_count() {
 fn test_resolve_worker_count() {
     assert_eq!(
         resolve_worker_count(None),
-        source_kernel::resource_budget::default_cpu_budget()
+        source_kernel::resources::default_cpu_budget()
     );
     assert_eq!(resolve_worker_count(Some(0)), resolve_worker_count(None));
     assert_eq!(
@@ -316,7 +318,7 @@ fn test_resolve_worker_count() {
     );
     assert_eq!(
         resolve_worker_count(Some(999)),
-        source_kernel::resource_budget::default_cpu_budget()
+        source_kernel::resources::default_cpu_budget()
     );
 }
 
@@ -1017,7 +1019,7 @@ fn real_liuyang_bitlocker_reader_uses_mft_catalog_path() {
         changed_at: None,
         hash_sha256: None,
     };
-    let source_files = persistence_source::repositories::file_repo::FileRepo::new(&source_conn);
+    let source_files = persistence_source::repositories::FileRepo::new(&source_conn);
     source_files.insert_batch(&[placeholder]).unwrap();
     source_files
         .set_partition_index_by_id(&domain::FileEntryId("placeholder-5".into()), 5)

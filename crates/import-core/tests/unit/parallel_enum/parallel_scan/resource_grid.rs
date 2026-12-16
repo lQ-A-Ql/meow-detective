@@ -3,7 +3,9 @@ use crate::parallel_enum::ntfs::{
     mft_scan::prepare_mft_scan_from_reader, path_reconstruction::MftCatalog, writer::stage_batches,
 };
 pub(super) use crate::parallel_enum::tests::ntfs_fixture as fixture;
-use persistence_source::staging::{test_fixtures as fixtures, NtfsStagingRepo, StagingWriteAccess};
+use persistence_source::staging::NtfsStagingRepo;
+use persistence_source::staging::StagingWriteAccess;
+use persistence_source::test_fixtures as fixtures;
 use sha2::{Digest, Sha256};
 
 fn run(bytes: &[u8], workers: usize, window: u64, batch: usize) -> (String, u64, u128, u64, u64) {
@@ -84,12 +86,12 @@ fn workers_bytes_and_writer_batches_preserve_every_catalog_value_and_tail_record
                 let (digest, scanned, _, actual, reserved) = run(
                     &bytes,
                     workers,
-                    window * source_kernel::resource_budget::MIB,
+                    window * source_kernel::resources::MIB,
                     batch,
                 );
                 assert_eq!(scanned, 20_003);
                 assert!(actual <= workers as u64);
-                assert!(reserved <= window * source_kernel::resource_budget::MIB);
+                assert!(reserved <= window * source_kernel::resources::MIB);
                 if let Some(expected) = &expected {
                     assert_eq!(&digest, expected)
                 } else {
@@ -124,7 +126,7 @@ fn native_resource_grid() {
             let (digest, scanned, nanos, actual, reserved) = run(
                 &bytes,
                 workers,
-                window * source_kernel::resource_budget::MIB,
+                window * source_kernel::resources::MIB,
                 batch,
             );
             assert_eq!(scanned, records as u64);

@@ -1,5 +1,5 @@
 //! Import work distribution. Allocation admission belongs to the shared memory pool.
-use source_kernel::resource_budget::default_cpu_budget;
+use source_kernel::resources::default_cpu_budget;
 
 mod activity;
 pub use activity::{global_import_activity, ImportActivity, ImportActivitySnapshot};

@@ -7,10 +7,9 @@ mod bound_analysis;
 #[path = "support/bound_analysis_baseline.rs"]
 mod bound_analysis_baseline;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo,
-    source_capability_repo::SourceCapabilityRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
 use source_kernel::task_runtime;
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use std::time::Duration;
@@ -97,10 +96,8 @@ fn managed_analysis_preserves_corrupt_input_warnings_and_reuses_diagnostic_check
                 .remove(0)
                 .id;
             let (reference, content) =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    connection,
-                )
-                .current(&active.meta.id.0, &source.0)?;
+                persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
+                    .current(&active.meta.id.0, &source.0)?;
             let capture =
                 domain::structure::SourceCaptureRef::new(reference, content.acquisition_id)
                     .unwrap();

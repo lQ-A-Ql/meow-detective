@@ -2,10 +2,9 @@ use std::{path::Path, sync::Arc};
 
 use domain::{structure::ReadOperationPlan, CaseId, DataSourceId};
 use evidence_core::EvidenceReader;
-use source_kernel::source_runtime::{
-    native_proof::{observation_log, NativeProofReader},
-    read_scope::SourceReadScope,
-};
+use source_kernel::source_runtime::native_observation_log as observation_log;
+use source_kernel::source_runtime::NativeProofReader;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::TargetAccessError;
 

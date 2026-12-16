@@ -1,8 +1,8 @@
-use persistence_sqlite::repositories::infrastructure_network_fact_repo::{
+use persistence_sqlite::repositories::{
     InfrastructureNetworkFactRecord, InfrastructureNetworkFactRepo,
 };
 use persistence_sqlite::{
-    repositories::environment_object_repo::{EnvironmentObjectRecord, EnvironmentObjectRepo},
+    repositories::{EnvironmentObjectRecord, EnvironmentObjectRepo},
     test_fixtures::{insert_case, insert_source},
     CaseWriteSession,
 };
@@ -65,8 +65,7 @@ fn replacement_deduplicates_exact_facts_and_accepts_platform_kinds() {
                 .to_string(),
         })
         .unwrap();
-    let revisions =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn);
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&conn);
     let content = domain::structure::SourceRevisionContent::observed(
         domain::structure::AcquisitionId("network-acquisition".into()),
         0,

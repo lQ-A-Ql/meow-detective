@@ -42,8 +42,7 @@ pub fn record_search_step(
     total_hits: u64,
     elapsed_ms: u32,
 ) {
-    if let Ok(mut conn) =
-        source_kernel::connection::open_existing_case_db(&case_root.join("app.db"))
+    if let Ok(mut conn) = source_kernel::source_db::open_existing_case_db(&case_root.join("app.db"))
     {
         let params_json = serde_json::json!({
             "query": &request.query,

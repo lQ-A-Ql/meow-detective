@@ -2,7 +2,7 @@ use domain::{
     evidence_lineage::{EvidenceKind, EvidenceRef},
     notebook::CitationTarget,
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 

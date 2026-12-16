@@ -8,10 +8,10 @@ use evidence_core::{
     EvidenceReader, EvidenceReaderFactory, RawImageReader, ReaderCapabilities, SharedReaderFactory,
 };
 
-use persistence_sqlite::{
-    test_fixtures::{self as case_fixtures, source_kernel as publication_fixture},
-    CaseReadSession, CaseWriteSession,
-};
+use persistence_sqlite::test_fixtures as case_fixtures;
+use persistence_sqlite::test_fixtures as publication_fixture;
+use persistence_sqlite::CaseReadSession;
+use persistence_sqlite::CaseWriteSession;
 
 use crate::resource_budget::{ResourcePool, Resources, MIB};
 use crate::source_runtime::read_scope::SourceReadScope;
@@ -155,7 +155,8 @@ fn valid_case_lease_commits_output_and_removes_its_hook() {
 
 #[test]
 fn source_fence_commits_valid_output_and_rolls_back_revoked_output() {
-    use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceWriteSession};
+    use persistence_source::repositories::SourceMetaRepo;
+    use persistence_source::SourceWriteSession;
 
     let temp = tempfile::tempdir().unwrap();
     let path = source_file(&temp);
@@ -204,7 +205,8 @@ fn source_fence_commits_valid_output_and_rolls_back_revoked_output() {
 
 #[test]
 fn nested_source_fences_restore_the_outer_guard_after_inner_completion() {
-    use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceWriteSession};
+    use persistence_source::repositories::SourceMetaRepo;
+    use persistence_source::SourceWriteSession;
 
     let temp = tempfile::tempdir().unwrap();
     let path = source_file(&temp);
@@ -409,7 +411,7 @@ fn captured_raw_content(
 }
 
 fn verified_scope_fixture() -> (tempfile::TempDir, domain::structure::SourceRevisionRef) {
-    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
 
     let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-workspaces/source-publication-scope");
@@ -582,7 +584,7 @@ fn concurrent_verified_scope_consumers_share_the_owner_and_commit_independent_ou
 
 #[test]
 fn shared_verified_scope_leases_reject_a_replaced_revision_and_an_exclusive_new_owner() {
-    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
 
     let (root, source) = verified_scope_fixture();
     let scope = SourceReadScope::acquire_physical(root.path(), &source).unwrap();

@@ -7,7 +7,8 @@ use domain::structure::{
     ByteRangeSet, ReadDemand, ReadIntent, ReadVerification, StructureAttemptRef, StructureInputRef,
 };
 use evidence_access::structure_access::{verify_registered_access, RegisteredAccessRequest};
-use source_kernel::{source_runtime::verification::VerificationBatch, task_runtime::TaskScope};
+use source_kernel::source_runtime::VerificationBatch;
+use source_kernel::task_runtime::TaskScope;
 
 use super::*;
 

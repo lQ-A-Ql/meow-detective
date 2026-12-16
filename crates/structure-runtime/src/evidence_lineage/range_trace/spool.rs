@@ -1,17 +1,16 @@
 use std::sync::atomic::AtomicBool;
 
 use domain::structure::{NativeReadPlanExpansion, SourceRevisionRef, VerificationReceipt};
-use persistence_source::{
-    analysis_results::SourcePageStorage,
-    store::{
-        meta_records::{
-            read_meta_record, scan_meta_records_by_prefix, write_meta_record_idempotent,
-            write_meta_records_batch_idempotent, MetaBatchEntry, MetaKeySegment, MetaRecord,
-            MetaWriteOutcome,
-        },
-        WriteDurability,
-    },
-};
+use persistence_source::analysis_results::SourcePageStorage;
+use persistence_source::store::read_meta_record;
+use persistence_source::store::scan_meta_records_by_prefix;
+use persistence_source::store::write_meta_record_idempotent;
+use persistence_source::store::write_meta_records_batch_idempotent;
+use persistence_source::store::MetaBatchEntry;
+use persistence_source::store::MetaKeySegment;
+use persistence_source::store::MetaRecord;
+use persistence_source::store::MetaWriteOutcome;
+use persistence_source::store::WriteDurability;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use super::super::{
@@ -60,7 +59,7 @@ pub(super) struct Spool<'a> {
 
 pub(super) struct PreparationBudget<'spool, 'cancel> {
     spool: &'spool Spool<'cancel>,
-    _permit: source_kernel::resource_budget::ResourcePermit,
+    _permit: source_kernel::resources::ResourcePermit,
 }
 
 impl PreparationBudget<'_, '_> {
@@ -156,8 +155,8 @@ impl<'a> Spool<'a> {
             .page_bytes
             .checked_mul(12)
             .ok_or(LineagePublicationError::Binding)?;
-        let permit = source_kernel::resource_budget::current_pool().acquire(
-            source_kernel::resource_budget::Resources {
+        let permit = source_kernel::resources::current_pool().acquire(
+            source_kernel::resources::Resources {
                 bytes,
                 ..Default::default()
             },
@@ -340,7 +339,7 @@ impl<'a> Spool<'a> {
 
     pub fn require_size(&self, bytes: usize) -> LineagePublicationResult<()> {
         if bytes as u64 > self.page_bytes {
-            return Err(source_kernel::resource_budget::ResourceError::Limit {
+            return Err(source_kernel::resources::ResourceError::Limit {
                 resource: domain::structure::ResourceKind::Bytes,
                 required: bytes as u64,
                 limit: self.page_bytes,
@@ -350,11 +349,9 @@ impl<'a> Spool<'a> {
         Ok(())
     }
 
-    pub fn reserve(
-        &self,
-    ) -> LineagePublicationResult<source_kernel::resource_budget::ResourcePermit> {
-        Ok(source_kernel::resource_budget::current_pool().acquire(
-            source_kernel::resource_budget::Resources {
+    pub fn reserve(&self) -> LineagePublicationResult<source_kernel::resources::ResourcePermit> {
+        Ok(source_kernel::resources::current_pool().acquire(
+            source_kernel::resources::Resources {
                 bytes: self
                     .page_bytes
                     .checked_mul(6)

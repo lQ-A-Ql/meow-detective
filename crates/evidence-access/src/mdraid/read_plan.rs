@@ -12,7 +12,7 @@ pub(crate) struct MdReadPlanCache(Mutex<BTreeMap<String, Arc<ValidatedLayout>>>)
 
 struct ValidatedLayout {
     layout: MdRaidLayout,
-    _permit: source_kernel::resource_budget::ResourcePermit,
+    _permit: source_kernel::resources::ResourcePermit,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -62,16 +62,16 @@ fn prepare(
         .and_then(|bytes| bytes.checked_add(plan.members.len().checked_mul(4096)?))
         .and_then(|bytes| bytes.checked_add(plan.raid_disks as usize * 32 + 4096))
         .ok_or(fs_lvm::mdraid::MdRaidError::SizeOverflow)? as u64;
-    let permit = source_kernel::resource_budget::current_pool()
+    let permit = source_kernel::resources::current_pool()
         .acquire(
-            source_kernel::resource_budget::Resources {
+            source_kernel::resources::Resources {
                 bytes,
                 metadata: bytes,
                 ..Default::default()
             },
             Some(cancel),
         )
-        .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+        .map_err(source_kernel::resources::ResourceError::into_io)?;
     let mut members = Vec::with_capacity(plan.members.len());
     for member in &plan.members {
         super::check_cancel(cancel)?;

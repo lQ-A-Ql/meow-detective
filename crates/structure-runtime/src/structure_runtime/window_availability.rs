@@ -3,12 +3,12 @@ use std::collections::BTreeMap;
 use domain::structure::{
     ActivityState, RunOwner, SourceRevisionRef, StructureGoalFailure, TargetFailure, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::StructureReceiptRepo,
-    structure_run_repo::{RunActivity, RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunActivity;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
-use source_kernel::source_runtime::publication_guard::SourcePublicationGuard;
+use source_kernel::source_runtime::SourcePublicationGuard;
 
 use super::{ActivityDefinition, RuntimeError, RuntimeReport, RuntimeStart};
 

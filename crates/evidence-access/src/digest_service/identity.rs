@@ -2,10 +2,9 @@
 
 use super::{DigestServiceError, DigestTarget};
 use domain::{structure::SourceCaptureRef, CaseId, DataSourceId, DataSourceKind, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -77,8 +76,9 @@ pub fn snapshot_files(
     if files.iter().any(|file| file.data_source_id != *source_id) {
         return Err(DigestServiceError::InvalidInput);
     }
-    let source = crate::source_db::open_ready_source_read_only_by_id(conn, root, case, source_id)
-        .map_err(crate::file_service::FileServiceError::from)?;
+    let source =
+        source_kernel::source_db::open_ready_source_read_only_by_id(conn, root, case, source_id)
+            .map_err(crate::file_service::FileServiceError::from)?;
     let local_ids = files
         .iter()
         .map(|file| file.local_id.clone())
@@ -147,10 +147,9 @@ fn source_base(
         hasher.update(storage.schema_version.unwrap_or_default().as_bytes());
     }
     if source.kind == DataSourceKind::NestedRange {
-        let locator =
-            persistence_sqlite::repositories::nested_evidence_repo::NestedEvidenceRepo::new(conn)
-                .find_range(source_id)?
-                .ok_or(DigestServiceError::NotFound)?;
+        let locator = persistence_sqlite::repositories::NestedEvidenceRepo::new(conn)
+            .find_range(source_id)?
+            .ok_or(DigestServiceError::NotFound)?;
         hasher.update(locator.revision.as_bytes());
         hasher.update(locator.length.to_le_bytes());
         let (capture, capture_matches_input) = capture(conn, case, source_id, None)?;
@@ -217,8 +216,7 @@ fn hash_metadata(hash: &mut Sha256, path: &Path) -> Result<(), DigestServiceErro
 }
 
 fn hash_native_identity(hash: &mut Sha256, path: &Path) -> Result<(), DigestServiceError> {
-    let identity = source_kernel::source_runtime::read_scope::physical_file_identity(path)
-        .map_err(io_error)?;
+    let identity = source_kernel::source_runtime::physical_file_identity(path).map_err(io_error)?;
     hash.update((identity.len() as u64).to_le_bytes());
     hash.update(identity);
     Ok(())

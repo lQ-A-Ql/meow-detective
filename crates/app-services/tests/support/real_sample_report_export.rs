@@ -5,7 +5,7 @@ use domain::{
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 pub fn run(active: &ActiveCase, source: &DataSourceId, output: &Path) -> Value {

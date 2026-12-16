@@ -9,10 +9,10 @@ use domain::{
     structure::StorageObjectVersion,
 };
 use persistence_source::store::ArtifactRecord;
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, ReportPublication, ReportSourceBinding,
-};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::ReportPublication;
+use persistence_sqlite::repositories::ReportSourceBinding;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::{selection::SelectedAnalysis, ReportError, ReportReadContext};
 

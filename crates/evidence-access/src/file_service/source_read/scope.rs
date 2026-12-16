@@ -1,6 +1,6 @@
 use std::io::{self, Read, Seek, SeekFrom};
 
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::SourceReadContext;
 use crate::file_service::{viewer::RangeContentReader, FileServiceError};
@@ -29,7 +29,7 @@ impl SourceReadContext<'_> {
     }
 
     pub fn validate_scope(&mut self) -> Result<(), FileServiceError> {
-        persistence_sqlite::read_operation::ensure_active()?;
+        persistence_sqlite::ensure_active()?;
         self.read_scope.validate_cached().map_err(Into::into)
     }
 

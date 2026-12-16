@@ -8,10 +8,13 @@ use std::sync::{
 use domain::structure::{
     ActivityState, RunKey, RunOwner, RunState, StructureRequest, StructureSubmission, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
-    structure_run_repo::{RunEvent, RunPageRequest, RunRepoError, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunEvent;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureReceiptScope;
+use persistence_sqlite::repositories::StructureRunRepo;
 use sha2::{Digest, Sha256};
 use structure_runtime::structure_runtime::{
     registered_registry, registered_source_seed, run, source_scope_id, RuntimeError, RuntimeReport,
@@ -53,7 +56,7 @@ fn assert_no_activities(fixture: &Fixture, owner: &RunOwner) {
         .entries
         .is_empty());
     let counts: (u64, u64, u64) =
-        persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
+        persistence_sqlite::test_fixtures::runtime_rows(&fixture.connection)
             .map(|r| (r.activities, r.definitions, r.receipt_bodies))
             .unwrap();
     assert_eq!(counts, (0, 0, 0));
@@ -95,7 +98,7 @@ fn missing_run_owner_rejects_real_raw_work_and_an_empty_execution() {
         Err(RuntimeError::LostOwner)
     ));
     let counts: (u64, u64, u64) =
-        persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
+        persistence_sqlite::test_fixtures::runtime_rows(&fixture.connection)
             .map(|r| (r.runs, r.activities, r.receipt_bodies))
             .unwrap();
     assert_eq!(counts, (0, 0, 0));
@@ -187,7 +190,7 @@ fn foreign_runs_attempts_and_owners_cannot_authorize_reads() {
 #[test]
 fn another_real_case_cannot_use_the_original_cases_owner() {
     use domain::{CaseId, CaseMeta};
-    use persistence_sqlite::repositories::case_repo::CaseRepo;
+    use persistence_sqlite::repositories::CaseRepo;
 
     let mut fixture = Fixture::new();
     let request = fixture.request(vec![fixture.source("first-case", b"first case evidence")]);
@@ -337,7 +340,7 @@ fn owner_loss_during_receipt_storage_aborts_the_receipt_activity_and_success_eve
     );
     let observations = Arc::new(AtomicUsize::new(0));
     let observed = Arc::clone(&observations);
-    persistence_sqlite::test_fixtures::runtime::interrupt_owner_after_receipt_insert(
+    persistence_sqlite::test_fixtures::interrupt_owner_after_receipt_insert(
         &fixture.connection,
         move || {
             observed.fetch_add(1, Ordering::AcqRel);

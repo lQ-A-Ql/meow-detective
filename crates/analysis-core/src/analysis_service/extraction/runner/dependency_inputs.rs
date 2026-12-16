@@ -3,7 +3,10 @@ use crate::analysis_service::{
     candidates::{normalize_evidence_path, EvidenceCandidate},
     MAX_ANALYSIS_SOURCE_BYTES,
 };
-use source_kernel::resource_budget::{global_pool, ResourceError, ResourcePermit, Resources};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 use std::{collections::BTreeMap, io::Cursor, sync::Arc};
 
 pub(super) type InputKey = (String, Option<usize>, String);

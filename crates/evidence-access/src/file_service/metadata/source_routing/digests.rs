@@ -2,7 +2,7 @@ use crate::digest_service::{identity, DigestServiceError};
 use crate::file_service::FileServiceError;
 use domain::file_catalog::FileEntryRow;
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::evidence_digest_repo::EvidenceDigestRepo;
+use persistence_sqlite::repositories::EvidenceDigestRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::{collections::BTreeMap, path::Path};
 

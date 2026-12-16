@@ -3,10 +3,11 @@ mod catalog;
 mod policy;
 pub(crate) mod session;
 #[cfg(feature = "test-support")]
-pub mod test_fixtures;
+pub(crate) mod test_fixtures;
 mod tree_shape;
 mod writers;
 
+pub use crate::directory_queue::{DirectoryQueueEntry, DirectoryQueueSpill};
 pub use crate::repositories::ntfs_staging_paths::NtfsPathWriter;
 pub use crate::repositories::ntfs_staging_repo::{NtfsStagingRepo, NTFS_STAGING_LAYOUT_VERSION};
 pub use crate::repositories::staging_repo::StagingRepo;

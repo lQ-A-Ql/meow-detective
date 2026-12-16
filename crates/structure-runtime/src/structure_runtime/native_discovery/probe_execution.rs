@@ -3,8 +3,8 @@ use evidence_access::{
     datasource_service::{FrozenCollectionSource, ImageCollectionPlan},
     source_runtime::collection_input::CollectionInput,
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use source_kernel::source_runtime::verification::VerificationBatch;
+use persistence_sqlite::repositories::DataSourceRepo;
+use source_kernel::source_runtime::VerificationBatch;
 
 use super::super::{
     ActivityDefinition, ActivityOutput, ExecutionContext, NativeActivityResult, RuntimeError,
@@ -94,7 +94,7 @@ fn load_input(
     input: &NativeInputBinding,
     activity: &ActivityDefinition,
     context: &ExecutionContext<'_>,
-    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: &source_kernel::source_runtime::SourceReadScope,
 ) -> Result<FrozenCollectionSource, RuntimeError> {
     let capture = &input.capture;
     let kind = DataSourceRepo::new(connection)

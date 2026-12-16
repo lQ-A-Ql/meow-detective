@@ -1,4 +1,4 @@
-use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceWriteSession};
+use persistence_source::{repositories::SourceMetaRepo, SourceWriteSession};
 use persistence_sqlite::{DbError, DbResult};
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},

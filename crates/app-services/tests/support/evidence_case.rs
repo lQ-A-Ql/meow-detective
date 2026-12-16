@@ -4,12 +4,12 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::path::Path;
 pub struct EvidenceCase {
     pub temp: tempfile::TempDir,
-    pub active: source_kernel::active_case::ActiveCase,
+    pub active: source_kernel::source_db::ActiveCase,
 }
 impl EvidenceCase {
     pub fn file_reference(
@@ -80,31 +80,30 @@ impl EvidenceCase {
             )
             .unwrap()
         });
-        let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-                .bind(
-                    &self.active.meta.id.0,
-                    &source.id.0,
-                    &domain::structure::SourceRevisionContent::observed(
-                        domain::structure::AcquisitionId::new("evidence-fixture").unwrap(),
-                        if let Some(content) = &content {
-                            content.logical_size
-                        } else if path.is_file() {
-                            path.metadata().unwrap().len()
-                        } else {
-                            0
-                        },
-                        content.as_ref().map(|content| content.metadata_identity()),
-                    ),
-                    true,
-                )
-                .unwrap();
+        let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+            .bind(
+                &self.active.meta.id.0,
+                &source.id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("evidence-fixture").unwrap(),
+                    if let Some(content) = &content {
+                        content.logical_size
+                    } else if path.is_file() {
+                        path.metadata().unwrap().len()
+                    } else {
+                        0
+                    },
+                    content.as_ref().map(|content| content.metadata_identity()),
+                ),
+                true,
+            )
+            .unwrap();
         let local = persistence_source::SourceWriteSession::open_or_create(
             &self.active.case_root,
             &source.id,
         )
         .unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&local)
+        persistence_source::repositories::DataSourceRepo::new(&local)
             .upsert_source_local_metadata(&self.active.meta.id, &source)
             .unwrap();
         if let Some(content) = &content {
@@ -177,14 +176,14 @@ pub fn publish_source(conn: &(impl persistence_source::SourceWriteAccess + ?Size
     let store = persistence_source::runtime::open_store_for_write(conn)
         .unwrap()
         .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source_id.0.clone(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", source_id.0),
@@ -194,7 +193,7 @@ pub fn publish_source(conn: &(impl persistence_source::SourceWriteAccess + ?Size
     );
     let receipt = store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             persistence_source::store::PersistMode::SyncAll,

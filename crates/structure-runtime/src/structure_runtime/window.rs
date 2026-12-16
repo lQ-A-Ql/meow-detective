@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::structure::{ActivityState, CapabilityKind};
-use source_kernel::source_runtime::publication_guard::SourcePublicationGuard;
+use source_kernel::source_runtime::SourcePublicationGuard;
 
 use super::{coordinator::Coordinator, RuntimeError};
 
@@ -16,7 +16,7 @@ pub(super) struct RuntimeWindow {
         String,
         String,
         String,
-        persistence_sqlite::repositories::structure_run_repo::RunBindingProgress,
+        persistence_sqlite::repositories::RunBindingProgress,
     )>,
     pub guards: BTreeMap<(usize, Option<usize>), SourcePublicationGuard>,
     pub peak_activities: usize,
@@ -28,7 +28,7 @@ impl RuntimeWindow {
     pub(super) fn finish_report(
         self,
         report: &mut super::RuntimeReport,
-        receipts: &source_kernel::source_runtime::verification::VerificationBatchStats,
+        receipts: &source_kernel::source_runtime::VerificationBatchStats,
     ) {
         report.publication_guards.extend(self.guards);
         report.resident_window = super::RuntimeWindowStats {

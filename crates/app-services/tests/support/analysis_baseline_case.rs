@@ -8,9 +8,9 @@ use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSou
 use import_core::native_catalog_service::{
     build_native_catalog, CatalogInputPolicy, NativeCatalogRequest,
 };
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 pub struct AnalysisCase {
     pub connection: persistence_sqlite::CaseWriteSession,

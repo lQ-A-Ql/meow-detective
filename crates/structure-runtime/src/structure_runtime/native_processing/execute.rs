@@ -15,7 +15,7 @@ pub(super) fn execute(
     let mut writer =
         persistence_sqlite::CaseWriteSession::open_existing(&context.case_root.join("app.db"))?;
     let owner = context.require_running_activity(&writer, activity)?;
-    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+    let scope = source_kernel::source_runtime::acquire_published_scope(
         context.case_root,
         &parameters.capture.source,
     )
@@ -27,7 +27,7 @@ pub(super) fn execute(
         capture: parameters.capture.clone(),
         scope,
         cancel: Arc::clone(context.cancel),
-        run_budget: source_kernel::resource_budget::current_pool(),
+        run_budget: source_kernel::resources::current_pool(),
         kind: operation.kind,
         analysis_mode: parameters.settings.analysis_mode,
         projection_policy: parameters.settings.projection_policy,

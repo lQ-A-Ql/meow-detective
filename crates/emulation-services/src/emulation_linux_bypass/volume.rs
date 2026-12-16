@@ -6,7 +6,7 @@ use domain::DataSource;
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_core::{EvidenceReader, FileSystemReader, PartitionWindowReader};
 use evidence_emulation::CowDisk;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use crate::emulation_bypass::{BypassCaseContext, EmulationBypassError};
 use crate::lvm_mapping::LvmCowMapping;

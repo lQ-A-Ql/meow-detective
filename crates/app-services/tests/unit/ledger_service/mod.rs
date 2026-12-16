@@ -2,7 +2,8 @@ use crate::ledger_service::{
     get_proof, seal_next_batch, LedgerPageRequest, LedgerService, LedgerServiceError,
 };
 use domain::verify_merkle_proof;
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
 
 struct Case {
     directory: tempfile::TempDir,
@@ -145,10 +146,7 @@ fn unchanged_head_cannot_hide_modified_earlier_record() {
     case.append("case-1");
     case.append("case-1");
     let first = case.page(&service, 1, None).unwrap();
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::tamper_first_ledger_details(
-        &case.connection,
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::tamper_first_ledger_details(&case.connection).unwrap();
     assert!(matches!(
         case.page(&service, 1, first.next_cursor),
         Err(LedgerServiceError::SnapshotChanged)

@@ -8,11 +8,11 @@ use domain::structure::{
     AcquisitionId, ByteRange, ConflictReason, RunState, SourceRevisionContent, StructureInputRef,
     StructureIntakeRef, StructureSubmission, TargetFailure, TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    source_revision_repo::SourceRevisionRepo,
-    structure_intake_repo::{StructureIntakeRecord, StructureIntakeRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureIntakeRecord;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_run_service::{
     execute_structure_run, submit_structure_run, StructureRunExecution,
 };
@@ -26,7 +26,7 @@ fn an_actual_probe_open_failure_is_persisted_as_partial_with_an_independent_rang
         ActivityState, StructureGoal, StructureImportAnalysisMode, StructureImportOptions,
         StructureSourceImportOptions,
     };
-    use persistence_sqlite::repositories::job_repo::JobRepo;
+    use persistence_sqlite::repositories::JobRepo;
     use std::sync::atomic::{AtomicUsize, Ordering};
     let mut fixture = Fixture::new();
     let source = std::fs::read(
@@ -36,7 +36,7 @@ fn an_actual_probe_open_failure_is_persisted_as_partial_with_an_independent_rang
     .unwrap();
     let unavailable = fixture.source("probe-unavailable", &source);
     let readable = fixture.source("probe-readable", &source);
-    persistence_sqlite::test_fixtures::app_services::structure::control::set_source_platform(
+    persistence_sqlite::test_fixtures::set_control_source_platform(
         &fixture.connection,
         &[
             domain::DataSourceId(unavailable.source.source_id.clone()),
@@ -90,13 +90,15 @@ fn an_actual_probe_open_failure_is_persisted_as_partial_with_an_independent_rang
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
     let path = fixture.root.path().join("probe-unavailable.raw");
-    persistence_sqlite::test_fixtures::app_services::structure::control::before_selected_probe_open(
-        &fixture.connection, &domain::DataSourceId(unavailable.source.source_id.clone()),
+    persistence_sqlite::test_fixtures::before_selected_probe_open(
+        &fixture.connection,
+        &domain::DataSourceId(unavailable.source.source_id.clone()),
         move || {
             std::fs::remove_file(&path).unwrap();
             observed.fetch_add(1, Ordering::AcqRel);
         },
-    ).unwrap();
+    )
+    .unwrap();
     let owner = &creation.run.registration.owner;
     let state = execute_structure_run(StructureRunExecution {
         connection: &mut fixture.connection,
@@ -124,17 +126,11 @@ fn an_actual_probe_open_failure_is_persisted_as_partial_with_an_independent_rang
         .find(|target| target.target_id == request.targets[1].identity().unwrap())
         .unwrap();
     assert_eq!(verified.status, TargetStatus::Verified);
-    let receipt =
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &fixture.connection,
-        )
+    let receipt = persistence_sqlite::repositories::StructureReceiptRepo::new(&fixture.connection)
         .get_for_run(owner, verified.evidence_ids.iter().next().unwrap())
         .unwrap()
         .unwrap();
-    let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(
-        receipt,
-    ) = receipt
-    else {
+    let persistence_sqlite::repositories::StoredStructureReceipt::Range(receipt) = receipt else {
         panic!("independent source receipt");
     };
     assert_eq!(receipt.bytes_verified, 16);

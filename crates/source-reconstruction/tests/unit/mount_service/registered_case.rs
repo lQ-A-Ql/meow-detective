@@ -8,10 +8,11 @@ use domain::{
     structure::{AcquisitionId, SourceRevisionContent, SourceRevisionRef},
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_source::store::{self, test_fixtures};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::store;
+use persistence_source::test_fixtures;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 
 pub struct RegisteredCase {
@@ -70,7 +71,7 @@ impl RegisteredCase {
         let control =
             persistence_source::SourceWriteSession::open_or_create(root.path(), &source.id)
                 .unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+        persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
         let content = evidence_access::source_runtime::content::capture(

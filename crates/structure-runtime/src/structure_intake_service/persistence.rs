@@ -1,11 +1,10 @@
 use domain::structure::{StructureBootstrapDefinition, StructureBootstrapObservationReceipt};
-use persistence_source::{
-    repositories::source_meta_repo::SourceMetaRepo, SourceReadAccess, SourceWriteSession,
-};
-use persistence_sqlite::{
-    repositories::structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
-    CaseWriteSession,
-};
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeState;
+use persistence_sqlite::CaseWriteSession;
 use serde::{Deserialize, Serialize};
 
 use super::{locator::IntakeLocator, StructureIntakeServiceError};

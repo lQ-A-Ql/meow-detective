@@ -3,10 +3,10 @@ use super::error::CatalogBuildError;
 use super::{context::ImportJobContext, profile::measure_command};
 use chrono::Utc;
 use domain::import::benchmark::ImportBenchmarkPhase as Phase;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    storage_control_repo::{StorageControlRepo, StorageOperationRecord, StorageOperationState},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationRecord;
+use persistence_sqlite::repositories::StorageOperationState;
 
 pub(crate) fn open_source(
     ctx: &ImportJobContext<'_>,
@@ -31,7 +31,7 @@ pub(crate) fn open_source(
         &ctx.job_id.0,
     )?;
     if !layout.published_path().is_dir() {
-        persistence_source::control::generation::bind_generation(
+        persistence_source::control::bind_generation(
             &conn,
             &format!("source.fjall.build.{}", ctx.job_id.0),
         )?;
@@ -41,7 +41,7 @@ pub(crate) fn open_source(
         ctx.profiler.as_ref(),
         Phase::SourceMetadataInitialize,
         || {
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+            persistence_source::repositories::DataSourceRepo::new(&conn)
                 .upsert_source_local_metadata(ctx.case_id, source)?;
             let initialize = super::runtime::source_needs_initial_view(ctx.conn, &source.id)?;
             DataSourceRepo::new(ctx.conn).update_import_state(&source.id, "importing", None)?;
@@ -88,12 +88,12 @@ pub(crate) fn register_source_import_operation(
 
 pub(crate) fn admit_workspace(
     ctx: &ImportJobContext<'_>,
-) -> Result<Option<source_kernel::resource_budget::Workspace>, CatalogBuildError> {
+) -> Result<Option<source_kernel::resources::Workspace>, CatalogBuildError> {
     let Some(runtime) = &ctx.runtime else {
         return Ok(None);
     };
     let admitted = measure_command(ctx.profiler.as_ref(), Phase::WorkspaceAdmission, || {
-        source_kernel::resource_budget::global_pool()
+        source_kernel::resources::global_pool()
             .workspace(ctx.options.cancel_token)
             .map_err(CatalogBuildError::from)
     })?;

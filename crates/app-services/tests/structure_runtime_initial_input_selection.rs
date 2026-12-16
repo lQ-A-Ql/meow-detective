@@ -12,13 +12,13 @@ use domain::structure::{
     StructureBootstrapSourceKind, StructureGoal, StructureInputRef, StructureIntakeRef,
     StructureSubmission, TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
-    structure_receipt_repo::StructureReceiptRepo,
-    structure_run_control_repo::StructureRunControlRepo,
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeState;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::{
     structure_intake_service::{prepare_structure_intake, PrepareStructureIntake},
     structure_run_service::{execute_structure_run, submit_structure_run, StructureRunExecution},

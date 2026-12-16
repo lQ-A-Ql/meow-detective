@@ -27,14 +27,12 @@ pub fn inputs(fixture: &mut Fixture) -> Vec<NativeCatalogInput> {
             )
             .unwrap();
             let capture = freeze_linux(fixture, &path);
-            let source = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(
-                &fixture.connection,
-            )
-            .find_by_case(&fixture.case_id)
-            .unwrap()
-            .into_iter()
-            .find(|source| source.id.0 == capture.source.source_id)
-            .unwrap();
+            let source = persistence_sqlite::repositories::DataSourceRepo::new(&fixture.connection)
+                .find_by_case(&fixture.case_id)
+                .unwrap()
+                .into_iter()
+                .find(|source| source.id.0 == capture.source.source_id)
+                .unwrap();
             assert_eq!(
                 source.provenance.canonical_source_path,
                 Some(path.canonicalize().unwrap())
@@ -129,7 +127,7 @@ pub fn image_bytes() -> Vec<u8> {
 pub fn verify_cached_versions(fixture: &Fixture, capture: &SourceCaptureRef, expected: &[u8]) {
     use domain::structure::{NativeObjectReadState, NativeReadObservation};
     use std::io::{Seek, SeekFrom};
-    let log = source_kernel::source_runtime::native_proof::observation_log().unwrap();
+    let log = source_kernel::source_runtime::native_observation_log().unwrap();
     let mut reader = ceph_reconstruction::ceph_reconstruction::open_observed_derived_rbd_reader(
         &fixture.connection,
         fixture.root.path(),
@@ -225,7 +223,7 @@ pub fn verify_unsupported_contexts(fixture: &Fixture, inputs: &[SourceCaptureRef
 }
 
 pub fn verify_lineage_change(fixture: &Fixture, capture: &SourceCaptureRef) {
-    use persistence_sqlite::repositories::ceph_rbd_lineage_repo::CephRbdLineageRepo;
+    use persistence_sqlite::repositories::CephRbdLineageRepo;
     let repo = CephRbdLineageRepo::new(&fixture.connection);
     let original = repo
         .find_by_data_source(&capture.source.source_id)
@@ -265,8 +263,7 @@ pub fn verify_corrupt_native_data(
         .windows(64)
         .position(|bytes| bytes == &oracle[..64])
         .unwrap();
-    let sources =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection);
+    let sources = persistence_sqlite::repositories::DataSourceRepo::new(&fixture.connection);
     let mut chosen = None;
     for (source, range) in devices {
         let path = PathBuf::from(
@@ -292,7 +289,7 @@ pub fn verify_corrupt_native_data(
     file.set_times(std::fs::FileTimes::new().set_modified(modified))
         .unwrap();
     drop(file);
-    let log = source_kernel::source_runtime::native_proof::observation_log().unwrap();
+    let log = source_kernel::source_runtime::native_observation_log().unwrap();
     let mut reader = ceph_reconstruction::ceph_reconstruction::open_observed_derived_rbd_reader(
         &fixture.connection,
         fixture.root.path(),

@@ -149,7 +149,7 @@ fn candidates(
     if config.require_bitlocker {
         return Ok(Vec::new());
     }
-    let repo = persistence_source::repositories::file_repo::FileRepo::new(source_conn);
+    let repo = persistence_source::repositories::FileRepo::new(source_conn);
     let mut candidates = Vec::new();
     repo.visit_all(Some(&data_source_id.0), |file| {
         if file.entry_type != domain::EntryType::File || file.encrypted {

@@ -9,12 +9,11 @@ use domain::{
 };
 use evidence_access::source_runtime::nested_range::NestedRangeFactory;
 use evidence_core::EvidenceReaderFactory;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    nested_evidence_repo::{NestedEvidenceRepo, NestedRangeLocator},
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::NestedEvidenceRepo;
+use persistence_sqlite::repositories::NestedRangeLocator;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::{CaseWriteSession, CaseWriteTx};
 
 use super::{NestedEvidenceError, NestedEvidenceMaterialized};
@@ -120,10 +119,10 @@ struct NestedRangePublication<'a> {
 fn publish_range(
     conn: &mut CaseWriteSession,
     range: NestedRangePublication<'_>,
-    expected_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
-    parent_scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    expected_scope: source_kernel::source_runtime::SourceReadScope,
+    parent_scope: &source_kernel::source_runtime::SourceReadScope,
 ) -> Result<(), NestedEvidenceError> {
-    source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+    source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
         conn,
         vec![expected_scope.into(), parent_scope.clone().into()],
         |session| {

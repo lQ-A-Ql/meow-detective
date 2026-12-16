@@ -1,5 +1,5 @@
 use super::*;
-use persistence_sqlite::repositories::evidence_lineage_repo::{
+use persistence_sqlite::repositories::{
     ProjectionPageCommit, ProjectionSession, SnapshotExecutionEvidence,
 };
 use std::sync::atomic::Ordering;
@@ -210,18 +210,21 @@ fn committed_investigation_keeps_an_independent_canonical_cache() {
         .connection
         .with_immediate_tx::<_, LineageRepoError>(|transaction| {
             let repository = EvidenceLineageRepo::new(transaction);
-            let published = repository.publish_in_transaction(
-                transaction,
-                &AssertionPublication {
-                    version: &root,
-                    relation: LineageRelationKind::Observation,
-                    head: HeadExpectation::Preserve,
-                    actor_id: "system",
-                    projections: &[ProjectionRequest {
-                        projection: persistence_sqlite::repositories::evidence_lineage_repo::NATIVE_INVESTIGATION_PROJECTION.into(),
-                    }],
-                },
-            )?;
+            let published =
+                repository.publish_in_transaction(
+                    transaction,
+                    &AssertionPublication {
+                        version: &root,
+                        relation: LineageRelationKind::Observation,
+                        head: HeadExpectation::Preserve,
+                        actor_id: "system",
+                        projections: &[ProjectionRequest {
+                            projection:
+                                persistence_sqlite::repositories::NATIVE_INVESTIGATION_PROJECTION
+                                    .into(),
+                        }],
+                    },
+                )?;
             repository.claim_projection_in_transaction(
                 transaction,
                 "case-a",

@@ -9,9 +9,7 @@ pub enum ProcessingPublicationError {
     #[error(transparent)]
     Database(#[from] persistence_sqlite::DbError),
     #[error(transparent)]
-    Receipt(
-        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
-    ),
+    Receipt(#[from] persistence_sqlite::repositories::StructureReceiptError),
     #[error(transparent)]
     Encoding(#[from] serde_json::Error),
 }
@@ -24,13 +22,13 @@ impl domain::error::ServiceErrorCategory for ProcessingPublicationError {
             Self::CountOutOfRange { .. } | Self::Encoding(_) => ErrorCategory::Internal,
             Self::Database(error) => ServiceErrorCategory::category(error),
             Self::Receipt(error) => match error {
-                persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError::Database(error) => {
+                persistence_sqlite::repositories::StructureReceiptError::Database(error) => {
                     ServiceErrorCategory::category(error)
                 }
-                persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError::Conflict
-                | persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError::StaleDependencies
-                | persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError::LostOwner
-                | persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError::Binding => {
+                persistence_sqlite::repositories::StructureReceiptError::Conflict
+                | persistence_sqlite::repositories::StructureReceiptError::StaleDependencies
+                | persistence_sqlite::repositories::StructureReceiptError::LostOwner
+                | persistence_sqlite::repositories::StructureReceiptError::Binding => {
                     ErrorCategory::Validation
                 }
                 _ => ErrorCategory::Internal,

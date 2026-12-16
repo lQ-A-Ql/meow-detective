@@ -1,7 +1,7 @@
 use std::{path::Path, sync::Arc};
 
 use domain::{CaseId, DataSourceId, FileEntryId};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 use crate::{
     bitlocker_runtime::BitLockerUnlockRegistry,

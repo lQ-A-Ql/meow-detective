@@ -1,7 +1,7 @@
 use super::fixture;
 
 use domain::structure::RunState;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use structure_runtime::structure_import_service::publish_import_outcome;
 
 #[test]

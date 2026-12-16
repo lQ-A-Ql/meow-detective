@@ -5,13 +5,10 @@ use domain::analysis_query::{
     LinuxEvidenceSetSummaryDto, LinuxTopologyEdgeSummaryDto, LinuxTopologyScopeSummaryDto,
 };
 use domain::CaseId;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::repositories::{
-    linux_cluster_query_repo::{
-        LinuxClusterQueryRepo, LinuxImportSetSummaryRecord as ImportSetRow,
-    },
-    linux_import_set_repo::LinuxImportSetRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxClusterQueryRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::LinuxImportSetSummaryRecord as ImportSetRow;
 
 use super::collect_linux_evidence_facts;
 use super::{ClusterServiceError, Result};
@@ -238,9 +235,8 @@ fn load_derived_sources(
         return Ok(Vec::new());
     };
     let case = repo.case_id(&first.id)?;
-    let inputs =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .derivation_parents(&case.0)?;
+    let inputs = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+        .derivation_parents(&case.0)?;
     let mut parents = BTreeMap::<String, Vec<String>>::new();
     for input in inputs {
         parents

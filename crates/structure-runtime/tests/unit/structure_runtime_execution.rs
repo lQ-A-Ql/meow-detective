@@ -14,7 +14,7 @@ use domain::structure::{
     StructureStage, TargetCoverage, TargetFailure, TargetSelector, TargetStatus, VersionBoundary,
     VersionSelection,
 };
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     registered_registry, registered_source_seed, run, run_resources::RunResources, source_scope_id,
     target_control::ActivityConsumers, ExecutableRegistry, RuntimeError, RuntimeStart,
@@ -214,7 +214,7 @@ fn foreign_scope_is_rejected_without_activity_execution() {
         vec![],
     );
     assert!(matches!(result, Err(RuntimeError::InvalidDefinition)));
-    let count: u64 = persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
+    let count: u64 = persistence_sqlite::test_fixtures::runtime_rows(&fixture.connection)
         .map(|rows| rows.activities)
         .unwrap();
     assert_eq!(count, 0);
@@ -369,7 +369,7 @@ fn unmatched_exact_and_historical_versions_return_each_selected_target_failure()
 #[test]
 fn real_receipt_rejects_expanded_coverage_foreign_views_and_unbound_receipt_references() {
     use domain::structure::{ByteRange, CapabilityIntegrity, CapabilityRef, TargetCoverage};
-    use source_kernel::source_runtime::verification::VerificationBatch;
+    use source_kernel::source_runtime::VerificationBatch;
     use std::collections::BTreeMap;
     use structure_runtime::structure_runtime::{
         frontier::CapabilityIndex, BindingContext, BindingDecision, ExecutionContext,
@@ -478,7 +478,7 @@ fn real_receipt_rejects_expanded_coverage_foreign_views_and_unbound_receipt_refe
 #[test]
 fn revoked_real_read_proof_returns_a_typed_failure_for_its_dependent_target() {
     use domain::structure::{ConflictReason, TargetFailure};
-    use source_kernel::source_runtime::verification::VerificationBatch;
+    use source_kernel::source_runtime::VerificationBatch;
     use std::collections::BTreeMap;
     use structure_runtime::structure_runtime::{
         frontier::CapabilityIndex, BindingContext, BindingDecision, ExecutionContext,

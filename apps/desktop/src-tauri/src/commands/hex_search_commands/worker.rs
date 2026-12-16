@@ -35,12 +35,12 @@ pub(super) fn run_hex_search(app_state: AppState, job: HexSearchJob) -> Result<(
             }
         },
     );
-    let connection = match source_kernel::connection::open_existing_case_read_only(
-        &job.case_root.join("app.db"),
-    ) {
-        Ok(connection) => connection,
-        Err(_) => return fail(&app_state, &job, "hex_search_failed"),
-    };
+    let connection =
+        match source_kernel::source_db::open_existing_case_read_only(&job.case_root.join("app.db"))
+        {
+            Ok(connection) => connection,
+            Err(_) => return fail(&app_state, &job, "hex_search_failed"),
+        };
     let case_id = CaseId(job.case_id.clone());
     let mut last_emit: Option<Instant> = None;
     let mut on_progress = |progress: app_services::evidence::HexScanProgress<'_>| {

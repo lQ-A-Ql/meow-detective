@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use domain::{CaseId, DataSourceId};
 use evidence_mount::{MountPlan, MountReadPolicy, MountSession};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use source_kernel::source_db::{open_ready_source_read_only_by_id, ReadySourceError};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::catalog::CatalogMountFileSystem;
 use super::error::MountServiceError;
@@ -53,7 +53,7 @@ pub(super) fn prepare_mount_session(
         )
         .map_err(|error| MountServiceError::Reader(error.to_string()))?;
         let mut reader = scope.wrap_for_bounded_read(reader)?;
-        evidence_access::datasource_service::direct_ntfs_volume::probe(&mut reader)?
+        evidence_access::datasource_service::probe_direct_ntfs_volume(&mut reader)?
             .map(|geometry| {
                 geometry
                     .verified_extent_bytes

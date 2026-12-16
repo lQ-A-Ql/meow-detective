@@ -1,6 +1,6 @@
 use domain::{evidence_lineage::EvidenceRef, CaseId, DataSourceId};
 use persistence_source::SourceReadAccess;
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::CorrelationError;
 use crate::result_query::{native_from_connection, storage_generation, ResultReadIdentity};

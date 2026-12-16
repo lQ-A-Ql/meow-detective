@@ -10,7 +10,7 @@ use domain::{
     evidence_lineage::GenerationRef,
     file_catalog::{FileRowsPage, FileRowsRequest},
 };
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 
 pub fn get_file_rows_for_request(

@@ -11,7 +11,8 @@ use evidence_access::file_service::{
 };
 use import_core::import_analysis::{current_rss_mb, peak_rss_mb};
 use persistence_source::control::GlobalFileId;
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -957,7 +958,7 @@ fn find_target(
     root_name: &str,
     path: &'static str,
 ) -> TargetFile {
-    let repo = persistence_source::repositories::file_repo::FileRepo::new(source_conn);
+    let repo = persistence_source::repositories::FileRepo::new(source_conn);
     let roots = repo.find_roots(data_source_id).expect("read native roots");
     let root = roots
         .iter()

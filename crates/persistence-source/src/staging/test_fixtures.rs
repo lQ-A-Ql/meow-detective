@@ -1,8 +1,8 @@
 //! Semantic staging fixtures for downstream tests. No database handle escapes.
 
 mod files;
-pub mod merge;
-pub mod ntfs;
+pub(crate) mod merge;
+pub(crate) mod ntfs;
 mod records;
 mod tree;
 

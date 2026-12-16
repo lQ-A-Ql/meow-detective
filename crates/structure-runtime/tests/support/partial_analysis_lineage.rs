@@ -3,9 +3,9 @@ use domain::{
     structure::SourceCaptureRef,
 };
 use persistence_source::analysis_results::AnalysisResult;
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AdjacencyQuery, EvidenceLineageRepo, LineagePageRequest,
-};
+use persistence_sqlite::repositories::AdjacencyQuery;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::LineagePageRequest;
 
 pub fn assert_failed_file_preserves_namespace(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),

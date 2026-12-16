@@ -6,13 +6,11 @@ use domain::{
     CaseId, DataSourceKind,
 };
 use evidence_access::datasource_service::normalize_lvm_uuid_for_match;
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-        storage_object_repo::StorageObjectRepo,
-    },
-    CaseReadAccess, DbResult,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::DbResult;
 use std::collections::BTreeMap;
 
 pub(super) fn append(

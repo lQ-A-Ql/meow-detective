@@ -13,7 +13,7 @@ use evidence_access::lvm::LvmPoolRequestCache;
 use super::MountServiceError;
 
 pub(crate) fn open_partition_filesystem(
-    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: &source_kernel::source_runtime::SourceReadScope,
     source_path: &Path,
     source_kind: &DataSourceKind,
     case_id: &str,

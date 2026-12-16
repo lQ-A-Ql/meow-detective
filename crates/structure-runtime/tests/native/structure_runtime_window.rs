@@ -11,7 +11,8 @@ use domain::structure::{
     canonical_identity, ActivityState, ByteRange, RunOwner, RunState, StructureGoal,
     StructureRequest, StructureSubmission, TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 use serde::{Deserialize, Serialize};
 use structure_runtime::structure_runtime::{
     registered_registry, registered_source_seed, run, source_scope_id, RuntimeStart,
@@ -68,7 +69,7 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
     request.resource_policy.deadline_unix_ms =
         Some((chrono::Utc::now().timestamp_millis() + 1_800_000) as u64);
     let mut registration = runs::registration(&request, "paged-runtime", "attempt", "owner");
-    let job = persistence_sqlite::repositories::job_repo::JobRepo::new(&fixture.connection)
+    let job = persistence_sqlite::repositories::JobRepo::new(&fixture.connection)
         .create(&fixture.case_id.0, "Paged runtime acceptance")
         .unwrap();
     registration.job_id = Some(job.0);
@@ -114,10 +115,9 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
             .unwrap();
         assert_eq!(status.code(), Some(73));
         drop(source_ownership);
-        let saved = persistence_sqlite::test_fixtures::runtime::succeeded_activity_receipts(
-            &fixture.connection,
-        )
-        .unwrap();
+        let saved =
+            persistence_sqlite::test_fixtures::succeeded_activity_receipts(&fixture.connection)
+                .unwrap();
         assert_eq!(saved.len(), 4097);
         saved
     } else {
@@ -203,9 +203,15 @@ fn verify_window(count: usize, limit: usize, interrupt: bool) {
                 .unwrap();
             if entry.registration.definition["work"]["operationId"] == "verify-captured-range" {
                 read_receipts.insert(receipt_id.clone());
-                let stored = persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(&fixture.connection)
-                    .get_for_run(&owner, &receipt_id).unwrap().unwrap();
-                let persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Range(receipt) = stored else {
+                let stored = persistence_sqlite::repositories::StructureReceiptRepo::new(
+                    &fixture.connection,
+                )
+                .get_for_run(&owner, &receipt_id)
+                .unwrap()
+                .unwrap();
+                let persistence_sqlite::repositories::StoredStructureReceipt::Range(receipt) =
+                    stored
+                else {
                     panic!("the actual range must retain its byte receipt");
                 };
                 let range = receipt.ranges.ranges()[0];
@@ -276,9 +282,8 @@ fn retry_selected_after_large_history(
     request: &StructureRequest,
     previous: &RunOwner,
 ) {
-    use persistence_sqlite::repositories::structure_run_control_repo::{
-        RunControlScope, StructureRunControlRepo,
-    };
+    use persistence_sqlite::repositories::RunControlScope;
+    use persistence_sqlite::repositories::StructureRunControlRepo;
 
     StructureRunRepo::new(&fixture.connection)
         .transition(previous, RunState::Running, RunState::Interrupted)
@@ -354,8 +359,7 @@ fn interrupt_window_during_the_4098th_success_transaction() {
     let scenario: WindowScenario = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let mut connection =
         persistence_sqlite::CaseWriteSession::open_existing(&scenario.root.join("app.db")).unwrap();
-    persistence_sqlite::test_fixtures::runtime::exit_on_window_success(&connection, 4098, 73)
-        .unwrap();
+    persistence_sqlite::test_fixtures::exit_on_window_success(&connection, 4098, 73).unwrap();
     let seed = registered_source_seed(
         &connection,
         &scenario.request.source_scope[0],

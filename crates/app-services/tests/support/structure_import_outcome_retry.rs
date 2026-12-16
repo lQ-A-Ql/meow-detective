@@ -16,13 +16,13 @@ use domain::structure::{
 };
 use domain::structure_query::RunSignal;
 use import_core::native_processing_service::NativeProcessingProgress;
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    linux_import_set_repo::LinuxImportSetRepo,
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::{
     structure_import_service::publish_import_outcome,
     structure_run_service::{execute_structure_run, StructureRunExecution},
@@ -278,13 +278,12 @@ fn assert_selective_member_retry(missing_unselected_input: bool) {
             .unwrap(),
         Some(unselected_record)
     );
-    let totals =
-        persistence_sqlite::test_fixtures::app_services::structure::import::import_set_outcome(
-            &fixture.runtime.connection,
-            &fixture.runtime.case_id.0,
-            &set_id,
-        )
-        .unwrap();
+    let totals = persistence_sqlite::test_fixtures::import_set_outcome(
+        &fixture.runtime.connection,
+        &fixture.runtime.case_id.0,
+        &set_id,
+    )
+    .unwrap();
     let expected = if missing_unselected_input {
         ("partial".into(), 1, 1, before[0].last_error.clone())
     } else {

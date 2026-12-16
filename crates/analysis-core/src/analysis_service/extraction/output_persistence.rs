@@ -2,14 +2,12 @@ use super::native_output;
 use super::state::ExtractionState;
 use crate::analysis_service::candidates::LINUX_CATALOG_METADATA_KEY;
 use crate::analysis_service::error::AnalysisServiceError;
-use persistence_source::{
-    repositories::{
-        analysis_scan_repo::{AnalysisScanRepo, ANALYSIS_SCAN_REVISION_KEY},
-        datasource_repo::DataSourceRepo,
-        source_meta_repo::SourceMetaRepo,
-    },
-    SourceReadAccess, SourceWriteSession,
-};
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_source::repositories::DataSourceRepo;
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::repositories::ANALYSIS_SCAN_REVISION_KEY;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceWriteSession;
 
 pub(super) fn commit_analysis_control(
     conn: &mut SourceWriteSession,
@@ -50,11 +48,7 @@ pub(super) fn output_artifact_count(
     store: &persistence_source::store::SourceReadHandle,
 ) -> Result<u64, AnalysisServiceError> {
     let snapshot = store.read_snapshot();
-    Ok(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::count_store_snapshot(
-            store, &snapshot,
-        )?,
-    )
+    Ok(persistence_source::repositories::ArtifactRepo::count_store_snapshot(store, &snapshot)?)
 }
 
 pub(super) fn resolve_output_data_source_id(

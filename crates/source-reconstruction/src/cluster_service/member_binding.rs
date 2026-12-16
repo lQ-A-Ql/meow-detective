@@ -1,5 +1,5 @@
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::linux_import_set_repo::LinuxImportSetRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
 
 use super::{ClusterServiceError, Result};
 
@@ -35,10 +35,9 @@ pub(super) fn ready_import_members(
             let source = repo
                 .find_member_source_id(&case_id.0, import_set_id, member.member_index)?
                 .ok_or(ClusterServiceError::IncompleteImportSet)?;
-            let storage =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-                    .find_storage(&DataSourceId(source.clone()))?
-                    .ok_or(ClusterServiceError::IncompleteImportSet)?;
+            let storage = persistence_sqlite::repositories::DataSourceRepo::new(connection)
+                .find_storage(&DataSourceId(source.clone()))?
+                .ok_or(ClusterServiceError::IncompleteImportSet)?;
             if !matches!(storage.import_state.as_str(), "ready" | "ready_metadata") {
                 return Err(ClusterServiceError::IncompleteImportSet);
             }

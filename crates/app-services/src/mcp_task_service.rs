@@ -4,11 +4,10 @@ use domain::evidence_task::{ContentIndexRequest, EvidenceTaskRequest, EvidenceTa
 use domain::report::{ExportReportRequest, ReportFormat};
 use domain::{CaseId, JobId};
 use infrastructure::hashing::sha256_bytes;
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    mcp_task_binding_repo::{McpTaskBinding, McpTaskBindingRepo},
-    source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::McpTaskBinding;
+use persistence_sqlite::repositories::McpTaskBindingRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession, CaseWriteTx};
 use std::path::Path;
 

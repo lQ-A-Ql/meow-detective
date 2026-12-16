@@ -17,12 +17,13 @@ use persistence_source::analysis_results::{
     read_analysis_result_with_scope, AnalysisResultRef, AnalysisResultScope,
 };
 use persistence_source::control as source_db;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunPageRequest, RunRecord, StructureRunRepo},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::task_runtime::{TaskManager, TaskPriority, TaskScope};
 use std::collections::BTreeSet;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
@@ -38,7 +39,7 @@ mod scheduling;
 mod timeline_state;
 
 struct ImportedCase {
-    case: source_kernel::active_case::ActiveCase,
+    case: source_kernel::source_db::ActiveCase,
     source: DataSourceId,
     outcome: unified_import_fixture::ImportOutcome,
     _root: tempfile::TempDir,
@@ -161,10 +162,9 @@ fn prepare_processing(
     let job = JobRepo::new(&*conn)
         .create(&fixture.case.meta.id.0, "Source processing")
         .unwrap();
-    let (revision, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&*conn)
-            .current(&fixture.case.meta.id.0, &fixture.source.0)
-            .unwrap();
+    let (revision, content) = persistence_sqlite::repositories::SourceRevisionRepo::new(&*conn)
+        .current(&fixture.case.meta.id.0, &fixture.source.0)
+        .unwrap();
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     submit_structure_processing(StructureProcessingRequest {
@@ -272,14 +272,13 @@ fn unified_import_completes_catalog_and_all_requested_processing() {
         get_timeline_projection_status(&*conn, &fixture.case.case_root, &fixture.case.meta.id)
             .unwrap();
     assert_eq!(status.state, TimelineProjectionState::Complete);
-    let activities =
-        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&*conn)
-            .list_activities(
-                &fixture.outcome.owner.key,
-                &fixture.outcome.owner.attempt_id,
-                persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
-            )
-            .unwrap();
+    let activities = persistence_sqlite::repositories::StructureRunRepo::new(&*conn)
+        .list_activities(
+            &fixture.outcome.owner.key,
+            &fixture.outcome.owner.attempt_id,
+            persistence_sqlite::repositories::RunPageRequest::default(),
+        )
+        .unwrap();
     let completed_processing = activities
         .entries
         .into_iter()
@@ -691,7 +690,7 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
                 wait.recv().unwrap();
                 let conn =
                     persistence_source::SourceWriteSession::open_or_create(&root, &source).unwrap();
-                persistence_source::repositories::graph_repo::GraphRepo::new(&conn)
+                persistence_source::repositories::GraphRepo::new(&conn)
                     .insert_nodes_batch(&[domain::GraphNode {
                         id: "published-source-node".into(),
                         case_id: case.0,
@@ -748,7 +747,7 @@ fn case_projection_requests_coalesce_until_source_work_finishes() {
                     &second_source,
                 )
                 .unwrap();
-                persistence_source::repositories::graph_repo::GraphRepo::new(&conn)
+                persistence_source::repositories::GraphRepo::new(&conn)
                     .insert_nodes_batch(&[domain::GraphNode {
                         id: "queued-source-node".into(),
                         case_id: second_case,
@@ -936,7 +935,7 @@ fn explicit_artifact_retry_executes_a_new_canonical_attempt() {
                     &source_id,
                 )
                 .map_err(|error| error.to_string())?;
-                persistence_source::test_fixtures::app_services::support::graph_node_count(&conn)
+                persistence_source::test_fixtures::graph_node_count(&conn)
                     .map_err(|error| error.to_string())?;
                 entered.send(()).unwrap();
                 wait.recv().unwrap();
@@ -1129,11 +1128,11 @@ fn queued_processing_runs_are_cancelled_before_source_retirement() {
     ] {
         let run = processing_run(&fixture, kind);
         assert_eq!(
-            persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(&conn)
+            persistence_sqlite::repositories::StructureRunControlRepo::new(&conn)
                 .snapshot(&run.registration.owner)
                 .unwrap()
                 .cancellation,
-            Some(persistence_sqlite::repositories::structure_run_control_repo::RunControlScope::Run)
+            Some(persistence_sqlite::repositories::RunControlScope::Run)
         );
         assert_eq!(run.state, RunState::Cancelled);
         assert_eq!(
@@ -1174,7 +1173,7 @@ fn queued_processing_runs_are_cancelled_before_source_retirement() {
 
 #[test]
 fn closing_queued_rebuilds_preserves_results_and_exposes_each_attempt() {
-    use persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo;
+    use persistence_sqlite::repositories::SourceCapabilityRepo;
     use structure_runtime::structure_import_service::NativeProcessingSelection;
     let fixture = import_directory();
     let artifacts = prepare_processing(&fixture, NativeProcessingSelection::Artifacts);
@@ -1288,19 +1287,16 @@ fn search_publication_faults_allow_open_and_rebuild_from_the_catalog() {
                     .source_store()
                     .database()
                     .write_batch(
-                        &[
-                            persistence_source::store::test_fixtures::WriteAction::Delete {
-                                keyspace:
-                                    persistence_source::store::test_fixtures::KeyspaceName::Meta,
-                                key: persistence_source::store::test_fixtures::encode_key(
-                                    "search",
-                                    &[persistence_source::store::test_fixtures::KeyPart::Text(
-                                        fixture.source.0.clone(),
-                                    )],
-                                )
-                                .unwrap(),
-                            },
-                        ],
+                        &[persistence_source::test_fixtures::WriteAction::Delete {
+                            keyspace: persistence_source::test_fixtures::KeyspaceName::Meta,
+                            key: persistence_source::test_fixtures::encode_key(
+                                "search",
+                                &[persistence_source::test_fixtures::KeyPart::Text(
+                                    fixture.source.0.clone(),
+                                )],
+                            )
+                            .unwrap(),
+                        }],
                         persistence_source::store::PersistMode::SyncAll,
                     )
                     .unwrap();
@@ -1358,10 +1354,7 @@ fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
     let before =
         persistence_source::control::bound_source_generation_root(&source, &fixture.source)
             .unwrap();
-    persistence_source::test_fixtures::app_services::support::set_timeline_graph_insert_failure(
-        &source, true,
-    )
-    .unwrap();
+    persistence_source::test_fixtures::set_timeline_graph_insert_failure(&source, true).unwrap();
     let cancel = AtomicBool::new(false);
     assert!(rebuild_timeline_projection(
         &*conn,
@@ -1383,10 +1376,7 @@ fn graph_write_failure_keeps_the_published_generation_and_retry_completes() {
             .state,
         TimelineProjectionState::Deferred
     );
-    persistence_source::test_fixtures::app_services::support::set_timeline_graph_insert_failure(
-        &source, false,
-    )
-    .unwrap();
+    persistence_source::test_fixtures::set_timeline_graph_insert_failure(&source, false).unwrap();
     let status = rebuild_timeline_projection(
         &*conn,
         &fixture.case.case_root,

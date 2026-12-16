@@ -41,7 +41,7 @@ pub(super) fn query(
     offset: u64,
     limit: u32,
 ) -> Result<TimelineAggregated, TimelineServiceError> {
-    let source_id = persistence_source::control::identity::source_id(conn)?
+    let source_id = persistence_source::control::source_id(conn)?
         .ok_or_else(|| TimelineServiceError::Other("source identity is missing".into()))?;
     let handle = persistence_source::runtime::require_source_store(conn)?;
     let repository = TimelineRecordStore::from_read_handle(&handle);

@@ -37,11 +37,9 @@ macro_rules! native_source_test_support {
                         imported_at: "2026-01-01T00:00:00Z".parse().expect("fixture time"),
                         provenance: domain::DataSourceProvenance::unknown(),
                     };
-                    persistence_source::repositories::datasource_repo::DataSourceRepo::new(
-                        &connection,
-                    )
-                    .upsert_source_local_metadata(&domain::CaseId(case_id.to_owned()), &source)
-                    .expect("register native source");
+                    persistence_source::repositories::DataSourceRepo::new(&connection)
+                        .upsert_source_local_metadata(&domain::CaseId(case_id.to_owned()), &source)
+                        .expect("register native source");
                     let fixture = Self {
                         _root: root,
                         connection,
@@ -53,7 +51,7 @@ macro_rules! native_source_test_support {
                 }
 
                 pub(crate) fn insert_files(&self, files: &[FileEntry]) {
-                    persistence_source::repositories::file_repo::FileRepo::new(&self.connection)
+                    persistence_source::repositories::FileRepo::new(&self.connection)
                         .insert_batch(files)
                         .expect("insert native catalog records");
                     self.refresh_generation();
@@ -94,14 +92,14 @@ macro_rules! native_source_test_support {
                 let store = persistence_source::runtime::open_store_for_write(connection)
                     .expect("open native source store")
                     .expect("configured native source store");
-                let key = persistence_source::store::test_fixtures::encode_key(
+                let key = persistence_source::test_fixtures::encode_key(
                     "projection",
-                    &[persistence_source::store::test_fixtures::KeyPart::Text(
+                    &[persistence_source::test_fixtures::KeyPart::Text(
                         source_id.to_owned(),
                     )],
                 )
                 .expect("encode projection key");
-                let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{source_id}"),
@@ -111,7 +109,7 @@ macro_rules! native_source_test_support {
                 );
                 store
                     .write_envelope(
-                        persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                        persistence_source::test_fixtures::KeyspaceName::Meta,
                         key,
                         &marker,
                         persistence_source::store::PersistMode::SyncAll,
@@ -143,7 +141,7 @@ macro_rules! native_source_test_support {
                     created_at: now,
                     updated_at: now,
                 };
-                persistence_sqlite::repositories::case_repo::CaseRepo::new(&connection)
+                persistence_sqlite::repositories::CaseRepo::new(&connection)
                     .create(&case)
                     .expect("insert case row");
                 (case, case_root, connection)

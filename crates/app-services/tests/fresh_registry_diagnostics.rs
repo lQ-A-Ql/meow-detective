@@ -5,8 +5,9 @@ use domain::registry_browser::{RegistryHiveOpenRequest, RegistryHiveView};
 use domain::DataSourcePlatform;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
 use infrastructure::logging::{LogConfig, LogDirection, LogFilter, LogQuery, LogRuntime};
-use persistence_source::repositories::analysis_scan_repo::AnalysisScanRepo;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::{
     path::{Path, PathBuf},
@@ -122,12 +123,10 @@ fn fresh_windows_import_classifies_registry_damage_and_preserves_diagnostics() {
         bitlocker: &bitlocker,
         preview: &preview,
     };
-    let revision = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &*connection,
-    )
-    .current(&active.meta.id.0, &source.0)
-    .unwrap()
-    .0;
+    let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+        .current(&active.meta.id.0, &source.0)
+        .unwrap()
+        .0;
     let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
         &*connection,
         &active.case_root,

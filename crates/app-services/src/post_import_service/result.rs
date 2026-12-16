@@ -1,9 +1,8 @@
 use domain::structure::{RunOwner, RunState};
 use import_core::application_events::ApplicationEvent;
-use persistence_sqlite::repositories::{
-    source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceCapabilityRow;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{lifecycle::Work, PostImportError, PostImportRuntime};
 

@@ -107,11 +107,9 @@ pub enum RuntimeError {
     #[error(transparent)]
     Database(persistence_sqlite::DbError),
     #[error(transparent)]
-    RunStorage(#[from] persistence_sqlite::repositories::structure_run_repo::RunRepoError),
+    RunStorage(#[from] persistence_sqlite::repositories::RunRepoError),
     #[error(transparent)]
-    ReceiptStorage(
-        #[from] persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptError,
-    ),
+    ReceiptStorage(#[from] persistence_sqlite::repositories::StructureReceiptError),
     #[error(transparent)]
     Resources(#[from] super::run_resources::RunResourceError),
     #[error(transparent)]

@@ -1,5 +1,5 @@
-pub mod process_counters;
-pub use process_counters::ProcessCounterSnapshot;
+mod process_counters;
+pub use process_counters::{ProcessCounterSnapshot, ProcessIoCounters};
 
 pub fn current_rss_mb() -> u64 {
     process_memory_bytes().0 / (1024 * 1024)

@@ -13,7 +13,7 @@ pub(super) fn execute_scope(
     algorithm: DigestAlgorithm,
     target: &DigestTarget<'_>,
     execution: DigestExecution<'_>,
-    read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+    read_scope: Option<&source_kernel::source_runtime::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     let case_conn = &context.connection;
     let case_id = context.case_id;
@@ -175,7 +175,7 @@ fn digest_partition(
     partition_index: Option<u32>,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
-    read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+    read_scope: Option<&source_kernel::source_runtime::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     let DigestContext {
         connection: case_view,
@@ -186,7 +186,7 @@ fn digest_partition(
     let source_id = data_source_id.ok_or(DigestServiceError::InvalidInput)?;
     let index = partition_index.ok_or(DigestServiceError::InvalidInput)? as usize;
     let source = super::load_source(case_conn, case_id, Some(source_id))?;
-    let source_connection = crate::source_db::open_ready_source_read_only_by_id(
+    let source_connection = source_kernel::source_db::open_ready_source_read_only_by_id(
         case_conn,
         case_root,
         case_id,
@@ -288,7 +288,7 @@ fn digest_file(
     file_id: &str,
     algorithm: infrastructure::hashing::HashAlgorithm,
     execution: DigestExecution<'_>,
-    read_scope: Option<&source_kernel::source_runtime::read_scope::SourceReadScope>,
+    read_scope: Option<&source_kernel::source_runtime::SourceReadScope>,
 ) -> Result<EvidenceDigest, DigestServiceError> {
     let DigestContext {
         connection: case_view,
@@ -300,7 +300,7 @@ fn digest_file(
         file_service::open_source_for_file_id(case_conn, case_root, case_id, file_id)?;
     let scope = read_scope.ok_or(DigestServiceError::InvalidInput)?.clone();
     let mut context = SourceReadContext::new_bound(&source_conn, case_conn, case_root, scope)?;
-    let total = persistence_source::repositories::file_repo::FileRepo::new(&source_conn)
+    let total = persistence_source::repositories::FileRepo::new(&source_conn)
         .find_by_id(&global_id.local_id)?
         .ok_or(DigestServiceError::NotFound)?
         .size;

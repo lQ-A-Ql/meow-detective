@@ -5,7 +5,7 @@ use domain::structure::{
     NamespaceCoverage, SourceCaptureRef, TargetCoverage, TargetSelector, VersionBoundary,
 };
 use import_core::native_catalog_service::{CatalogBuildResult, CatalogNamespaceLocator};
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::{
     super::{frontier::CapabilityEntry, RuntimeError},

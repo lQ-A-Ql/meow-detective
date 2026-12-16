@@ -1,9 +1,8 @@
 use super::*;
 
 use domain::{evidence_lineage::ReceiptRef, structure::RunState, DataSourceId};
-use persistence_sqlite::repositories::{
-    source_capability_repo::SourceCapabilityRepo, structure_receipt_repo::StructureReceiptRepo,
-};
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 use structure_runtime::{
     structure_import_service::{
         submit_structure_processing, NativeProcessingSelection, StructureProcessingRequest,
@@ -21,7 +20,7 @@ mod plugin_fixture_util;
 mod report_plugin_case;
 
 fn context<'a>(
-    active: &'a source_kernel::active_case::ActiveCase,
+    active: &'a source_kernel::source_db::ActiveCase,
     connection: &'a (impl persistence_sqlite::CaseReadAccess + ?Sized),
     request: &'a ExportReportRequest,
     cancel: &'a AtomicBool,
@@ -36,17 +35,15 @@ fn context<'a>(
 }
 
 fn process(
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     connection: &mut persistence_sqlite::CaseWriteSession,
     source: &DataSourceId,
     selection: NativeProcessingSelection,
 ) -> Result<RunState, StructureRunServiceError> {
     let (revision, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection,
-        )
-        .current(&active.meta.id.0, &source.0)
-        .unwrap();
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+            .current(&active.meta.id.0, &source.0)
+            .unwrap();
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     let job = JobRepo::new(&*connection)
@@ -73,7 +70,7 @@ fn process(
 }
 
 fn stage_unconfirmed_generation(
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &DataSourceId,
 ) {
@@ -177,11 +174,9 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
     let initial: import_core::native_processing_service::NativeProcessingResult =
         serde_json::from_value(initial_result.output).unwrap();
     let (revision, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &*connection,
-        )
-        .current(&active.meta.id.0, &source.0)
-        .unwrap();
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&*connection)
+            .current(&active.meta.id.0, &source.0)
+            .unwrap();
     let capture =
         domain::structure::SourceCaptureRef::new(revision, content.acquisition_id).unwrap();
     let plugins = plugin_fixture_util::stage_plugins(&["good"]);
@@ -206,14 +201,13 @@ fn confirmed_plugin_increment_keeps_native_summary_for_default_and_explicit_repo
         )
         .unwrap();
     let connection = active.write_session().unwrap();
-    let record =
-        persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(&*connection)
-            .get(&domain::structure::RunKey {
-                case_id: run.case_id,
-                run_id: run.run_id,
-            })
-            .unwrap()
-            .unwrap();
+    let record = persistence_sqlite::repositories::StructureRunRepo::new(&*connection)
+        .get(&domain::structure::RunKey {
+            case_id: run.case_id,
+            run_id: run.run_id,
+        })
+        .unwrap()
+        .unwrap();
     drop(connection);
     tasks
         .wait_task(
@@ -377,7 +371,7 @@ fn confirmed_artifact_pages_use_published_metadata_without_reading_analysis_payl
     )
     .unwrap();
     let external = persistence_sqlite::CaseWriteSession::open_existing(&active.db_path()).unwrap();
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::set_case_notes(
+    persistence_sqlite::test_fixtures::set_lifecycle_case_notes(
         &external,
         &active.meta.id,
         "external-query-change",
@@ -485,7 +479,7 @@ fn unconfirmed_current_artifacts_do_not_replace_the_report_input() {
         &source,
     )
     .unwrap();
-    let current = persistence_source::control::generation::generation_name(&control).unwrap();
+    let current = persistence_source::control::generation_name(&control).unwrap();
     assert_ne!(current, before.sources[0].generation);
     drop(control);
     let after =

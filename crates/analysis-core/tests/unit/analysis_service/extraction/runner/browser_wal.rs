@@ -1,7 +1,7 @@
 use super::{run_analysis_extraction, SourceFixture};
 use artifacts_browser::test_support::{ChromiumHistoryWal, HistoryUrl, HistoryVisit};
 use domain::{DataSourceId, DataSourcePlatform, EntryType, FileEntry, FileEntryId};
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use std::{cell::Cell, io::Read, path::Path};
 
 const SOURCE: &str = "source-linux";

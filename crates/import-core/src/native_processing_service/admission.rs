@@ -2,8 +2,10 @@ use std::sync::atomic::Ordering;
 
 use domain::{structure::SourceRevisionRef, CaseId, DataSourceId, DataSourcePlatform};
 use persistence_source::SourceWriteSession;
-use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseReadAccess};
-use source_kernel::source_runtime::{lease::SourcePublicationLease, read_scope::SourceReadScope};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::CaseReadAccess;
+use source_kernel::source_runtime::SourcePublicationLease;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::{NativeProcessingError, NativeProcessingKind, NativeProcessingRequest};
 
@@ -53,7 +55,7 @@ pub(super) fn open(
         .capture
         .validate()
         .map_err(|_| NativeProcessingError::InvalidRequest("capture"))?;
-    let actual = source_kernel::source_runtime::read_scope::binding_for_scope(&request.scope);
+    let actual = source_kernel::source_runtime::binding_for_scope(&request.scope);
     if actual.capture() != &request.capture {
         return Err(NativeProcessingError::SourceScope);
     }

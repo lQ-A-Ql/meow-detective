@@ -1,13 +1,13 @@
 use domain::structure::{
     NativeObjectId, NativeVersion, StorageObjectVersion, StorageObjectVersionKind,
 };
-use persistence_sqlite::{
-    repositories::{
-        source_revision_repo::SourceRevisionRepo,
-        storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-    },
-    CaseWriteSession, CaseWriteTx, DbError, DbResult,
-};
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRepo;
+use persistence_sqlite::CaseWriteSession;
+use persistence_sqlite::CaseWriteTx;
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 
 fn ceph_native_object_id(adapter: &str, scope: &str, native_id: &str) -> NativeObjectId {
     NativeObjectId {

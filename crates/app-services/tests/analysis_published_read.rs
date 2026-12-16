@@ -3,13 +3,13 @@ mod baseline_case;
 #[path = "support/confirmed_analysis.rs"]
 mod confirmed_analysis;
 use analysis_core::analysis_service;
-use persistence_source::{
-    control, runtime,
-    store::{
-        test_fixtures::{clone_verified_generation_with_control, DatabaseConfig},
-        ArtifactRecordStore, PersistMode, ScanDirection,
-    },
-};
+use persistence_source::control;
+use persistence_source::runtime;
+use persistence_source::store::ArtifactRecordStore;
+use persistence_source::store::PersistMode;
+use persistence_source::store::ScanDirection;
+use persistence_source::test_fixtures::clone_verified_generation_with_control;
+use persistence_source::test_fixtures::DatabaseConfig;
 use std::sync::{atomic::AtomicBool, Arc};
 
 #[test]
@@ -100,8 +100,7 @@ fn historical_summary_pages_remain_on_the_confirmed_generation_after_new_publica
         .delete(&case.source_id.0, &records[0].id, PersistMode::SyncAll)
         .unwrap();
     verified.seal(&next, &attempt, &cancel).unwrap();
-    control::generation::bind_generation_if_current(&source, &result.manifest.generation, &name)
-        .unwrap();
+    control::bind_generation_if_current(&source, &result.manifest.generation, &name).unwrap();
     drop(artifacts);
     drop(next);
     let latest = analysis_service::get_linux_artifact_summary(&source, 0, 10).unwrap();
@@ -172,9 +171,7 @@ fn historical_records_remain_readable_without_using_a_replaced_sources_catalog()
         )
     };
     summary().unwrap();
-    let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &case.connection,
-    );
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&case.connection);
     let (_, mut replacement) = revisions
         .current(&case.case_id.0, &case.source_id.0)
         .unwrap();
@@ -229,16 +226,15 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
     .unwrap();
     let original = runtime::require_source_store_for_write(&source).unwrap();
     let name = format!("source.fjall.build.catalog-{}", uuid::Uuid::new_v4());
-    let successor =
-        persistence_source::store::test_fixtures::clone_catalog_generation_with_control(
-            &original,
-            &case.source_id.0,
-            original.database().path().with_file_name(&name),
-            DatabaseConfig::default(),
-            &cancel,
-            |_| {},
-        )
-        .unwrap();
+    let successor = persistence_source::test_fixtures::clone_catalog_generation_with_control(
+        &original,
+        &case.source_id.0,
+        original.database().path().with_file_name(&name),
+        DatabaseConfig::default(),
+        &cancel,
+        |_| {},
+    )
+    .unwrap();
     let catalog =
         persistence_source::store::CatalogRecordStore::from_source_store(successor.clone());
     let snapshot = catalog.read_snapshot();
@@ -262,14 +258,14 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
     record.size = Some(file.metadata().unwrap().len());
     record.entry_type = persistence_source::store::CatalogEntryType::File;
     catalog.upsert(&record, PersistMode::SyncAll).unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             case.source_id.0.clone(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{}", case.source_id.0),
@@ -279,7 +275,7 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
     );
     let write = successor
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,
@@ -300,8 +296,7 @@ fn historical_metadata_summary_rejects_a_different_current_catalog() {
         &cancel,
     )
     .unwrap();
-    control::generation::bind_generation_if_current(&source, &result.manifest.generation, &name)
-        .unwrap();
+    control::bind_generation_if_current(&source, &result.manifest.generation, &name).unwrap();
     drop(snapshot);
     drop(catalog);
     drop(successor);

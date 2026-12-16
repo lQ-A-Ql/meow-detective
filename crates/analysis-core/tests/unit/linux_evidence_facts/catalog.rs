@@ -1,10 +1,11 @@
 use super::*;
+use persistence_source::instrumentation;
+use persistence_source::store::CatalogEntryType;
+use persistence_source::store::CatalogRecordStore;
+use persistence_source::store::PersistMode;
 use persistence_source::store::ScanDirection;
-use persistence_source::store::{
-    instrumentation,
-    test_fixtures::{encode_key, KeyPart},
-    CatalogEntryType, CatalogRecordStore, PersistMode,
-};
+use persistence_source::test_fixtures::encode_key;
+use persistence_source::test_fixtures::KeyPart;
 
 fn record(id: usize, path: &str) -> FileEntryRecord {
     FileEntryRecord {
@@ -85,7 +86,7 @@ fn indexed_facts_queries_do_not_read_unrelated_catalog_records() {
     let mut expected = [1200, 1201, 1202, 1203, 1204, 1205, 1206, 1208]
         .into_iter()
         .map(|index| records[index].clone())
-        .map(persistence_source::repositories::file_repo::file_entry)
+        .map(persistence_source::repositories::file_entry)
         .collect::<Vec<_>>();
     expected.sort_by(|left, right| {
         left.path
@@ -149,7 +150,7 @@ fn a_foreign_source_returns_a_catalog_error() {
 
 #[test]
 fn catalog_scan_preserves_read_cancellation_and_timeout() {
-    use persistence_sqlite::read_operation::ReadCancellation;
+    use persistence_sqlite::ReadCancellation;
     use std::sync::Arc;
 
     let (_root, connection) = database(&[record(0, "/etc/hostname")]);
@@ -178,7 +179,7 @@ fn corrupt_catalog_records_produce_visible_facts_diagnostics() {
     case_connection.run_migrations().unwrap();
     let case_id = domain::CaseId("facts-case".into());
     let now = chrono::Utc::now();
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&case_connection)
+    persistence_sqlite::repositories::CaseRepo::new(&case_connection)
         .create(&domain::CaseMeta {
             id: case_id.clone(),
             name: "Facts corruption".into(),
@@ -204,7 +205,7 @@ fn corrupt_catalog_records_produce_visible_facts_diagnostics() {
     let mut storage =
         persistence_source::control::source_storage(&source_id.0, Some("linux"), None);
     storage.import_state = "ready".into();
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&case_connection)
+    persistence_sqlite::repositories::DataSourceRepo::new(&case_connection)
         .insert_with_storage(&case_id, &source, &storage)
         .unwrap();
     let store = persistence_source::runtime::open_store_for_write(&source_connection)
@@ -215,7 +216,7 @@ fn corrupt_catalog_records_produce_visible_facts_diagnostics() {
         .database()
         .read_snapshot()
         .keyset(
-            persistence_source::store::test_fixtures::KeyspaceName::CatalogRecords,
+            persistence_source::test_fixtures::KeyspaceName::CatalogRecords,
             &prefix,
             None,
             ScanDirection::Forward,
@@ -224,7 +225,7 @@ fn corrupt_catalog_records_produce_visible_facts_diagnostics() {
         .unwrap();
     store
         .write_raw(
-            persistence_source::store::test_fixtures::KeyspaceName::CatalogRecords,
+            persistence_source::test_fixtures::KeyspaceName::CatalogRecords,
             entries[0].key.clone(),
             b"damaged catalog envelope".to_vec(),
             PersistMode::SyncAll,

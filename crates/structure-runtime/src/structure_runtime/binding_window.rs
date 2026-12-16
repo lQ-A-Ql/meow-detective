@@ -1,4 +1,5 @@
-use persistence_sqlite::repositories::structure_run_repo::{RunBindingProgress, StructureRunRepo};
+use persistence_sqlite::repositories::RunBindingProgress;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{coordinator::Coordinator, BindingContext, BindingDecision, BindingPage, RuntimeError};
 

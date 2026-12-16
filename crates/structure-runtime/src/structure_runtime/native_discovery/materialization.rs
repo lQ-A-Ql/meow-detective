@@ -8,10 +8,10 @@ use std::{
 use domain::structure::{
     canonical_identity_digest, ActivitySubject, CapabilityKind, SourceCaptureRef, StructureStage,
 };
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo, datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo, storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 
 use serde::{Deserialize, Serialize};
 
@@ -107,12 +107,11 @@ impl StructureOperation for MaterializeOperation {
                     .ok_or(RuntimeError::InvalidDefinition)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let source =
-            source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
-                &mut writer,
-                guards,
-                |writer| materialize(writer, &plan, activity, context),
-            )?;
+        let source = source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
+            &mut writer,
+            guards,
+            |writer| materialize(writer, &plan, activity, context),
+        )?;
         context.require_running_activity(&writer, activity)?;
         let result = published_result(&writer, context, &source, plan)?;
         let capture = &result.capture;
@@ -179,7 +178,7 @@ fn materialize(
             .map(|_| ())
             .map_err(|error| {
                 *publication_error.borrow_mut() = Some(error);
-                persistence_source::publication::catalog_publication::StructurePublicationError::Validation(
+                persistence_source::publication::StructurePublicationError::Validation(
                     "Structure publication authorization changed".into(),
                 )
             })
@@ -339,7 +338,7 @@ pub(super) fn validate_publication(
     }
     let path = DataSourceRepo::new(connection).source_path(&id)?;
     validate_descriptor(&result.plan.plan, Path::new(&path))?;
-    persistence_source::publication::catalog_publication::verify_registered_catalog(
+    persistence_source::publication::verify_registered_catalog(
         connection,
         root,
         &domain::CaseId(source.case_id.clone()),

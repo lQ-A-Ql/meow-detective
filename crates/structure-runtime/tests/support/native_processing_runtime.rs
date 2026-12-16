@@ -206,7 +206,7 @@ pub fn graph_count(fixture: &Fixture, capture: &SourceCaptureRef) -> u64 {
         &domain::DataSourceId(capture.source.source_id.clone()),
     )
     .unwrap();
-    persistence_source::repositories::graph_repo::GraphRepo::new(&connection)
+    persistence_source::repositories::GraphRepo::new(&connection)
         .get_snapshot(&fixture.case_id.0)
         .unwrap()
         .total_nodes

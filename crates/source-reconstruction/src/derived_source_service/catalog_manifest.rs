@@ -1,10 +1,10 @@
 use domain::DataSource;
-use persistence_source::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::DataSourceRepo;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{DerivedSourceError, DerivedSourceResult, MaterializedRbdSource};
-use source_kernel::derived_source_catalog::CATALOG_MATERIALIZER_VERSION;
+use source_kernel::storage::CATALOG_MATERIALIZER_VERSION;
 
 mod streaming;
 
@@ -214,7 +214,7 @@ pub(super) fn load_current_source_summary(
 }
 
 pub(super) fn catalog_fingerprint_for_source(lineage_fingerprint: &str) -> String {
-    source_kernel::derived_source_catalog::catalog_fingerprint(lineage_fingerprint)
+    source_kernel::storage::catalog_fingerprint(lineage_fingerprint)
 }
 
 fn update_field(hasher: &mut Sha256, value: &[u8]) {

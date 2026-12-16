@@ -8,7 +8,7 @@ mod support;
 mod traversal;
 
 use domain::evidence_lineage::{LineagePage, LineagePageSizing, LineageReadRequest};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 pub use error::EvidenceLineageQueryError;
 type Result<T> = std::result::Result<T, EvidenceLineageQueryError>;

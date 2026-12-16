@@ -8,7 +8,7 @@ use domain::structure::{
     NativeVersion, SourceCaptureRef, StructureStage,
 };
 use evidence_access::datasource_service::{FrozenCollectionSource, NativeCollectionProbe};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use serde::{Deserialize, Serialize};
 
 use super::super::{
@@ -196,7 +196,7 @@ pub(super) fn observation_scope(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     root: &std::path::Path,
     capture: &SourceCaptureRef,
-) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, RuntimeError> {
+) -> Result<source_kernel::source_runtime::SourceReadScope, RuntimeError> {
     evidence_access::structure_access::acquire_registered_scope(connection, root, &capture.source)
         .map_err(super::validation::access_error)
 }
@@ -306,7 +306,7 @@ fn result_groups(result: &NativeObservationResult) -> Result<BTreeSet<String>, R
 }
 
 pub(super) fn project_probe(native: &NativeCollectionProbe) -> serde_json::Value {
-    use evidence_access::datasource_service::fs_magic::kind_label;
+    use evidence_access::datasource_service::fs_magic_kind_label as kind_label;
     let probe = &native.probe;
     serde_json::json!({
         "catalogCandidate": probe.is_exclusively_bluestore_probe() || probe.candidates.iter().any(|candidate| {

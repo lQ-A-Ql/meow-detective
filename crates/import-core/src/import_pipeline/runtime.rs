@@ -2,19 +2,16 @@ use super::context::ImportJobContext;
 use super::error::CatalogBuildError;
 use chrono::Utc;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use persistence_sqlite::repositories::storage_control_repo::{
-    StorageControlRepo, StorageOperationState,
-};
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
 
 pub(super) fn source_needs_initial_view(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
     source: &domain::DataSourceId,
 ) -> Result<bool, CatalogBuildError> {
-    Ok(
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-            .find_storage(source)?
-            .is_some_and(|storage| matches!(storage.import_state.as_str(), "pending" | "frozen")),
-    )
+    Ok(persistence_sqlite::repositories::DataSourceRepo::new(conn)
+        .find_storage(source)?
+        .is_some_and(|storage| matches!(storage.import_state.as_str(), "pending" | "frozen")))
 }
 
 pub(crate) fn validate_current(

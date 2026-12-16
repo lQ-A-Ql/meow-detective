@@ -73,7 +73,7 @@ fn search_publication_selects_its_generation_after_the_sqlite_writer_is_acquired
         .unwrap();
     worker.join().unwrap();
     assert_eq!(
-        persistence_source::control::generation::generation_name(&source).unwrap(),
+        persistence_source::control::generation_name(&source).unwrap(),
         expected
     );
     let current = persistence_source::runtime::open_source_read_only(
@@ -87,9 +87,9 @@ fn search_publication_selects_its_generation_after_the_sqlite_writer_is_acquired
         .unwrap();
     assert_eq!(marker.generation, "published-after-generation-change");
     assert_eq!(marker.catalog_generation.source_revision(), &capture);
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "search",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             fixture.source.id.0.clone(),
         )],
     )
@@ -97,10 +97,7 @@ fn search_publication_selects_its_generation_after_the_sqlite_writer_is_acquired
     assert!(original
         .database()
         .read_snapshot()
-        .get(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
-            &key
-        )
+        .get(persistence_source::test_fixtures::KeyspaceName::Meta, &key)
         .unwrap()
         .is_none());
 }

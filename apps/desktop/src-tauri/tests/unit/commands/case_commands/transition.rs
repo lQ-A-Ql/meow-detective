@@ -125,7 +125,7 @@ async fn reopening_the_active_root_preserves_the_session_and_running_background_
             Arc::new(AtomicBool::new(false)),
             move || {
                 let connection = persistence_sqlite::CaseReadSession::open(&database).unwrap();
-                persistence_sqlite::repositories::case_repo::CaseRepo::new(&connection)
+                persistence_sqlite::repositories::CaseRepo::new(&connection)
                     .list_all()
                     .unwrap();
                 entered.send(()).unwrap();

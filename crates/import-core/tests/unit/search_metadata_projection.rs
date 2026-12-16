@@ -84,9 +84,9 @@ fn publication_rejects_a_replaced_input_revision_before_writing_a_marker() {
     );
     let scope = request.scope.clone();
     drop(request);
-    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&connection)
+    persistence_source::repositories::SourceMetaRepo::new(&connection)
         .write(
-            persistence_source::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
+            persistence_source::repositories::SEARCH_INPUT_REVISION_KEY,
             "7",
         )
         .unwrap();

@@ -1,6 +1,6 @@
-use persistence_source::publication::catalog_publication::{
-    self as publication, StructureBuildRequest, StructurePublicationError,
-};
+use persistence_source::publication;
+use persistence_source::publication::StructureBuildRequest;
+use persistence_source::publication::StructurePublicationError;
 
 pub fn build_and_publish<E>(
     request: &mut StructureBuildRequest<'_>,
@@ -20,7 +20,7 @@ where
         request.attempt.attempt_id(),
     )?;
     let result = (|| {
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source)
+        persistence_source::repositories::DataSourceRepo::new(&source)
             .upsert_source_local_metadata(request.case_id, request.source)?;
         populate(&mut source)?;
         publication::ensure_not_cancelled(request.cancel).map_err(&map_error)?;

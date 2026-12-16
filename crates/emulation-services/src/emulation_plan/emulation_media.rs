@@ -5,9 +5,8 @@ use std::{
 
 use super::EmulationPlanError;
 use domain::{structure::SourceRevisionRef, CaseId, DataSource, DataSourceId, DataSourceKind};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 
 pub const MAX_EMULATION_MEDIA: usize = 15;
@@ -20,7 +19,7 @@ pub struct EmulationMediaPlan {
 
 pub struct EmulationMedium {
     pub(super) source: DataSource,
-    pub(super) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    pub(super) scope: source_kernel::source_runtime::SourceReadScope,
 }
 
 pub fn plan_emulation_media(
@@ -126,7 +125,7 @@ pub fn media_source_scope(
     conn: &impl CaseReadAccess,
     root: &Path,
     reference: &SourceRevisionRef,
-) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, EmulationPlanError> {
+) -> Result<source_kernel::source_runtime::SourceReadScope, EmulationPlanError> {
     Ok(evidence_access::source_runtime::media::media_source_scope(
         conn, root, reference,
     )?)

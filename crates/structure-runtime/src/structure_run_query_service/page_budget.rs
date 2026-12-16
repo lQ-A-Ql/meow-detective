@@ -1,8 +1,10 @@
 use domain::structure_query::{RunPage, RunPageRequest, RunPageSizing, MAX_RUN_PAGE_BYTES};
-use persistence_sqlite::repositories::structure_run_repo::{
-    RunPage as StoredPage, RunPageCursor, RunPageRequest as StoredRequest, RunRecord, RunRepoResult,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::RunPage as StoredPage;
+use persistence_sqlite::repositories::RunPageCursor;
+use persistence_sqlite::repositories::RunPageRequest as StoredRequest;
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::RunRepoResult;
+use source_kernel::source_db::ActiveCase;
 
 use super::{
     cursor::{Binding, Continuation, QueryKind, TOKEN_BYTES},

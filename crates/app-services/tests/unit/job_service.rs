@@ -1,15 +1,13 @@
 use super::{cancel_job, get_job_activity_from_db, get_jobs_from_db, recover_interrupted_jobs};
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 #[test]
 fn maps_job_partial_counts_from_repository() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
-        &conn, "case-1", "Case", "1",
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "1")
+        .unwrap();
 
     let repo = JobRepo::new(&conn);
     let job_id = repo.create("case-1", "Import data source").unwrap();
@@ -31,10 +29,8 @@ fn derives_partial_when_counts_are_non_zero() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
-        &conn, "case-1", "Case", "1",
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "1")
+        .unwrap();
 
     let repo = JobRepo::new(&conn);
     let job_id = repo.create("case-1", "Search index").unwrap();
@@ -54,10 +50,8 @@ fn cancel_job_sets_status_to_cancelled() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
-        &conn, "case-1", "Case", "1",
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "1")
+        .unwrap();
 
     let repo = JobRepo::new(&conn);
     let job_id = repo.create("case-1", "Import data source").unwrap();
@@ -74,10 +68,8 @@ fn recover_interrupted_jobs_marks_running_and_cancelling_as_failed() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
-        &conn, "case-1", "Case", "1",
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "1")
+        .unwrap();
 
     let repo = JobRepo::new(&conn);
 
@@ -145,10 +137,8 @@ fn get_warnings_from_db_surfaces_jobs_with_nonzero_outcome_counts() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
-        &conn, "case-1", "Case", "1",
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "1")
+        .unwrap();
 
     let repo = JobRepo::new(&conn);
     let clean_job = repo.create("case-1", "Search index").unwrap();
@@ -182,10 +172,8 @@ fn get_warnings_from_db_surfaces_failed_jobs_even_without_outcome_counts() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
-        &conn, "case-1", "Case", "1",
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "1")
+        .unwrap();
 
     let repo = JobRepo::new(&conn);
     let job_id = repo.create("case-1", "Import data source").unwrap();
@@ -209,10 +197,8 @@ fn get_trace_items_from_db_reports_one_entry_per_recent_job() {
     let conn = persistence_sqlite::CaseWriteSession::open_in_memory().unwrap();
     conn.run_migrations().unwrap();
 
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::register_examined_case(
-        &conn, "case-1", "Case", "1",
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::register_examined_case(&conn, "case-1", "Case", "1")
+        .unwrap();
 
     let repo = JobRepo::new(&conn);
     let job_id = repo.create("case-1", "Import data source").unwrap();

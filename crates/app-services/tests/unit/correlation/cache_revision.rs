@@ -1,7 +1,7 @@
 use super::*;
 
 fn cached_key(conn: &(impl persistence_source::SourceReadAccess + ?Sized)) -> String {
-    persistence_source::test_fixtures::app_services::unit::correlation_cache(conn, "case-1")
+    persistence_source::test_fixtures::correlation_cache(conn, "case-1")
         .unwrap()
         .unwrap()
         .artifact_hash
@@ -103,10 +103,7 @@ fn cache_persists_only_the_current_revision_key() {
     let key = cached_key(&conn.connection);
     assert!(key.starts_with("v2:"));
     assert!(!key.contains('|'));
-    let ids = persistence_source::test_fixtures::app_services::unit::cached_artifact_ids(
-        &conn.connection,
-        "case-1",
-    )
-    .unwrap();
+    let ids =
+        persistence_source::test_fixtures::cached_artifact_ids(&conn.connection, "case-1").unwrap();
     assert_eq!(ids, "[]");
 }

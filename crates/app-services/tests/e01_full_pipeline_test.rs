@@ -3,8 +3,9 @@ use evidence_access::datasource_service;
 use evidence_access::file_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
-use persistence_source::repositories::timeline_repo::TimelineRepo;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_source::repositories::TimelineRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use std::io::Read;
 use tempfile::TempDir;
 
@@ -335,7 +336,8 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 .into_iter()
                 .find(|source| source.id == ds_id)
                 .expect("inserted source should exist");
-            persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn).upsert_source_local_metadata(&case_id, &source)?;
+            persistence_source::repositories::DataSourceRepo::new(&source_conn)
+                .upsert_source_local_metadata(&case_id, &source)?;
 
             let stats = ntfs_catalog::enumerate(
                 &mut source_conn,
@@ -357,20 +359,16 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 &std::sync::atomic::AtomicBool::new(false),
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let revision =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
-                .bind(
-                    &case_id.0,
-                    &ds_id.0,
-                    &domain::structure::SourceRevisionContent::observed(
-                        domain::structure::AcquisitionId("e01-ntfs-catalog".into()),
-                        content.logical_size,
-                        Some(content.metadata_identity()),
-                    ),
-                    true,
-                )?;
+            let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(conn).bind(
+                &case_id.0,
+                &ds_id.0,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId("e01-ntfs-catalog".into()),
+                    content.logical_size,
+                    Some(content.metadata_identity()),
+                ),
+                true,
+            )?;
             evidence_access::source_runtime::content::persist_registered_content(
                 &source_conn,
                 &revision,
@@ -379,7 +377,7 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             source_generation::seal(&source_conn, &ds_id);
             DataSourceRepo::new(conn).update_import_state(&ds_id, "ready", None)?;
-            let scope = source_kernel::source_runtime::read_scope::SourceReadScope::acquire(
+            let scope = source_kernel::source_runtime::SourceReadScope::acquire(
                 &active.case_root,
                 &revision,
             )
@@ -392,8 +390,7 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             assert_eq!(
                 generation,
-                source_kernel::source_runtime::read_scope::catalog_generation(&revision, &native)
-                    .unwrap()
+                source_kernel::source_runtime::catalog_generation(&revision, &native).unwrap()
             );
             let tree = file_service::get_file_tree_real(&source_conn, &generation)
                 .map_err(|e| persistence_sqlite::DbError::System(e.to_string()))?;
@@ -415,11 +412,19 @@ fn e01_ntfs_mft_enumeration_builds_navigable_tree() {
                 "Program Files (x86)",
                 "System Volume Information",
             ] {
-                let count = persistence_source::test_fixtures::app_services::integration::catalog::child_name_count(&source_conn, &root.id, expected)?;
+                let count = persistence_source::test_fixtures::child_name_count(
+                    &source_conn,
+                    &root.id,
+                    expected,
+                )?;
                 assert_eq!(count, 1, "imported catalog should contain {expected:?}");
             }
             for dos_alias in ["PROGRA~1", "PROGRA~2", "SYSTEM~1"] {
-                let count = persistence_source::test_fixtures::app_services::integration::catalog::child_name_count(&source_conn, &root.id, dos_alias)?;
+                let count = persistence_source::test_fixtures::child_name_count(
+                    &source_conn,
+                    &root.id,
+                    dos_alias,
+                )?;
                 assert_eq!(
                     count, 0,
                     "imported catalog contains DOS alias {dos_alias:?}"

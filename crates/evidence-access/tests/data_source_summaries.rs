@@ -1,7 +1,7 @@
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use evidence_access::file_service::{get_data_source_for_case, get_data_sources_for_case};
-use persistence_sqlite::repositories::case_repo::CaseRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 #[test]
 fn a_source_summary_does_not_build_an_unrelated_source_summary() {

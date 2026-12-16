@@ -72,7 +72,7 @@ fn deletes_ceph_rbd_managed_storage_without_opening_virtual_source_path() {
         created_at: chrono::Utc::now(),
         updated_at: chrono::Utc::now(),
     };
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+    persistence_sqlite::repositories::CaseRepo::new(&conn)
         .create(&case)
         .unwrap();
 
@@ -90,7 +90,7 @@ fn deletes_ceph_rbd_managed_storage_without_opening_virtual_source_path() {
         Some("linux"),
         Some("vm_disk".to_string()),
     );
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    persistence_sqlite::repositories::DataSourceRepo::new(&conn)
         .insert_with_storage(&case.id, &data_source, &storage)
         .unwrap();
 
@@ -104,12 +104,10 @@ fn deletes_ceph_rbd_managed_storage_without_opening_virtual_source_path() {
 
     delete_data_source_in(&mut conn, &case_root, &data_source_id.0).unwrap();
 
-    assert!(
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
-            .find_storage(&data_source_id)
-            .unwrap()
-            .is_none()
-    );
+    assert!(persistence_sqlite::repositories::DataSourceRepo::new(&conn)
+        .find_storage(&data_source_id)
+        .unwrap()
+        .is_none());
     assert!(!source_dir.exists());
     assert!(!case_root.join("staging").join(&data_source_id.0).exists());
 }
@@ -139,7 +137,7 @@ fn gc_timeout_retains_source_registration_and_reports_io_error() {
         .unwrap();
     drop(persistence_source::control::open_source_db(&case.case_root, &id).unwrap());
     let directory = persistence_source::control::source_dir(&case.case_root, &id);
-    let reclamation = persistence_source::control::connections::try_begin_generation_gc(&directory)
+    let reclamation = persistence_source::control::try_begin_generation_gc(&directory)
         .unwrap()
         .unwrap();
     let error = delete_data_source_in(&mut conn, &case.case_root, &id.0).unwrap_err();
@@ -153,7 +151,7 @@ fn gc_timeout_retains_source_registration_and_reports_io_error() {
     assert!(error
         .get_ref()
         .unwrap()
-        .downcast_ref::<persistence_source::control::connections::SourceGenerationBusy>()
+        .downcast_ref::<persistence_source::control::SourceGenerationBusy>()
         .is_some());
     assert!(directory.is_dir());
     assert!(DataSourceRepo::new(&*conn)

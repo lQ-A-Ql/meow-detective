@@ -3,7 +3,9 @@ use super::super::{
     PartitionRecord, UnsupportedImageVolume,
 };
 use crate::source_runtime::snapshot::SourceSnapshot;
-use source_kernel::resource_budget::{ResourcePermit, Resources, MIB};
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
+use source_kernel::resources::MIB;
 use std::sync::Arc;
 
 pub(super) const PREPARATION_BYTES: u64 = 192 * MIB;
@@ -58,7 +60,7 @@ pub(super) fn retain(
     // Retain allocator headroom for vector capacity, strings, and shared ownership.
     bytes = bytes.saturating_mul(2).max(65536);
     if bytes > RETAINED_BYTES {
-        return Err(source_kernel::resource_budget::ResourceError::Limit {
+        return Err(source_kernel::resources::ResourceError::Limit {
             resource: domain::structure::ResourceKind::Bytes,
             required: bytes,
             limit: RETAINED_BYTES,
@@ -71,7 +73,7 @@ pub(super) fn retain(
             metadata: bytes,
             ..Default::default()
         })
-        .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+        .map_err(source_kernel::resources::ResourceError::into_io)?;
     Ok(Arc::new(PlanMemory {
         _permit: permit,
         bytes,

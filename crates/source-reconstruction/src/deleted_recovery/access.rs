@@ -1,9 +1,9 @@
 use super::source::{load_source, load_targets, open_target_reader};
 use super::{DeletedRecoveryContext, DeletedRecoveryError};
 use evidence_core::EvidenceReader;
-use persistence_source::repositories::deleted_recovery_repo::{
-    DeletedRecoveryRecord, DeletedRecoveryRepo, RecoveryScanRecord,
-};
+use persistence_source::repositories::DeletedRecoveryRecord;
+use persistence_source::repositories::DeletedRecoveryRepo;
+use persistence_source::repositories::RecoveryScanRecord;
 
 pub(super) struct RecoveryContentSource {
     pub recovery: DeletedRecoveryRecord,

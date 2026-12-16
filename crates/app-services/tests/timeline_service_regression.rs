@@ -10,8 +10,9 @@ use domain::{
     DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_source::repositories::{file_repo::FileRepo, timeline_repo::TimelineRepo};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::TimelineRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 #[path = "support/query_identity.rs"]
 mod query_identity;
 #[path = "support/source_generation.rs"]
@@ -30,7 +31,7 @@ fn in_memory_db_with_timeline() -> persistence_source::SourceWriteSession {
         imported_at: Utc::now(),
         provenance: DataSourceProvenance::unknown(),
     };
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    persistence_source::repositories::DataSourceRepo::new(&conn)
         .upsert_source_local_metadata(&domain::CaseId("case-1".to_string()), &source)
         .unwrap();
     conn
@@ -49,7 +50,7 @@ fn in_memory_case_db_with_source() -> persistence_sqlite::CaseWriteSession {
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };
-    persistence_sqlite::repositories::case_repo::CaseRepo::new(&conn)
+    persistence_sqlite::repositories::CaseRepo::new(&conn)
         .create(&case)
         .unwrap();
     let source = domain::DataSource {
@@ -60,17 +61,14 @@ fn in_memory_case_db_with_source() -> persistence_sqlite::CaseWriteSession {
         imported_at: Utc::now(),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    persistence_sqlite::repositories::DataSourceRepo::new(&conn)
         .insert_with_storage(
             &case_id,
             &source,
             &persistence_source::control::source_storage(&source.id.0, None, None),
         )
         .unwrap();
-    persistence_sqlite::test_fixtures::app_services::timeline::mark_timeline_sources_ready_linux(
-        &conn,
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::mark_timeline_sources_ready_linux(&conn).unwrap();
     query_identity::register(&conn, &case_id, &source.id).unwrap();
     conn
 }
@@ -154,7 +152,7 @@ fn register_ready_source(
     query_identity::register(case_conn, case_id, &source.id)?;
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(case_root, &source.id)?;
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(case_id, &source)?;
     mark_source_projection_complete(&source_conn, source_id)?;
     Ok(source_conn)
@@ -169,7 +167,7 @@ fn mark_source_projection_complete(
             persistence_sqlite::DbError::System("source fixture has no builder".into())
         })?;
     let (timeline_key, timeline_marker) =
-        persistence_source::store::test_fixtures::timeline_projection_marker_envelope(
+        persistence_source::test_fixtures::timeline_projection_marker_envelope(
             source_id,
             &persistence_source::store::TimelineProjectionStatePayload::new(
                 persistence_source::store::TimelineProjectionState::Complete,
@@ -183,20 +181,20 @@ fn mark_source_projection_complete(
         .unwrap();
     source
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             timeline_key,
             &timeline_marker,
             persistence_source::store::PersistMode::SyncAll,
         )
         .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source_id.to_string(),
         )],
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{source_id}"),
@@ -206,7 +204,7 @@ fn mark_source_projection_complete(
     );
     let receipt = source
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             persistence_source::store::PersistMode::SyncAll,
@@ -887,9 +885,7 @@ fn timeline_cursor_rejects_equal_count_replacement() {
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
             }
             for event in &replacements {
-                let record = persistence_source::repositories::timeline_repo::timeline_record(
-                    event, "source-a",
-                );
+                let record = persistence_source::repositories::timeline_record(event, "source-a");
                 source
                     .timeline_upsert(&record, persistence_source::store::PersistMode::Buffer)
                     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;

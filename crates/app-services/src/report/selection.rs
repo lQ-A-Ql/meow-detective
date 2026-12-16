@@ -6,11 +6,10 @@ use domain::{
 };
 use import_core::native_processing_service::{NativeProcessingKind, NativeProcessingResult};
 use persistence_source::analysis_results::{read_analysis_result, AnalysisResultRef};
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::EvidenceLineageRepo,
-    source_capability_repo::{SourceCapabilityRepo, SourceCapabilityRow},
-    structure_receipt_repo::StructureReceiptRepo,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceCapabilityRow;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 
 use super::{ReportError, ReportReadContext};
 
@@ -80,10 +79,7 @@ pub(super) fn resolve(
         return Err(ReportError::AnalysisChanged);
     }
     let native = EvidenceLineageRepo::new(&context.connection).native_receipt(&reference)?;
-    if native
-        != persistence_sqlite::repositories::structure_receipt_repo::StoredStructureReceipt::Snapshot(
-            receipt.clone(),
-        )
+    if native != persistence_sqlite::repositories::StoredStructureReceipt::Snapshot(receipt.clone())
     {
         return Err(ReportError::AnalysisChanged);
     }

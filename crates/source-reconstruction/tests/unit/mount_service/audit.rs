@@ -5,7 +5,7 @@ use domain::mount::{
     MountTarget as MountTargetDto,
 };
 use domain::CaseId;
-use persistence_sqlite::repositories::audit_repo::AuditRepo;
+use persistence_sqlite::repositories::AuditRepo;
 
 fn logical_mount_status() -> MountStatusDto {
     MountStatusDto {

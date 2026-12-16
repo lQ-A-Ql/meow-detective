@@ -6,9 +6,8 @@ use domain::{
 };
 use evidence_access::source_runtime::{SourceIdentity, SourceRuntime};
 use evidence_core::SharedReaderFactory;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use crate::import_pipeline::{context::ImportJobContext, runtime, source_revision};
 

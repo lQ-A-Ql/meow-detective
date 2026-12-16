@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use evidence_core::FileSystemReader;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::{
     viewer::{partition::is_previewable_partition_status, preview_partition_candidate_from_record},
@@ -28,10 +28,9 @@ pub(crate) fn open_registered_partition(
             "derived descriptor differs from registered source",
         ));
     }
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&conn)
-            .current(&case_id.0, source_id)?
-            .0;
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&conn)
+        .current(&case_id.0, source_id)?
+        .0;
     let scope = crate::structure_access::acquire_registered_scope(&conn, root, &reference)
         .map_err(|error| FileServiceError::Io(std::io::Error::other(error)))?;
     let source = persistence_source::SourceReadSession::open_registered(&conn, root, &id)?;

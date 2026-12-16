@@ -3,11 +3,11 @@ use crate::{catalog_fixture, fixture as raw_fixture, runs};
 use domain::structure::{
     ActivityState, SourceCaptureRef, StructureAttemptRef, StructureSubmission, TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo},
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
-use source_kernel::source_runtime::verification::VerificationBatch;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_runtime::VerificationBatch;
 use structure_runtime::structure_runtime::{
     native_catalog::{published_source_seed, register_published_catalog},
     registered_registry, registered_source_seed, run, source_scope_id, ExecutableRegistry,
@@ -113,7 +113,7 @@ fn succeeded_native_activity_requires_its_saved_output_checkpoint() {
         receipts,
     );
     drop(resumed);
-    let changed = persistence_sqlite::test_fixtures::runtime::remove_activity_checkpoint(
+    let changed = persistence_sqlite::test_fixtures::remove_activity_checkpoint(
         &fixture.connection,
         &owner,
         &key,
@@ -171,7 +171,7 @@ fn raw_range_two_stage_recovery_with_default_page_rows() {
 #[test]
 fn unavailable_parent_metadata_restores_its_saved_child_and_keeps_independent_receipts() {
     use domain::structure::{ConflictReason, TargetFailure};
-    use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
     use std::sync::{atomic::AtomicBool, Arc};
 
     let mut fixture = raw_fixture::Fixture::new();
@@ -409,7 +409,7 @@ fn assert_raw_range_two_stage_recovery(page_rows: u32) {
     drop(resumed);
     assert_range_restore_owner_scope_and_io(&fixture, &connection, &owner, receipt);
     let key = work_receipts.keys().next().unwrap();
-    persistence_sqlite::test_fixtures::runtime::remove_activity_checkpoint(
+    persistence_sqlite::test_fixtures::remove_activity_checkpoint(
         &connection,
         &owner,
         key,

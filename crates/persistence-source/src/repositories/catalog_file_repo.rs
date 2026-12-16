@@ -1,6 +1,7 @@
 use crate::repositories::file_repo::FileRepo;
 use domain::FileEntry;
-use persistence_sqlite::connection::{DbError, DbResult};
+use persistence_sqlite::DbError;
+use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 
 pub use crate::detail::{

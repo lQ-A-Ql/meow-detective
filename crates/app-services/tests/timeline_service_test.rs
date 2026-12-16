@@ -8,17 +8,17 @@ use tempfile::TempDir;
 mod source_generation;
 
 fn open_source_connection(
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     data_source: &domain::DataSource,
 ) -> Result<persistence_source::SourceWriteSession, persistence_sqlite::DbError> {
     let connection =
         persistence_source::SourceWriteSession::open_or_create(&active.case_root, &data_source.id)?;
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&active.meta.id, data_source)?;
     Ok(connection)
 }
 
-fn setup_test_case() -> (TempDir, source_kernel::active_case::ActiveCase) {
+fn setup_test_case() -> (TempDir, source_kernel::source_db::ActiveCase) {
     let tmp = TempDir::new().unwrap();
     let cases_dir = tmp.path().join("cases");
     let active = case_service::create_case(&cases_dir, "timeline-test", Some("tester")).unwrap();
@@ -60,12 +60,11 @@ fn project_and_query_timeline() {
                 imported_at: chrono::Utc::now(),
                 provenance: domain::DataSourceProvenance::unknown(),
             };
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-                .insert_with_storage(
-                    &active.meta.id,
-                    &data_source,
-                    &persistence_source::control::source_storage(&data_source.id.0, None, None),
-                )?;
+            persistence_sqlite::repositories::DataSourceRepo::new(conn).insert_with_storage(
+                &active.meta.id,
+                &data_source,
+                &persistence_source::control::source_storage(&data_source.id.0, None, None),
+            )?;
             let mut source_conn = open_source_connection(&active, &data_source)?;
 
             // Enumerate files
@@ -117,12 +116,11 @@ fn timeline_pagination() {
                 imported_at: chrono::Utc::now(),
                 provenance: domain::DataSourceProvenance::unknown(),
             };
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-                .insert_with_storage(
-                    &active.meta.id,
-                    &data_source,
-                    &persistence_source::control::source_storage(&data_source.id.0, None, None),
-                )?;
+            persistence_sqlite::repositories::DataSourceRepo::new(conn).insert_with_storage(
+                &active.meta.id,
+                &data_source,
+                &persistence_source::control::source_storage(&data_source.id.0, None, None),
+            )?;
             let mut source_conn = open_source_connection(&active, &data_source)?;
 
             let fs = LogicalFsReader::open(&evidence_dir, "test-evidence")
@@ -167,12 +165,11 @@ fn timeline_filtered_by_event_type() {
                 imported_at: chrono::Utc::now(),
                 provenance: domain::DataSourceProvenance::unknown(),
             };
-            persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn)
-                .insert_with_storage(
-                    &active.meta.id,
-                    &data_source,
-                    &persistence_source::control::source_storage(&data_source.id.0, None, None),
-                )?;
+            persistence_sqlite::repositories::DataSourceRepo::new(conn).insert_with_storage(
+                &active.meta.id,
+                &data_source,
+                &persistence_source::control::source_storage(&data_source.id.0, None, None),
+            )?;
             let mut source_conn = open_source_connection(&active, &data_source)?;
 
             let fs = LogicalFsReader::open(&evidence_dir, "test-evidence")

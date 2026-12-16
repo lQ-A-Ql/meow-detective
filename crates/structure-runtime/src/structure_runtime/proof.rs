@@ -1,10 +1,9 @@
 use std::{io, sync::Arc};
 
 use domain::structure::{SourceRevisionRef, StructureAttemptRef, VerificationReceipt};
-use source_kernel::source_runtime::{
-    lease::SourceInvalidated, snapshot_analysis::SnapshotAnalysisProof,
-    verification::ValidatedReceipt,
-};
+use source_kernel::source_runtime::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SourceInvalidated;
+use source_kernel::source_runtime::ValidatedReceipt;
 
 pub enum ActivityProof {
     Range(Arc<ValidatedReceipt>),
@@ -12,9 +11,7 @@ pub enum ActivityProof {
 }
 
 impl ActivityProof {
-    pub fn publication_guard(
-        &self,
-    ) -> source_kernel::source_runtime::publication_guard::SourcePublicationGuard {
+    pub fn publication_guard(&self) -> source_kernel::source_runtime::SourcePublicationGuard {
         match self {
             Self::Range(proof) => proof.publication_guard(),
             Self::Snapshot(proof) => proof.publication_guard(),
@@ -29,7 +26,7 @@ impl ActivityProof {
     where
         E: From<persistence_sqlite::DbError> + From<io::Error>,
     {
-        source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
+        source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
             connection,
             vec![self.publication_guard()],
             operation,

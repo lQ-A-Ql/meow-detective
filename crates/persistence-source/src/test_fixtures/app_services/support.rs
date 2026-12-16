@@ -1,12 +1,12 @@
 //! Typed source fixture support for app-services tests.
 
 mod analysis_trial;
-pub mod benchmark;
-pub mod browser;
+pub(crate) mod benchmark;
+pub(crate) mod browser;
 pub use analysis_trial::reset_analysis_trial;
-pub mod ceph_inventory;
-pub mod cephfs_journal_persistence;
-pub mod cephfs_object_reader;
+pub(crate) mod ceph_inventory;
+pub(crate) mod cephfs_journal_persistence;
+pub(crate) mod cephfs_object_reader;
 
 use crate::{
     session::{read_conn, write_conn},

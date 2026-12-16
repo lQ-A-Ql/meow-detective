@@ -1,9 +1,9 @@
 //! Build source graph records from the file catalog.
 use chrono::Utc;
 use domain::DataSourceId;
-use persistence_source::repositories::graph_repo::{
-    FileTreeProjectionPage, FileTreeProjectionRecord, GraphRepo,
-};
+use persistence_source::repositories::FileTreeProjectionPage;
+use persistence_source::repositories::FileTreeProjectionRecord;
+use persistence_source::repositories::GraphRepo;
 use persistence_source::store::ScanDirection;
 use persistence_source::SourceWriteAccess;
 use persistence_sqlite::{DbError, DbResult};

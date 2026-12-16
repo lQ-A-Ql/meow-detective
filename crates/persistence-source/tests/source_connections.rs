@@ -1,13 +1,11 @@
 use domain::DataSourceId;
-use persistence_source::control::connections::try_begin_generation_gc;
-use persistence_source::control::generation::bind_generation;
-use persistence_source::control::opening::open_source_database_read_only;
+use persistence_source::control::bind_generation;
+use persistence_source::control::open_source_database_read_only;
+use persistence_source::control::try_begin_generation_gc;
 use persistence_source::control::{bound_source_generation_root, open_source_db, source_db_path};
 use persistence_source::runtime::{open_source_read_only, ReadWriteStorageRuntime};
-use persistence_source::store::{
-    test_fixtures::{KeyspaceName, VersionedEnvelope},
-    PersistMode,
-};
+use persistence_source::store::PersistMode;
+use persistence_source::test_fixtures::{KeyspaceName, VersionedEnvelope};
 use std::path::Path;
 
 fn seal(path: &Path, id: &DataSourceId) {
@@ -230,7 +228,7 @@ fn an_extended_gc_window_returns_a_typed_busy_error() {
     assert!(error
         .get_ref()
         .unwrap()
-        .downcast_ref::<persistence_source::control::connections::SourceGenerationBusy>()
+        .downcast_ref::<persistence_source::control::SourceGenerationBusy>()
         .is_some());
     drop(exclusive);
     assert!(open_source_database_read_only(&database).is_ok());
@@ -337,7 +335,7 @@ fn source_close_reports_a_typed_busy_error_when_reclamation_exceeds_its_wait() {
     assert!(error
         .get_ref()
         .unwrap()
-        .downcast_ref::<persistence_source::control::connections::SourceGenerationBusy>()
+        .downcast_ref::<persistence_source::control::SourceGenerationBusy>()
         .is_some());
     drop(exclusive);
     assert!(

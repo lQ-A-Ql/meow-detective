@@ -1,8 +1,7 @@
 use super::{opening::open_case_for_deletion, CaseServiceError, Result};
-use persistence_sqlite::repositories::{
-    audit_repo::{AuditAction, AuditRepo},
-    datasource_repo::DataSourceRepo,
-};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::{fs, path::Path};
 
 pub fn delete_case(root: &Path) -> Result<()> {

@@ -5,19 +5,15 @@ use std::{
 
 use domain::{structure::SourceRevisionRef, DataSourceId, DataSourceKind, FileEntry, FileEntryId};
 use evidence_core::EvidenceReader;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use persistence_sqlite::CaseReadAccess;
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-        storage_object_repo::StorageObjectRepo,
-    },
-    DbError,
-};
-use source_kernel::source_runtime::{
-    read_scope::SourceReadScope,
-    verification::{ValidatedReceipt, VerificationBatch},
-};
+use persistence_sqlite::DbError;
+use source_kernel::source_runtime::SourceReadScope;
+use source_kernel::source_runtime::ValidatedReceipt;
+use source_kernel::source_runtime::VerificationBatch;
 
 use super::{
     registered::{
@@ -75,7 +71,7 @@ impl RegisteredFileSession {
         }
         let scope = acquire_registered_scope(connection, case_root, &source)?;
         let control = scope.open_control_reader()?;
-        if persistence_source::control::identity::source_id(&control)?.as_deref()
+        if persistence_source::control::source_id(&control)?.as_deref()
             != Some(source.source_id.as_str())
         {
             return Err(RegisteredFileSessionError::SourceMismatch);
@@ -134,10 +130,7 @@ impl RegisteredFileSession {
         fresh: bool,
         cancel: &AtomicBool,
     ) -> Result<Arc<ValidatedReceipt>, RegisteredFileSessionError> {
-        source_kernel::source_runtime::range_view::check_active(
-            cancel,
-            request.demand.deadline_unix_ms,
-        )?;
+        source_kernel::source_runtime::check_active(cancel, request.demand.deadline_unix_ms)?;
         if request.demand.source_revision != self.source {
             return Err(RegisteredFileSessionError::SourceMismatch);
         }
@@ -221,14 +214,12 @@ impl RegisteredFileSession {
                     path,
                     entry.size.ok_or(TargetAccessError::UnsupportedTarget)?,
                 )?;
-                Box::new(
-                    source_kernel::source_runtime::native_proof::NativeProofReader::new(
-                        reader,
-                        self.scope.clone(),
-                        selected.ok_or(TargetAccessError::UnsupportedTarget)?,
-                        observations.clone(),
-                    )?,
-                ) as Box<dyn EvidenceReader>
+                Box::new(source_kernel::source_runtime::NativeProofReader::new(
+                    reader,
+                    self.scope.clone(),
+                    selected.ok_or(TargetAccessError::UnsupportedTarget)?,
+                    observations.clone(),
+                )?) as Box<dyn EvidenceReader>
             }
             FileSessionBackend::CephFs => {
                 crate::file_service::cephfs_adapter::open_evidence_file_with_control(

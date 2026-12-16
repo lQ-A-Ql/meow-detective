@@ -63,10 +63,7 @@ pub fn rebuild_case_projections(
     cancel_token: &AtomicBool,
 ) -> Result<CaseProjectionBuildReport, CaseProjectionError> {
     ensure_not_cancelled(cancel_token)?;
-    let pending =
-        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
-            case_conn,
-        )
+    let pending = persistence_sqlite::repositories::StructureLifecycleRepo::new(case_conn)
         .list_pending_followups(case_id)?;
     let source_requests = followups::source_requests(case_conn, case_root, case_id)?;
     crate::correlation::rebuild_correlation_snapshot_for_case(
@@ -102,7 +99,7 @@ pub fn run_case_projection_job(
     job_id: &domain::JobId,
     cancel_token: &AtomicBool,
 ) -> Result<CaseProjectionJobOutcome, crate::job_service::JobServiceError> {
-    let repo = persistence_sqlite::repositories::job_repo::JobRepo::new(connection);
+    let repo = persistence_sqlite::repositories::JobRepo::new(connection);
     if !repo.start(job_id)? {
         return Ok(CaseProjectionJobOutcome::Cancelled);
     }
@@ -116,7 +113,7 @@ fn finish_case_projection_job(
     job_id: &domain::JobId,
     result: Result<CaseProjectionBuildReport, CaseProjectionError>,
 ) -> Result<CaseProjectionJobOutcome, crate::job_service::JobServiceError> {
-    let repo = persistence_sqlite::repositories::job_repo::JobRepo::new(connection);
+    let repo = persistence_sqlite::repositories::JobRepo::new(connection);
     match result {
         Ok(report) => {
             let detail = format!("Case projections ready at {}", report.completed_at);

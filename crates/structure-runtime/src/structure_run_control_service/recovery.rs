@@ -1,10 +1,9 @@
 use std::path::Path;
 
 use domain::structure::RunState;
-use persistence_sqlite::repositories::{
-    structure_lifecycle_repo::StructureLifecycleRepo, structure_run_control_repo::RunControlScope,
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use persistence_sqlite::CaseWriteSession;
 
@@ -49,11 +48,9 @@ pub fn recover_case_runs(
             };
             let state = if matches!(record.state, RunState::Queued | RunState::Running) {
                 let cancellation =
-                    persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-                        connection,
-                    )
-                    .snapshot(&owner)?
-                    .cancellation;
+                    persistence_sqlite::repositories::StructureRunControlRepo::new(connection)
+                        .snapshot(&owner)?
+                        .cancellation;
                 let next = if cancellation == Some(RunControlScope::Run) {
                     RunState::Cancelled
                 } else {

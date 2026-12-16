@@ -6,9 +6,8 @@ use std::{
 
 use domain::structure::SourceCaptureRef;
 use evidence_core::SharedReaderFactory;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{
     collection::{self, CollectionPlanError, ImageCollectionPlan},
@@ -30,7 +29,7 @@ pub struct FrozenCollectionSource {
     pub(super) source: LvmDiscoverySource,
     pub(super) content: CollectionInput,
     pub(super) factory: SharedReaderFactory,
-    pub(super) permit: Arc<source_kernel::resource_budget::ResourcePermit>,
+    pub(super) permit: Arc<source_kernel::resources::ResourcePermit>,
     pub(super) reads: Option<Arc<crate::source_runtime::collection_input::MappedReads>>,
 }
 
@@ -148,7 +147,7 @@ impl FrozenCollectionSource {
     pub(crate) fn from_verified(
         content: SourceContent,
         factory: SharedReaderFactory,
-        permit: source_kernel::resource_budget::ResourcePermit,
+        permit: source_kernel::resources::ResourcePermit,
     ) -> Result<Self, CollectionPlanError> {
         Self::from_identity(content.into(), factory, Arc::new(permit))
     }
@@ -156,7 +155,7 @@ impl FrozenCollectionSource {
     fn from_identity(
         content: CollectionInput,
         factory: SharedReaderFactory,
-        permit: Arc<source_kernel::resource_budget::ResourcePermit>,
+        permit: Arc<source_kernel::resources::ResourcePermit>,
     ) -> Result<Self, CollectionPlanError> {
         content.validate()?;
         factory.validate_snapshot()?;
@@ -184,19 +183,19 @@ impl FrozenCollectionSource {
 
     pub fn with_read_tracking(
         mut self,
-        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+        scope: source_kernel::source_runtime::SourceReadScope,
         cancel: &AtomicBool,
     ) -> Result<Self, CollectionPlanError> {
-        let reservation = source_kernel::resource_budget::current_pool()
+        let reservation = source_kernel::resources::current_pool()
             .acquire(
-                source_kernel::resource_budget::Resources {
+                source_kernel::resources::Resources {
                     bytes: READ_RANGE_BYTES,
                     metadata: READ_RANGE_BYTES,
                     ..Default::default()
                 },
                 Some(cancel),
             )
-            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+            .map_err(source_kernel::resources::ResourceError::into_io)?;
         let (factory, reads) = MappedFactory::wrap(
             self.factory,
             scope,
@@ -222,12 +221,10 @@ impl FrozenCollectionSource {
         &self,
         connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         root: &Path,
-        batch: &source_kernel::source_runtime::verification::VerificationBatch,
+        batch: &source_kernel::source_runtime::VerificationBatch,
         cancel: &AtomicBool,
-    ) -> Result<
-        Option<Arc<source_kernel::source_runtime::verification::ValidatedReceipt>>,
-        CollectionPlanError,
-    > {
+    ) -> Result<Option<Arc<source_kernel::source_runtime::ValidatedReceipt>>, CollectionPlanError>
+    {
         use domain::structure::{ReadDemand, ReadIntent, ReadPriority, ReadVerification};
         let CollectionInput::MappedVersion(input) = &self.content else {
             return Ok(None);
@@ -274,9 +271,9 @@ impl ImageCollectionPlan {
         inputs: Vec<FrozenCollectionSource>,
         cancel: &AtomicBool,
     ) -> Result<Self, CollectionPlanError> {
-        let preparation = source_kernel::resource_budget::global_pool()
+        let preparation = source_kernel::resources::global_pool()
             .acquire(
-                source_kernel::resource_budget::Resources {
+                source_kernel::resources::Resources {
                     bytes: super::collection_memory::PREPARATION_BYTES,
                     metadata: super::collection_memory::RETAINED_BYTES,
                     catalogs: 1,
@@ -284,7 +281,7 @@ impl ImageCollectionPlan {
                 },
                 Some(cancel),
             )
-            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+            .map_err(source_kernel::resources::ResourceError::into_io)?;
         let mut unique = HashSet::new();
         let mut sources = Vec::with_capacity(inputs.len());
         let mut snapshots = Vec::with_capacity(inputs.len());

@@ -4,8 +4,8 @@ use analysis_core::analysis_service::{
     run_bound_analysis, AnalysisBaseline, AnalysisRequest, AnalysisServiceError,
     AnalysisSourceReadRuntime,
 };
-use persistence_source::store::instrumentation;
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_source::instrumentation;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 #[path = "support/bound_analysis.rs"]
 mod bound_analysis;
@@ -103,10 +103,8 @@ fn equal_case_and_source_ids_do_not_share_a_baseline_between_workspaces() {
         &second.source_id,
     )
     .unwrap();
-    let first_binding =
-        source_kernel::source_runtime::read_scope::binding_for_scope(&prepared_first.scope);
-    let second_binding =
-        source_kernel::source_runtime::read_scope::binding_for_scope(&prepared_second.scope);
+    let first_binding = source_kernel::source_runtime::binding_for_scope(&prepared_first.scope);
+    let second_binding = source_kernel::source_runtime::binding_for_scope(&prepared_second.scope);
     assert_eq!(first_binding.capture(), second_binding.capture());
     let baseline = prepared_first.baseline().unwrap();
     drop(prepared_first);
@@ -166,14 +164,15 @@ fn empty_analysis_reuses_the_current_confirmed_generation_without_writes() {
     )
     .unwrap();
     assert_eq!(
-        persistence_source::control::generation::generation_name(&source).unwrap(),
+        persistence_source::control::generation_name(&source).unwrap(),
         confirmed.manifest.generation
     );
 }
 
 #[test]
 fn empty_analysis_without_a_confirmed_baseline_excludes_unpublished_records() {
-    use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
+    use persistence_source::repositories::ArtifactRepo;
+    use persistence_source::repositories::FileRepo;
 
     let workspace = fixture::workspace();
     let mut case = AnalysisCase::new(

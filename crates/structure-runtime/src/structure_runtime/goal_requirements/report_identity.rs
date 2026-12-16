@@ -6,7 +6,7 @@ use std::{
 use domain::structure::{
     canonical_identity, SourceRevisionRef, TargetResult, TargetSelector, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_activity_repo::ActivityRecord;
+use persistence_sqlite::repositories::ActivityRecord;
 
 use super::super::{
     target_control::DemandPlan, ActivityDag, ActivityDefinition, RuntimeError, RuntimeReport,

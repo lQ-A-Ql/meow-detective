@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use domain::evidence_lineage::{EvidenceKind, EvidenceRef, LineageDirection, ReceiptRef};
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AdjacencyQuery, EvidenceLineageRepo, LineagePageRequest,
-};
+use persistence_sqlite::repositories::AdjacencyQuery;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::LineagePageRequest;
 use structure_runtime::structure_runtime::{
     native_catalog::{published_source_seed, register_published_catalog},
     native_processing::{register_selected_native_processing, NativeProcessingSelection},
@@ -203,10 +203,7 @@ fn verify_timeline_parents(cpu: u32) {
                     break;
                 }
             }
-            let saved =
-                persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-                    &case.connection,
-                )
+            let saved = persistence_sqlite::repositories::StructureRunRepo::new(&case.connection)
                 .get_checkpoint(&owner.key, &owner.attempt_id, key, &result.receipt.id)
                 .unwrap()
                 .unwrap();

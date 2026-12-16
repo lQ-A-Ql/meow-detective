@@ -1,6 +1,6 @@
 use super::run_analysis_extraction_with_reader_limits;
 use domain::DataSourcePlatform;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use std::io::Read;
 
 #[test]
@@ -80,11 +80,10 @@ fn source_analysis_compiles_links_and_dropins_and_invalidates_multi_file_checkpo
             .count(),
         2
     );
-    let marker =
-        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&source.connection)
-            .read("systemd.inventory:source-linux")
-            .unwrap()
-            .unwrap();
+    let marker = persistence_source::repositories::SourceMetaRepo::new(&source.connection)
+        .read("systemd.inventory:source-linux")
+        .unwrap()
+        .unwrap();
     assert!(
         serde_json::from_str::<serde_json::Value>(&marker).unwrap()["complete"]
             .as_bool()

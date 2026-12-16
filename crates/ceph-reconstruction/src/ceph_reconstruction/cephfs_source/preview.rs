@@ -36,7 +36,7 @@ pub struct PreparedCephFsFileReader {
     size: u64,
     projection_sha256: String,
     lineage_fingerprint: String,
-    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: source_kernel::source_runtime::SourceReadScope,
 }
 
 impl PreparedCephFsFileReader {
@@ -96,10 +96,7 @@ pub fn open_cephfs_file_reader(
             "CephFS preview descriptor does not match lineage".to_string(),
         ));
     }
-    let aggregate =
-        persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRepo::new(
-            case_conn,
-        )
+    let aggregate = persistence_sqlite::repositories::CephFsDerivedLineageRepo::new(case_conn)
         .find_by_data_source(&data_source_id.0)?
         .ok_or_else(|| {
             CephFsSourceError::InconsistentState("CephFS lineage is missing".to_string())
@@ -176,14 +173,15 @@ fn read_scope(
     case_id: &CaseId,
     source_id: &DataSourceId,
     request: &CephFsFileReadRequest,
-) -> CephFsSourceResult<source_kernel::source_runtime::read_scope::SourceReadScope> {
+) -> CephFsSourceResult<source_kernel::source_runtime::SourceReadScope> {
     if request.data_source_id != *source_id {
         return Err(CephFsSourceError::InvalidInput(
             "file-read request is not bound to this CephFS source",
         ));
     }
-    let (reference, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .current(&case_id.0, &source_id.0)?;
-    Ok(source_kernel::source_runtime::read_scope::SourceReadScope::acquire(root, &reference)?)
+    let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+        .current(&case_id.0, &source_id.0)?;
+    Ok(source_kernel::source_runtime::SourceReadScope::acquire(
+        root, &reference,
+    )?)
 }

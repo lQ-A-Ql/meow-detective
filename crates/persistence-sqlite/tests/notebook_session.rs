@@ -1,5 +1,5 @@
 use domain::notebook::{InvestigationStep, StepFilters};
-use persistence_sqlite::repositories::notebook_repo::NotebookRepo;
+use persistence_sqlite::repositories::NotebookRepo;
 use persistence_sqlite::test_fixtures::insert_case;
 use persistence_sqlite::{notebook, CaseReadSession, CaseWriteSession, DbResult};
 

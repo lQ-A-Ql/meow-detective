@@ -30,8 +30,8 @@ pub(crate) struct Mapping {
     bytes: u64,
     reader_bytes: u64,
     _permit: (
-        source_kernel::resource_budget::ResourcePermit,
-        source_kernel::resource_budget::ResourcePermit,
+        source_kernel::resources::ResourcePermit,
+        source_kernel::resources::ResourcePermit,
     ),
 }
 
@@ -93,7 +93,7 @@ impl Mapping {
 pub struct SharedLvmPool {
     pool: fs_lvm::LvmPool,
     mapping: Arc<Mapping>,
-    _permit: source_kernel::resource_budget::ResourcePermit,
+    _permit: source_kernel::resources::ResourcePermit,
 }
 impl Deref for SharedLvmPool {
     type Target = fs_lvm::LvmPool;
@@ -325,7 +325,7 @@ fn validate_cold_physical_inputs(inputs: &[(u64, String, CollectionInput)]) -> i
 }
 
 fn cached_open_error(error: Arc<io::Error>) -> io::Error {
-    match source_kernel::resource_budget::ResourceError::find(error.as_ref()) {
+    match source_kernel::resources::ResourceError::find(error.as_ref()) {
         Some(resource) => resource.into_io(),
         None => io::Error::new(error.kind(), error),
     }
@@ -333,16 +333,16 @@ fn cached_open_error(error: Arc<io::Error>) -> io::Error {
 fn reserve(
     bytes: u64,
     cancel: Option<&AtomicBool>,
-) -> io::Result<source_kernel::resource_budget::ResourcePermit> {
-    source_kernel::resource_budget::global_pool()
+) -> io::Result<source_kernel::resources::ResourcePermit> {
+    source_kernel::resources::global_pool()
         .acquire(
-            source_kernel::resource_budget::Resources {
+            source_kernel::resources::Resources {
                 bytes,
                 ..Default::default()
             },
             cancel,
         )
-        .map_err(source_kernel::resource_budget::ResourceError::into_io)
+        .map_err(source_kernel::resources::ResourceError::into_io)
 }
 fn memory_overflow() -> io::Error {
     io::Error::new(

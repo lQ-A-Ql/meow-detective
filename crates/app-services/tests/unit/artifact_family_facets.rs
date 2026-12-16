@@ -1,8 +1,7 @@
 use super::*;
-use persistence_source::store::instrumentation;
-use persistence_source::test_fixtures::app_services::unit::{
-    corrupt_artifact_type_counts, ArtifactTypeCountState,
-};
+use persistence_source::instrumentation;
+use persistence_source::test_fixtures::corrupt_artifact_type_counts;
+use persistence_source::test_fixtures::ArtifactTypeCountState;
 
 fn case_counts(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
@@ -21,7 +20,7 @@ fn case_family_facets_use_type_counts_and_preserve_source_platforms() {
     let case_conn = in_memory_case_db();
     let first = open_fixture_source(root.path(), &DataSourceId("ds-1".into()));
     let second = register_ready_source(&case_conn, root.path(), "ds-2");
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::ready_source(
+    persistence_sqlite::test_fixtures::ready_source(
         &case_conn,
         &DataSourceId("ds-2".into()),
         domain::DataSourcePlatform::Windows,

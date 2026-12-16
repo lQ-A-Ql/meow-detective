@@ -1,7 +1,8 @@
 use std::sync::atomic::Ordering;
 
 use persistence_source::SourceWriteSession;
-use persistence_sqlite::{repositories::job_repo::JobRepo, CaseWriteSession};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::CaseWriteSession;
 
 use super::error::CatalogBuildError;
 use crate::import_pipeline::options::JobOutcomeCounts;

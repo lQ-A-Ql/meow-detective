@@ -8,7 +8,7 @@ use domain::{
 use evidence_access::file_service::read_file_bytes_for_case;
 use persistence_source::SourceReadSession;
 use persistence_sqlite::{CaseReadAccess, DbError, DbResult};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 pub(super) struct NetworkInput {
     pub connection: SourceReadSession,
@@ -37,10 +37,7 @@ impl NetworkInput {
         case: &CaseId,
         source: &DataSourceId,
     ) -> DbResult<Self> {
-        let (reference, _) =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                connection,
-            )
+        let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(connection)
             .current(&case.0, &source.0)?;
         let scope = evidence_access::source_runtime::content::acquire_catalog_scope(
             connection, root, &reference,
@@ -75,7 +72,7 @@ impl NetworkInput {
         let mut entries = Vec::new();
         let mut cni_count = 0;
         let mut kubernetes_count = 0;
-        persistence_source::repositories::file_repo::FileRepo::new(&self.connection).visit_all(
+        persistence_source::repositories::FileRepo::new(&self.connection).visit_all(
             Some(&self.generation.source_revision().source_id),
             |entry| {
                 if !entry.is_file() {

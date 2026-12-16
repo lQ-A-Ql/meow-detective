@@ -2,11 +2,10 @@ use domain::{
     structure::{StructureBootstrapDefinition, StructureInputRef, STRUCTURE_BOOTSTRAP_SCHEMA},
     DataSourceId,
 };
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    datasource_repo::DataSourceRepo,
-    structure_intake_repo::{StructureIntakeRecord, StructureIntakeRepo},
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StructureIntakeRecord;
+use persistence_sqlite::repositories::StructureIntakeRepo;
 
 use super::{
     admission, locator::IntakeLocator, nested::NestedAuthorization, PrepareStructureIntake,

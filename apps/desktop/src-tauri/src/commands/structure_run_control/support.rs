@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use structure_runtime::structure_run_control_service::StructureRunControlService;
 use structure_runtime::structure_runtime::RuntimeCapabilityPort;
 use transport::CommandError;

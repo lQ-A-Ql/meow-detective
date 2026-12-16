@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 
-use persistence_source::repositories::ceph_fs_namespace_repo::{
-    CephFsFileLayoutRecord, CephFsNamespaceProjection,
-};
+use persistence_source::repositories::CephFsFileLayoutRecord;
+use persistence_source::repositories::CephFsNamespaceProjection;
 
 use domain::cephfs::CephFsSourceCapability;
 

@@ -3,9 +3,9 @@ mod scope;
 
 use domain::structure_query::{RunSignal, RunSignalScope};
 use domain::{structure::RunOwner, CaseId};
-use persistence_sqlite::repositories::structure_run_repo::{
-    RunPageRequest, RunRepoError, StructureRunRepo,
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseReadAccess;
 
 pub use observation::observe_structure_run;

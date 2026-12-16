@@ -7,12 +7,13 @@ use domain::structure::{
     RunRequestEnvelope, RunState, StructureAttemptRef, StructureSubmission,
 };
 use evidence_access::structure_access::{verify_registered_access, RegisteredAccessRequest};
-use persistence_sqlite::repositories::{
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
-    structure_run_repo::{RunRegistration, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunRegistration;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureReceiptScope;
+use persistence_sqlite::repositories::StructureRunRepo;
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 
 use fixture::Fixture;
 
@@ -151,9 +152,8 @@ fn independent_runs_share_one_native_receipt_body_after_two_actual_registered_re
             std::slice::from_ref(receipt)
         );
     }
-    let counts: (u64, u64) =
-        persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
-            .map(|r| (r.receipt_bodies, r.receipt_runs))
-            .unwrap();
+    let counts: (u64, u64) = persistence_sqlite::test_fixtures::runtime_rows(&fixture.connection)
+        .map(|r| (r.receipt_bodies, r.receipt_runs))
+        .unwrap();
     assert_eq!(counts, (1, 2));
 }

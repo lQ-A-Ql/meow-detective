@@ -3,7 +3,10 @@ use domain::import::PerformanceReport;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
-use source_kernel::performance::{measure_rows, metric, report, PerfSample};
+use source_kernel::resources::measure_rows;
+use source_kernel::resources::metric;
+use source_kernel::resources::report;
+use source_kernel::resources::PerfSample;
 
 use super::{search_files_for_case, search_files_for_case_cursor, SearchError};
 

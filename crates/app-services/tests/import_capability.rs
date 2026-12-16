@@ -5,8 +5,9 @@ use app_services::import::{
 };
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{structure::RunState, CaseId, DataSourcePlatform};
-use persistence_sqlite::repositories::{job_repo::JobRepo, structure_run_repo::StructureRunRepo};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
 
 struct ImportCase {
     active: ActiveCase,
@@ -113,8 +114,10 @@ fn cancellation_preserves_read_only_database_error() {
     let case = ImportCase::new();
     let service = ImportService::new();
     let task = service.submit(&case.active, case.request()).unwrap();
-    let read_only =
-        persistence_sqlite::test_fixtures::app_services::structure::import::open_read_only_import_cancellation_case(&case.active.db_path()).unwrap();
+    let read_only = persistence_sqlite::test_fixtures::open_read_only_import_cancellation_case(
+        &case.active.db_path(),
+    )
+    .unwrap();
 
     let error = service
         .cancel(&read_only, &case.active.meta.id, &task.job_id)

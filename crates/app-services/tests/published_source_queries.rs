@@ -2,7 +2,7 @@ use analysis_core::analysis_service::{
     get_browser_history_summary, get_email_extraction_summary, get_evtx_event_summary,
     get_registry_extraction_summary,
 };
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use serde_json::json;
 
 #[test]

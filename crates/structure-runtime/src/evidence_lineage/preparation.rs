@@ -3,7 +3,7 @@ use std::{ops::Deref, path::Path, sync::atomic::AtomicBool};
 use domain::evidence_lineage::ReceiptRef;
 use domain::structure::{RunOwner, StructureResourcePolicy};
 use persistence_source::analysis_results::SourcePageStorage;
-use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 
 use crate::structure_runtime::{ActivityDefinition, ActivityOutput, ActivityProof};
 

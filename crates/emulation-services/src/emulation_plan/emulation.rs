@@ -4,8 +4,8 @@ use domain::emulation::{
 };
 use domain::{CaseId, DataSourceId};
 use evidence_core::FileSystemReader;
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadSession};
 
 use super::EmulationPlanError;
@@ -66,8 +66,7 @@ pub(super) fn inspect_preflight(
         &input.source,
         &input.scope,
     )?;
-    let direct_volume =
-        evidence_access::datasource_service::direct_ntfs_volume::probe(&mut reader)?;
+    let direct_volume = evidence_access::datasource_service::probe_direct_ntfs_volume(&mut reader)?;
     let mut preflight = match platform.as_str() {
         "linux" => linux_preflight(&context, &source, &repo, data_source_id),
         "windows" => windows_preflight(&context, &source, &repo, data_source_id).map(|preflight| {
@@ -275,7 +274,7 @@ pub(crate) struct EvidenceContext {
     pub(crate) source_path: std::path::PathBuf,
     pub(crate) kind: domain::DataSourceKind,
     pub(crate) case_id: String,
-    pub(super) scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    pub(super) scope: source_kernel::source_runtime::SourceReadScope,
     pub(crate) lvm: std::cell::RefCell<evidence_access::lvm::LvmPoolRequestCache>,
     pub(crate) filesystems:
         std::cell::RefCell<lru::LruCache<u32, std::rc::Rc<dyn FileSystemReader>>>,
@@ -286,7 +285,7 @@ impl EvidenceContext {
         case_id: &str,
         path: &std::path::Path,
         kind: &domain::DataSourceKind,
-        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+        scope: source_kernel::source_runtime::SourceReadScope,
     ) -> Self {
         Self {
             source_path: path.to_path_buf(),

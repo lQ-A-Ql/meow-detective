@@ -1,6 +1,6 @@
 use super::super::CorrelationError;
 use domain::analysis_query::CorrelationSnapshot;
-use persistence_source::repositories::correlation_repo;
+use persistence_source::repositories as correlation_repo;
 use persistence_source::store::{ArtifactRecordStore, CatalogRecordStore, TimelineRecordStore};
 use persistence_source::SourceReadAccess;
 use sha2::{Digest, Sha256};
@@ -69,9 +69,8 @@ pub(super) fn artifact_generation_key(
     let path = source.path();
     let mut generation = Sha256::new();
     generation.update(path.as_os_str().as_encoded_bytes());
-    if let Some(seal) =
-        persistence_source::store::generation::read_generation_seal_bytes_from_read(&source)
-            .map_err(|error| CorrelationError::Other(error.to_string()))?
+    if let Some(seal) = persistence_source::store::read_generation_seal_bytes_from_read(&source)
+        .map_err(|error| CorrelationError::Other(error.to_string()))?
     {
         generation.update(seal);
     }

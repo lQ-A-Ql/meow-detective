@@ -3,7 +3,8 @@ mod fixture;
 
 use app_services::evidence::{EvidenceService, PreviewRuntimeRegistry};
 use domain::{evidence_io::FileRangeRequest, DataSourceId, DataSourceKind};
-use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
+use source_kernel::source_runtime::binding_for_scope;
+use source_kernel::source_runtime::SourceReadScope;
 use std::{sync::Arc, time::Duration};
 
 struct OpenedPreview {

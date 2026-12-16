@@ -6,7 +6,8 @@ use domain::analysis_query::{
     RegistryStructuredSummaryDto,
 };
 use domain::{CaseId, DataSourceId, DataSourcePlatform};
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::collections::BTreeMap;
 

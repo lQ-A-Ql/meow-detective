@@ -26,10 +26,8 @@ fn cancelling_a_source_queued_run_publishes_the_bound_attempt_and_terminal_job()
                 let connection =
                     persistence_source::SourceWriteSession::open_or_create(&root, &source)
                         .map_err(|error| error.to_string())?;
-                persistence_source::test_fixtures::app_services::support::graph_node_count(
-                    &connection,
-                )
-                .map_err(|error| error.to_string())?;
+                persistence_source::test_fixtures::graph_node_count(&connection)
+                    .map_err(|error| error.to_string())?;
                 entered.send(()).unwrap();
                 waiting.recv().unwrap();
                 Ok(())

@@ -1,10 +1,11 @@
 use super::*;
 crate::native_source_test_support!();
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, notebook_repo::StepFilters,
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StepFilters;
 use persistence_sqlite::CaseWriteSession;
 use test_support::mark_source_projection_complete;
 
@@ -65,7 +66,7 @@ fn register_ready_source(case: &TestCase, case_id: &str, source_id: &str) -> std
         .expect("create source directory");
     let source_conn = persistence_source::SourceWriteSession::open_at_path(&source_path, source_id)
         .expect("create source db");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&CaseId(case_id.to_string()), &source)
         .expect("persist source-local metadata");
     source_path

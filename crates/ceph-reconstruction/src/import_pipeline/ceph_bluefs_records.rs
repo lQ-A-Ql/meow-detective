@@ -1,12 +1,11 @@
-use persistence_source::repositories::{
-    ceph_bluefs_replay_repo::{
-        CephBluefsDirectoryRecord, CephBluefsFileExtentRecord, CephBluefsFileRecord,
-        CephBluefsReplayAggregate, CephBluefsReplayRecord,
-    },
-    ceph_bluefs_repo::{
-        CephBluefsAggregate, CephBluefsLogExtentRecord, CephBluefsSuperblockRecord,
-    },
-};
+use persistence_source::repositories::CephBluefsAggregate;
+use persistence_source::repositories::CephBluefsDirectoryRecord;
+use persistence_source::repositories::CephBluefsFileExtentRecord;
+use persistence_source::repositories::CephBluefsFileRecord;
+use persistence_source::repositories::CephBluefsLogExtentRecord;
+use persistence_source::repositories::CephBluefsReplayAggregate;
+use persistence_source::repositories::CephBluefsReplayRecord;
+use persistence_source::repositories::CephBluefsSuperblockRecord;
 
 use super::ceph_bluefs_replay::BluefsReplaySnapshot;
 

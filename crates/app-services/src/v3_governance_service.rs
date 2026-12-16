@@ -119,7 +119,7 @@ fn build_batch_status(
     conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<BatchStatusDto, V3GovernanceError> {
-    let counts = persistence_sqlite::repositories::batch_repo::BatchRepo::new(conn)
+    let counts = persistence_sqlite::repositories::BatchRepo::new(conn)
         .count_jobs_by_status(case_id)
         .map_err(|error| V3GovernanceError::Other(format!("count batch jobs: {error}")))?;
 
@@ -138,7 +138,7 @@ fn build_notebook_stats(
     conn: &(impl CaseReadAccess + ?Sized),
     case_id: &str,
 ) -> Result<NotebookStatsDto, V3GovernanceError> {
-    let repo = persistence_sqlite::repositories::notebook_repo::NotebookRepo::new(conn);
+    let repo = persistence_sqlite::repositories::NotebookRepo::new(conn);
     let entry_count = repo
         .count_active_entries_for_case(case_id)
         .map_err(|error| V3GovernanceError::Other(format!("count notebook entries: {error}")))?;

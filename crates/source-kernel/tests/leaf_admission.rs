@@ -19,16 +19,11 @@ use domain::{
 };
 use sha2::{Digest, Sha256};
 use source_kernel::{
-    resource_budget::{ResourceError, ResourcePool, Resources},
+    resources::{ResourceError, ResourcePool, Resources},
     source_runtime::{
-        leaf_admission::{
-            global_leaf_admission, LeafAdmission, LeafAdmissionError, LeafAdmissionLimits,
-            LeafIoPermit,
-        },
-        leaf_schedule::{
-            ConsumerTarget, GoalId, HostIoDomainId, LeafConsumer, LeafReadIdentity, LeafReadKey,
-            SchedulerLimits,
-        },
+        global_leaf_admission, ConsumerTarget, GoalId, HostIoDomainId, LeafAdmission,
+        LeafAdmissionError, LeafAdmissionLimits, LeafConsumer, LeafIoPermit, LeafReadIdentity,
+        LeafReadKey, SchedulerLimits,
     },
 };
 

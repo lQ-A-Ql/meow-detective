@@ -1,8 +1,8 @@
 use analysis_core::analysis_service;
 use evidence_core::{EvidenceReader, FileSystemReader};
 use image_e01::E01Reader;
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::io::Read;
 use std::path::Path;
 use tempfile::TempDir;

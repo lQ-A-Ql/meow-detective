@@ -1,10 +1,12 @@
 use domain::evidence_lineage::{
     AssertionSemanticVersion, EvidenceRef, ExecutionEvidenceLink, LineageRelationKind,
 };
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AssertionPublication, EvidenceLineageRepo, HeadExpectation, LineagePageRequest,
-    LineageRepoError, SnapshotExecutionEvidence,
-};
+use persistence_sqlite::repositories::AssertionPublication;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::HeadExpectation;
+use persistence_sqlite::repositories::LineagePageRequest;
+use persistence_sqlite::repositories::LineageRepoError;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 
 pub fn assert_mutations_rejected(
     connection: &mut persistence_sqlite::CaseWriteSession,

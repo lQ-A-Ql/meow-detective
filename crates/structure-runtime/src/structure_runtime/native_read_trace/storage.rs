@@ -1,14 +1,13 @@
 use std::path::Path;
 
 use domain::structure::{SourceRevisionRef, VerificationReceipt};
-use persistence_source::{
-    analysis_results::AnalysisResultScope,
-    runtime::SourceStorageHandle,
-    store::meta_records::{read_meta_record, MetaKeySegment, MetaRecord},
-};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::analysis_results::AnalysisResultScope;
+use persistence_source::runtime::SourceStorageHandle;
+use persistence_source::store::read_meta_record;
+use persistence_source::store::MetaKeySegment;
+use persistence_source::store::MetaRecord;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};

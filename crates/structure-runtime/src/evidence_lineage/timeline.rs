@@ -2,7 +2,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::evidence_lineage::EvidenceRef;
 use persistence_source::{runtime::open_source_read_only, store::TimelineParentKind};
-use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 
 use super::{
     preparation::LineagePreparation, timeline_batch::TimelineBatch, LineagePublicationError,
@@ -19,8 +19,8 @@ pub(super) fn prepare(
     let source = &result.source_revision;
     let native = open_source_read_only(root, &source.source_id)?;
     let snapshot = native.snapshot();
-    let _workspace = source_kernel::resource_budget::current_pool().acquire(
-        source_kernel::resource_budget::Resources {
+    let _workspace = source_kernel::resources::current_pool().acquire(
+        source_kernel::resources::Resources {
             bytes: prepared
                 .page_bytes()
                 .checked_mul(4)

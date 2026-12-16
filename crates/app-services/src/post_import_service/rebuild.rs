@@ -67,7 +67,7 @@ fn rebuild_sources(
     target: Option<&str>,
     cancel: &AtomicBool,
 ) -> Result<TimelineProjectionStatus, PostImportError> {
-    let conn = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let conn = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     let status = projection_status(&conn, root, case)?;
     let sources = match target {
         Some(source) => vec![source.to_owned()],
@@ -79,7 +79,7 @@ fn rebuild_sources(
             .collect(),
     };
     let mut pending = VecDeque::new();
-    let capacity = source_kernel::resource_budget::default_cpu_budget();
+    let capacity = source_kernel::resources::default_cpu_budget();
     for source in sources {
         if cancel.load(Ordering::Acquire) {
             return Err(PostImportError::Cancelled);

@@ -1,7 +1,8 @@
-use persistence_source::store::{
-    test_fixtures::{DatabaseConfig, ScanBounds, WriteAction},
-    PersistMode, SourceStore,
-};
+use persistence_source::store::PersistMode;
+use persistence_source::store::SourceStore;
+use persistence_source::test_fixtures::DatabaseConfig;
+use persistence_source::test_fixtures::ScanBounds;
+use persistence_source::test_fixtures::WriteAction;
 
 pub fn prepare_update(connection: &(impl persistence_source::SourceWriteAccess + ?Sized)) {
     let current = persistence_source::runtime::require_source_store_for_write(connection).unwrap();
@@ -40,5 +41,5 @@ pub fn prepare_update(connection: &(impl persistence_source::SourceWriteAccess +
                 .unwrap();
         }
     }
-    persistence_source::control::generation::bind_generation(connection, &generation).unwrap();
+    persistence_source::control::bind_generation(connection, &generation).unwrap();
 }

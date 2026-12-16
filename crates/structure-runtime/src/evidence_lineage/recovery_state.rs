@@ -1,7 +1,8 @@
 use domain::{evidence_lineage::EvidenceRef, structure::RunOwner};
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, LineageRepoError, ProjectionIntent, ProjectionState,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::LineageRepoError;
+use persistence_sqlite::repositories::ProjectionIntent;
+use persistence_sqlite::repositories::ProjectionState;
 use persistence_sqlite::CaseWriteSession;
 
 use super::{LineageManifest, LineagePublicationError, LineagePublicationResult};

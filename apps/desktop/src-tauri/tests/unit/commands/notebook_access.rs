@@ -38,12 +38,12 @@ async fn notebook_access_pins_queued_work_and_reads_through_query_only() {
     assert_eq!(entry.case_id, case_id);
     let expected = require_case(&state, &case_id).unwrap();
     let read_only = super::read(state.clone(), expected, |connection, case, _| {
-        let query_only = persistence_sqlite::test_fixtures::desktop::reader_query_only(connection)
+        let query_only = persistence_sqlite::test_fixtures::reader_query_only(connection)
             .map_err(transport::CommandError::from_typed_service_error)?;
         let entries = app_services::notebook_service::list_entries(
             connection,
             case,
-            &persistence_sqlite::repositories::notebook_repo::NotebookEntryFilters::default(),
+            &persistence_sqlite::repositories::NotebookEntryFilters::default(),
             None,
         )
         .map_err(transport::CommandError::from_typed_service_error)?;

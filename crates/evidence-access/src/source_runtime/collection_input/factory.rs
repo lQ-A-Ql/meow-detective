@@ -9,7 +9,7 @@ use std::{
 
 use domain::structure::{ByteRange, ByteRangeSet};
 use evidence_core::{EvidenceReader, EvidenceReaderFactory, SharedReaderFactory};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 pub(crate) const READ_RANGE_BYTES: u64 = 4096 * 4 * std::mem::size_of::<ByteRange>() as u64;
 

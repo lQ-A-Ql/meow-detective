@@ -5,9 +5,8 @@ use import_core::native_catalog_service::{
     CatalogPublicationError, NativeCatalogError, NativeCatalogRequest,
 };
 use import_core::native_catalog_service::{ImportEventSink, ImportProfiler};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::super::{
     native_discovery::load_catalog_probe, ActivityDefinition, ActivityOutput, ExecutionContext,
@@ -62,7 +61,7 @@ pub(super) fn execute(
     if result.capture != input.capture {
         return Err(RuntimeError::InvalidOutput);
     }
-    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+    let scope = source_kernel::source_runtime::acquire_published_scope(
         context.case_root,
         &result.capture.source,
     )

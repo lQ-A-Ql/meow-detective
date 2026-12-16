@@ -23,14 +23,14 @@ pub struct PreviewSession {
     size: u64,
     mime: Option<String>,
     runtime_fingerprint: Option<String>,
-    read_scope: Option<source_kernel::source_runtime::read_scope::SourceReadScope>,
+    read_scope: Option<source_kernel::source_runtime::SourceReadScope>,
     prepared: Option<PreparedPreview>,
 }
 
 impl PreviewSession {
     pub(crate) fn read_scope(
         &self,
-    ) -> Result<source_kernel::source_runtime::read_scope::SourceReadScope, FileServiceError> {
+    ) -> Result<source_kernel::source_runtime::SourceReadScope, FileServiceError> {
         self.read_scope
             .clone()
             .ok_or_else(|| FileServiceError::other("Preview session has no source binding"))
@@ -53,8 +53,8 @@ impl PreviewSession {
             .read_scope
             .as_ref()
             .ok_or_else(|| FileServiceError::other("Preview session has no source binding"))?;
-        source_kernel::source_runtime::read_scope::require_match(scope, expected)?;
-        Ok(source_kernel::source_runtime::read_scope::binding_for_scope(scope))
+        source_kernel::source_runtime::require_match(scope, expected)?;
+        Ok(source_kernel::source_runtime::binding_for_scope(scope))
     }
 
     pub fn metadata_only(
@@ -186,7 +186,7 @@ impl PreviewSession {
 
     pub(crate) fn with_read_scope(
         mut self,
-        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+        scope: source_kernel::source_runtime::SourceReadScope,
     ) -> Self {
         self.read_scope = Some(scope);
         self

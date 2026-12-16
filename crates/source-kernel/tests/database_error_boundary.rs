@@ -29,7 +29,7 @@ fn database_control_errors_keep_command_category_and_recovery_policy() {
 
 #[test]
 fn sqlite_operation_failure_does_not_expose_query_text() {
-    let error = persistence_sqlite::test_fixtures::errors::operation_failure();
+    let error = persistence_sqlite::test_fixtures::operation_failure();
     let result = CommandError::from_typed_service_error(error);
     assert_eq!(result.category, "io");
     assert_eq!(result.code, "IO_ERROR");
@@ -40,7 +40,7 @@ fn sqlite_operation_failure_does_not_expose_query_text() {
 
 #[test]
 fn competing_sqlite_writers_preserve_busy_recovery_information() {
-    let error = persistence_sqlite::test_fixtures::errors::competing_writer_failure();
+    let error = persistence_sqlite::test_fixtures::competing_writer_failure();
     assert!(error.is_busy());
     let result = CommandError::from_typed_service_error(error);
     assert_eq!(result.category, "io");

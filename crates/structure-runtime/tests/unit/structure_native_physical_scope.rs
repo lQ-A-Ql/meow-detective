@@ -76,7 +76,7 @@ fn a_verified_physical_probe_remains_valid_after_its_real_catalog_publication() 
     let fork = physical.fork().unwrap();
     assert_eq!(physical.fingerprint(), fork.fingerprint());
     assert!(
-        source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession::acquire(
+        source_kernel::source_runtime::SnapshotAnalysisSession::acquire(
             fixture.root.path(),
             &input.capture.source,
             definition.subject.identity().unwrap(),
@@ -129,9 +129,7 @@ fn a_verified_physical_probe_remains_valid_after_its_real_catalog_publication() 
             &capabilities,
         )
         .is_err());
-    let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &fixture.connection,
-    );
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.connection);
     let (_, mut replacement) = revisions
         .current(&fixture.case_id.0, &input.capture.source.source_id)
         .unwrap();
@@ -166,10 +164,9 @@ fn changing_the_backing_file_invalidates_the_probe_and_its_forked_physical_scope
     .unwrap();
     let worker = scope.fork().unwrap();
     let id = domain::DataSourceId(input.capture.source.source_id.clone());
-    let path =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
-            .source_path(&id)
-            .unwrap();
+    let path = persistence_sqlite::repositories::DataSourceRepo::new(&fixture.connection)
+        .source_path(&id)
+        .unwrap();
     std::fs::OpenOptions::new()
         .write(true)
         .open(path)

@@ -11,10 +11,10 @@ use domain::evidence_lineage::{
     LineageStopReason as Reason,
 };
 use domain::evidence_lineage::{LineageDirection as Direction, LineageRelationKind as Relation};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    evidence_lineage_repo::{AssertionPublication, EvidenceLineageRepo, HeadExpectation},
-};
+use persistence_sqlite::repositories::AssertionPublication;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::HeadExpectation;
 use structure_runtime::evidence_lineage_service::{
     EvidenceLineageQueryError as Error, EvidenceLineageService,
 };
@@ -100,9 +100,7 @@ fn actual_range_facts_support_and_execution_links_are_readonly_and_keep_native_v
     assert!(!encoded.contains(fixture.runtime.root.path().to_str().unwrap()));
     assert!(!encoded.contains("sourcePath"));
     let reader = persistence_sqlite::CaseReadSession::open(&active.db_path()).unwrap();
-    persistence_sqlite::test_fixtures::app_services::structure::query::assert_case_notes_write_rejected(
-        &reader,
-    ).unwrap();
+    persistence_sqlite::test_fixtures::assert_case_notes_write_rejected(&reader).unwrap();
 }
 
 #[test]
@@ -453,9 +451,12 @@ fn modified_snapshot_anchor_is_rejected_without_exposing_database_details() {
     let first = service.get(&active, &query, lineage::sizing()).unwrap();
     query.cursor = first.next_cursor;
     assert!(query.cursor.is_some());
-    persistence_sqlite::test_fixtures::app_services::structure::query::corrupt_lineage_snapshot_anchor(
-        &fixture.runtime.connection, &fixture.runtime.case_id.0, first.high_water,
-    ).unwrap();
+    persistence_sqlite::test_fixtures::corrupt_lineage_snapshot_anchor(
+        &fixture.runtime.connection,
+        &fixture.runtime.case_id.0,
+        first.high_water,
+    )
+    .unwrap();
     let error = service.get(&active, &query, lineage::sizing()).unwrap_err();
     assert!(matches!(error, Error::SnapshotChanged));
     let command = transport::CommandError::from_typed_service_error(error);
@@ -523,11 +524,9 @@ fn reverse_pages_preserve_every_registered_parent_and_their_joint_support_group(
 #[test]
 fn querying_facts_does_not_execute_a_queued_projection_or_change_case_storage() {
     let fixture = Fixture::new();
-    let projections = [
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionRequest {
-            projection: "case-graph-v1".into(),
-        },
-    ];
+    let projections = [persistence_sqlite::repositories::ProjectionRequest {
+        projection: "case-graph-v1".into(),
+    }];
     let repo = EvidenceLineageRepo::new(&fixture.runtime.connection);
     let published = repo
         .publish(&AssertionPublication {
@@ -543,9 +542,9 @@ fn querying_facts_does_not_execute_a_queued_projection_or_change_case_storage() 
         .projection_intent(&fixture.runtime.case_id.0, id)
         .unwrap()
         .unwrap();
-    let before = persistence_sqlite::test_fixtures::app_services::structure::query::lineage_publication_counts(
-        &fixture.runtime.connection,
-    ).unwrap();
+    let before =
+        persistence_sqlite::test_fixtures::lineage_publication_counts(&fixture.runtime.connection)
+            .unwrap();
     EvidenceLineageService::new()
         .get(
             &fixture.active(),
@@ -553,9 +552,9 @@ fn querying_facts_does_not_execute_a_queued_projection_or_change_case_storage() 
             lineage::sizing(),
         )
         .unwrap();
-    let after = persistence_sqlite::test_fixtures::app_services::structure::query::lineage_publication_counts(
-        &fixture.runtime.connection,
-    ).unwrap();
+    let after =
+        persistence_sqlite::test_fixtures::lineage_publication_counts(&fixture.runtime.connection)
+            .unwrap();
     assert_eq!(after, before);
     assert_eq!(
         repo.projection_intent(&fixture.runtime.case_id.0, id)

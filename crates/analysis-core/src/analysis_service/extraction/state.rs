@@ -7,11 +7,12 @@ use crate::analysis_service::error::AnalysisServiceError;
 use domain::analysis_query::{
     AnalysisExtractionRunDto, AnalysisExtractionSectionRunDto, AnalysisParseStatusDto,
 };
-use persistence_source::repositories::analysis_scan_repo::{
-    AnalysisScanRepo, CleanAnalysisCandidateScan, CompleteAnalysisCandidateScan,
-    DiagnosticAnalysisCandidateScan,
-};
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
+use persistence_source::repositories::AnalysisScanRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::CleanAnalysisCandidateScan;
+use persistence_source::repositories::CompleteAnalysisCandidateScan;
+use persistence_source::repositories::DiagnosticAnalysisCandidateScan;
+use persistence_source::repositories::TimelineRepo;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(super) type AnalysisCheckpointKey = (String, String, u64, String);

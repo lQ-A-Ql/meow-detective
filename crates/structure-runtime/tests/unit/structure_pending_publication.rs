@@ -1,5 +1,5 @@
-use persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoError;
-use persistence_sqlite::test_fixtures::runtime;
+use persistence_sqlite::repositories::LineageRepoError;
+use persistence_sqlite::test_fixtures as runtime;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{atomic::AtomicBool, Arc},
@@ -9,11 +9,11 @@ use domain::structure::{
     ActivityState, ByteRange, RunOwner, StructureGoal, StructureRequest, StructureSubmission,
     TargetSelector,
 };
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::EvidenceLineageRepo,
-    structure_activity_repo::ActivityRecord,
-    structure_run_repo::{RunActivityRegistration, RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::ActivityRecord;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::RunActivityRegistration;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use crate::structure_runtime::{
     frontier::CapabilityIndex, registered_registry, registered_source_seed, run, source_scope_id,
@@ -135,9 +135,9 @@ fn queued_consumer_recovers_after_its_original_canonical_publication_without_ree
         "attempt",
         "owner",
     );
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &fixture.connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::CanonicalPageWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::CanonicalPageWrite,
         true,
     )
     .unwrap();
@@ -169,9 +169,9 @@ fn queued_consumer_recovers_after_its_original_canonical_publication_without_ree
     let entry: CapabilityEntry =
         serde_json::from_value(output.payload["capabilities"][0].clone()).unwrap();
     let consumer = register_consumer(&fixture, &request, &owner, &entry);
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &fixture.connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::CanonicalPageWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::CanonicalPageWrite,
         false,
     )
     .unwrap();
@@ -193,9 +193,9 @@ fn queued_consumer_recovers_after_its_original_canonical_publication_without_ree
             Ok(())
         })
         .unwrap();
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &fixture.connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::ConsumerBeforeCanonical,
+        persistence_sqlite::test_fixtures::RuntimeFault::ConsumerBeforeCanonical,
         true,
     )
     .unwrap();
@@ -227,7 +227,7 @@ fn queued_consumer_recovers_after_its_original_canonical_publication_without_ree
     let consumer_record = persisted.iter().find(|(key, _)| key == &consumer).unwrap();
     assert_eq!(consumer_record.1, ActivityState::Succeeded);
     let executions = |connection: &persistence_sqlite::CaseWriteSession| {
-        persistence_sqlite::test_fixtures::runtime::execution_link_count(
+        persistence_sqlite::test_fixtures::execution_link_count(
             connection,
             &owner.key.run_id,
             &original.work_key,

@@ -12,12 +12,9 @@ pub(crate) fn source_extraction_gate(
     case_id: &str,
 ) -> Result<Arc<ExtractionGate>, AnalysisServiceError> {
     static GATES: OnceLock<Gates> = OnceLock::new();
-    let source =
-        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(connection)
-            .read("data_source_id")?
-            .ok_or_else(|| {
-                AnalysisServiceError::InvalidInput("source identity is missing".into())
-            })?;
+    let source = persistence_source::repositories::SourceMetaRepo::new(connection)
+        .read("data_source_id")?
+        .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
     let mut gates = GATES
         .get_or_init(Mutex::default)
         .lock()

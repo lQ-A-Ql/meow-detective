@@ -2,7 +2,7 @@ use super::*;
 use analysis_plugins::plugin_loader::PluginModuleMeta;
 use chrono::Utc;
 use domain::{Artifact, ArtifactId, FileEntryId};
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
+use persistence_source::repositories::ArtifactRepo;
 use persistence_source::{SourceWriteAccess, SourceWriteSession};
 use std::collections::BTreeMap;
 

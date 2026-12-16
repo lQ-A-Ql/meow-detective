@@ -41,7 +41,8 @@ fn artifact_publication_rejects_revoked_import_generation_at_commit() {
     let result: persistence_sqlite::DbResult<()> =
         publication.with_case_fence(&mut connection, |connection| {
             connection.with_immediate_tx(|transaction| {
-                use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+                use persistence_sqlite::repositories::AuditAction;
+                use persistence_sqlite::repositories::AuditRepo;
                 AuditRepo::new(transaction).log_in_transaction(
                     transaction,
                     None,
@@ -57,7 +58,7 @@ fn artifact_publication_rejects_revoked_import_generation_at_commit() {
     assert!(result.is_err());
     assert!(publication.validate().is_err());
     assert_eq!(
-        persistence_sqlite::repositories::audit_repo::AuditRepo::new(&connection)
+        persistence_sqlite::repositories::AuditRepo::new(&connection)
             .count(None)
             .unwrap(),
         0

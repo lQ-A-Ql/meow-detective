@@ -6,9 +6,8 @@ use domain::structure::{
     StructureGoal, StructureRequest, TargetCoverage, TargetSelector, WorkIdentity,
 };
 use serde::{Deserialize, Serialize};
-use source_kernel::source_runtime::namespace_snapshot::{
-    FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
-};
+use source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID;
+use source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION;
 
 use super::{
     super::{frontier::CapabilityEntry, ActivityDefinition, RuntimeError},

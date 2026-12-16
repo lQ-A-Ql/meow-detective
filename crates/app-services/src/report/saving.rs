@@ -1,7 +1,7 @@
 use super::{digest_writer::DigestWriter, ReportError};
 use domain::report::SaveReportRequest;
 use domain::CaseId;
-use persistence_sqlite::repositories::report_repo::ReportRepo;
+use persistence_sqlite::repositories::ReportRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::{
     fs::File,

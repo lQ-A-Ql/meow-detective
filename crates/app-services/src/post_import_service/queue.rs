@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use domain::{structure::RunState, CaseId};
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use source_kernel::task_runtime::TaskPriority;
 
 use super::{ExecutableCapability, PostImportError, PostImportRuntime, RetryOutcome};
@@ -19,7 +19,7 @@ pub(super) fn pending(
     case: &CaseId,
     root: &Path,
 ) -> Result<usize, PostImportError> {
-    let mut connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let mut connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     let mut accepted = 0;
     let mut after = None;
     loop {
@@ -41,12 +41,11 @@ pub(super) fn pending(
             if runtime.tasks.is_running(job) {
                 continue;
             }
-            let job_interrupted =
-                persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
-                    .find_by_id(&domain::JobId(job.clone()))?
-                    .ok_or(PostImportError::Interrupted)?
-                    .status
-                    == "failed";
+            let job_interrupted = persistence_sqlite::repositories::JobRepo::new(&connection)
+                .find_by_id(&domain::JobId(job.clone()))?
+                .ok_or(PostImportError::Interrupted)?
+                .status
+                == "failed";
             if run.state == RunState::Running || run.state == RunState::Queued && job_interrupted {
                 StructureRunRepo::new(&connection).transition(
                     &run.registration.owner,
@@ -107,7 +106,7 @@ pub(super) fn retry(
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<RetryOutcome, PostImportError> {
-    let mut connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let mut connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     let (outcome, run) = connection.with_immediate_tx(|transaction| {
         let runs = StructureRunRepo::new(transaction);
         let previous =
@@ -140,8 +139,8 @@ pub(super) fn request(
     root: &Path,
     source: &str,
     kind: ExecutableCapability,
-) -> Result<persistence_sqlite::repositories::structure_run_repo::RunRecord, PostImportError> {
-    let mut connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+) -> Result<persistence_sqlite::repositories::RunRecord, PostImportError> {
+    let mut connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     let run = connection.with_immediate_tx(|transaction| {
         let previous = StructureRunRepo::new(transaction).find_processing_run(
             &case.0,

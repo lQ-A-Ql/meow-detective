@@ -1,6 +1,6 @@
 use domain::notebook::CitationTarget;
 use domain::EvidenceCitation;
-use persistence_sqlite::repositories::notebook_repo::NotebookRepo;
+use persistence_sqlite::repositories::NotebookRepo;
 use persistence_sqlite::CaseWriteSession;
 use uuid::Uuid;
 

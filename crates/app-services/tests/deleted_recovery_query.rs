@@ -2,11 +2,12 @@ use domain::deleted_recovery::{
     RecoveryAllocationState, RecoveryCompleteness, RecoveryHashAlgorithm,
 };
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::repositories::deleted_recovery_repo::{
-    DeletedRecoveryAggregate, DeletedRecoveryRecord, DeletedRecoveryRepo, RecoveryRangeRecord,
-    RecoveryScanRecord,
-};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::DeletedRecoveryAggregate;
+use persistence_source::repositories::DeletedRecoveryRecord;
+use persistence_source::repositories::DeletedRecoveryRepo;
+use persistence_source::repositories::RecoveryRangeRecord;
+use persistence_source::repositories::RecoveryScanRecord;
+use persistence_sqlite::repositories::DataSourceRepo;
 use source_reconstruction::deleted_recovery::{
     list_deleted_recoveries, search_deleted_recoveries_by_hash,
 };
@@ -106,7 +107,7 @@ fn source_fixture(
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(case_root.path(), &data_source_id)
             .expect("create source database");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case_id, &source)
         .unwrap();
     DeletedRecoveryRepo::new(&source_conn)

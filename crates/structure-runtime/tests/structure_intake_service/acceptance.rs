@@ -2,7 +2,8 @@ use domain::structure::{
     InputCaptureBinding, StructureImportAnalysisMode, StructureImportOptions,
     StructureImportSetMember, StructureSourceImportOptions, VersionBoundary,
 };
-use persistence_sqlite::repositories::structure_run_repo::{RunRepoError, StructureRunRepo};
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_run_service::{submit_structure_run, StructureRunServiceError};
 
 use super::*;

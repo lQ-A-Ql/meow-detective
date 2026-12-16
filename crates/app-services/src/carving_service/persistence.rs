@@ -2,11 +2,10 @@ use super::CarvingError;
 use domain::{evidence_task::CarvedArtifact, structure::SourceRevisionRef};
 use domain::{Artifact, ArtifactId, CaseId, DataSourceId, GraphNode, NodeType};
 use evidence_core::carving::CarveCandidate;
-use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo,
-    graph_repo::GraphRepo,
-    source_meta_repo::{SourceMetaRepo, ARTIFACT_CURSOR_REVISION_KEY},
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::GraphRepo;
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::repositories::ARTIFACT_CURSOR_REVISION_KEY;
 use persistence_source::SourceWriteSession;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};

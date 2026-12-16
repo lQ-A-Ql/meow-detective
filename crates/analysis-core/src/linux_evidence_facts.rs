@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use domain::{CaseId, DataSourceId};
-use persistence_source::repositories::linux_evidence_facts_repo::LinuxEvidenceFactsRepo;
+use persistence_source::repositories::LinuxEvidenceFactsRepo;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 const IDENTITY_PARSER_VERSION: &str = "1.3.8";
@@ -95,10 +95,7 @@ pub fn collect_linux_evidence_facts(
         }
     };
     let context = (|| {
-        let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                case_connection,
-            )
+        let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(case_connection)
             .current(&case_id.0, &data_source_id.0)?
             .0;
         let scope = evidence_access::source_runtime::content::acquire_catalog_scope(

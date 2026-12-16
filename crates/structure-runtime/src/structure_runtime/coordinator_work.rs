@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use domain::structure::{ActivityState, CancellationScope, TargetFailure};
-use source_kernel::resource_budget::Workspace;
+use source_kernel::resources::Workspace;
 
 use super::{
     completion_fence::PendingPublication, coordinator::Coordinator, workers::ActivityCompletion,
@@ -93,7 +93,7 @@ impl<'case> Coordinator<'case> {
         {
             drop(permit);
             let cancel = self.target_control.token(&self.dag, &key)?;
-            if let Err(error) = source_kernel::source_runtime::range_view::check_active(
+            if let Err(error) = source_kernel::source_runtime::check_active(
                 &cancel,
                 self.start.request.resource_policy.deadline_unix_ms,
             ) {

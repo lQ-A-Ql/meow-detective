@@ -4,10 +4,10 @@ use std::time::Instant;
 
 use super::CephMetadataError;
 use domain::DataSourceId;
-use persistence_source::repositories::ceph_rocksdb_latest_state_repo::CephRocksdbLatestStateRecord;
-use persistence_source::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
-use persistence_source::repositories::ceph_rocksdb_sst_repo::CephRocksdbSstRecord;
-use persistence_source::repositories::ceph_rocksdb_wal_repo::CephRocksdbWalAggregate;
+use persistence_source::repositories::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbLatestStateRecord;
+use persistence_source::repositories::CephRocksdbSstRecord;
+use persistence_source::repositories::CephRocksdbWalAggregate;
 
 use super::ceph_bluefs_file_reader::BluefsExtentReader;
 use super::ceph_bluefs_replay::BluefsReplaySnapshot;
@@ -99,8 +99,7 @@ pub struct RocksdbInventoryAggregate {
     pub ssts: Vec<CephRocksdbSstRecord>,
     pub wals: CephRocksdbWalAggregate,
     pub latest_state: Vec<CephRocksdbLatestStateRecord>,
-    pub semantic:
-        persistence_source::repositories::ceph_bluestore_semantic_repo::CephBluestoreSemanticAggregate,
+    pub semantic: persistence_source::repositories::CephBluestoreSemanticAggregate,
     pub omap: super::ceph_bluestore_omap::BlueStoreOmapSnapshot,
 }
 

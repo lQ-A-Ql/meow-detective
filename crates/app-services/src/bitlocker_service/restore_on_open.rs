@@ -1,9 +1,8 @@
 use std::path::Path;
 
 use domain::CaseId;
-use persistence_sqlite::repositories::bitlocker_restore_intent_repo::{
-    BitLockerRestoreIntentRepo, BitLockerRestoreStatus,
-};
+use persistence_sqlite::repositories::BitLockerRestoreIntentRepo;
+use persistence_sqlite::repositories::BitLockerRestoreStatus;
 use persistence_sqlite::{CaseWriteAccess, CaseWriteSession};
 
 use super::{
@@ -33,10 +32,8 @@ pub fn restore_enabled_bitlocker_volumes(
         summary.attempted += 1;
         let mut restore = || {
             let (revision, _) =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    case_conn,
-                )
-                .current(&case_id.0, &intent.data_source_id.0)?;
+                persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
+                    .current(&case_id.0, &intent.data_source_id.0)?;
             let source = super::resolve_bitlocker_volume(
                 case_conn,
                 case_root,

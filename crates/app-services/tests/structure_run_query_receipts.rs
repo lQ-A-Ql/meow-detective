@@ -13,20 +13,16 @@ use domain::structure::{
     StructureSubmission,
 };
 use domain::structure_query::{ReceiptRequest, StructureReceiptBody};
-use persistence_sqlite::{
-    repositories::{
-        case_repo::CaseRepo,
-        source_revision_repo::SourceRevisionRepo,
-        structure_receipt_repo::{
-            StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope,
-        },
-        structure_run_repo::{RunPageRequest, StructureRunRepo},
-    },
-    CaseWriteSession,
-};
-use source_kernel::{
-    active_case::ActiveCase, source_runtime::snapshot_analysis::SnapshotAnalysisSession,
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureReceiptScope;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseWriteSession;
+use source_kernel::source_db::ActiveCase;
+use source_kernel::source_runtime::SnapshotAnalysisSession;
 use structure_runtime::structure_run_query_service::{
     StructureRunQueryError, StructureRunQueryService,
 };

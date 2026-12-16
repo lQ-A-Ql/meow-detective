@@ -9,10 +9,11 @@ use domain::{
     DataSourceProvenance, EdgeType, EntryType, FileEntry, FileEntryId, GraphEdge, GraphNode,
     NodeType,
 };
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, graph_repo::GraphRepo,
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::GraphRepo;
 use serde_json::Value;
 
 pub const CASE_ID: &str = "case-1";
@@ -39,7 +40,7 @@ pub fn source_db() -> SourceFixture {
         &DataSourceId(SOURCE_ID.into()),
     )
     .expect("open source database");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    persistence_source::repositories::DataSourceRepo::new(&conn)
         .upsert_source_local_metadata(
             &CaseId(CASE_ID.into()),
             &DataSource {
@@ -215,7 +216,7 @@ pub fn create_case_file(
     conn.run_migrations().expect("run case migrations");
     seed_case(&conn, case_id, case_id);
     for (entity_id, entity_type, canonical_value) in entities {
-        persistence_sqlite::repositories::entity_repo::upsert_resolved_entity(
+        persistence_sqlite::repositories::upsert_resolved_entity(
             &conn,
             entity_id,
             case_id,

@@ -1,8 +1,5 @@
 use domain::{CaseId, CaseMeta};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    evidence_digest_repo::{EvidenceDigestRecord, EvidenceDigestRepo},
-};
+use persistence_sqlite::repositories::{CaseRepo, EvidenceDigestRecord, EvidenceDigestRepo};
 
 #[test]
 fn file_sha256_lookup_is_bounded_and_scoped_to_current_completed_file_records() {

@@ -18,7 +18,7 @@ pub(super) fn records<M: crate::session::SourceAccessMode>(
     let mut cursor = None;
     let mut records = Vec::new();
     loop {
-        persistence_sqlite::read_operation::ensure_active()?;
+        persistence_sqlite::ensure_active()?;
         let page = repository
             .list_by_source(
                 &snapshot,
@@ -82,7 +82,7 @@ impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
             let snapshot = self.snapshot(&repository);
             let mut cursor = None;
             loop {
-                persistence_sqlite::read_operation::ensure_active()?;
+                persistence_sqlite::ensure_active()?;
                 let page = repository
                     .list_by_source_object(
                         &snapshot,
@@ -118,7 +118,7 @@ impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
         let snapshot = self.snapshot(&repository);
         let mut cursor = None;
         loop {
-            persistence_sqlite::read_operation::ensure_active()?;
+            persistence_sqlite::ensure_active()?;
             let page = repository
                 .list_by_source(
                     &snapshot,
@@ -159,7 +159,7 @@ impl<M: crate::session::SourceAccessMode> ArtifactRepo<'_, M> {
             let snapshot = self.snapshot(&repository);
             let mut cursor = None;
             loop {
-                persistence_sqlite::read_operation::ensure_active()?;
+                persistence_sqlite::ensure_active()?;
                 let page = match family {
                     Some(family) => repository.list_by_type(
                         &snapshot,

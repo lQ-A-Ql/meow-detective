@@ -8,11 +8,10 @@ use domain::structure::{
     RunKey, RunOwner, RunRequestEnvelope, RunState, SourceCaptureRef, StructureGoal,
     StructureRequest, StructureResourcePolicy, StructureSubmission, TargetStatus, VersionSelection,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_run_repo::{RunRegistration, StructureRunRepo},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::RunRegistration;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     native_catalog::register_published_catalog,
     native_ceph::{register_native_ceph, NativeCephResult},

@@ -7,7 +7,7 @@ use ceph_reconstruction::ceph_reconstruction::{
 };
 use ceph_wire::{CephFsFilesystem, CephFsMap, CephMdsDaemon, CephMdsMap, CephMdsState};
 use chrono::{TimeZone, Utc};
-use persistence_source::repositories::ceph_fs_journal_repo::CephFsJournalRepo;
+use persistence_source::repositories::CephFsJournalRepo;
 
 #[path = "support/cephfs_journal_persistence.rs"]
 mod support;
@@ -157,7 +157,8 @@ fn source_local_replay_projections_are_isolated_deterministic_and_payload_free()
     );
 
     for conn in [&source_a_db, &source_b_db] {
-        let (raw_payload_columns, blob_columns) = persistence_source::test_fixtures::app_services::integration::ceph::journal_payload_column_counts(conn).unwrap();
+        let (raw_payload_columns, blob_columns) =
+            persistence_source::test_fixtures::journal_payload_column_counts(conn).unwrap();
         assert_eq!(raw_payload_columns, 0);
         assert_eq!(blob_columns, 0);
     }
@@ -279,7 +280,12 @@ fn control_provenance_tampering_invalidates_the_in_memory_replay_digest() {
 fn stale_metadata_inventory_digest_is_rejected_before_replay_write() {
     let (source_db, source) = support::setup_source("source-a", "inventory-a", '1');
     let replay = support::replay_fixture(std::slice::from_ref(&source), false);
-    persistence_source::test_fixtures::app_services::integration::ceph::increment_metadata_object_count(&source_db, support::FILESYSTEM, &source.inventory_id).unwrap();
+    persistence_source::test_fixtures::increment_metadata_object_count(
+        &source_db,
+        support::FILESYSTEM,
+        &source.inventory_id,
+    )
+    .unwrap();
 
     assert_eq!(
         persist_cephfs_journal_replay(&source_db, &replay, &source.source_id, &source.inventory_id,),

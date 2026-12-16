@@ -1,6 +1,6 @@
 use super::catalog_walk::{self, WalkReader, WalkSettings};
 use domain::FileEntryId;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceWriteAccess;
 use persistence_sqlite::{DbError, DbResult};
 use std::sync::atomic::AtomicBool;
@@ -67,7 +67,7 @@ pub(super) fn enumerate_partition(
         .ok_or_else(|| DbError::System("Source detail storage is missing".into()))?;
     let repository =
         persistence_source::store::CatalogRecordStore::from_source_store((*store).clone());
-    let root_record = persistence_source::repositories::file_repo::file_record(&root);
+    let root_record = persistence_source::repositories::file_record(&root);
     let callback = |entries, _| {
         if let Some(progress) = progress {
             progress(catalog_walk::progress_percent(entries))
@@ -96,7 +96,7 @@ pub(super) fn enumerate_partition(
                         walker.next_batch().map(|batch| {
                             batch.map(|rows| {
                                 rows.iter()
-                                    .map(persistence_source::repositories::file_repo::file_record)
+                                    .map(persistence_source::repositories::file_record)
                                     .collect()
                             })
                         })

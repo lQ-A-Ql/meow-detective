@@ -2,10 +2,10 @@ use super::*;
 crate::native_source_test_support!();
 use domain::{CaseId, DataSourceKind, EntryType, FileEntry, FileEntryId};
 use evidence_core::{FileSystemDiagnostic, FileSystemDiagnosticKind};
-use persistence_sqlite::{
-    repositories::linux_topology_scope_repo::{LinuxTopologyScopeRecord, LinuxTopologyScopeRepo},
-    test_fixtures::{insert_case, reconstruction::registered_source_count},
-};
+use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+use persistence_sqlite::test_fixtures::insert_case;
+use persistence_sqlite::test_fixtures::registered_source_count;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -227,10 +227,10 @@ fn catalog_manifest_supports_fast_reuse_and_explicit_deep_verification() {
     let connection =
         persistence_source::SourceWriteSession::open_or_create(temp.path(), &source.id)
             .expect("open source database");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
         .expect("insert source metadata");
-    persistence_source::repositories::file_repo::FileRepo::new(&connection)
+    persistence_source::repositories::FileRepo::new(&connection)
         .insert_batch(&[
             catalog_dir(&source, "root", None, "", "root"),
             catalog_dir(&source, "other", None, "", "other"),
@@ -253,7 +253,7 @@ fn catalog_manifest_supports_fast_reuse_and_explicit_deep_verification() {
     )
     .unwrap();
 
-    persistence_source::repositories::catalog_file_repo::update_catalog_parent(
+    persistence_source::repositories::update_catalog_parent(
         &connection,
         "file",
         Some("other".into()),
@@ -288,10 +288,10 @@ fn catalog_digest_ignores_materialized_partition_routing_hints() {
         imported_at: chrono::Utc::now(),
         provenance: domain::DataSourceProvenance::default(),
     };
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
+    persistence_source::repositories::DataSourceRepo::new(&fixture.connection)
         .upsert_source_local_metadata(&CaseId("case-1".to_string()), &source)
         .expect("insert source metadata");
-    persistence_source::repositories::file_repo::FileRepo::new(&fixture.connection)
+    persistence_source::repositories::FileRepo::new(&fixture.connection)
         .insert_batch(&[
             catalog_dir(&source, "root-1", None, "", "Partition 1"),
             catalog_file(&source, "file-1", "root-1", "etc/passwd", "passwd"),
@@ -302,20 +302,10 @@ fn catalog_digest_ignores_materialized_partition_routing_hints() {
     let before =
         catalog_manifest::summarize_source_connection(&fixture.connection, source.clone()).unwrap();
     for id in ["root-0", "file-0"] {
-        persistence_source::repositories::catalog_file_repo::set_partition_index(
-            &fixture.connection,
-            id,
-            0,
-        )
-        .unwrap();
+        persistence_source::repositories::set_partition_index(&fixture.connection, id, 0).unwrap();
     }
     for id in ["root-1", "file-1"] {
-        persistence_source::repositories::catalog_file_repo::set_partition_index(
-            &fixture.connection,
-            id,
-            1,
-        )
-        .unwrap();
+        persistence_source::repositories::set_partition_index(&fixture.connection, id, 1).unwrap();
     }
     fixture.seal();
     let after = catalog_manifest::summarize_source_connection(&fixture.connection, source).unwrap();

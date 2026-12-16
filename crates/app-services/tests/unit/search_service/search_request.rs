@@ -9,8 +9,8 @@ use domain::{
     file_search::{SearchEntryType, SearchSortKey},
 };
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use search::SearchFileDocument;
 use tempfile::TempDir;
 
@@ -79,19 +79,18 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
     DataSourceRepo::new(&case_conn)
         .insert_with_storage(&case_id, &source, &storage)
         .expect("register data source");
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case_conn)
-            .bind(
-                &case_id.0,
-                &source_id.0,
-                &domain::structure::SourceRevisionContent::observed(
-                    domain::structure::AcquisitionId(source_id.0.clone()),
-                    0,
-                    None,
-                ),
-                false,
-            )
-            .unwrap();
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(&case_conn)
+        .bind(
+            &case_id.0,
+            &source_id.0,
+            &domain::structure::SourceRevisionContent::observed(
+                domain::structure::AcquisitionId(source_id.0.clone()),
+                0,
+                None,
+            ),
+            false,
+        )
+        .unwrap();
 
     let source_conn =
         persistence_source::control::open_source_db(&case_root, &source_id).expect("open source");
@@ -149,10 +148,8 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
     let mut writer = index.metadata_writer().unwrap();
     writer.add_documents(&documents).unwrap();
     writer.commit().unwrap();
-    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
-        &case_root, &reference,
-    )
-    .unwrap();
+    let scope =
+        source_kernel::source_runtime::acquire_published_scope(&case_root, &reference).unwrap();
     import_core::search_metadata_projection::publish_generation(
         &source_conn,
         &scope,
@@ -173,7 +170,7 @@ fn setup_indexed_case(tmp: &TempDir) -> SearchRequestFixture {
 fn recorded_search_params(case_root: &std::path::Path) -> Vec<String> {
     let conn =
         persistence_sqlite::CaseReadSession::open(&case_root.join("app.db")).expect("open case db");
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::search_step_params(&conn)
+    persistence_sqlite::test_fixtures::search_step_params(&conn)
         .expect("read investigation step params")
 }
 

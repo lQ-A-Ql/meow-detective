@@ -2,7 +2,7 @@ use std::path::Path;
 
 use domain::{evidence_lineage::GenerationRef, file_catalog::FileEntryRow};
 use domain::{CaseId, DataSourceId, FileEntry, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::shared::{

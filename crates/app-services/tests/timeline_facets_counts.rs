@@ -2,12 +2,13 @@ use app_services::timeline_service::get_timeline_facets_for_case;
 use chrono::{DateTime, TimeZone, Utc};
 use domain::timeline::query::{TimelineFacetCount, TimelineFacets};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::store::{
-    instrumentation, PersistMode, TimelineRecord, TimelineRecordStore,
-};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_source::instrumentation;
+use persistence_source::store::PersistMode;
+use persistence_source::store::TimelineRecord;
+use persistence_source::store::TimelineRecordStore;
+use persistence_sqlite::repositories::DataSourceRepo;
 use rand::{rngs::StdRng, Rng, SeedableRng};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 use std::collections::BTreeMap;
 
 const SOURCE: &str = "source-a";
@@ -76,7 +77,7 @@ fn register_ready_source(
     DataSourceRepo::new(case_conn).insert_with_storage(case_id, &source, &storage)?;
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(case_root, &source.id)?;
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(case_id, &source)?;
     mark_source_projection_complete(&source_conn, source_id)?;
     Ok(source_conn)
@@ -88,14 +89,14 @@ fn mark_source_projection_complete(
 ) -> persistence_sqlite::DbResult<()> {
     let source = persistence_source::runtime::open_store_for_write(source_conn)?
         .expect("source fixture must have a builder");
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source_id.to_string(),
         )],
     )
     .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{source_id}"),
@@ -105,7 +106,7 @@ fn mark_source_projection_complete(
     );
     let receipt = source
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             PersistMode::SyncAll,
@@ -876,14 +877,14 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
     let keys = records
         .iter()
         .map(|record| {
-            persistence_source::store::test_fixtures::encode_key(
+            persistence_source::test_fixtures::encode_key(
                 "timeline.time",
                 &[
-                    persistence_source::store::test_fixtures::KeyPart::Text(SOURCE.into()),
-                    persistence_source::store::test_fixtures::KeyPart::InverseU64(
+                    persistence_source::test_fixtures::KeyPart::Text(SOURCE.into()),
+                    persistence_source::test_fixtures::KeyPart::InverseU64(
                         (record.timestamp.timestamp_micros() as u64) ^ (1 << 63),
                     ),
-                    persistence_source::store::test_fixtures::KeyPart::Text(record.id.clone()),
+                    persistence_source::test_fixtures::KeyPart::Text(record.id.clone()),
                 ],
             )
             .unwrap()
@@ -894,7 +895,7 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
         .map(|key| {
             snapshot
                 .get(
-                    persistence_source::store::test_fixtures::KeyspaceName::TimelineIndexes,
+                    persistence_source::test_fixtures::KeyspaceName::TimelineIndexes,
                     key,
                 )
                 .unwrap()
@@ -906,15 +907,13 @@ fn swapped_time_index_values_return_corruption_without_panicking() {
         .database()
         .write_batch(
             &[
-                persistence_source::store::test_fixtures::WriteAction::Put {
-                    keyspace:
-                        persistence_source::store::test_fixtures::KeyspaceName::TimelineIndexes,
+                persistence_source::test_fixtures::WriteAction::Put {
+                    keyspace: persistence_source::test_fixtures::KeyspaceName::TimelineIndexes,
                     key: keys[0].clone(),
                     value: values[1].clone(),
                 },
-                persistence_source::store::test_fixtures::WriteAction::Put {
-                    keyspace:
-                        persistence_source::store::test_fixtures::KeyspaceName::TimelineIndexes,
+                persistence_source::test_fixtures::WriteAction::Put {
+                    keyspace: persistence_source::test_fixtures::KeyspaceName::TimelineIndexes,
                     key: keys[1].clone(),
                     value: values[0].clone(),
                 },

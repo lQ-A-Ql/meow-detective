@@ -1,11 +1,11 @@
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo,
-    ceph_fs_lineage_repo::CephFsDerivedLineageAggregate,
-    datasource_repo::DataSourceRepo,
-    linux_topology_artifact_repo::{LinuxTopologyArtifactRecord, LinuxTopologyArtifactRepo},
-    linux_topology_scope_repo::LinuxTopologyScopeRepo,
-    storage_object_repo::{StorageObjectRecord, StorageObjectRepo},
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::CephFsDerivedLineageAggregate;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxTopologyArtifactRecord;
+use persistence_sqlite::repositories::LinuxTopologyArtifactRepo;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
+use persistence_sqlite::repositories::StorageObjectRecord;
+use persistence_sqlite::repositories::StorageObjectRepo;
 
 use super::{
     capability::derive_source_capability,
@@ -31,13 +31,11 @@ use super::{
 pub fn materialize_cephfs_source(
     mut request: CephFsSourceMaterializationRequest<'_>,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
-    persistence_source::publication::catalog_publication::ensure_not_cancelled(request.cancel)
-        .map_err(map_error)?;
+    persistence_source::publication::ensure_not_cancelled(request.cancel).map_err(map_error)?;
     validate_ceph_scope(&request)?;
     validate_presence(request.presence, request.descriptor)?;
     let namespace = ceph_wire::assemble_cephfs_namespace(request.namespace_assembly_input.clone())?;
-    persistence_source::publication::catalog_publication::ensure_not_cancelled(request.cancel)
-        .map_err(map_error)?;
+    persistence_source::publication::ensure_not_cancelled(request.cancel).map_err(map_error)?;
     let data_source_id = derived_source_id(&request.ceph_scope_id.0, &request.descriptor.identity)?;
     let projection = build_namespace_projection(
         &data_source_id,
@@ -123,7 +121,7 @@ pub fn materialize_cephfs_source(
 
 fn register_cephfs_storage_object(
     request: &CephFsSourceMaterializationRequest<'_>,
-    lineage: &persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageAggregate,
+    lineage: &persistence_sqlite::repositories::CephFsDerivedLineageAggregate,
 ) -> CephFsSourceResult<()> {
     StorageObjectRepo::new(request.case_conn).insert_if_absent(&StorageObjectRecord {
         id: lineage.lineage.parent_storage_object_id.clone(),
@@ -159,8 +157,7 @@ struct CatalogRun<'a> {
     data_source_id: &'a domain::DataSourceId,
     source: &'a domain::DataSource,
     attempt: &'a super::catalog::CatalogAttempt,
-    projection:
-        &'a persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceProjection,
+    projection: &'a persistence_source::repositories::CephFsNamespaceProjection,
     namespace: &'a ceph_wire::CephFsNamespaceAssembly,
     lineage: &'a CephFsDerivedLineageAggregate,
     lineage_fingerprint: &'a str,
@@ -198,8 +195,7 @@ fn run_catalog_attempt(
         capability,
         lineage_fingerprint,
     })?;
-    persistence_source::publication::catalog_publication::ensure_not_cancelled(request.cancel)
-        .map_err(map_error)?;
+    persistence_source::publication::ensure_not_cancelled(request.cancel).map_err(map_error)?;
     bind_derived_revision(
         request.case_conn,
         request.case_id,
@@ -242,7 +238,7 @@ fn record_catalog_failure(
         )?;
         Ok::<(), CephFsSourceError>(())
     })?;
-    persistence_source::publication::catalog_publication::discard_unpublished_catalog_build(
+    persistence_source::publication::discard_unpublished_catalog_build(
         request.case_conn,
         request.case_root,
         data_source_id,
@@ -275,11 +271,8 @@ fn publish_complete(
         &validator,
         request.cancel,
     );
-    persistence_source::publication::catalog_publication::publish_build(
-        &mut publication,
-        publication_digest,
-    )
-    .map_err(map_error)?;
+    persistence_source::publication::publish_build(&mut publication, publication_digest)
+        .map_err(map_error)?;
     Ok(summary.clone())
 }
 
@@ -310,10 +303,7 @@ pub fn load_ready_summary(
     case_root: &std::path::Path,
     source: &domain::DataSource,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
-    let lineage =
-        persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRepo::new(
-            case_conn,
-        )
+    let lineage = persistence_sqlite::repositories::CephFsDerivedLineageRepo::new(case_conn)
         .find_by_data_source(&source.id.0)?
         .ok_or_else(|| {
             CephFsSourceError::InconsistentState("CephFS lineage is missing".to_string())
@@ -324,13 +314,13 @@ pub fn load_ready_summary(
         case_root,
         lineage: &lineage,
     };
-    persistence_source::publication::catalog_publication::verify_publication(
+    persistence_source::publication::verify_publication(
         case_conn,
         case_root,
         source,
         &fingerprint,
         &DataSourceRepo::new(case_conn).case_id(&source.id)?,
-        persistence_source::publication::catalog_publication::CatalogProjection::SourceOnly,
+        persistence_source::publication::CatalogProjection::SourceOnly,
         &validator,
     )
     .map_err(map_error)?;
@@ -343,10 +333,7 @@ pub fn verify_published_source_for_presence(
     source: &domain::DataSource,
     presence: &crate::ceph_reconstruction::CephFsPresenceAssessment,
 ) -> CephFsSourceResult<MaterializedCephFsSource> {
-    let lineage =
-        persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRepo::new(
-            case_conn,
-        )
+    let lineage = persistence_sqlite::repositories::CephFsDerivedLineageRepo::new(case_conn)
         .find_by_data_source(&source.id.0)?
         .ok_or_else(|| CephFsSourceError::InconsistentState("CephFS lineage is missing".into()))?;
     let descriptor = super::lineage::descriptor_from_lineage(&lineage)?;
@@ -365,10 +352,7 @@ pub(super) fn load_published_summary(
     persistence_source::publication::verify_finalized_source_db(&db_path, &source.id)?;
     let connection =
         persistence_source::SourceReadSession::open_registered(case_conn, case_root, &source.id)?;
-    let published =
-        persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepo::new(
-            &connection,
-        )
+    let published = persistence_source::repositories::CephFsNamespaceRepo::new(&connection)
         .verify_published_catalog(
             &lineage.lineage.filesystem_identity,
             &source.id.0,
@@ -400,12 +384,11 @@ pub(super) fn load_published_summary(
 
 pub(super) fn validate_assembly_record(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
-    lineage: &persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRecord,
+    lineage: &persistence_sqlite::repositories::CephFsDerivedLineageRecord,
     data_source_id: &str,
     require_complete: bool,
 ) -> CephFsSourceResult<()> {
-    let record = persistence_source::repositories::ceph_fs_namespace_assembly_repo::
-        CephFsNamespaceAssemblyRepo::new(connection)
+    let record = persistence_source::repositories::CephFsNamespaceAssemblyRepo::new(connection)
         .find(&lineage.filesystem_identity, data_source_id)?
         .ok_or_else(|| {
             CephFsSourceError::InconsistentState(
@@ -422,13 +405,10 @@ pub(super) fn validate_assembly_record(
 
 pub(super) fn read_capability_record(
     connection: &(impl persistence_source::SourceReadAccess + ?Sized),
-    lineage: &persistence_sqlite::repositories::ceph_fs_lineage_repo::CephFsDerivedLineageRecord,
+    lineage: &persistence_sqlite::repositories::CephFsDerivedLineageRecord,
     data_source_id: &str,
 ) -> CephFsSourceResult<domain::cephfs::CephFsSourceCapability> {
-    let record =
-        persistence_source::repositories::ceph_fs_capability_repo::CephFsSourceCapabilityRepo::new(
-            connection,
-        )
+    let record = persistence_source::repositories::CephFsSourceCapabilityRepo::new(connection)
         .find(&lineage.filesystem_identity, data_source_id)?
         .ok_or_else(|| {
             CephFsSourceError::InconsistentState(

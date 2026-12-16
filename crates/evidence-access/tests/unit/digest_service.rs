@@ -1,7 +1,8 @@
 use crate::digest_service::{calculate_evidence_digest, DigestServiceError, DigestTarget};
 use domain::evidence_task::{DigestAlgorithm, DigestScope, EvidenceDigest};
 use domain::{CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
 use std::path::Path;
 
@@ -141,7 +142,7 @@ fn logical_disk_scope_hashes_the_virtual_bytes_of_raw_images() {
     let snapshot =
         crate::source_runtime::snapshot::SourceSnapshot::capture(std::slice::from_ref(&path))
             .unwrap();
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&connection)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(&connection)
         .bind(
             &case_id.0,
             "source-1",
@@ -179,11 +180,10 @@ fn logical_disk_scope_hashes_the_virtual_bytes_of_raw_images() {
 #[test]
 fn explicit_e01_digests_keep_container_and_logical_scopes_without_rebinding_bootstrap_revision() {
     use domain::structure::{AcquisitionId, SourceRevisionContent};
-    use persistence_sqlite::repositories::{
-        evidence_digest_repo::{CapturedEvidenceDigest, EvidenceDigestRepo},
-        evidence_lineage_repo::EvidenceLineageRepo,
-        source_revision_repo::SourceRevisionRepo,
-    };
+    use persistence_sqlite::repositories::CapturedEvidenceDigest;
+    use persistence_sqlite::repositories::EvidenceDigestRepo;
+    use persistence_sqlite::repositories::EvidenceLineageRepo;
+    use persistence_sqlite::repositories::SourceRevisionRepo;
 
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/public-small/e01/tiny.E01");

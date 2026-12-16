@@ -3,7 +3,8 @@ use domain::emulation::{
     EmulationPreflight as EmulationPreflightDto,
 };
 use domain::{CaseId, DataSourceId};
-use source_kernel::source_runtime::read_scope::{binding_for_scope, SourceReadScope};
+use source_kernel::source_runtime::binding_for_scope;
+use source_kernel::source_runtime::SourceReadScope;
 use std::{collections::BTreeSet, path::Path};
 
 use super::{emulation_media::EmulationMediaPlan, EmulationPlanError};
@@ -24,7 +25,7 @@ pub(super) fn inspect(
     let ready =
         source_kernel::source_db::open_ready_source_read_only_by_id(conn, root, case, source)
             .map_err(|error| EmulationPlanError::SourceNotReady(error.to_string()))?;
-    let repo = persistence_source::repositories::file_repo::FileRepo::new(&ready.connection);
+    let repo = persistence_source::repositories::FileRepo::new(&ready.connection);
     let context = super::emulation::EvidenceContext::new(
         &case.0,
         &plan.selected.source_path,

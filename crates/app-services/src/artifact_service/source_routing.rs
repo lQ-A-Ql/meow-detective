@@ -39,8 +39,7 @@ pub fn get_artifact_row_by_id_for_case(
         .ok_or_else(|| ArtifactServiceError::invalid_input("artifact local id is required"))?;
     let source =
         source_db::open_ready_source_read_only_by_id(case_conn, case_root, case_id, &source_id)?;
-    let repo =
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source.connection);
+    let repo = persistence_source::repositories::ArtifactRepo::new(&source.connection);
     let revision = repo.cursor_revision()?;
     let identity = ResultReadIdentity::capture_expected(
         case_conn,

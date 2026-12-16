@@ -18,7 +18,7 @@ pub(super) struct RecordedPlan {
     pub digest: String,
     pub stored: StoredPlan,
     pub record_sha256: String,
-    pub _reservation: source_kernel::resource_budget::ResourcePermit,
+    pub _reservation: source_kernel::resources::ResourcePermit,
 }
 
 pub(super) struct WriterState {

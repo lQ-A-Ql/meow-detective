@@ -13,8 +13,9 @@ use fixture_builder::build_prefetch_v30;
 use import_core::import_analysis::ImportAnalysisMode;
 use import_core::import_precheck;
 use persistence_source::control as source_db;
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo};
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::TimelineRepo;
+use persistence_sqlite::repositories::JobRepo;
 use structure_run_capabilities::StructureRunCapabilityPort;
 use tempfile::TempDir;
 
@@ -73,17 +74,15 @@ fn write_chrome_history(evidence_dir: &std::path::Path) {
         .join("User Data")
         .join("Default");
     std::fs::create_dir_all(&history_dir).expect("create browser history directory");
-    persistence_source::test_fixtures::app_services::support::browser::create_chromium_history(
+    persistence_source::test_fixtures::create_chromium_history(
         &history_dir.join("History"),
-        &[
-            persistence_source::test_fixtures::app_services::support::browser::ChromiumVisit {
-                id: 1,
-                url: "https://example.test/",
-                title: "Platform policy",
-                visit_count: 1,
-                visit_time: 13_300_000_000_000_001,
-            },
-        ],
+        &[persistence_source::test_fixtures::ChromiumVisit {
+            id: 1,
+            url: "https://example.test/",
+            title: "Platform policy",
+            visit_count: 1,
+            visit_time: 13_300_000_000_000_001,
+        }],
     )
     .expect("seed browser history database");
 }
@@ -126,9 +125,8 @@ fn run_logical_import(platform: DataSourcePlatform, case_name: &str) -> Pipeline
                     capabilities: &StructureRunCapabilityPort::ordinary(),
                 },
             )?;
-            let mut registered =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
-                    .find_by_case(&active.meta.id)?;
+            let mut registered = persistence_sqlite::repositories::DataSourceRepo::new(&*conn)
+                .find_by_case(&active.meta.id)?;
             registered.sort_by_key(|source| std::cmp::Reverse(source.imported_at));
             let data_source_id = registered.first().expect("imported source").id.clone();
             let source_conn = persistence_source::SourceWriteSession::open_or_create(

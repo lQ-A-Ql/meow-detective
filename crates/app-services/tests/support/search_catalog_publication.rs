@@ -1,14 +1,13 @@
 use domain::FileEntry;
-use persistence_source::{
-    control::generation::{bind_generation_if_current, generation_name},
-    repositories::file_repo::file_record,
-    runtime::open_store_for_write,
-    store::{
-        seal_source_generation_with_control,
-        test_fixtures::{clone_catalog_generation_with_control, SOURCE_GENERATION_MANIFEST_FILE},
-        CatalogRecordStore, PersistMode,
-    },
-};
+use persistence_source::control::bind_generation_if_current;
+use persistence_source::control::generation_name;
+use persistence_source::repositories::file_record;
+use persistence_source::runtime::open_store_for_write;
+use persistence_source::store::seal_source_generation_with_control;
+use persistence_source::store::CatalogRecordStore;
+use persistence_source::store::PersistMode;
+use persistence_source::test_fixtures::clone_catalog_generation_with_control;
+use persistence_source::test_fixtures::SOURCE_GENERATION_MANIFEST_FILE;
 use std::sync::atomic::AtomicBool;
 
 pub fn publish(

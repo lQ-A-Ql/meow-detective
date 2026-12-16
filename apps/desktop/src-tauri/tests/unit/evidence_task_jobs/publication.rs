@@ -1,7 +1,7 @@
 use super::*;
 use crate::state::case_access::require_active_case;
 use domain::evidence_task::{DigestAlgorithm, DigestTarget, EvidenceTaskState};
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 
 #[test]
 fn publication_rejection_commits_the_original_task_and_job_failure() {

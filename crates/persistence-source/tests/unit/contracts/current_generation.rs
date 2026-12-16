@@ -4,10 +4,8 @@ use crate::runtime::{
     open_source_read_only, open_source_read_write, source_storage_root,
     ReadOnlySourceStorageHandle, ReadWriteStorageRuntime,
 };
-use crate::store::{
-    test_fixtures::{KeyspaceName, VersionedEnvelope},
-    PersistMode,
-};
+use crate::store::PersistMode;
+use crate::test_fixtures::{KeyspaceName, VersionedEnvelope};
 use crate::tests::sql_support::SqlTestAccess;
 use domain::{structure::RevisionReadLease, DataSourceId};
 use std::path::Path;
@@ -192,7 +190,6 @@ fn current_generation_rejects_a_missing_seal() {
     let control = open_source_db(root.path(), &id).unwrap();
     let path = crate::control::bound_source_generation_root(&control, &id).unwrap();
     write_generation(&path, &id.0, b"sealed");
-    std::fs::remove_file(path.join(crate::store::test_fixtures::SOURCE_GENERATION_SEAL_FILE))
-        .unwrap();
+    std::fs::remove_file(path.join(crate::test_fixtures::SOURCE_GENERATION_SEAL_FILE)).unwrap();
     assert!(open_source_read_only(root.path(), &id.0).is_err());
 }

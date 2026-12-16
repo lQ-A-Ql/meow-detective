@@ -5,7 +5,7 @@ use super::super::{
 use super::unlock_audit::audit_unlock;
 use super::{UnlockContext, UnlockMethod};
 use domain::bitlocker::{BitLockerVolumeStatus, RecoveryPasswordReconstruction};
-use persistence_sqlite::repositories::bitlocker_restore_intent_repo::BitLockerRestoreIntentRepo;
+use persistence_sqlite::repositories::BitLockerRestoreIntentRepo;
 use persistence_sqlite::CaseWriteAccess;
 use volume_bitlocker::{MetadataFingerprint, VerifiedUnlock};
 #[allow(clippy::too_many_arguments)]

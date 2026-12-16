@@ -6,7 +6,7 @@ use domain::import::{ImportPhaseProgress, IndexCacheStatus, JobCancellation, Par
 use domain::source_query::DataSourceSummary;
 use import_core::native_catalog_service::ImportEventSink;
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_sqlite::repositories::JobRepo;
 use source_kernel::source_runtime;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -118,11 +118,10 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
                 sink.retired.load(Ordering::Acquire),
                 "{point:?} was not reached"
             );
-            let record =
-                persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(conn)
-                    .get(&created.run.registration.owner.key)
-                    .unwrap()
-                    .unwrap();
+            let record = persistence_sqlite::repositories::StructureRunRepo::new(conn)
+                .get(&created.run.registration.owner.key)
+                .unwrap()
+                .unwrap();
             assert!(
                 matches!(
                     record.state,
@@ -137,13 +136,19 @@ fn reject_stale_source(point: RetirementPoint, platform: domain::DataSourcePlatf
                 record.state,
             )
             .unwrap();
-            let (id, state) = persistence_sqlite::test_fixtures::app_services::structure::import::single_imported_source(conn)?;
+            let (id, state) = persistence_sqlite::test_fixtures::single_imported_source(conn)?;
             assert_eq!(state, "failed");
-            let operation_state = persistence_sqlite::repositories::storage_control_repo::StorageControlRepo::new(conn)
-                .find_operation(&import_core::native_catalog_service::source_import_operation_id(&id, &job))?
-                .expect("source import operation").state;
-            assert_eq!(operation_state, persistence_sqlite::repositories::storage_control_repo::StorageOperationState::Failed);
-            let pending = persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(conn)
+            let operation_state = persistence_sqlite::repositories::StorageControlRepo::new(conn)
+                .find_operation(
+                    &import_core::native_catalog_service::source_import_operation_id(&id, &job),
+                )?
+                .expect("source import operation")
+                .state;
+            assert_eq!(
+                operation_state,
+                persistence_sqlite::repositories::StorageOperationState::Failed
+            );
+            let pending = persistence_sqlite::repositories::SourceCapabilityRepo::new(conn)
                 .list_pending(&active.meta.id.0)?;
             assert!(pending.is_empty());
             assert!(!sink.ready.load(Ordering::Acquire));

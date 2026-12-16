@@ -3,12 +3,10 @@ use std::path::{Path, PathBuf};
 
 use domain::{DataSourceId, DataSourceKind};
 use evidence_core::EvidenceReader;
-use persistence_source::{
-    repositories::ceph_osd_device_binding_repo::{
-        CephOsdDeviceBindingRepo, CephOsdPvBindingRecord, CephOsdSourceBoundDevice,
-    },
-    SourceReadAccess,
-};
+use persistence_source::repositories::CephOsdDeviceBindingRepo;
+use persistence_source::repositories::CephOsdPvBindingRecord;
+use persistence_source::repositories::CephOsdSourceBoundDevice;
+use persistence_source::SourceReadAccess;
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,7 +236,7 @@ impl SourceBoundEvidenceOpener for CaseScopedFilesystemEvidenceOpener<'_> {
     ) -> Result<Box<dyn EvidenceReader>, BoundEvidenceOpenError> {
         match kind {
             DataSourceKind::E01 => {
-                source_kernel::e01_reader_cache::open_e01_reader_cached(path, self.case_id)
+                source_kernel::resources::open_e01_reader_cached(path, self.case_id)
                     .map(|reader| Box::new(reader) as Box<dyn EvidenceReader>)
                     .map_err(|_| BoundEvidenceOpenError {
                         kind: io::ErrorKind::Other,

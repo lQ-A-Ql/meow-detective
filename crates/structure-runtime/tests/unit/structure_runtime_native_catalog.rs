@@ -133,9 +133,7 @@ fn real_raw_bootstrap_catalog_runs_on_worker_reader_and_namespace_reaches_eof() 
     assert_eq!(report.target_results[0].status, TargetStatus::Verified);
     assert!(report.target_results[0].coverage.is_complete().unwrap());
     assert_eq!(fixture.state(&input.capture), "ready");
-    let run_repo = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &fixture.connection,
-    );
+    let run_repo = persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection);
     for (key, native) in &report.native_results {
         let receipt = report
             .activities
@@ -293,15 +291,13 @@ fn catalog_import_worker_setting_is_bound_and_enforced_by_the_actual_builder() {
     let mut snapshot = namespace.open(fixture.root.path()).unwrap();
     let page = snapshot.page(None).unwrap();
     assert!(!page.entries.is_empty());
-    let persisted = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &fixture.connection,
-    )
-    .list_activities(
-        &owner.key,
-        &owner.attempt_id,
-        persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
-    )
-    .unwrap();
+    let persisted = persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection)
+        .list_activities(
+            &owner.key,
+            &owner.attempt_id,
+            persistence_sqlite::repositories::RunPageRequest::default(),
+        )
+        .unwrap();
     assert_eq!(
         persisted.entries[0].registration.definition["parameters"]["maxImportWorkers"],
         1
@@ -427,7 +423,8 @@ fn catalog_proof_witness_and_published_locator_reject_changed_payloads() {
 #[test]
 fn published_catalog_snapshot_scope_reports_busy_and_reuses_generation_after_release() {
     use domain::structure::StructureAttemptRef;
-    use source_kernel::resource_budget::{ResourceError, Resources};
+    use source_kernel::resources::ResourceError;
+    use source_kernel::resources::Resources;
     use std::collections::BTreeMap;
     use structure_runtime::structure_runtime::{
         run_resources::RunResources, target_control::ActivityConsumers, ExecutionContext,
@@ -481,7 +478,7 @@ fn published_catalog_snapshot_scope_reports_busy_and_reuses_generation_after_rel
             None,
         )
         .unwrap();
-    let error = source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisSession::acquire(
+    let error = source_kernel::source_runtime::SnapshotAnalysisSession::acquire(
         fixture.root.path(),
         &input.capture.source,
         activity.subject.identity().unwrap(),
@@ -501,12 +498,10 @@ fn published_catalog_snapshot_scope_reports_busy_and_reuses_generation_after_rel
     ));
     assert_eq!(fixture.state(&input.capture), "ready");
     drop(occupied);
-    let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
-        StructureAttemptRef {
-            attempt_id: owner.attempt_id.clone(),
-            owner: owner.owner_id.clone(),
-        },
-    ))
+    let batch = source_kernel::source_runtime::VerificationBatch::new(Some(StructureAttemptRef {
+        attempt_id: owner.attempt_id.clone(),
+        owner: owner.owner_id.clone(),
+    }))
     .unwrap();
     let consumers = ActivityConsumers::direct(&activity).unwrap();
     let proofs = BTreeMap::new();
@@ -1017,13 +1012,13 @@ fn assert_published_derived_namespace(
             _ => None,
         })
         .unwrap_or_else(|| {
-            let activities = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
+            let activities = persistence_sqlite::repositories::StructureRunRepo::new(
                 &fixture.connection,
             )
             .list_activities(
                 &owner.key,
                 &owner.attempt_id,
-                persistence_sqlite::repositories::structure_run_repo::RunPageRequest::default(),
+                persistence_sqlite::repositories::RunPageRequest::default(),
             )
             .map(|page| {
                 page.entries
@@ -1044,11 +1039,10 @@ fn assert_published_derived_namespace(
             );
         });
     let capture = derived.capture.clone();
-    let storage =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&fixture.connection)
-            .find_storage(&domain::DataSourceId(capture.source.source_id.clone()))
-            .unwrap()
-            .unwrap();
+    let storage = persistence_sqlite::repositories::DataSourceRepo::new(&fixture.connection)
+        .find_storage(&domain::DataSourceId(capture.source.source_id.clone()))
+        .unwrap()
+        .unwrap();
     let platform = domain::DataSourcePlatform::from_storage_str(Some(&storage.platform)).unwrap();
     let payload = serde_json::to_value(derived).unwrap();
     assert_eq!(
@@ -1560,13 +1554,15 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     use persistence_source::analysis_results::{
         write_analysis_result_with_scope, AnalysisResultScope,
     };
-    use persistence_sqlite::repositories::{
-        evidence_lineage_repo::{EvidenceLineageRepo, LineagePageRequest, ProjectionState},
-        structure_receipt_repo::{
-            StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope,
-        },
-        structure_run_repo::{RunActivityUpdate, RunCheckpoint, StructureRunRepo},
-    };
+    use persistence_sqlite::repositories::EvidenceLineageRepo;
+    use persistence_sqlite::repositories::LineagePageRequest;
+    use persistence_sqlite::repositories::ProjectionState;
+    use persistence_sqlite::repositories::RunActivityUpdate;
+    use persistence_sqlite::repositories::RunCheckpoint;
+    use persistence_sqlite::repositories::StoredStructureReceipt;
+    use persistence_sqlite::repositories::StructureReceiptRepo;
+    use persistence_sqlite::repositories::StructureReceiptScope;
+    use persistence_sqlite::repositories::StructureRunRepo;
     use std::collections::BTreeMap;
     use structure_runtime::{
         evidence_lineage::{
@@ -1622,12 +1618,10 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     let activity = &activities[0];
     fixture.admit(&owner, activity);
     let consumers = ActivityConsumers::direct(activity).unwrap();
-    let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
-        StructureAttemptRef {
-            attempt_id: owner.attempt_id.clone(),
-            owner: owner.owner_id.clone(),
-        },
-    ))
+    let batch = source_kernel::source_runtime::VerificationBatch::new(Some(StructureAttemptRef {
+        attempt_id: owner.attempt_id.clone(),
+        owner: owner.owner_id.clone(),
+    }))
     .unwrap();
     let input_proofs = BTreeMap::new();
     let output = operation
@@ -1771,7 +1765,7 @@ fn paged_native_lineage_resumes_from_saved_manifest_without_opening_original_evi
     fixture
         .connection
         .with_immediate_tx(
-            |tx| -> persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoResult<()> {
+            |tx| -> persistence_sqlite::repositories::LineageRepoResult<()> {
                 EvidenceLineageRepo::new(tx)
                     .finish_projection_in_transaction(
                         tx,
@@ -1988,12 +1982,10 @@ fn registered_published_namespace_and_file_queries_need_no_import_options_or_job
         request.goals = BTreeSet::from([domain::structure::StructureGoal::NamespaceQuery]);
         request.validate().unwrap();
         let owner = fixture.running_without_job(&request, "registered-query");
-        let before = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-            &fixture.connection,
-        )
-        .get(&owner.key)
-        .unwrap()
-        .unwrap();
+        let before = persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap();
         assert!(before.registration.job_id.is_none());
         assert!(before.registration.request.payload["importOptions"].is_null());
         let generation = fixture
@@ -2060,12 +2052,10 @@ fn registered_published_namespace_and_file_queries_need_no_import_options_or_job
         assert_eq!(file_result.status, TargetStatus::UnsupportedFeature);
         assert!(file_result.evidence_ids.is_empty());
         assert_eq!(manifest, std::fs::read(generation).unwrap());
-        let after = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-            &fixture.connection,
-        )
-        .get(&owner.key)
-        .unwrap()
-        .unwrap();
+        let after = persistence_sqlite::repositories::StructureRunRepo::new(&fixture.connection)
+            .get(&owner.key)
+            .unwrap()
+            .unwrap();
         assert!(after.registration.job_id.is_none());
     }
 }
@@ -2079,9 +2069,7 @@ fn published_candidate_seeds_keep_a_stale_source_independent_from_a_readable_nam
     let mut fixture = fixture::Fixture::new();
     let changed = fixture.observed_directory("changed-published");
     let intact = fixture.observed_directory("intact-published");
-    let revisions = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-        &fixture.connection,
-    );
+    let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.connection);
     let (_, mut content) = revisions
         .current(&fixture.case_id.0, &changed.capture.source.source_id)
         .unwrap();

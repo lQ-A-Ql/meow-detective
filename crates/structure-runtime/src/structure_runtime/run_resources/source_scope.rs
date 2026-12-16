@@ -2,7 +2,7 @@ use std::path::Path;
 
 use domain::structure::SourceRevisionRef;
 use evidence_access::structure_access::{acquire_registered_scope, TargetAccessError};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
 impl super::RunResources {
     pub(in crate::structure_runtime) fn analysis_scope(
@@ -24,9 +24,7 @@ impl super::RunResources {
             return Ok(scope.clone());
         }
         let _resource_scope = self.enter();
-        let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
-            root, source,
-        )?;
+        let scope = source_kernel::source_runtime::acquire_published_scope(root, source)?;
         scopes.insert(key, scope.clone());
         Ok(scope)
     }

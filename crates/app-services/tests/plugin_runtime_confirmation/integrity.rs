@@ -5,11 +5,10 @@ use std::{sync::atomic::AtomicBool, time::Duration};
 
 use analysis_core::analysis_service::{AnalysisBaseline, AnalysisServiceError};
 use domain::structure::RunState;
-use persistence_sqlite::repositories::{
-    source_capability_repo::SourceCapabilityRepo,
-    structure_receipt_repo::StructureReceiptRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use crate::{plugin_fixture_util, plugin_runtime::PluginCase};
 
@@ -29,7 +28,7 @@ fn reject_modified_baseline(mutate: fn(&PluginCase), empty: bool) {
         .unwrap();
     drop(connection);
     mutate(&fixture);
-    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+    let scope = source_kernel::source_runtime::acquire_published_scope(
         &fixture.active.case_root,
         &fixture.capture.source,
     )
@@ -133,7 +132,7 @@ fn validated_baseline_reuse_rejects_a_later_mutation_without_rescanning() {
     fixture.wait(&first);
     let (_, result) = fixture.confirmed();
     let connection = fixture.active.write_session().unwrap();
-    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+    let scope = source_kernel::source_runtime::acquire_published_scope(
         &fixture.active.case_root,
         &fixture.capture.source,
     )
@@ -150,13 +149,13 @@ fn validated_baseline_reuse_rejects_a_later_mutation_without_rescanning() {
         .require_reused_generation(&result.manifest.generation)
         .unwrap();
     integrity_fixture::modify_artifact(&fixture);
-    persistence_source::store::instrumentation::enable();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::enable();
+    persistence_source::instrumentation::reset();
     assert!(matches!(
         baseline.require_reused_generation(&result.manifest.generation),
         Err(AnalysisServiceError::InvalidInput(_))
     ));
-    let work = persistence_source::store::instrumentation::snapshot();
+    let work = persistence_source::instrumentation::snapshot();
     assert_eq!(work.scan_calls, 0);
     assert_eq!(work.write_batches, 0);
 }

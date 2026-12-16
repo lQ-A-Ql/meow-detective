@@ -114,9 +114,8 @@ fn catalog_unchanged(
     let Some(current) = current else {
         return Ok(true);
     };
-    let Some(stored) =
-        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(conn)
-            .read(LINUX_CATALOG_METADATA_KEY)?
+    let Some(stored) = persistence_source::repositories::SourceMetaRepo::new(conn)
+        .read(LINUX_CATALOG_METADATA_KEY)?
     else {
         return Ok(false);
     };

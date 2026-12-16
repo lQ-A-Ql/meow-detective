@@ -8,7 +8,7 @@ use domain::{
     registry_browser::{RegistryHiveOpenRequest, RegistryHiveView},
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use crate::{
@@ -58,12 +58,12 @@ impl Fixture {
         let mut storage =
             persistence_source::control::source_storage(&source.id.0, Some("windows"), None);
         storage.import_state = "ready".into();
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*connection)
+        persistence_sqlite::repositories::DataSourceRepo::new(&*connection)
             .insert_with_storage(&case, &source, &storage)
             .unwrap();
         let mut control =
             persistence_source::SourceWriteSession::open_or_create(&root, &source.id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+        persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&case, &source)
             .unwrap();
         let filesystem =
@@ -110,7 +110,7 @@ impl Fixture {
     }
 
     pub fn connection(&self) -> persistence_sqlite::CaseWriteSession {
-        source_kernel::connection::open_existing_case_db(&self.root.join("app.db")).unwrap()
+        source_kernel::source_db::open_existing_case_db(&self.root.join("app.db")).unwrap()
     }
 
     pub fn open_session(&self) -> String {

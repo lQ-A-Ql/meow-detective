@@ -5,10 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{LineagePublicationError, LineagePublicationResult};
 
-pub use persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageCursor as LineagePageCursor;
-pub(super) use persistence_sqlite::repositories::evidence_lineage_repo::{
-    ExecutionBinding, SealedLineageFact as PreparedFact,
-};
+pub(super) use persistence_sqlite::repositories::ExecutionBinding;
+pub use persistence_sqlite::repositories::SealedLineageCursor as LineagePageCursor;
+pub(super) use persistence_sqlite::repositories::SealedLineageFact as PreparedFact;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

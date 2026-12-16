@@ -3,8 +3,8 @@ use super::{
     StructureRunQueryError as Error, StructureRunQueryService,
 };
 use domain::structure_query::{RunEvent, RunPage, RunPageRequest, RunPageSizing};
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::StructureRunRepo;
+use source_kernel::source_db::ActiveCase;
 
 pub(super) fn list(
     service: &StructureRunQueryService,

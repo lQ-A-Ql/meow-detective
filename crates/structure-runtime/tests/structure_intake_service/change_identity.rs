@@ -62,7 +62,7 @@ fn completed_capture_keeps_its_history_and_rejects_reopened_native_readers_after
     let native =
         evidence_access::source_runtime::open_factory(&path, &DataSourceKind::Raw).unwrap();
     let factory = SnapshotFactory::wrap(native, std::sync::Arc::new(content));
-    let scope = source_kernel::source_runtime::read_scope::SourceReadScope::acquire_physical(
+    let scope = source_kernel::source_runtime::SourceReadScope::acquire_physical(
         fixture.root.path(),
         &observed.capture.source,
     )

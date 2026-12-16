@@ -10,10 +10,9 @@ use std::collections::BTreeSet;
 use domain::structure::{
     ActivityState, ResourceKind, RunState, StructureGoal, StructureInputRef, TargetFailure,
 };
-use persistence_sqlite::repositories::{
-    ledger_repo::LedgerRepo, linux_topology_membership_repo::LinuxTopologyMembershipRepo,
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::LedgerRepo;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_run_service::submit_structure_run;
 
 use fixture::Fixture;
@@ -201,14 +200,13 @@ fn topology_page_limit_failure_keeps_the_published_namespace_and_file_bytes_avai
         })
     );
     assert!(activity.output_receipt.is_none());
-    let links =
-        persistence_sqlite::test_fixtures::app_services::structure::topology::execution_link_ids(
-            &fixture.connection,
-            owner,
-            &activity.work_key,
-        )
-        .unwrap()
-        .len();
+    let links = persistence_sqlite::test_fixtures::execution_link_ids(
+        &fixture.connection,
+        owner,
+        &activity.work_key,
+    )
+    .unwrap()
+    .len();
     assert_eq!(links, 0);
     projection::assert_read_models(&fixture, facts);
     import::assert_catalog_bytes(&fixture, &facts.capture);

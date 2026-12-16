@@ -84,7 +84,7 @@ impl StructureOperation for NamespaceOperation {
                 query: domain::structure::NamespaceQuery {
                     filters: Default::default(),
                     fields: std::collections::BTreeSet::from([
-                        source_kernel::source_runtime::namespace_snapshot::FILE_NAMESPACE_PROJECTION.into()
+                        source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION.into(),
                     ]),
                     ordering: domain::structure::NamespaceOrdering::Native {
                         ordering_id: coverage.ordering_id.clone(),
@@ -152,9 +152,7 @@ fn inventory_already_published(
     let parameters: super::namespace_definition::NamespaceParameters =
         serde_json::from_value(definition.parameters.clone())
             .map_err(|_| RuntimeError::InvalidDefinition)?;
-    let runs = persistence_sqlite::repositories::structure_run_repo::StructureRunRepo::new(
-        &queries.connection,
-    );
+    let runs = persistence_sqlite::repositories::StructureRunRepo::new(&queries.connection);
     Ok(runs.has_published_inventory(
         queries.owner,
         &definition.key()?,

@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use domain::{CaseId, GraphNode};
-use persistence_source::repositories::graph_repo;
-use persistence_sqlite::{repositories::graph_repo::GraphRepo, CaseReadAccess};
+use persistence_source::repositories as graph_repo;
+use persistence_sqlite::repositories::GraphRepo;
+use persistence_sqlite::CaseReadAccess;
 use source_kernel::source_db;
 
 use super::{case_graph::open_case_graph_if_current, GraphServiceError};

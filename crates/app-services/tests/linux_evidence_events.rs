@@ -5,10 +5,10 @@ use app_services::case_service;
 use chrono::{Duration, TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use persistence_source::store::{PersistMode, TimelineRecord};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    linux_import_set_repo::{LinuxImportSetMemberRecord, LinuxImportSetRecord, LinuxImportSetRepo},
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxImportSetMemberRecord;
+use persistence_sqlite::repositories::LinuxImportSetRecord;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
 use source_reconstruction::cluster_service;
 
 #[path = "support/fjall_projection.rs"]
@@ -37,7 +37,7 @@ fn register_set(
 }
 
 fn publish_source(
-    case: &source_kernel::active_case::ActiveCase,
+    case: &source_kernel::source_db::ActiveCase,
     conn: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
     set: &str,
     index: u32,
@@ -71,7 +71,7 @@ fn publish_source(
     let source_conn =
         persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source.id)
             .unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let native =
@@ -185,10 +185,7 @@ fn event_merge_reaches_beyond_two_thousand_records_and_keeps_set_and_case_owners
     DataSourceRepo::new(&*conn)
         .update_import_state(&DataSourceId("set-a-0".into()), "ready", None)
         .unwrap();
-    persistence_sqlite::test_fixtures::app_services::support::fail_import_set_member(
-        &*conn, "set-a", 1,
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::fail_import_set_member(&*conn, "set-a", 1).unwrap();
     assert!(cluster_service::get_linux_evidence_events(
         &*conn,
         &case.case_root,

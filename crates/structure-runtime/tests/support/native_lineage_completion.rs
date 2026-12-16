@@ -1,8 +1,7 @@
 use crate::evidence_lineage::{checkpoint_for_intent, LineageCheckpoint, LineageManifest};
 use domain::structure::RunOwner;
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::EvidenceLineageRepo, structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 pub fn assert_completed_projection(
     connection: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
@@ -31,7 +30,7 @@ pub fn assert_completed_projection(
         .unwrap();
     assert_eq!(
         intent.state,
-        persistence_sqlite::repositories::evidence_lineage_repo::ProjectionState::Completed
+        persistence_sqlite::repositories::ProjectionState::Completed
     );
     let version = repository
         .version(&owner.key.case_id, &checkpoint.assertion_version_id)

@@ -8,9 +8,13 @@ use std::{
 
 use domain::structure::StructureResourcePolicy;
 use evidence_core::reader::ReaderAllocationScope;
-use source_kernel::resource_budget::{
-    global_pool, ResourceError, ResourcePermit, ResourcePool, ResourceScope, Resources, Workspace,
-};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::ResourceScope;
+use source_kernel::resources::Resources;
+use source_kernel::resources::Workspace;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RunResourceError {
@@ -24,12 +28,10 @@ pub enum RunResourceError {
 pub struct RunResources {
     workspace: Workspace,
     page_bytes: u64,
-    source_scopes: Mutex<
-        BTreeMap<(String, String, u64), source_kernel::source_runtime::read_scope::SourceReadScope>,
-    >,
-    analysis_scopes: Mutex<
-        BTreeMap<(String, String, u64), source_kernel::source_runtime::read_scope::SourceReadScope>,
-    >,
+    source_scopes:
+        Mutex<BTreeMap<(String, String, u64), source_kernel::source_runtime::SourceReadScope>>,
+    analysis_scopes:
+        Mutex<BTreeMap<(String, String, u64), source_kernel::source_runtime::SourceReadScope>>,
 }
 
 impl RunResources {

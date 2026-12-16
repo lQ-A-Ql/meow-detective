@@ -1,5 +1,5 @@
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use source_kernel::resource_budget::ResourceError;
+use source_kernel::resources::ResourceError;
 
 use super::BlueStoreOmapError;
 

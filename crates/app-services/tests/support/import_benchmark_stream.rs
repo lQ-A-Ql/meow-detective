@@ -119,7 +119,10 @@ pub(super) fn configure_graph(
 ) -> Normalizer {
     let normalizer = configure(replacements);
     let function = normalizer.clone();
-    persistence_source::test_fixtures::app_services::support::benchmark::configure_graph_normalizer(conn, move |value| function.normalize(value)).unwrap();
+    persistence_source::test_fixtures::configure_graph_normalizer(conn, move |value| {
+        function.normalize(value)
+    })
+    .unwrap();
     normalizer
 }
 
@@ -129,11 +132,9 @@ pub(super) fn fingerprint(
     normalizer: &Normalizer,
 ) -> Fingerprint {
     let (rows, sha256) =
-        persistence_source::test_fixtures::app_services::support::benchmark::graph_fingerprint(
-            conn,
-            queries,
-            |value| normalizer.normalize(value),
-        )
+        persistence_source::test_fixtures::graph_fingerprint(conn, queries, |value| {
+            normalizer.normalize(value)
+        })
         .unwrap();
     Fingerprint { rows, sha256 }
 }

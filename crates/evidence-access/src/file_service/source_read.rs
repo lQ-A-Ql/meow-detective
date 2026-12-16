@@ -1,7 +1,7 @@
 use std::{path::Path, sync::Arc};
 
 use domain::{CaseId, DataSourceId, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use serde_json::Value;
 
 use ::ceph_reconstruction::ceph_reconstruction::{
@@ -44,7 +44,7 @@ pub use parallel::ParallelSourceReaders;
 pub use session::SourceReadSession;
 pub use stream::SourceExtractionMode;
 
-pub fn source_read_session_reservation() -> source_kernel::resource_budget::Resources {
+pub fn source_read_session_reservation() -> source_kernel::resources::Resources {
     cache_limits::reservation()
 }
 
@@ -68,7 +68,7 @@ pub struct SourceReadContext<'a> {
     case_root: &'a Path,
     case_id: CaseId,
     data_source_id: DataSourceId,
-    read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    read_scope: source_kernel::source_runtime::SourceReadScope,
     state: SourceReadState,
 }
 

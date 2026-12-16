@@ -37,9 +37,9 @@ impl ImageCollectionPlan {
         cancel: &AtomicBool,
     ) -> Result<Self, CollectionPlanError> {
         let mut phase_started = std::time::Instant::now();
-        let preparation = source_kernel::resource_budget::global_pool()
+        let preparation = source_kernel::resources::global_pool()
             .acquire(
-                source_kernel::resource_budget::Resources {
+                source_kernel::resources::Resources {
                     bytes: super::collection_memory::PREPARATION_BYTES,
                     metadata: super::collection_memory::RETAINED_BYTES,
                     catalogs: 1,
@@ -47,7 +47,7 @@ impl ImageCollectionPlan {
                 },
                 Some(cancel),
             )
-            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+            .map_err(source_kernel::resources::ResourceError::into_io)?;
         let mut unique = HashSet::new();
         let mut canonical = Vec::with_capacity(sources.len());
         for source in sources {
@@ -90,7 +90,7 @@ impl ImageCollectionPlan {
         source_snapshots: Vec<SourceSnapshot>,
         snapshot: SourceSnapshot,
         content: super::collection_content::CollectionContent,
-        preparation: source_kernel::resource_budget::ResourcePermit,
+        preparation: source_kernel::resources::ResourcePermit,
         cancel: &AtomicBool,
     ) -> Result<Self, CollectionPlanError> {
         Self::inspect_prepared_from(
@@ -109,7 +109,7 @@ impl ImageCollectionPlan {
         source_snapshots: Vec<SourceSnapshot>,
         snapshot: SourceSnapshot,
         content: super::collection_content::CollectionContent,
-        preparation: source_kernel::resource_budget::ResourcePermit,
+        preparation: source_kernel::resources::ResourcePermit,
         cancel: &AtomicBool,
         mut phase_started: std::time::Instant,
     ) -> Result<Self, CollectionPlanError> {

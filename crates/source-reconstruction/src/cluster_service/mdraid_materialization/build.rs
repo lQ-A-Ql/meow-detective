@@ -1,9 +1,9 @@
 use super::{catalog, phase::CatalogAttempt, publication::map_publication_error};
 use domain::{CaseId, DataSource};
 use evidence_access::mdraid::{open_mdraid_reader, MdRaidArrayPlan, MdRaidPlanError};
-use persistence_source::publication::catalog_publication::{
-    CatalogProjection, StructureBuildRequest, StructurePublicationValidator,
-};
+use persistence_source::publication::CatalogProjection;
+use persistence_source::publication::StructureBuildRequest;
+use persistence_source::publication::StructurePublicationValidator;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 pub(super) struct CatalogBuild<'a> {

@@ -1,8 +1,7 @@
 use super::*;
 use domain::FileEntryId;
-use persistence_source::repositories::filesystem_locator_repo::{
-    FilesystemFileLocatorRecord, FilesystemLocatorRepo,
-};
+use persistence_source::repositories::FilesystemFileLocatorRecord;
+use persistence_source::repositories::FilesystemLocatorRepo;
 
 const CATALOG_FINGERPRINT: &str =
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -41,7 +40,7 @@ fn derived_source_connection() -> (tempfile::TempDir, persistence_source::Source
             .with_timezone(&chrono::Utc),
         provenance: domain::DataSourceProvenance::unknown(),
     };
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&domain::CaseId("case-1".into()), &source)
         .expect("insert derived source");
     let storage = persistence_source::runtime::open_source_read_write_at_path(
@@ -88,7 +87,7 @@ fn derived_source_connection() -> (tempfile::TempDir, persistence_source::Source
     let receipt = storage
         .source_store()
         .write_raw(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             b"candidate-order-fixture".to_vec(),
             b"xfs".to_vec(),
             persistence_source::store::PersistMode::SyncAll,
@@ -104,7 +103,7 @@ fn derived_source_connection() -> (tempfile::TempDir, persistence_source::Source
     )
     .unwrap();
     let manifest = serde_json::json!({
-        "materializerVersion": source_kernel::derived_source_catalog::CATALOG_MATERIALIZER_VERSION,
+        "materializerVersion": source_kernel::storage::CATALOG_MATERIALIZER_VERSION,
         "inputFingerprint": CATALOG_FINGERPRINT,
         "recordCount": 0,
         "directoryCount": 0,
@@ -117,7 +116,7 @@ fn derived_source_connection() -> (tempfile::TempDir, persistence_source::Source
         "partitionCount": 2,
         "partitionDigest": "",
     });
-    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&connection)
+    persistence_source::repositories::SourceMetaRepo::new(&connection)
         .write("derived.catalog.manifest", &manifest.to_string())
         .expect("insert derived Catalog manifest");
     (root, connection)

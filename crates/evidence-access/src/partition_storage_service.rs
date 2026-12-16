@@ -2,7 +2,7 @@ use domain::DataSourceId;
 use persistence_source::store::{PartitionRecord, PersistMode};
 use thiserror::Error;
 
-pub use persistence_source::runtime::partition_marker::partition_projection_marker;
+pub use persistence_source::runtime::partition_projection_marker;
 
 #[derive(Debug, Error)]
 pub enum PartitionStorageError {

@@ -1,14 +1,13 @@
 use std::collections::BTreeMap;
 
 use domain::{structure::SourceCaptureRef, FileEntry};
-use persistence_source::repositories::ceph_osd_repo::CephOsdInventoryRecord;
-use persistence_sqlite::repositories::{
-    linux_topology_artifact_repo::LinuxTopologyArtifactRecord,
-    linux_topology_edge_repo::LinuxTopologyEdgeRecord,
-    linux_topology_membership_repo::LinuxTopologyMembershipRecord,
-    linux_topology_scope_repo::LinuxTopologyScopeRecord,
-    provenance_assertion_repo::ProvenanceAssertionRecord, storage_object_repo::StorageObjectRecord,
-};
+use persistence_source::repositories::CephOsdInventoryRecord;
+use persistence_sqlite::repositories::LinuxTopologyArtifactRecord;
+use persistence_sqlite::repositories::LinuxTopologyEdgeRecord;
+use persistence_sqlite::repositories::LinuxTopologyMembershipRecord;
+use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
+use persistence_sqlite::repositories::ProvenanceAssertionRecord;
+use persistence_sqlite::repositories::StorageObjectRecord;
 use serde::{Deserialize, Serialize};
 
 /// Serializable observations belonging exclusively to one source capture.

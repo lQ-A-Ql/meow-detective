@@ -5,11 +5,15 @@ use ceph_wire::{
     CephFsNamespaceEntryKind, CephFsNamespaceGraph,
 };
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
-use persistence_source::repositories::ceph_fs_namespace_repo::{
-    cephfs_namespace_projection_digest, CephFsDentryRecord, CephFsFileLayoutRecord,
-    CephFsInodeRecord, CephFsNamespaceDiagnosticRecord, CephFsNamespaceManifest,
-    CephFsNamespaceProjection, CEPHFS_NAMESPACE_DECODER_PROFILE, CEPHFS_NAMESPACE_SCHEMA_VERSION,
-};
+use persistence_source::repositories::cephfs_namespace_projection_digest;
+use persistence_source::repositories::CephFsDentryRecord;
+use persistence_source::repositories::CephFsFileLayoutRecord;
+use persistence_source::repositories::CephFsInodeRecord;
+use persistence_source::repositories::CephFsNamespaceDiagnosticRecord;
+use persistence_source::repositories::CephFsNamespaceManifest;
+use persistence_source::repositories::CephFsNamespaceProjection;
+use persistence_source::repositories::CEPHFS_NAMESPACE_DECODER_PROFILE;
+use persistence_source::repositories::CEPHFS_NAMESPACE_SCHEMA_VERSION;
 
 use super::{
     projection_validation::{validate_assembly, validate_graph},
@@ -177,14 +181,14 @@ fn collect_inode(
         inline_data,
         sparse_extents: sparse_extents
             .into_iter()
-            .map(|extent| {
-                persistence_source::repositories::ceph_fs_namespace_repo::CephFsSparseExtentRecord {
+            .map(
+                |extent| persistence_source::repositories::CephFsSparseExtentRecord {
                     offset: extent.offset,
                     length: extent.length,
                     evidence_sha256: extent.evidence_sha256,
                     proof_sha256: extent.proof_sha256,
-                }
-            })
+                },
+            )
             .collect(),
     };
     if let Some(existing) = layouts.insert(entry.inode, record.clone()) {

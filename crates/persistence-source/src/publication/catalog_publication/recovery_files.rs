@@ -1,15 +1,14 @@
 use std::path::Path;
 
 use domain::DataSourceId;
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::{seal_for, CatalogPublicationRepo},
-    datasource_repo::DataSourceRepo,
-    processing_phase_repo::{
-        DataSourceProcessingPhaseRecord, DataSourceProcessingPhaseRepo, ProcessingPhase,
-    },
-    source_revision_repo::SourceRevisionRepo,
-    structure_view_attempt_repo::StructureViewAttemptRepo,
-};
+use persistence_sqlite::repositories::seal_for;
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRecord;
+use persistence_sqlite::repositories::DataSourceProcessingPhaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureViewAttemptRepo;
 
 use persistence_sqlite::CaseWriteSession;
 

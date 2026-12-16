@@ -1,7 +1,7 @@
 use domain::structure::{
     CancellationScope, CapabilityKind, TargetCoverage, TargetFailure, TargetResult, TargetStatus,
 };
-use persistence_sqlite::repositories::structure_run_control_repo::RunAttemptSelection;
+use persistence_sqlite::repositories::RunAttemptSelection;
 
 use super::*;
 

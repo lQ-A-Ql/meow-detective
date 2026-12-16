@@ -1,10 +1,10 @@
-use persistence_sqlite::repositories::entity_repo::{relationship_candidates, RelationshipPattern};
+use persistence_sqlite::repositories::relationship_candidates;
+use persistence_sqlite::repositories::RelationshipPattern;
 use persistence_sqlite::CaseReadAccess;
 
 use crate::entity_resolution::EntityResolutionError;
 
-pub(super) type RelationshipRow =
-    persistence_sqlite::repositories::entity_repo::RelationshipCandidate;
+pub(super) type RelationshipRow = persistence_sqlite::repositories::RelationshipCandidate;
 
 pub(super) fn communicates_with(
     conn: &(impl CaseReadAccess + ?Sized),

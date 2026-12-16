@@ -10,10 +10,9 @@ use domain::{
     evidence_lineage::{EvidenceRef, SupportSemantics},
     structure::{ByteRange, NativeReadSelectionBranch, NativeVersion},
 };
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::EvidenceLineageRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use structure_runtime::structure_runtime::native_read_trace::{
     NativeTraceOutcome, NativeTraceReader,
 };
@@ -150,7 +149,7 @@ fn real_raid5_and_raid6_recoveries_publish_the_exact_joint_helpers_and_fixed_ver
         )
         .unwrap();
         assert_eq!(
-            persistence_source::repositories::file_repo::FileRepo::new(&control)
+            persistence_source::repositories::FileRepo::new(&control)
                 .count_by_data_source(&native.source.id)
                 .unwrap(),
             0

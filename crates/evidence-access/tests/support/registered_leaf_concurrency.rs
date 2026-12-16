@@ -6,7 +6,8 @@ use std::{
 
 use domain::structure::{SourceRevisionRef, StructureAttemptRef};
 use evidence_access::structure_access::{verify_registered_access, RegisteredAccessRequest};
-use source_kernel::source_runtime::verification::{ValidatedReceipt, VerificationBatch};
+use source_kernel::source_runtime::ValidatedReceipt;
+use source_kernel::source_runtime::VerificationBatch;
 
 pub fn verify(
     root: &Path,
@@ -47,7 +48,7 @@ pub fn verify(
 
 pub fn wait_for_shared_load() {
     let started = Instant::now();
-    while source_kernel::source_runtime::leaf_cache::global_leaf_cache()
+    while source_kernel::source_runtime::global_leaf_cache()
         .snapshot()
         .unwrap()
         .waiting

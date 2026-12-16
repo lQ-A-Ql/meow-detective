@@ -1,8 +1,7 @@
 use crate::state::{AppState, TaskScope};
 use domain::report::ExportReportRequest;
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo, mcp_task_binding_repo::McpTaskBindingRepo,
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::McpTaskBindingRepo;
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
@@ -20,7 +19,7 @@ pub(crate) fn start_existing(
         return Ok(());
     }
     let case_id = case.id.0.clone();
-    let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))
+    let connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))
         .map_err(CommandError::from_typed_service_error)?;
     let job = domain::JobId(task_id);
     let case = case.clone();
@@ -34,7 +33,7 @@ pub(crate) fn start_existing(
         token,
         move || {
             let mut connection =
-                source_kernel::connection::open_existing_case_db(&root.join("app.db"))
+                source_kernel::source_db::open_existing_case_db(&root.join("app.db"))
                     .map_err(|error| error.to_string())?;
             if !McpTaskBindingRepo::new(&connection)
                 .start_job(&worker_id)

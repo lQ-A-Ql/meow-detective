@@ -14,11 +14,9 @@ pub struct NativeFixture {
 impl NativeFixture {
     pub fn capture(&self) -> domain::structure::SourceCaptureRef {
         let (source, content) =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                &self.case.connection,
-            )
-            .current(&self.case.case_id.0, &self.source.id.0)
-            .unwrap();
+            persistence_sqlite::repositories::SourceRevisionRepo::new(&self.case.connection)
+                .current(&self.case.case_id.0, &self.source.id.0)
+                .unwrap();
         domain::structure::SourceCaptureRef::new(source, content.acquisition_id).unwrap()
     }
 }

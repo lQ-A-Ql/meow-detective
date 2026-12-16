@@ -1,7 +1,7 @@
 use domain::source_query::DataSourceSummary;
 use domain::structure::RunReference;
 use domain::CaseId;
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::FileServiceError;

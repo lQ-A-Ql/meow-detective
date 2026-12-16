@@ -1,15 +1,16 @@
 use crate::file_service::FileServiceError;
-use crate::source_db;
 use domain::{evidence_lineage::EvidenceRef, source_query::RecentObject};
 use domain::{
     DataSourceHashStatus, DataSourceId, DataSourcePlatform, DataSourceProvenanceStatus, EntryType,
     FileEntry,
 };
 use persistence_source::control::GlobalFileId;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
-use persistence_sqlite::repositories::datasource_repo::{DataSourceRepo, DataSourceStorage};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceStorage;
 use persistence_sqlite::{CaseReadAccess, CaseWriteAccess};
+use source_kernel::source_db;
 use std::path::Path;
 
 pub(crate) fn required_data_source_platform(
@@ -108,10 +109,7 @@ pub fn get_recent_objects_for_case(
     let mut recent = Vec::new();
 
     for (source, _) in source_db::ready_data_sources(case_conn, case_id)? {
-        let revision =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                case_conn,
-            )
+        let revision = persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
             .current(&case_id.0, &source.id.0)?
             .0;
         let scope =

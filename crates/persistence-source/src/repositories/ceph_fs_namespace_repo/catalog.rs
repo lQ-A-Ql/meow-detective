@@ -38,7 +38,7 @@ pub(super) fn verify_published_catalog(
     let mut directory_count = 0u64;
     let mut total_size = 0u64;
     for row in rows {
-        persistence_sqlite::read_operation::ensure_active()?;
+        persistence_sqlite::ensure_active()?;
         let row = row?;
         let record = catalog
             .get(&snapshot, &manifest.data_source_id, &row.entry_id)

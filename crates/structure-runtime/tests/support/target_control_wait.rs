@@ -4,7 +4,7 @@ use std::sync::{
     Arc, Mutex,
 };
 
-use source_kernel::resource_budget::ResourcePool;
+use source_kernel::resources::ResourcePool;
 use structure_runtime::structure_runtime::{
     ActivityDefinition, ActivityOutput, BindingContext, BindingDecision, ExecutableDescriptor,
     ExecutableRegistry, ExecutionContext, RuntimeError, StructureOperation,

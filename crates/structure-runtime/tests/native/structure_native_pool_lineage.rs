@@ -8,9 +8,8 @@ use domain::{
     structure::{NativeReadObservation, NativeVersion, StructureAttemptRef},
     DataSourceId,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use structure_runtime::structure_runtime::{
     namespace_file_verifier::NamespaceFileVerifier,
     native_read_trace::{NativeTraceOutcome, NativeTraceReader},
@@ -28,7 +27,7 @@ fn verify_btrfs(profile: &str, members: usize) {
         &DataSourceId(capture.source.source_id.clone()),
     )
     .unwrap();
-    let files = persistence_source::repositories::file_repo::FileRepo::new(&control)
+    let files = persistence_source::repositories::FileRepo::new(&control)
         .find_by_data_source(&DataSourceId(capture.source.source_id.clone()))
         .unwrap();
     let file = files
@@ -188,16 +187,15 @@ fn btrfs_file_runtime_retains_authenticated_native_reads_in_its_file_receipt() {
     let query = NamespaceQuery {
         filters: Default::default(),
         fields: std::collections::BTreeSet::from([
-            source_kernel::source_runtime::namespace_snapshot::FILE_NAMESPACE_PROJECTION.into(),
+            source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION.into(),
         ]),
         ordering: NamespaceOrdering::Native {
-            ordering_id:
-                source_kernel::source_runtime::namespace_snapshot::FILE_NAMESPACE_ORDERING_ID.into(),
+            ordering_id: source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID.into(),
         },
         page_size: 8,
         cursor: None,
     };
-    let snapshot = source_kernel::source_runtime::namespace_snapshot::FileNamespaceSnapshot::open(
+    let snapshot = source_kernel::source_runtime::FileNamespaceSnapshot::open(
         case.root.path(),
         capture.source.clone(),
         query,
@@ -213,7 +211,7 @@ fn btrfs_file_runtime_retains_authenticated_native_reads_in_its_file_receipt() {
         &DataSourceId(capture.source.source_id.clone()),
     )
     .unwrap();
-    let file = persistence_source::repositories::file_repo::FileRepo::new(&control)
+    let file = persistence_source::repositories::FileRepo::new(&control)
         .find_by_data_source(&DataSourceId(capture.source.source_id.clone()))
         .unwrap()
         .into_iter()

@@ -1,6 +1,6 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::{
     super::RuntimeError,
@@ -53,7 +53,7 @@ pub(super) fn validate(
 
 fn validate_snapshot(result: &NativeNamespaceResult, root: &Path) -> Result<(), RuntimeError> {
     let (query, root_id) = super::namespace_definition::query(&result.capture, &result.target, 1)?;
-    let namespace = source_kernel::source_runtime::namespace_snapshot::FileNamespaceSnapshot::open(
+    let namespace = source_kernel::source_runtime::FileNamespaceSnapshot::open(
         root,
         result.capture.source.clone(),
         query,

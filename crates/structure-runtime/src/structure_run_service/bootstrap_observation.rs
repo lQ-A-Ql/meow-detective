@@ -20,17 +20,18 @@ use import_core::{
         CatalogPublicationError, NativeCatalogError, NativeCatalogRequest,
     },
 };
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo,
-        job_repo::JobRepo,
-        source_revision_repo::SourceRevisionRepo,
-        structure_activity_repo::StructureActivityRepo,
-        structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
-        structure_run_repo::{RunRepoError, StructureRunRepo},
-    },
-    CaseReadAccess, CaseWriteSession, CaseWriteTx, DbError,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunRepoError;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureActivityRepo;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeState;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteSession;
+use persistence_sqlite::CaseWriteTx;
+use persistence_sqlite::DbError;
 
 use crate::structure_intake_service::{
     begin_structure_intake_observation, complete_structure_intake_observation,
@@ -294,12 +295,12 @@ pub(super) fn target_failure(error: &StructureRunServiceError) -> Option<TargetF
         StructureRunServiceError::Runtime(crate::structure_runtime::RuntimeError::Resources(
             crate::structure_runtime::run_resources::RunResourceError::Admission(resource),
         )) => match resource {
-            source_kernel::resource_budget::ResourceError::Busy => None,
-            source_kernel::resource_budget::ResourceError::Cancelled => Some(cancelled()),
+            source_kernel::resources::ResourceError::Busy => None,
+            source_kernel::resources::ResourceError::Cancelled => Some(cancelled()),
             resource => crate::structure_runtime::classify_input_error(&resource.into_io()),
         },
         StructureRunServiceError::Bootstrap(StructureIntakeServiceError::Resource(
-            source_kernel::resource_budget::ResourceError::DeadlineExceeded,
+            source_kernel::resources::ResourceError::DeadlineExceeded,
         )) => Some(TargetFailure::DeadlineExceeded),
         StructureRunServiceError::Bootstrap(StructureIntakeServiceError::Input(failure)) => {
             Some(failure.clone())
@@ -353,10 +354,10 @@ fn database_failure(error: &DbError) -> Option<TargetFailure> {
 }
 
 fn causes(mut error: &(dyn Error + 'static)) -> Option<TargetFailure> {
-    if let Some(resource) = source_kernel::resource_budget::ResourceError::find(error) {
+    if let Some(resource) = source_kernel::resources::ResourceError::find(error) {
         return match resource {
-            source_kernel::resource_budget::ResourceError::Busy => None,
-            source_kernel::resource_budget::ResourceError::Cancelled => Some(cancelled()),
+            source_kernel::resources::ResourceError::Busy => None,
+            source_kernel::resources::ResourceError::Cancelled => Some(cancelled()),
             resource => crate::structure_runtime::classify_input_error(&resource.into_io()),
         };
     }
@@ -373,8 +374,8 @@ fn causes(mut error: &(dyn Error + 'static)) -> Option<TargetFailure> {
             );
         }
         if matches!(
-            error.downcast_ref::<source_kernel::resource_budget::ResourceError>(),
-            Some(source_kernel::resource_budget::ResourceError::Cancelled)
+            error.downcast_ref::<source_kernel::resources::ResourceError>(),
+            Some(source_kernel::resources::ResourceError::Cancelled)
         ) || matches!(
             error.downcast_ref::<persistence_source::store::StorageError>(),
             Some(persistence_source::store::StorageError::Cancelled)

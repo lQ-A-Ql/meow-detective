@@ -1,16 +1,13 @@
 use std::net::IpAddr;
 
 use domain::{CaseId, DataSourceId, FileEntry};
-use persistence_source::repositories::infrastructure_network_fact_repo::{
-    InfrastructureNetworkConfigRow as ConfigRow,
-    InfrastructureNetworkFactRepo as SourceNetworkFactRepo,
-};
-use persistence_sqlite::{
-    repositories::infrastructure_network_fact_repo::{
-        InfrastructureNetworkFactRecord as Fact, InfrastructureNetworkFactRepo,
-    },
-    CaseReadAccess, CaseWriteSession, DbResult,
-};
+use persistence_source::repositories::InfrastructureNetworkConfigRow as ConfigRow;
+use persistence_source::repositories::InfrastructureNetworkFactRepo as SourceNetworkFactRepo;
+use persistence_sqlite::repositories::InfrastructureNetworkFactRecord as Fact;
+use persistence_sqlite::repositories::InfrastructureNetworkFactRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteSession;
+use persistence_sqlite::DbResult;
 use sha2::{Digest, Sha256};
 
 use super::network_input::{is_cni_candidate, NetworkFile, NetworkInput};
@@ -61,10 +58,7 @@ pub(super) fn refresh_network_facts(
 struct CollectedNetworkFacts {
     facts: Vec<Fact>,
     diagnostics: Vec<String>,
-    inputs: std::collections::BTreeMap<
-        String,
-        source_kernel::source_runtime::read_scope::SourceReadScope,
-    >,
+    inputs: std::collections::BTreeMap<String, source_kernel::source_runtime::SourceReadScope>,
 }
 
 fn collect_network_facts(

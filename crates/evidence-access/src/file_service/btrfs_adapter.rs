@@ -28,15 +28,14 @@ pub(crate) fn open_evidence_file(
         .strip_prefix("[P0]/")
         .unwrap_or(&descriptor.path);
     if let Some(selected) = selected {
-        let scope =
-            source_kernel::source_runtime::read_scope::SourceReadScope::acquire(root, source)?;
+        let scope = source_kernel::source_runtime::SourceReadScope::acquire(root, source)?;
         let (filesystem, observations) =
             crate::btrfs_pool::open_observed_filesystem(conn, source, &scope, cancel)
                 .map_err(|error| FileServiceError::Io(std::io::Error::other(error)))?;
         let reader =
             crate::btrfs_pool::open_file_in_filesystem(&filesystem, path, descriptor.size)?;
         return Ok(Box::new(
-            source_kernel::source_runtime::native_proof::NativeProofReader::new(
+            source_kernel::source_runtime::NativeProofReader::new(
                 reader,
                 scope,
                 selected,
@@ -58,16 +57,15 @@ pub(super) fn open_descriptor(
         .and_then(Path::parent)
         .ok_or_else(|| FileServiceError::security("Btrfs descriptor has no case workspace"))?;
     let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
-    let repo = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&case);
+    let repo = persistence_sqlite::repositories::DataSourceRepo::new(&case);
     let source_id = DataSourceId(descriptor.data_source_id.clone());
     if Path::new(&repo.source_path(&source_id)?) != path {
         return Err(FileServiceError::security(
             "Btrfs descriptor differs from its registered source",
         ));
     }
-    let (reference, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
-            .current(&descriptor.case_id, &descriptor.data_source_id)?;
+    let (reference, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(&case)
+        .current(&descriptor.case_id, &descriptor.data_source_id)?;
     Ok(RangeContentReader::Seekable(Box::new(open_evidence_file(
         &case,
         root,

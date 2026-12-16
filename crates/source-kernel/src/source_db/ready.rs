@@ -3,10 +3,10 @@ use persistence_source::{
     control::{GlobalFileId, SourceDbLocator},
     SourceReadAccess, SourceReadSession, SourceWriteSession,
 };
-use persistence_sqlite::{
-    repositories::datasource_repo::{DataSourceRepo, DataSourceStorage},
-    CaseReadAccess, DbError,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceStorage;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::DbError;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -64,7 +64,7 @@ pub fn open_ready_source_by_id(
     data_source_id: &DataSourceId,
 ) -> Result<ReadySourceConnection, ReadySourceError> {
     let platform = resolve_ready_source_platform(case_conn, case_id, data_source_id)?;
-    persistence_source::publication::catalog_publication::verify_registered_catalog(
+    persistence_source::publication::verify_registered_catalog(
         case_conn,
         case_root,
         case_id,
@@ -87,7 +87,7 @@ pub fn open_ready_source_read_only_by_id(
     data_source_id: &DataSourceId,
 ) -> Result<ReadySourceConnection<SourceReadSession>, ReadySourceError> {
     let platform = resolve_ready_source_platform(case_conn, case_id, data_source_id)?;
-    persistence_source::publication::catalog_publication::verify_registered_catalog(
+    persistence_source::publication::verify_registered_catalog(
         case_conn,
         case_root,
         case_id,
@@ -304,7 +304,7 @@ fn open_ready_source_connections_with<S: SourceReadAccess>(
     let sources = super::ready_data_sources(case_conn, case_id)?;
     let mut connections = Vec::with_capacity(sources.len());
     for (source, storage) in sources {
-        persistence_source::publication::catalog_publication::verify_registered_catalog(
+        persistence_source::publication::verify_registered_catalog(
             case_conn, case_root, case_id, &source.id,
         )
         .map_err(|error| DbError::System(error.to_string()))?;

@@ -18,7 +18,7 @@ use domain::emulation::{
 use domain::{CaseId, DataSourceId};
 use evidence_access::partition_query_service::PartitionQueryRepo as PartitionRepo;
 use evidence_emulation::CowDisk;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadView;
 
 const SYSTEM_HIVE_PATH: &str = "Windows/System32/config/SYSTEM";

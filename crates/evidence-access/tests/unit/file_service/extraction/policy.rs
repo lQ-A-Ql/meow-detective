@@ -1,5 +1,5 @@
 use super::*;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
 
 #[test]
@@ -61,7 +61,7 @@ fn existing_files_and_directories_follow_overwrite_policy() {
 
 fn case_with_evidence() -> (
     tempfile::TempDir,
-    source_kernel::active_case::ActiveCase,
+    source_kernel::source_db::ActiveCase,
     std::path::PathBuf,
 ) {
     let temporary = tempfile::TempDir::new().unwrap();

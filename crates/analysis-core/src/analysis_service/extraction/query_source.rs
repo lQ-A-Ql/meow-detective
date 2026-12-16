@@ -1,6 +1,7 @@
-use persistence_source::{
-    repositories::artifact_repo::ArtifactRepo, store::meta, SourceReadAccess, SourceReadView,
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::store as meta;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceReadView;
 
 use crate::analysis_service::AnalysisServiceError;
 

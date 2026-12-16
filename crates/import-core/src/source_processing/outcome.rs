@@ -1,6 +1,5 @@
-use persistence_sqlite::repositories::processing_phase_repo::{
-    ProcessingPhase, ProcessingPhaseState,
-};
+use persistence_sqlite::repositories::ProcessingPhase;
+use persistence_sqlite::repositories::ProcessingPhaseState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DerivedFinalizationPhaseOutcome {

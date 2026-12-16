@@ -1,7 +1,7 @@
 use domain::structure::{CapabilityIntegrity, CapabilityRef};
 use persistence_sqlite::{
-    repositories::evidence_lineage_repo::{EvidenceLineageRepo, LineagePageRequest},
-    test_fixtures::structure::run::{capability_role_counts, measure_run_operations},
+    repositories::{EvidenceLineageRepo, LineagePageRequest},
+    test_fixtures::{capability_role_counts, measure_run_operations},
 };
 
 use super::*;

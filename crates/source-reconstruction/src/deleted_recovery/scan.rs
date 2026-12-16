@@ -7,7 +7,7 @@ use domain::{
     deleted_recovery::{DeletedRecoveryFailure, DeletedRecoveryRun, DeletedRecoveryScan},
     CaseId, DataSourceId, DataSourcePlatform,
 };
-use persistence_source::repositories::deleted_recovery_repo::DeletedRecoveryRepo;
+use persistence_source::repositories::DeletedRecoveryRepo;
 
 pub fn run_deleted_recovery(
     case_conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
@@ -96,10 +96,7 @@ fn scan_target(
     reader: Box<dyn evidence_core::EvidenceReader>,
     filesystem_offset: u64,
     started_at: String,
-) -> Result<
-    persistence_source::repositories::deleted_recovery_repo::DeletedRecoveryAggregate,
-    DeletedRecoveryError,
-> {
+) -> Result<persistence_source::repositories::DeletedRecoveryAggregate, DeletedRecoveryError> {
     match target.filesystem_type {
         "ext4" => super::ext4::scan_ext4(
             data_source_id,

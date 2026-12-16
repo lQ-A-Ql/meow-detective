@@ -1,5 +1,5 @@
 use domain::structure_query::{RunRequest, RunSummary};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 use super::{snapshot, Result, StructureRunQueryError};
 

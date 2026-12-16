@@ -4,7 +4,7 @@ use domain::{
     evidence_lineage::{EvidenceRef, EvidenceScope, SupportGroup, SupportMember, SupportSemantics},
     structure::{ByteRangeSet, NativeReadObservation, ReadOperation, VerificationReceipt},
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::super::{LineagePublicationError, LineagePublicationResult};
 

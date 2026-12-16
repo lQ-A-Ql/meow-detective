@@ -4,11 +4,10 @@ use std::sync::{
 };
 
 use domain::structure::{AcquisitionId, SourceRevisionContent};
-use persistence_sqlite::{
-    repositories::{datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo},
-    test_fixtures::concurrency::on_next_source_revision_read,
-    CaseWriteSession,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::test_fixtures::on_next_source_revision_read;
+use persistence_sqlite::CaseWriteSession;
 use sha2::{Digest, Sha256};
 
 use super::registered_case::RegisteredCase;
@@ -51,7 +50,7 @@ pub fn replace_before_revision_query(fixture: &mut RegisteredCase) -> Arc<Atomic
                 )?;
                 let control =
                     persistence_source::SourceWriteSession::open_or_create(&root, &replacement.id)?;
-                persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+                persistence_source::repositories::DataSourceRepo::new(&control)
                     .upsert_source_local_metadata(&case, &replacement)?;
                 evidence_access::source_runtime::content::persist_registered_content(
                     &control, &reference, &content,

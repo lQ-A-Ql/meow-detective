@@ -16,10 +16,10 @@ use domain::structure::{
     ByteRange, StructureAttemptRef, StructureGoal, StructureRequest, TargetFailure, TargetSelector,
     TargetStatus,
 };
-use source_kernel::{
-    resource_budget::{ResourcePermit, ResourcePool, Resources},
-    source_runtime::verification::VerificationBatch,
-};
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
+use source_kernel::source_runtime::VerificationBatch;
 
 use super::{
     ActivityCompletion, ActivityWorkItem, ActivityWorkerPool, SubmitError, WorkerContext,
@@ -193,7 +193,7 @@ fn permit(pool: &ResourcePool) -> ResourcePermit {
 }
 
 fn occupy_cpu() -> ResourcePermit {
-    let global = source_kernel::resource_budget::global_pool();
+    let global = source_kernel::resources::global_pool();
     global
         .acquire(
             Resources {
@@ -214,7 +214,7 @@ fn worker_limits_follow_request_global_capacity_and_activity_count() {
     policy.readers = 5;
     policy.handles = 3;
     policy.active_work_items = 2;
-    let global = source_kernel::resource_budget::global_pool().limits();
+    let global = source_kernel::resources::global_pool().limits();
     let limits = WorkerPoolLimits::for_request(&prepared.request, 10_000).unwrap();
     assert_eq!(
         limits.workers() as u64,
@@ -303,7 +303,7 @@ fn fixed_workers_complete_real_raw_ranges_with_original_receipts() {
     });
     assert_eq!(batch.stats().unwrap().verified_bytes, 4 * 1024 * 1024);
     assert!(!cancel.load(Ordering::Acquire));
-    let stored: u64 = persistence_sqlite::test_fixtures::runtime::runtime_rows(&fixture.connection)
+    let stored: u64 = persistence_sqlite::test_fixtures::runtime_rows(&fixture.connection)
         .map(|rows| rows.activities)
         .unwrap();
     assert_eq!(stored, 0);
@@ -311,7 +311,7 @@ fn fixed_workers_complete_real_raw_ranges_with_original_receipts() {
 
 #[test]
 fn real_worker_read_allows_another_case_connection_to_commit_before_completion() {
-    use persistence_sqlite::repositories::case_repo::CaseRepo;
+    use persistence_sqlite::repositories::CaseRepo;
 
     let fixture = Fixture::new();
     let prepared = prepare(&fixture, 1, 4096);
@@ -453,7 +453,8 @@ fn backpressure_duplicate_rejection_and_completion_preserve_resource_ownership()
 
 #[test]
 fn busy_real_parser_releases_the_activity_workspace_and_reuses_the_original_work() {
-    use source_kernel::resource_budget::{GLOBAL_BYTES, MIB};
+    use source_kernel::resources::GLOBAL_BYTES;
+    use source_kernel::resources::MIB;
 
     let fixture = Fixture::new();
     let prepared = prepare(&fixture, 1, 4096);

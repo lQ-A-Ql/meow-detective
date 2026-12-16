@@ -1,7 +1,7 @@
 use crate::catalog_fixture as fixture;
 use domain::evidence_lineage::{EvidenceRef, ReceiptRef};
 use import_core::import_analysis::ImportAnalysisMode;
-use persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
 use structure_runtime::structure_runtime::{
     native_catalog::{published_source_seed, register_published_catalog},
     native_processing::{register_selected_native_processing, NativeProcessingSelection},
@@ -37,9 +37,9 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         None,
     )
     .unwrap();
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &case.connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::InvestigationWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::InvestigationWrite,
         true,
     )
     .unwrap();
@@ -82,7 +82,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
         .clone();
     let facts = versions(&case.connection);
     assert!(facts.len() > 2);
-    let failed: u64 = persistence_sqlite::test_fixtures::runtime::failed_investigation_count(
+    let failed: u64 = persistence_sqlite::test_fixtures::failed_investigation_count(
         &case.connection,
         "investigation_write_failed",
     )
@@ -111,9 +111,9 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
             .unwrap()
             .is_available());
     }
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &case.connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::InvestigationWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::InvestigationWrite,
         false,
     )
     .unwrap();
@@ -129,8 +129,7 @@ fn investigation_write_failure_preserves_canonical_facts_and_retries_without_rev
     assert_eq!(recovered.failed_investigation_intents, 0);
     assert_eq!(versions(&case.connection), facts);
     let links: u64 =
-        persistence_sqlite::test_fixtures::runtime::investigation_link_count(&case.connection)
-            .unwrap();
+        persistence_sqlite::test_fixtures::investigation_link_count(&case.connection).unwrap();
     assert_eq!(links, 2);
     assert_eq!(
         structure_runtime::evidence_lineage::recover_pending_for_run(
@@ -174,9 +173,9 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
         None,
     )
     .unwrap();
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         &case.connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::InvestigationWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::InvestigationWrite,
         true,
     )
     .unwrap();
@@ -204,10 +203,7 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
     let facts = versions(&case.connection);
     let replaced = &inputs[0].capture.source;
     {
-        let revisions =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                &case.connection,
-            );
+        let revisions = persistence_sqlite::repositories::SourceRevisionRepo::new(&case.connection);
         let (_, mut content) = revisions
             .current(&replaced.case_id, &replaced.source_id)
             .unwrap();
@@ -215,9 +211,9 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
         revisions
             .bind(&replaced.case_id, &replaced.source_id, &content, true)
             .unwrap();
-        persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+        persistence_sqlite::test_fixtures::set_runtime_fault(
             &case.connection,
-            persistence_sqlite::test_fixtures::runtime::RuntimeFault::InvestigationWrite,
+            persistence_sqlite::test_fixtures::RuntimeFault::InvestigationWrite,
             false,
         )
         .unwrap();
@@ -236,15 +232,14 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
         assert_eq!(recovered.failed_investigation_intents, 0);
         assert_eq!(versions(&case.connection), facts);
     }
-    let failed: u64 = persistence_sqlite::test_fixtures::runtime::failed_investigation_count(
+    let failed: u64 = persistence_sqlite::test_fixtures::failed_investigation_count(
         &case.connection,
         "source_unavailable",
     )
     .unwrap();
     assert_eq!(failed, 1);
     let linked_sources =
-        persistence_sqlite::test_fixtures::runtime::investigation_link_sources(&case.connection)
-            .unwrap();
+        persistence_sqlite::test_fixtures::investigation_link_sources(&case.connection).unwrap();
     assert_eq!(
         linked_sources,
         vec![inputs[1].capture.source.source_id.clone()]
@@ -257,11 +252,9 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
         );
         if &result.source_revision == replaced {
             assert!(
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    &case.connection,
-                )
-                .require_current(&result.source_revision)
-                .is_err()
+                persistence_sqlite::repositories::SourceRevisionRepo::new(&case.connection,)
+                    .require_current(&result.source_revision)
+                    .is_err()
             );
         }
         assert_eq!(stored.unwrap().receipt, result.receipt);
@@ -269,5 +262,5 @@ fn replaced_source_during_investigation_recovery_preserves_an_independent_projec
 }
 
 fn versions(connection: &persistence_sqlite::CaseWriteSession) -> Vec<(String, String)> {
-    persistence_sqlite::test_fixtures::runtime::assertion_versions(connection).unwrap()
+    persistence_sqlite::test_fixtures::assertion_versions(connection).unwrap()
 }

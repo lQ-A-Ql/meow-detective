@@ -260,7 +260,7 @@ fn dispatch_extract_file(
     invocation.check()?;
     let file_request = files_codec::extraction_request(&request.arguments)
         .map_err(CommandError::from_typed_service_error)?;
-    let conn = source_kernel::connection::open_existing_case_db(&active.db_path())
+    let conn = source_kernel::source_db::open_existing_case_db(&active.db_path())
         .map_err(CommandError::from_typed_service_error)?;
     let destination = if invocation.http {
         Some(

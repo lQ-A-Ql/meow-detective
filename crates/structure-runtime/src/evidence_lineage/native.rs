@@ -1,7 +1,7 @@
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use domain::structure::SnapshotAnalysisReceipt;
-use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 
 use super::{preparation::LineagePreparation, LineagePublicationResult};
 use crate::structure_runtime::NativeActivityResult;

@@ -14,10 +14,8 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_activity_repo::ActivityRecord,
-    structure_run_repo::{RunActivityRegistration, RunRecord, StructureRunRepo},
+    ActivityRecord, DataSourceRepo, RunActivityRegistration, RunRecord, SourceRevisionRepo,
+    StructureRunRepo,
 };
 use sha2::{Digest, Sha256};
 

@@ -4,7 +4,8 @@ use domain::registry_browser::{
     RegistryHiveListRequest, RegistryHivePage, RegistryPageSizing, MAX_REGISTRY_PAGE_BYTES,
 };
 use domain::DataSourceId;
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
 use std::sync::Arc;
 
 pub fn list_hives(

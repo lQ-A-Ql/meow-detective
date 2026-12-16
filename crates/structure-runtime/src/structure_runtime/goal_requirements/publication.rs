@@ -2,9 +2,8 @@ use domain::structure::{
     CancellationScope, RunOwner, StructureGoalFailure, StructureGoalReport, TargetFailure,
     TargetStatus,
 };
-use persistence_sqlite::repositories::structure_run_control_repo::{
-    RunControlScope, StructureRunControlRepo,
-};
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureRunControlRepo;
 
 use super::super::{target_control::TargetControlError, RuntimeError};
 

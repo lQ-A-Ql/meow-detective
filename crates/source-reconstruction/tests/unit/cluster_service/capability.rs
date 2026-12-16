@@ -1,8 +1,7 @@
 use crate::cluster_service::{require_ceph_scope, require_kubernetes_scope};
 use domain::{CaseId, CephScopeId, KubernetesScopeId};
-use persistence_sqlite::repositories::linux_topology_scope_repo::{
-    LinuxTopologyScopeRecord, LinuxTopologyScopeRepo,
-};
+use persistence_sqlite::repositories::LinuxTopologyScopeRecord;
+use persistence_sqlite::repositories::LinuxTopologyScopeRepo;
 
 #[test]
 fn typed_capability_guards_reject_cross_layer_scope_ids() {
@@ -32,15 +31,17 @@ fn typed_capability_guards_reject_cross_layer_scope_ids() {
         diagnostics_json: "[]".to_string(),
     })
     .unwrap();
-    persistence_sqlite::repositories::linux_topology_membership_repo::LinuxTopologyMembershipRepo::new(&connection)
-        .insert(&persistence_sqlite::repositories::linux_topology_membership_repo::LinuxTopologyMembershipRecord {
-            scope_id: "scope:kubernetes:1".into(),
-            data_source_id: "source-capability".into(),
-            role: "control_plane".into(),
-            member_index: None,
-            confidence: "candidate".into(),
-            provenance_json: "{}".into(),
-        })
+    persistence_sqlite::repositories::LinuxTopologyMembershipRepo::new(&connection)
+        .insert(
+            &persistence_sqlite::repositories::LinuxTopologyMembershipRecord {
+                scope_id: "scope:kubernetes:1".into(),
+                data_source_id: "source-capability".into(),
+                role: "control_plane".into(),
+                member_index: None,
+                confidence: "candidate".into(),
+                provenance_json: "{}".into(),
+            },
+        )
         .unwrap();
     assert!(require_ceph_scope(
         &connection,

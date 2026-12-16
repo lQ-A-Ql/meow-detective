@@ -3,7 +3,7 @@ use domain::mount::{
     MountTarget as MountTargetDto,
 };
 use domain::DataSourceKind;
-use persistence_sqlite::repositories::audit_repo::AuditRepo;
+use persistence_sqlite::repositories::AuditRepo;
 
 use super::{
     prepared_kind, record_physical_mount_audit, MountServiceError, PreparedPhysicalImageKind,

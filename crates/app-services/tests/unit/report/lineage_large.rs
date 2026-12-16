@@ -1,7 +1,7 @@
 use super::lineage::{register_report, report_facts};
 use super::*;
 use domain::evidence_lineage::{AssertionSemanticVersion, EvidenceKind, EvidenceRef};
-use persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
 
 fn write_history(root: &std::path::Path, count: usize) {
     let directory = root.join("Users/Alice/AppData/Local/Google/Chrome/User Data/Default");
@@ -106,7 +106,7 @@ fn confirmed_multi_page_reports_publish_with_linear_sqlite_work() {
             records
         );
         assert!(
-            persistence_sqlite::repositories::ledger_repo::LedgerRepo::new(&*connection)
+            persistence_sqlite::repositories::LedgerRepo::new(&*connection)
                 .verify(Some(&active.meta.id.0))
                 .unwrap()
                 .valid

@@ -5,7 +5,8 @@ use domain::{CaseId, DataSourceId};
 use evidence_access::file_service;
 use import_core::import_analysis::ImportAnalysisMode;
 use import_core::native_catalog_service::ImportProfiler;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -120,8 +121,8 @@ fn linux_e01_service_docker_acceptance_and_performance() {
         let mut trials = Vec::new();
         let mut expected_digest = std::env::var("FORENSICS_LINUX_SERVICE_EXPECTED_DIGEST").ok();
         for trial in 0..=5 {
-            persistence_sqlite::test_fixtures::app_services::support::reset_artifacts_capability_for_analysis_trial(&*connection, &active.meta.id.0, &source_id.0)?;
-            persistence_source::test_fixtures::app_services::support::reset_analysis_trial(&mut source)?;
+            persistence_sqlite::test_fixtures::reset_artifacts_capability_for_analysis_trial(&*connection, &active.meta.id.0, &source_id.0)?;
+            persistence_source::test_fixtures::reset_analysis_trial(&mut source)?;
             let started = Instant::now();
             let runtime = AnalysisSourceReadRuntime::default();
             let counters = acceptance::process_counters();
@@ -153,7 +154,7 @@ fn linux_e01_service_docker_acceptance_and_performance() {
                 "scannedCount":run.scanned_count,"artifactCount":run.artifact_count,
                 "warningCount":run.warnings.len(),"outputSha256":digest,
                 "processReadTransferBytes":read_transfer_bytes,
-                "peakRssMiB":source_kernel::runtime_resources::peak_rss_mb(),
+                "peakRssMiB":source_kernel::resources::peak_rss_mb(),
             });
             acceptance::write_json(&output.join(format!("extraction-{trial}.json")), &json!({"measurement":record,"run":run}));
             eprintln!("ACCEPTANCE_EXTRACTION {record}");
@@ -197,14 +198,14 @@ fn linux_e01_service_docker_acceptance_and_performance() {
         let replay_ms = replay_started.elapsed().as_secs_f64()*1000.0;
         assert_eq!(acceptance::artifact_digest(&source), confirmed_digest);
         assert!(replay.checkpoint_hit_count > 0);
-        assert!(source_kernel::runtime_resources::peak_rss_mb() < 2048);
+        assert!(source_kernel::resources::peak_rss_mb() < 2048);
         let summary = json!({
             "sample":fixture.file_name().unwrap().to_string_lossy(),"caseRoot":active.case_root,
             "sourceId":source_id.0,"release":!cfg!(debug_assertions),
             "importElapsedMs":import_ms,"trials":trials,"verified":verified,
             "replayElapsedMs":replay_ms,
             "replayCheckpointHits":replay.checkpoint_hit_count,
-            "peakRssMiB":source_kernel::runtime_resources::peak_rss_mb(),
+            "peakRssMiB":source_kernel::resources::peak_rss_mb(),
             "scope":"metadata-only production import; LinuxSystemConfig extraction; source-scoped summaries and service text preview",
             "observationLimits":["OS transfer counters include cached IO","import timing is one observation; extraction has one warmup and five measurements","RSS peak covers the test process lifetime including import"],
         });
@@ -226,7 +227,7 @@ fn dump_containerd_input(
     output: &Path,
 ) {
     let mut entries = Vec::new();
-    persistence_source::repositories::file_repo::FileRepo::new(source)
+    persistence_source::repositories::FileRepo::new(source)
         .visit_all(Some(&source_id.0), |entry| {
             if entry
                 .path
@@ -349,7 +350,7 @@ fn verify_views(
     let mut raw_images = 0;
     let mut containerd_stores = 0;
     let mut enablement_links = 0;
-    persistence_source::repositories::file_repo::FileRepo::new(&source_connection)
+    persistence_source::repositories::FileRepo::new(&source_connection)
         .visit_all(Some(&source_id.0), |entry| {
             let path = format!("/{}", entry.path.trim_start_matches('/'));
             if path.contains("/var/lib/docker/containers/") && path.ends_with("/config.v2.json") {

@@ -1,10 +1,11 @@
 use std::time::Instant;
 
 use ceph_reconstruction::import_pipeline::CephMetadataError;
-use persistence_source::repositories::ceph_osd_device_binding_repo::CephOsdDeviceBindingAggregate;
-use persistence_source::repositories::ceph_osd_repo::{
-    CephOsdInventoryRecord, CephOsdLabelReplicaRecord, CephOsdRepo, CephRocksdbMetadataSnapshot,
-};
+use persistence_source::repositories::CephOsdDeviceBindingAggregate;
+use persistence_source::repositories::CephOsdInventoryRecord;
+use persistence_source::repositories::CephOsdLabelReplicaRecord;
+use persistence_source::repositories::CephOsdRepo;
+use persistence_source::repositories::CephRocksdbMetadataSnapshot;
 
 use super::ceph_metadata_audit::CephMetadataAggregate;
 
@@ -17,8 +18,8 @@ pub(super) fn persist_probe_records(
     metadata: Option<&CephMetadataAggregate>,
 ) -> Result<(), CephMetadataError> {
     let started = Instant::now();
-    let rss_before_mb = source_kernel::runtime_resources::current_rss_mb();
-    let peak_rss_before_mb = source_kernel::runtime_resources::peak_rss_mb();
+    let rss_before_mb = source_kernel::resources::current_rss_mb();
+    let peak_rss_before_mb = source_kernel::resources::peak_rss_mb();
     let inventory = std::slice::from_ref(inventory);
     let bindings = std::slice::from_ref(device_binding);
     let result = match metadata {
@@ -56,9 +57,9 @@ pub(super) fn persist_probe_records(
         success = result.is_ok(),
         elapsed_ms = started.elapsed().as_millis(),
         rss_before_mb,
-        rss_after_mb = source_kernel::runtime_resources::current_rss_mb(),
+        rss_after_mb = source_kernel::resources::current_rss_mb(),
         peak_rss_before_mb,
-        peak_rss_after_mb = source_kernel::runtime_resources::peak_rss_mb(),
+        peak_rss_after_mb = source_kernel::resources::peak_rss_mb(),
         "Persisted Ceph metadata and source-bound device identity"
     );
     result.map_err(CephMetadataError::from)

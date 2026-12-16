@@ -2,7 +2,8 @@ use crate as structure_runtime;
 use std::collections::BTreeSet;
 
 use domain::structure::{ActivityState, CapabilityKind, TargetStatus};
-use persistence_sqlite::repositories::structure_run_repo::{RunPageRequest, StructureRunRepo};
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     native_catalog::register_native_catalog,
     native_discovery::{native_source_seed, register_native_discovery, NativeObservationKind},

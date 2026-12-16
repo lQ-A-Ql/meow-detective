@@ -1,7 +1,7 @@
 use std::sync::{atomic::Ordering, Arc};
 
 use domain::structure::{RunState, StructureInputRef, StructureSubmission};
-use persistence_sqlite::repositories::structure_run_repo::StructureRunRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{StructureRunExecution, StructureRunServiceError, ValidatedRun};
 
@@ -31,16 +31,13 @@ pub(crate) fn execute_validated_run(
         owner,
         run,
     )?;
-    persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-        execution.connection,
-    )
-    .record_attempt_selection(owner, &selection.selection)?;
+    persistence_sqlite::repositories::StructureRunControlRepo::new(execution.connection)
+        .record_attempt_selection(owner, &selection.selection)?;
     let profiler = submission
         .import_options
         .as_ref()
         .and_then(|_| execution.capabilities.import_profiler());
-    let process =
-        profiler.map(|_| source_kernel::runtime_resources::ProcessCounterSnapshot::capture());
+    let process = profiler.map(|_| source_kernel::resources::ProcessCounterSnapshot::capture());
     let started = std::time::Instant::now();
     if execution.cancel.load(Ordering::Acquire) {
         StructureRunRepo::new(&*execution.connection).transition(

@@ -23,12 +23,12 @@ pub(crate) fn run_enumeration_phase(
     ctx: &mut ImportJobContext<'_>,
     data_source: &domain::DataSource,
 ) -> Result<file_service::EnumerationStats, CatalogBuildError> {
-    let _budget = source_kernel::resource_budget::pool_for(
+    let _budget = source_kernel::resources::pool_for(
         ctx.runtime.as_ref().map(|r| r.publication_lease()).as_ref(),
     )
     .acquire(
-        source_kernel::resource_budget::Resources {
-            bytes: source_kernel::resource_budget::ENUMERATION_BYTES,
+        source_kernel::resources::Resources {
+            bytes: source_kernel::resources::ENUMERATION_BYTES,
             catalogs: 1,
             ..Default::default()
         },
@@ -156,8 +156,7 @@ fn build_pending_partition_work(
             }
             Err(error) => {
                 ctx.check_active()?;
-                if let Some(resource) = source_kernel::resource_budget::ResourceError::find(&error)
-                {
+                if let Some(resource) = source_kernel::resources::ResourceError::find(&error) {
                     return Err((*resource).into());
                 }
                 tracing::warn!(
@@ -351,7 +350,7 @@ fn report_reader_build(
             elapsed_ms(started.elapsed()),
             pending,
             failures,
-            source_kernel::runtime_resources::current_rss_mb()
+            source_kernel::resources::current_rss_mb()
         ),
         ctx.cancel_requested(),
     );
@@ -381,7 +380,7 @@ fn report_enumeration_complete(
             bytes_to_mb(bytes),
             mb_per_sec(bytes, elapsed),
             workers,
-            source_kernel::runtime_resources::current_rss_mb()
+            source_kernel::resources::current_rss_mb()
         ),
         ctx.cancel_requested(),
     );
@@ -393,7 +392,7 @@ fn reject_cancelled_after_enumeration(
     if !ctx.cancel_requested() {
         return ctx.check_active();
     }
-    persistence_sqlite::repositories::job_repo::JobRepo::new(&*ctx.conn).update_outcome_counts(
+    persistence_sqlite::repositories::JobRepo::new(&*ctx.conn).update_outcome_counts(
         ctx.job_id,
         ctx.counts.warning_count,
         ctx.counts.skipped_count.saturating_add(1),
@@ -412,7 +411,7 @@ fn reject_cancelled_after_enumeration(
 
 fn mark_draining_enumeration(ctx: &ImportJobContext<'_>) {
     mark_import_cancelling(
-        &persistence_sqlite::repositories::job_repo::JobRepo::new(&*ctx.conn),
+        &persistence_sqlite::repositories::JobRepo::new(&*ctx.conn),
         ctx.job_id,
         "Cancellation acknowledged; draining enumeration workers",
     );
@@ -426,7 +425,7 @@ fn mark_draining_enumeration(ctx: &ImportJobContext<'_>) {
 }
 
 fn persist_outcome_counts(ctx: &ImportJobContext<'_>) -> Result<(), CatalogBuildError> {
-    persistence_sqlite::repositories::job_repo::JobRepo::new(&*ctx.conn)
+    persistence_sqlite::repositories::JobRepo::new(&*ctx.conn)
         .update_outcome_counts(
             ctx.job_id,
             ctx.counts.warning_count,

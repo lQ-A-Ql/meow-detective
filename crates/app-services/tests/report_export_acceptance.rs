@@ -5,13 +5,11 @@ use domain::report::{
 };
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::test_fixtures::app_services::continuation::{
-    write_chromium_history, ChromiumHistoryRow,
-};
-use persistence_sqlite::{
-    repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo},
-    CaseReadAccess,
-};
+use persistence_source::test_fixtures::write_chromium_history;
+use persistence_source::test_fixtures::ChromiumHistoryRow;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::CaseReadAccess;
 use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
@@ -32,7 +30,7 @@ fn output_root() -> PathBuf {
 fn import_source(
     root: &Path,
     evidence: &Path,
-) -> (source_kernel::active_case::ActiveCase, DataSourceId) {
+) -> (source_kernel::source_db::ActiveCase, DataSourceId) {
     let active = case_service::create_case(&root.join("cases"), "structured-report", None).unwrap();
     let mut connection = active.write_session().unwrap();
     let job = JobRepo::new(&*connection)
@@ -64,12 +62,10 @@ fn import_source(
         .unwrap()
         .remove(0)
         .id;
-    let row = persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
-        &*connection,
-    )
-    .get(&active.meta.id.0, &source.0, "artifacts")
-    .unwrap()
-    .unwrap();
+    let row = persistence_sqlite::repositories::SourceCapabilityRepo::new(&*connection)
+        .get(&active.meta.id.0, &source.0, "artifacts")
+        .unwrap()
+        .unwrap();
     assert!(row.result_receipt_id.is_some());
     assert!(row.result_generation_name.is_some());
     drop(connection);
@@ -78,7 +74,7 @@ fn import_source(
 
 fn verify_reports(
     root: &Path,
-    active: &source_kernel::active_case::ActiveCase,
+    active: &source_kernel::source_db::ActiveCase,
     source: &DataSourceId,
 ) -> serde_json::Value {
     let mut connection = active.write_session().unwrap();

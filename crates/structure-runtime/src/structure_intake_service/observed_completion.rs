@@ -5,15 +5,12 @@ use domain::{
     },
     DataSourceId,
 };
-use persistence_source::repositories::source_meta_repo::SourceMetaRepo;
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-        structure_intake_repo::StructureIntakeRepo,
-    },
-    CaseReadAccess,
-};
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::CaseReadAccess;
+use source_kernel::source_runtime::SourceReadScope;
 
 use super::{
     capture::snapshot_io, execution, observation::StructureIntakeObservation, persistence,

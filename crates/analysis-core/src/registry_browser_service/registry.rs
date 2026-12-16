@@ -29,7 +29,7 @@ pub(super) struct DiscoveryCursor {
 pub(super) struct DiscoverySnapshot {
     pub case_id: String,
     pub source_id: String,
-    pub scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    pub scope: source_kernel::source_runtime::SourceReadScope,
     pub fingerprint: String,
     pub hives: Vec<domain::registry_browser::RegistryHiveDescriptor>,
     pub bytes: usize,
@@ -37,7 +37,7 @@ pub(super) struct DiscoverySnapshot {
 }
 impl DiscoverySnapshot {
     pub fn new(
-        scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+        scope: source_kernel::source_runtime::SourceReadScope,
         fingerprint: String,
         hives: Vec<domain::registry_browser::RegistryHiveDescriptor>,
     ) -> Self {

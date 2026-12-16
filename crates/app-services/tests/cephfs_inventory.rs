@@ -3,11 +3,12 @@ use ceph_reconstruction::ceph_reconstruction::{
     CephFsInventoryError, CephFsObjectLocator, CephFsPoolBinding, CephFsPoolProvenance,
     CephFsPoolRole,
 };
-use persistence_source::repositories::ceph_fs_metadata_inventory_repo::{
-    cephfs_metadata_inventory_sha256, CephFsMetadataInventory, CephFsMetadataInventoryManifest,
-    CephFsMetadataObjectProjection, CEPHFS_METADATA_CLASSIFIER_PROFILE,
-    CEPHFS_METADATA_SCHEMA_VERSION,
-};
+use persistence_source::repositories::cephfs_metadata_inventory_sha256;
+use persistence_source::repositories::CephFsMetadataInventory;
+use persistence_source::repositories::CephFsMetadataInventoryManifest;
+use persistence_source::repositories::CephFsMetadataObjectProjection;
+use persistence_source::repositories::CEPHFS_METADATA_CLASSIFIER_PROFILE;
+use persistence_source::repositories::CEPHFS_METADATA_SCHEMA_VERSION;
 
 #[path = "support/cephfs_inventory.rs"]
 mod support;
@@ -200,7 +201,7 @@ fn source_inventory_uses_real_semantic_rows_and_does_not_create_a_cephfs_source(
     )
     .unwrap();
     assert_eq!(repeated, inventory);
-    let source_count: u64 = persistence_source::test_fixtures::app_services::integration::ceph::registered_source_count(&conn)
-        .unwrap();
+    let source_count: u64 =
+        persistence_source::test_fixtures::registered_source_count(&conn).unwrap();
     assert_eq!(source_count, 1);
 }

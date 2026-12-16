@@ -1,13 +1,11 @@
 use domain::{DataSourceId, NestedEvidenceLineage};
 use persistence_sqlite::{
-    repositories::nested_evidence_repo::NestedEvidenceRepo,
+    repositories::NestedEvidenceRepo,
     test_fixtures::{
-        insert_case, insert_source,
-        structure::legacy::{
-            install_legacy_lineage_roundtrip_schema, install_unchecked_nested_lineage_schema,
-            negative_nested_range_conversion_column, prepare_nested_copy_source_migration,
-            run_remaining_case_migrations, seed_negative_nested_range,
-        },
+        insert_case, insert_source, install_legacy_lineage_roundtrip_schema,
+        install_unchecked_nested_lineage_schema, negative_nested_range_conversion_column,
+        prepare_nested_copy_source_migration, run_remaining_case_migrations,
+        seed_negative_nested_range,
     },
     CaseWriteSession,
 };
@@ -18,7 +16,7 @@ fn nested_range_migration_removes_copy_sources_and_keeps_unrelated_raw_evidence(
     conn.run_migrations().unwrap();
     prepare_nested_copy_source_migration(&conn).unwrap();
     assert_eq!(run_remaining_case_migrations(&conn).unwrap(), 1);
-    let mut sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&conn)
+    let mut sources = persistence_sqlite::repositories::DataSourceRepo::new(&conn)
         .find_by_case(&domain::CaseId("case".into()))
         .unwrap()
         .into_iter()

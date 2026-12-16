@@ -4,9 +4,8 @@ use domain::structure::{
     ConflictReason, RunState, StructureGoal, StructureGoalFailure, StructureInputRef, TargetFailure,
 };
 use domain::structure_query::RunEventPayload;
-use persistence_sqlite::repositories::{
-    structure_run_input_repo::StructureRunInputRepo, structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{
     active, activity_request, prepare, run, submission, Fixture, StructureRunQueryService,

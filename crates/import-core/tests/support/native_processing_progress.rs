@@ -6,7 +6,7 @@ use domain::DataSourcePlatform;
 use import_core::native_processing_service::{
     execute_native_processing, NativeProcessingKind, NativeProcessingProgress,
 };
-use persistence_source::repositories::timeline_repo::TimelineRepo;
+use persistence_source::repositories::TimelineRepo;
 
 use super::fixture::Fixture;
 

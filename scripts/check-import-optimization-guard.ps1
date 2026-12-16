@@ -1,4 +1,4 @@
-param()
+﻿param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -120,7 +120,7 @@ $transitionConnection = [regex]::Match(
   '(?ms)^    pub\(super\) fn get_transition_connection\b.*?^    \}'
 )
 if (-not $transitionConnection.Success -or
-    $transitionConnection.Value -notmatch 'persistence_sqlite::connection::open_existing\s*\(\s*&db_path\s*\)') {
+    $transitionConnection.Value -notmatch 'CaseWriteSession::open_existing\s*\(\s*&db_path\s*\)') {
   throw "desktop app.db connections must use the canonical persistence open_existing policy"
 }
 foreach ($method in @('init_db_pragmas', 'get_connection')) {

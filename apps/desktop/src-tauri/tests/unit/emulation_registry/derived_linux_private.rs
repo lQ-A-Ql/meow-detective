@@ -1,12 +1,10 @@
 use super::super::{EmulationRegistry, EmulationState};
 use app_services::case_service;
-use persistence_sqlite::{
-    repositories::{
-        datasource_repo::DataSourceRepo, job_repo::JobRepo,
-        source_revision_repo::SourceRevisionRepo,
-    },
-    CaseReadAccess, CaseReadSession,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseReadSession;
 use source_reconstruction::cluster_service;
 use std::{
     path::PathBuf,
@@ -181,14 +179,12 @@ fn complete_source_search(
     drop(native);
     let stats = import_core::import_analysis::run_search_index_phase(
         import_core::import_analysis::SearchIndexPhaseOptions {
-            scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+            scope: source_kernel::source_runtime::acquire_published_scope(
                 root,
-                &persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    conn,
-                )
-                .current(&case.0, &source.0)
-                .unwrap()
-                .0,
+                &persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+                    .current(&case.0, &source.0)
+                    .unwrap()
+                    .0,
             )
             .unwrap(),
             publication_lease: None,
@@ -207,7 +203,7 @@ fn complete_source_search(
 }
 
 fn validate_vm(
-    case: &source_kernel::active_case::ActiveCase,
+    case: &source_kernel::source_db::ActiveCase,
     conn: &mut CaseReadSession,
     source: &domain::DataSourceId,
     parent: &domain::DataSourceId,

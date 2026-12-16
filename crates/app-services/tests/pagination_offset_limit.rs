@@ -4,7 +4,7 @@ use domain::error::ErrorCategory;
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
 use infrastructure::paging::MAX_PAGE_OFFSET;
 use persistence_source::store::{ArtifactRecord, PersistMode, TimelineRecord};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use std::{collections::BTreeMap, path::Path};
 use transport::CommandError;
@@ -19,7 +19,7 @@ mod timeline_projection;
 const SOURCE: &str = "offset-source";
 const RECORDS: u64 = MAX_PAGE_OFFSET + 4;
 
-fn register_source(case: &source_kernel::active_case::ActiveCase) {
+fn register_source(case: &source_kernel::source_db::ActiveCase) {
     let source = DataSource {
         id: DataSourceId(SOURCE.to_owned()),
         name: SOURCE.to_owned(),
@@ -39,7 +39,7 @@ fn register_source(case: &source_kernel::active_case::ActiveCase) {
     let connection =
         persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source.id)
             .unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let handle =

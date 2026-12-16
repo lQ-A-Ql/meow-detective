@@ -11,17 +11,15 @@ use domain::{
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType,
     FileEntry, FileEntryId,
 };
-use kernel::source_runtime::namespace_snapshot::{
-    FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
-};
-use persistence_source::{
-    repositories::{datasource_repo::DataSourceRepo as SourceDataSourceRepo, file_repo::FileRepo},
-    store::{self, test_fixtures},
-    SourceWriteSession,
-};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use kernel::source_runtime::{FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION};
+use persistence_source::repositories::DataSourceRepo as SourceDataSourceRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::store;
+use persistence_source::test_fixtures;
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use persistence_sqlite::CaseWriteSession;
 use sha2::{Digest, Sha256};
 

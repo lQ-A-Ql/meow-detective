@@ -5,8 +5,8 @@ use domain::{
 };
 use evidence_access::bitlocker_runtime::BitLockerUnlockRegistry;
 use evidence_access::file_service::PreviewRuntimeRegistry;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::DataSourceRepo;
+use source_kernel::source_db::ActiveCase;
 use std::{path::Path, sync::Arc};
 
 pub struct BrowserCase {
@@ -75,25 +75,24 @@ impl BrowserCase {
                 )
                 .unwrap()
             });
-        let reference =
-            persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-                .bind(
-                    &self.active.meta.id.0,
-                    id,
-                    &domain::structure::SourceRevisionContent::observed(
-                        domain::structure::AcquisitionId::new("registry-browser-fixture").unwrap(),
-                        physical.as_ref().map_or(0, |content| content.logical_size),
-                        physical.as_ref().map(|content| content.metadata_identity()),
-                    ),
-                    true,
-                )
-                .unwrap();
+        let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+            .bind(
+                &self.active.meta.id.0,
+                id,
+                &domain::structure::SourceRevisionContent::observed(
+                    domain::structure::AcquisitionId::new("registry-browser-fixture").unwrap(),
+                    physical.as_ref().map_or(0, |content| content.logical_size),
+                    physical.as_ref().map(|content| content.metadata_identity()),
+                ),
+                true,
+            )
+            .unwrap();
         let source_conn = persistence_source::SourceWriteSession::open_or_create(
             &self.active.case_root,
             &source.id,
         )
         .unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+        persistence_source::repositories::DataSourceRepo::new(&source_conn)
             .upsert_source_local_metadata(&CaseId(self.active.meta.id.0.clone()), &source)
             .unwrap();
         if let Some(content) = &physical {
@@ -112,7 +111,7 @@ impl BrowserCase {
         conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),
         source: &str,
     ) -> domain::structure::SourceRevisionRef {
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+        persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
             .current(&self.active.meta.id.0, source)
             .unwrap()
             .0
@@ -146,7 +145,7 @@ pub fn entry(
     size: u64,
 ) {
     let name = path.rsplit('/').next().unwrap();
-    persistence_source::repositories::file_repo::FileRepo::new(conn)
+    persistence_source::repositories::FileRepo::new(conn)
         .insert_batch(&[FileEntry {
             id: FileEntryId(id.to_string()),
             parent_id: None,
@@ -174,18 +173,18 @@ pub fn entry(
 
 pub fn publish(conn: &(impl persistence_source::SourceWriteAccess + ?Sized), source: &str) {
     let store = persistence_source::runtime::require_source_store_for_write(conn).unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source.into(),
         )],
     )
     .unwrap();
     let receipt = store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
-            &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+            &persistence_source::test_fixtures::VersionedEnvelope::new(
                 "source_projection_complete",
                 1,
                 format!("projection:{source}"),

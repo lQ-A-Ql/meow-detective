@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use domain::{structure::RunState, CaseId};
-use persistence_sqlite::repositories::structure_run_repo::{RunRecord, StructureRunRepo};
+use persistence_sqlite::repositories::RunRecord;
+use persistence_sqlite::repositories::StructureRunRepo;
 
 use super::{lifecycle, ExecutableCapability, PostImportError, PostImportRuntime};
 
@@ -12,7 +13,7 @@ pub(super) fn cancel(
     source: &str,
     kind: ExecutableCapability,
 ) -> Result<bool, PostImportError> {
-    let connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     let Some(run) = StructureRunRepo::new(&connection).find_processing_run(
         &case.0,
         source,
@@ -30,7 +31,7 @@ pub(super) fn cancel_run(
     root: &Path,
     run: &RunRecord,
 ) -> Result<bool, PostImportError> {
-    let mut connection = source_kernel::connection::open_existing_case_db(&root.join("app.db"))?;
+    let mut connection = source_kernel::source_db::open_existing_case_db(&root.join("app.db"))?;
     let runs = StructureRunRepo::new(&connection);
     let current = runs.get(run.key())?.ok_or(PostImportError::Interrupted)?;
     if current.registration.owner != run.registration.owner

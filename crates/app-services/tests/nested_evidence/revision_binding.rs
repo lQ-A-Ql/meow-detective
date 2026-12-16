@@ -6,14 +6,13 @@ use std::{
 use domain::{structure::AcquisitionId, DataSourceId, FileEntryId};
 use evidence_access::source_runtime::nested_range::NestedRangeFactory;
 use evidence_core::EvidenceReaderFactory;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, nested_evidence_repo::NestedRangeLocator,
-    source_revision_repo::SourceRevisionRepo,
-};
-use persistence_sqlite::test_fixtures::app_services::continuation::{
-    is_commit_hook_constraint, nested_registration_counts, replace_nested_parent_on_begin,
-    touch_nested_parent_on_commit,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::NestedRangeLocator;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::test_fixtures::is_commit_hook_constraint;
+use persistence_sqlite::test_fixtures::nested_registration_counts;
+use persistence_sqlite::test_fixtures::replace_nested_parent_on_begin;
+use persistence_sqlite::test_fixtures::touch_nested_parent_on_commit;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 
 use super::{change_parent_revision, fixture, materialize, parent_revision, setup, vhd_bytes};

@@ -2,11 +2,10 @@ use domain::{
     structure::{StorageObjectVersionKind, StructureNodeKind, StructureRelationKind},
     CaseId, DataSource, DataSourceKind,
 };
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo,
-    ceph_fs_lineage_repo::CephFsDerivedLineageRepo, source_revision_repo::SourceRevisionRepo,
-    storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::CephFsDerivedLineageRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use serde_json::{json, Value};
 
 use super::model::{Evidence, FactProjection};
@@ -61,10 +60,8 @@ pub(super) fn project(
             )
             .map_err(|error| StructureFactError::Graph(error.to_string()))?;
         }
-        persistence_source::publication::catalog_publication::verify_registered_catalog(
-            conn, root, case_id, &source.id,
-        )
-        .map_err(|error| StructureFactError::Graph(error.to_string()))?;
+        persistence_source::publication::verify_registered_catalog(conn, root, case_id, &source.id)
+            .map_err(|error| StructureFactError::Graph(error.to_string()))?;
         published = CatalogPublicationRepo::new(conn).find(&source.id)?;
     }
     for version in versions

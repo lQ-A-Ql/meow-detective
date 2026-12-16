@@ -9,9 +9,8 @@ use domain::structure::{ByteRange, SourceRevisionRef, StorageObjectVersion};
 use evidence_access::structure_access::{
     plan_registered_lvm_mapping, plan_registered_md_mapping, LvmMappedSpan, LvmMappedTarget,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use sha2::{Digest, Sha256};
 
 pub fn assert_lvm_mapping(

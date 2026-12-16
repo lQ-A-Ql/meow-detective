@@ -1,14 +1,15 @@
 use domain::structure::{NativeReadTraceKind, ReadOperation, ResourceKind};
-use persistence_source::store::{
-    meta_records::{
-        read_meta_record, write_meta_record_idempotent, write_meta_records_batch, MetaBatchEntry,
-        MetaKeySegment, MetaRecord, MetaWriteOutcome,
-    },
-    WriteDurability,
-};
+use persistence_source::store::read_meta_record;
+use persistence_source::store::write_meta_record_idempotent;
+use persistence_source::store::write_meta_records_batch;
+use persistence_source::store::MetaBatchEntry;
+use persistence_source::store::MetaKeySegment;
+use persistence_source::store::MetaRecord;
+use persistence_source::store::MetaWriteOutcome;
+use persistence_source::store::WriteDurability;
 use serde::de::DeserializeOwned;
 
-use source_kernel::resource_budget::ResourceError;
+use source_kernel::resources::ResourceError;
 
 use super::super::{
     records::{

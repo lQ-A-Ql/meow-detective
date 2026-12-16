@@ -84,7 +84,7 @@ pub(super) fn execute(
     output.diagnostics = execution.dto.warnings;
     if input.platform == domain::DataSourcePlatform::Linux
         && request.kind == NativeProcessingKind::Artifacts
-        && persistence_source::control::generation::generation_name(&input.source)?
+        && persistence_source::control::generation_name(&input.source)?
             != baseline.generation_name()
     {
         output.diagnostics.extend(warm_linux_facts(request, input)?);

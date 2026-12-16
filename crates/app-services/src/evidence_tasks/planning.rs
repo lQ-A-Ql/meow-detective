@@ -2,13 +2,12 @@ use std::path::Path;
 
 use super::{input, record, EvidenceTaskError, EvidenceTaskPlan};
 use domain::{evidence_task::EvidenceTaskRequest, CaseId};
-use persistence_sqlite::{
-    repositories::{
-        evidence_task_repo::{EvidenceTaskRecord, EvidenceTaskRepo},
-        job_repo::JobRepo,
-    },
-    CaseReadAccess, CaseWriteSession, CaseWriteTx,
-};
+use persistence_sqlite::repositories::EvidenceTaskRecord;
+use persistence_sqlite::repositories::EvidenceTaskRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteSession;
+use persistence_sqlite::CaseWriteTx;
 
 pub fn plan(
     connection: &mut CaseWriteSession,

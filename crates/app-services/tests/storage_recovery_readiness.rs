@@ -1,16 +1,21 @@
 use app_services::storage_recovery_service::{scan_case, RecoveryDisposition};
 use domain::{DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::control::import_state::{record_import_target, ImportedSourceState};
-use persistence_source::runtime::search_marker::SearchProjectionMarker;
-use persistence_source::store::{
-    test_fixtures::{encode_key, KeyPart, KeyspaceName, VersionedEnvelope, WriteAction},
-    PersistMode, SourceBuildLayout, SourceStore,
-};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::repositories::storage_control_repo::{
-    StorageControlRepo, StorageOperationRecord, StorageOperationState,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_source::control::record_import_target;
+use persistence_source::control::ImportedSourceState;
+use persistence_source::runtime::SearchProjectionMarker;
+use persistence_source::store::PersistMode;
+use persistence_source::store::SourceBuildLayout;
+use persistence_source::store::SourceStore;
+use persistence_source::test_fixtures::encode_key;
+use persistence_source::test_fixtures::KeyPart;
+use persistence_source::test_fixtures::KeyspaceName;
+use persistence_source::test_fixtures::VersionedEnvelope;
+use persistence_source::test_fixtures::WriteAction;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationRecord;
+use persistence_sqlite::repositories::StorageOperationState;
+use source_kernel::source_db::ActiveCase;
 
 struct Fixture {
     _root: tempfile::TempDir,
@@ -41,12 +46,9 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
     let control =
         persistence_source::SourceWriteSession::open_or_create(&case.case_root, &source).unwrap();
     record_import_target(&control, target).unwrap();
-    let input_revision =
-        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&control)
-            .read_revision(
-                persistence_source::repositories::source_meta_repo::SEARCH_INPUT_REVISION_KEY,
-            )
-            .unwrap();
+    let input_revision = persistence_source::repositories::SourceMetaRepo::new(&control)
+        .read_revision(persistence_source::repositories::SEARCH_INPUT_REVISION_KEY)
+        .unwrap();
     drop(control);
 
     let layout =
@@ -75,7 +77,7 @@ fn fixture(initial: &str, target: ImportedSourceState, published: bool) -> Fixtu
     };
     let marker = VersionedEnvelope::from_serializable(
         "search_projection_generation",
-        persistence_source::runtime::search_marker::SEARCH_PROJECTION_MARKER_SCHEMA_VERSION,
+        persistence_source::runtime::SEARCH_PROJECTION_MARKER_SCHEMA_VERSION,
         "search",
         &source.0,
         1,
@@ -215,9 +217,7 @@ fn publication_failure_rolls_back_the_source_readiness_update() {
     fixture
         .case
         .with_write(|conn| -> persistence_sqlite::DbResult<_> {
-            persistence_sqlite::test_fixtures::app_services::support::reject_storage_publication(
-                &*conn,
-            )?;
+            persistence_sqlite::test_fixtures::reject_storage_publication(&*conn)?;
             assert!(scan_case(conn, &fixture.case.case_root, &fixture.case.meta.id.0).is_err());
             assert_eq!(
                 DataSourceRepo::new(conn)

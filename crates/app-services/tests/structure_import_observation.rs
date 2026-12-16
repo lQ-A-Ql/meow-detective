@@ -20,11 +20,10 @@ use import_core::{
     import_analysis::ImportAnalysisMode,
     import_precheck::{prepare_import_source_config_with_kind, ImportSourceConfig},
 };
-use persistence_sqlite::repositories::{
-    job_repo::JobRepo,
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunCreation, StructureRunRepo},
-};
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunCreation;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::{
     structure_import_service::{submit_structure_import, StructureImportRequest},
     structure_run_service::{execute_structure_run, StructureRunExecution},
@@ -103,14 +102,14 @@ fn logical_directory_import_executes_observation_with_the_actual_run_job_and_ori
         serde_json::from_value(run.run.registration.request.payload.clone()).unwrap();
     assert_eq!(
         submission.resource_policy.bytes,
-        1536 * source_kernel::resource_budget::MIB
+        1536 * source_kernel::resources::MIB
     );
     assert_eq!(submission.resource_policy.readers, u32::MAX);
     assert_eq!(submission.resource_policy.handles, u32::MAX);
     assert_eq!(submission.resource_policy.io_domains, u32::MAX);
     assert_eq!(
         submission.resource_policy.cpu,
-        source_kernel::resource_budget::default_cpu_budget() as u32
+        source_kernel::resources::default_cpu_budget() as u32
     );
     let options = submission.import_options.as_ref().unwrap();
     assert_eq!(options.max_import_workers, Some(1));

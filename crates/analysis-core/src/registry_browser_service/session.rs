@@ -7,7 +7,7 @@ use std::{collections::HashMap, time::Instant};
 
 pub(super) struct Session {
     pub file_ref: domain::evidence_lineage::EvidenceRef,
-    pub read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    pub read_scope: source_kernel::source_runtime::SourceReadScope,
     pub source: RegistryBrowserSource,
     pub hive: HiveSnapshot,
     pub last_used: Instant,
@@ -21,7 +21,7 @@ impl Session {
         hive: HiveSnapshot,
         source: RegistryBrowserSource,
         file_ref: domain::evidence_lineage::EvidenceRef,
-        read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+        read_scope: source_kernel::source_runtime::SourceReadScope,
     ) -> Self {
         Self {
             file_ref,
@@ -199,7 +199,7 @@ pub fn task_input_for_session(
 ) -> Result<
     (
         domain::evidence_task::RegistrySessionInput,
-        source_kernel::source_runtime::read_scope::SourceReadScope,
+        source_kernel::source_runtime::SourceReadScope,
     ),
     RegistryBrowserError,
 > {

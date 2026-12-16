@@ -59,7 +59,7 @@ impl<'a, M: crate::session::SourceAccessMode> SystemdUnitRepo<'a, M> {
         let mut cursor = (!after.is_empty()).then(|| after.to_owned());
         let mut rows = Vec::with_capacity(512);
         loop {
-            persistence_sqlite::read_operation::ensure_active()?;
+            persistence_sqlite::ensure_active()?;
             let page = catalog
                 .list_by_id(&snapshot, source, cursor.as_deref(), 512)
                 .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;

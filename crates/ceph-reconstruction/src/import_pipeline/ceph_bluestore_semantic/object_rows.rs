@@ -5,10 +5,10 @@ use ceph_wire::{
     BlueStoreBlobIdentity, BlueStoreExtentPayload, BlueStoreExtentStorage, BlueStoreObjectId,
     BlueStoreOnodeHeader, BlueStoreOnodeTail,
 };
-use persistence_source::repositories::ceph_bluestore_semantic_repo::{
-    object_identity_sha256, CephBluestoreLogicalExtentRecord, CephBluestoreObjectRecord,
-    CephBluestoreOnodeShardRecord,
-};
+use persistence_source::repositories::object_identity_sha256;
+use persistence_source::repositories::CephBluestoreLogicalExtentRecord;
+use persistence_source::repositories::CephBluestoreObjectRecord;
+use persistence_source::repositories::CephBluestoreOnodeShardRecord;
 
 use super::{
     blob_rows::{payload_scope, write_blobs, PersistedBlobKey},

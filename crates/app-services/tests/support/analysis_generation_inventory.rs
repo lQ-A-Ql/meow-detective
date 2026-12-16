@@ -4,7 +4,7 @@ use super::fixture::AnalysisCase;
 
 impl AnalysisCase {
     pub fn generations(&self) -> BTreeSet<String> {
-        std::fs::read_dir(persistence_source::control::paths::source_dir(
+        std::fs::read_dir(persistence_source::control::source_dir(
             &self.root,
             &self.source_id,
         ))

@@ -1,8 +1,7 @@
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{CaseId, DataSourceId, NestedEvidenceLineage};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, nested_evidence_repo::NestedEvidenceRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::NestedEvidenceRepo;
 use persistence_sqlite::CaseReadAccess;
 use thiserror::Error;
 
@@ -57,7 +56,7 @@ pub fn list_for_parent(
     if DataSourceRepo::new(conn).case_id(&parent)? != *case_id {
         return Err(NestedEvidenceError::WrongCase);
     }
-    persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
+    persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
         .require_current(parent_revision)?;
     let repository = NestedEvidenceRepo::new(conn);
     repository

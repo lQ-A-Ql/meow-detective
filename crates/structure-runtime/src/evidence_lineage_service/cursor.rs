@@ -6,7 +6,7 @@ use std::{
 
 use domain::evidence_lineage::{EvidenceRef, LineageEntry, LineageSnapshot, LineageStopReason};
 use lru::LruCache;
-use persistence_sqlite::repositories::evidence_lineage_repo::LineagePageCursor;
+use persistence_sqlite::repositories::LineagePageCursor;
 use rand::{rngs::OsRng, RngCore};
 
 use super::{EvidenceLineageQueryError as Error, Result};

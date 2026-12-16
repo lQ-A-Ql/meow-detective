@@ -2,8 +2,8 @@ use std::path::Path;
 
 use domain::DataSourceId;
 use persistence_source::analysis_results::{read_analysis_result_with_scope, AnalysisResultScope};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::repositories::evidence_lineage_repo::SnapshotExecutionEvidence;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
 
 use crate::structure_runtime::{ActivityOutput, ActivityProof, NativeActivityResult};
 

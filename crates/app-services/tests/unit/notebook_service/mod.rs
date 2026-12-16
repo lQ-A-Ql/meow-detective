@@ -1,10 +1,10 @@
 use super::*;
 use domain::notebook::CitationTarget;
 use domain::{CaseId, CaseMeta, EntryStatus, NotebookEntryType};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo,
-    notebook_repo::{NotebookEntryFilters, NotebookRepo, StepFilters},
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::NotebookEntryFilters;
+use persistence_sqlite::repositories::NotebookRepo;
+use persistence_sqlite::repositories::StepFilters;
 use persistence_sqlite::{CaseReadSession, CaseWriteAccess, CaseWriteSession};
 
 fn setup() -> CaseWriteSession {

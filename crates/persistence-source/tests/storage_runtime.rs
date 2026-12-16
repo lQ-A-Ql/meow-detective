@@ -10,7 +10,8 @@ use persistence_source::runtime::{
     ReadOnlyStorageRuntime, ReadWriteStorageRuntime, StorageRuntimeError,
 };
 use persistence_source::SourceWriteSession;
-use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseWriteSession};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::CaseWriteSession;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -138,12 +139,11 @@ fn explicit_generation_snapshot_survives_connection_moves_and_current_publicatio
     .unwrap();
     let snapshot = handle.snapshot();
     let moved = Box::new((control, handle, snapshot));
-    let repository = persistence_source::repositories::artifact_repo::ArtifactRepo::from_snapshot(
-        &moved.0, &moved.1, &moved.2,
-    );
+    let repository =
+        persistence_source::repositories::ArtifactRepo::from_snapshot(&moved.0, &moved.1, &moved.2);
     assert_eq!(repository.count().unwrap(), 1);
     assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&moved.0)
+        persistence_source::repositories::ArtifactRepo::new(&moved.0)
             .count()
             .unwrap(),
         0
@@ -156,11 +156,11 @@ fn explicit_generation_snapshot_survives_connection_moves_and_current_publicatio
         .unwrap();
     record.id = "later-artifact".into();
     artifacts.upsert(&record, PersistMode::SyncAll).unwrap();
-    persistence_source::control::generation::bind_generation(&moved.0, &name).unwrap();
+    persistence_source::control::bind_generation(&moved.0, &name).unwrap();
     assert_eq!(repository.count().unwrap(), 1);
     assert_eq!(repository.list_by_family(None).unwrap().len(), 1);
     assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&moved.0)
+        persistence_source::repositories::ArtifactRepo::new(&moved.0)
             .count()
             .unwrap(),
         2,

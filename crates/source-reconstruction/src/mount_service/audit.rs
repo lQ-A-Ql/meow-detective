@@ -1,7 +1,8 @@
 //! Audit records for logical image mount lifecycle transitions.
 
 use domain::mount::MountStatus as MountStatusDto;
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
 
 use super::MountServiceError;
 

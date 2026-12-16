@@ -5,12 +5,11 @@ use std::time::Instant;
 use ceph_wire::RBD_HEAD_SNAP_HEX;
 use domain::DataSourceId;
 use evidence_core::EvidenceReader;
-use persistence_source::{
-    repositories::ceph_bluestore_semantic_repo::{
-        CephBluestoreObjectReadPlan, CephBluestoreReadPlanSession,
-    },
-    SourceReadAccess, SourceReadRef, SourceReadSession,
-};
+use persistence_source::repositories::CephBluestoreObjectReadPlan;
+use persistence_source::repositories::CephBluestoreReadPlanSession;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceReadRef;
+use persistence_source::SourceReadSession;
 use thiserror::Error;
 
 use super::rados_reader::{RadosObjectLayout, RadosObjectReader};

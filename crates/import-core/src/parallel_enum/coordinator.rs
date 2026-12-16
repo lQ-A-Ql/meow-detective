@@ -176,7 +176,7 @@ fn spawn_worker(
     progress_tx: Sender<ProgressMessage>,
     execution: WorkerExecution,
 ) -> Result<JoinHandle<()>, ParallelEnumError> {
-    let pool = source_kernel::resource_budget::current_pool();
+    let pool = source_kernel::resources::current_pool();
     std::thread::Builder::new()
         .name(format!("enum-worker-{worker_index}"))
         .spawn(move || {

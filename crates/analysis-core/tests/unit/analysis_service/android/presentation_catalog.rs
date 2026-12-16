@@ -1,15 +1,13 @@
 use super::*;
 use domain::{DataSourceId, EntryType, FileEntryId};
-use persistence_source::store::instrumentation;
+use persistence_source::instrumentation;
 
 #[test]
 fn package_paths_and_restrictions_share_one_native_catalog_read() {
     let root = tempfile::tempdir().unwrap();
-    let connection = persistence_source::control::opening::open_source_database(
-        &root.path().join("source.db"),
-        "source",
-    )
-    .unwrap();
+    let connection =
+        persistence_source::control::open_source_database(&root.path().join("source.db"), "source")
+            .unwrap();
     let entries = [
         entry("a", "app/org.relative/base.apk"),
         entry("b", "app/org.split/split_config.apk"),

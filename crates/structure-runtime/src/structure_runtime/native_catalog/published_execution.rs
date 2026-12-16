@@ -35,7 +35,7 @@ pub(super) fn execute(
         &input.capture,
         context.cancel,
     )?;
-    let scope = source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+    let scope = source_kernel::source_runtime::acquire_published_scope(
         context.case_root,
         &result.capture.source,
     )

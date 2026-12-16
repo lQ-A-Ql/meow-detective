@@ -7,7 +7,7 @@ use super::{
 };
 use artifacts_windows::registry::browser::HiveSnapshot;
 use domain::registry_browser::*;
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use std::sync::Arc;
 
 pub fn open_hive(

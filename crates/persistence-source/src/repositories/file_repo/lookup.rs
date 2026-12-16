@@ -1,5 +1,5 @@
 use domain::{DataSourceId, FileEncryptionStatus, FileEntry, FileEntryId};
-use persistence_sqlite::connection::DbResult;
+use persistence_sqlite::DbResult;
 use rusqlite::params;
 use std::collections::BTreeMap;
 
@@ -97,9 +97,7 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
             return source
                 .get(&snapshot, &source_id, &id.0)
                 .map(|record| record.map(crate::detail::file_entry))
-                .map_err(|error| {
-                    persistence_sqlite::connection::DbError::System(error.to_string())
-                });
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()));
         }
         Err(persistence_sqlite::DbError::System(
             "source identity is missing".into(),
@@ -160,9 +158,7 @@ impl<M: crate::session::SourceAccessMode> FileRepo<'_, M> {
                         Some(false) => FileEncryptionStatus::Clear,
                     })
                 })
-                .map_err(|error| {
-                    persistence_sqlite::connection::DbError::System(error.to_string())
-                });
+                .map_err(|error| persistence_sqlite::DbError::System(error.to_string()));
         }
         Err(persistence_sqlite::DbError::System(
             "source identity is missing".into(),

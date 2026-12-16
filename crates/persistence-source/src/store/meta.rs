@@ -11,8 +11,8 @@ use persistence_fjall::{
 use serde::Serialize;
 
 use crate::runtime::{
-    search_marker::{SearchProjectionMarker, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION},
-    ReadOnlySourceStorageHandle, ReadWriteSourceStorageHandle, StorageRuntimeError,
+    ReadOnlySourceStorageHandle, ReadWriteSourceStorageHandle, SearchProjectionMarker,
+    StorageRuntimeError, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION,
 };
 
 const LINUX_SUMMARY_CACHE_FAMILY: &str = "linux.summary";

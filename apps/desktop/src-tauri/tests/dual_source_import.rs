@@ -14,13 +14,13 @@ use domain::evidence_io::FileRangeRequest;
 use domain::{CaseId, CaseMeta, DataSourceId, DataSourcePlatform, FileEntryId};
 use import_core::import_analysis::ImportAnalysisMode;
 use persistence_source::control::{self as source_db, GlobalFileId};
-use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::TimelineRepo;
 use persistence_source::SourceReadAccess;
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use persistence_sqlite::{CaseReadAccess, CaseWriteSession};
 use tempfile::TempDir;
 
@@ -251,10 +251,9 @@ fn assert_source_storage(
     let source_conn =
         source_db::open_registered_source_db_read_only(case_conn, case_root, data_source_id)
             .expect("open registered source db");
-    let local_sources =
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
-            .find_by_case(&CaseId("dual-source-isolation".to_string()))
-            .expect("load source-local metadata");
+    let local_sources = persistence_source::repositories::DataSourceRepo::new(&source_conn)
+        .find_by_case(&CaseId("dual-source-isolation".to_string()))
+        .expect("load source-local metadata");
     assert_eq!(local_sources.len(), 1);
     assert_eq!(local_sources[0].id, *data_source_id);
 
@@ -266,7 +265,7 @@ fn assert_source_storage(
 
 fn assert_app_db_does_not_store_file_tree(case_conn: &(impl CaseReadAccess + ?Sized)) {
     let app_file_entries =
-        persistence_sqlite::test_fixtures::desktop::application_file_entry_count(case_conn)
+        persistence_sqlite::test_fixtures::application_file_entry_count(case_conn)
             .expect("count app file entries");
     assert_eq!(
         app_file_entries, 0,

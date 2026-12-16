@@ -1,5 +1,6 @@
 use super::*;
-use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
 use std::sync::atomic::Ordering;
 
 #[test]
@@ -32,7 +33,9 @@ fn subsequent_page_performs_bounded_sqlite_work_and_keeps_the_observation_connec
     let (instructions, observation_handle) = {
         let mut guard = service.snapshot.lock().unwrap();
         let snapshot = guard.as_mut().unwrap();
-        let instructions = persistence_sqlite::test_fixtures::app_services::unit::lifecycle::observe_ledger_page_work(&mut snapshot.connection).unwrap();
+        let instructions =
+            persistence_sqlite::test_fixtures::observe_ledger_page_work(&mut snapshot.connection)
+                .unwrap();
         (
             instructions,
             &snapshot.connection as *const persistence_sqlite::CaseReadSession as usize,
@@ -61,10 +64,7 @@ fn subsequent_page_performs_bounded_sqlite_work_and_keeps_the_observation_connec
         &snapshot.connection as *const persistence_sqlite::CaseReadSession as usize;
     assert_eq!(observation_handle, current_handle);
     assert!(
-        persistence_sqlite::test_fixtures::app_services::unit::lifecycle::case_reader_is_read_only(
-            &snapshot.connection
-        )
-        .unwrap()
+        persistence_sqlite::test_fixtures::case_reader_is_read_only(&snapshot.connection).unwrap()
     );
 }
 
@@ -95,7 +95,7 @@ fn changing_an_unrelated_table_invalidates_the_verified_observation() {
             },
         )
         .unwrap();
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::change_unrelated_ledger_schema(&writer).unwrap();
+    persistence_sqlite::test_fixtures::change_unrelated_ledger_schema(&writer).unwrap();
     let result = service.snapshot(
         &database,
         "case",

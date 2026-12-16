@@ -23,7 +23,7 @@ fn open_browse_source(
     (
         GlobalFileId,
         persistence_source::SourceReadSession,
-        source_kernel::source_runtime::read_scope::SourceReadScope,
+        source_kernel::source_runtime::SourceReadScope,
     ),
     FileServiceError,
 > {
@@ -92,7 +92,7 @@ pub fn get_file_tree_for_case(
     show_hidden: bool,
 ) -> Result<Vec<FileTreeNode>, FileServiceError> {
     let mut roots = Vec::new();
-    for (source, _) in crate::source_db::ready_data_sources(case_conn, case_id)? {
+    for (source, _) in source_kernel::source_db::ready_data_sources(case_conn, case_id)? {
         let source_id = source.id;
         let scope = catalog_scope(case_conn, case_root, case_id, &source_id)?;
         let generation = scope.generation_ref()?;

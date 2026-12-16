@@ -7,13 +7,14 @@ use std::time::{Duration, Instant};
 
 mod cancellation;
 mod heavy_queue;
-pub mod process_owner;
+mod process_owner;
 mod registry;
 mod update_guard;
 mod waiting;
 pub use cancellation::{
     TaskCancellationChild, TaskCancellationError, TaskCancellationReason, TaskCancellationScope,
 };
+pub use process_owner::{current_owner, owner_is_running};
 pub use update_guard::UpdateTaskGuard;
 
 use heavy_queue::HeavyTaskQueue;

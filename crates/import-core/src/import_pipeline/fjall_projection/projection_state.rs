@@ -1,5 +1,5 @@
 use crate::import_pipeline::error::CatalogBuildError;
-use persistence_source::store::meta;
+use persistence_source::store as meta;
 
 pub(super) fn publish_projection_marker(
     source: &persistence_source::runtime::ReadWriteSourceStorageHandle,

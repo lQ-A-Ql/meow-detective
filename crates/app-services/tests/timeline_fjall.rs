@@ -9,7 +9,7 @@ use persistence_source::{
     control::open_source_db,
     runtime::{open_source_for_build, open_source_read_write},
 };
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use std::collections::BTreeMap;
 
 #[path = "support/fjall_projection.rs"]
@@ -44,7 +44,7 @@ fn source_event(source_id: &str, id: &str, timestamp: chrono::DateTime<Utc>) -> 
 }
 
 fn publish_source(
-    case: &source_kernel::active_case::ActiveCase,
+    case: &source_kernel::source_db::ActiveCase,
     source_id: &str,
     records: &[TimelineRecord],
 ) {
@@ -65,7 +65,7 @@ fn publish_source(
     })
     .unwrap();
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
     let fjall = open_source_for_build(&source_conn, &source.id).unwrap();
@@ -91,7 +91,7 @@ fn publish_source(
 /// Walks the whole result with `next_cursor` and returns the row ids in page
 /// order together with the reported total.
 fn page_through(
-    case: &source_kernel::active_case::ActiveCase,
+    case: &source_kernel::source_db::ActiveCase,
     event_type: Option<&str>,
     page_size: u32,
 ) -> (Vec<String>, u64) {
@@ -206,7 +206,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
     })
     .unwrap();
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_conn)
+    persistence_source::repositories::DataSourceRepo::new(&source_conn)
         .upsert_source_local_metadata(&case.meta.id, &source)
         .unwrap();
 
@@ -222,8 +222,7 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
     }
     fjall.persist(PersistMode::SyncAll).unwrap();
     let (keyspace, key, marker) =
-        persistence_source::runtime::partition_marker::partition_projection_marker(&source.id.0)
-            .unwrap();
+        persistence_source::runtime::partition_projection_marker(&source.id.0).unwrap();
     let receipt = fjall
         .write_envelope(keyspace, key, &marker, PersistMode::SyncAll)
         .unwrap();
@@ -266,10 +265,9 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
     timeline_projection::mark_complete(fjall.source_store(), &source.id.0, 3);
     drop(fjall);
     let source_conn = open_source_db(&case.case_root, &source.id).unwrap();
-    let revision_before =
-        persistence_source::repositories::timeline_repo::TimelineRepo::new(&source_conn)
-            .cursor_revision()
-            .unwrap();
+    let revision_before = persistence_source::repositories::TimelineRepo::new(&source_conn)
+        .cursor_revision()
+        .unwrap();
 
     let first = case
         .with_write(|connection| {
@@ -308,10 +306,9 @@ fn timeline_service_reads_fjall_projection_and_freezes_revision_cursor() {
         )
         .unwrap();
     drop(fjall);
-    let revision_after =
-        persistence_source::repositories::timeline_repo::TimelineRepo::new(&source_conn)
-            .cursor_revision()
-            .unwrap();
+    let revision_after = persistence_source::repositories::TimelineRepo::new(&source_conn)
+        .cursor_revision()
+        .unwrap();
     assert_ne!(
         revision_after, revision_before,
         "timeline mutation must advance the cursor revision"

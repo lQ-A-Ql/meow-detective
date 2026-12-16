@@ -232,19 +232,17 @@ fn step_pages_have_stable_keys_and_reject_new_records() {
     let (_directory, connection, mut reader) = setup_step_listing();
     for id in ["step-a", "step-b"] {
         NotebookRepo::new(&connection)
-            .record_step(
-                &persistence_sqlite::repositories::notebook_repo::InvestigationStep {
-                    id: id.into(),
-                    case_id: "case-1".into(),
-                    step_kind: "search".into(),
-                    params_json: "{}".into(),
-                    timestamp: "2026-12-07T12:00:00Z".into(),
-                    duration_ms: None,
-                    case_state_hash: None,
-                    success: None,
-                    error_code: None,
-                },
-            )
+            .record_step(&persistence_sqlite::repositories::InvestigationStep {
+                id: id.into(),
+                case_id: "case-1".into(),
+                step_kind: "search".into(),
+                params_json: "{}".into(),
+                timestamp: "2026-12-07T12:00:00Z".into(),
+                duration_ms: None,
+                case_state_hash: None,
+                success: None,
+                error_code: None,
+            })
             .unwrap();
     }
     let filters = StepFilters {

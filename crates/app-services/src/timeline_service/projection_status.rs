@@ -8,7 +8,7 @@ use domain::timeline::query::{
     TimelineProjectionSourceStatus, TimelineProjectionState, TimelineProjectionStatus,
 };
 use domain::{CaseId, DataSourceId};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 

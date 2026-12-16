@@ -5,7 +5,7 @@ use std::{
 
 use domain::CaseId;
 use domain::{evidence_lineage::EvidenceRef, file_catalog::FileExtractionResult};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use crate::file_service::{FileServiceError, SourceReadContext};

@@ -4,11 +4,11 @@ use std::{
 };
 
 use domain::{structure::RunState, CaseId, DataSourceId};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, job_repo::JobRepo,
-    source_capability_repo::SourceCapabilityRepo, source_revision_repo::SourceRevisionRepo,
-    structure_receipt_repo::StructureReceiptRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceCapabilityRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StructureReceiptRepo;
 
 pub fn artifacts(
     connection: &mut persistence_sqlite::CaseWriteSession,

@@ -4,7 +4,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use source_kernel::resource_budget::{
+use source_kernel::resources::{
     current_pool, global_pool, ResourceError, ResourceKind, ResourcePool, Resources, GLOBAL_BYTES,
     MIB, WORKSPACE_BYTES,
 };
@@ -320,10 +320,7 @@ fn thread_scope_routes_existing_root_admission_and_restores_nested_scope() {
         .unwrap();
     assert_eq!(run.pool().snapshot().0.bytes, MIB);
     assert_eq!(
-        source_kernel::resource_budget::pool_for(None)
-            .snapshot()
-            .0
-            .bytes,
+        source_kernel::resources::pool_for(None).snapshot().0.bytes,
         MIB
     );
     let inner = child.pool().enter();

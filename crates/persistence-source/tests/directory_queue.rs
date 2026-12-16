@@ -1,5 +1,5 @@
 use domain::FileEntryId;
-use persistence_source::directory_queue::{DirectoryQueueEntry, DirectoryQueueSpill};
+use persistence_source::staging::{DirectoryQueueEntry, DirectoryQueueSpill};
 
 fn entry(parent: &str, path: &str, depth: u32) -> DirectoryQueueEntry {
     DirectoryQueueEntry {

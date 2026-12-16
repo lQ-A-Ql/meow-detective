@@ -1,14 +1,13 @@
 use domain::DataSourceId;
 use persistence_sqlite::test_fixtures::{
-    insert_case, insert_source,
-    structure::processing::{
-        delete_processing_phase_source, expire_processing_phase_lease,
-        insert_default_processing_phase, insert_invalid_processing_phase, processing_phase_columns,
-        processing_phase_row_count, processing_phase_state_index_exists, InvalidProcessingPhase,
-    },
+    delete_processing_phase_source, insert_case, insert_default_processing_phase,
+    insert_invalid_processing_phase, insert_source, processing_phase_columns,
+    processing_phase_row_count, processing_phase_state_index_exists,
+    structure_expire_processing_phase_lease as expire_processing_phase_lease,
+    InvalidProcessingPhase,
 };
 use persistence_sqlite::{
-    repositories::processing_phase_repo::{
+    repositories::{
         DataSourceProcessingPhaseRepo, ProcessingPhase, ProcessingPhaseClaim,
         ProcessingPhaseCompletion, ProcessingPhaseState, ProcessingPhaseTransition,
     },
@@ -42,7 +41,7 @@ fn acquire(
     version: u32,
     input: &str,
     owner: &str,
-) -> persistence_sqlite::repositories::processing_phase_repo::DataSourceProcessingPhaseRecord {
+) -> persistence_sqlite::repositories::DataSourceProcessingPhaseRecord {
     match repo
         .claim(source_id, phase, version, input, owner)
         .expect("claim processing phase")

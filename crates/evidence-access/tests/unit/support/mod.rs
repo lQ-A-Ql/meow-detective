@@ -6,10 +6,11 @@ pub(crate) use published_source::publish_source;
 pub(crate) fn create_case(
     root: &std::path::Path,
     name: &str,
-) -> source_kernel::active_case::ActiveCase {
+) -> source_kernel::source_db::ActiveCase {
     use chrono::Utc;
     use domain::{CaseId, CaseMeta};
-    use persistence_sqlite::{repositories::case_repo::CaseRepo, CaseWriteSession};
+    use persistence_sqlite::repositories::CaseRepo;
+    use persistence_sqlite::CaseWriteSession;
 
     let case_root = root.join(name);
     for dir in ["evidence", "exports", "reports", "indexes", "cache", "logs"] {
@@ -33,9 +34,9 @@ pub(crate) fn create_case(
     CaseRepo::new(&connection)
         .create(&meta)
         .expect("create case record");
-    source_kernel::storage_manifest::initialize_case(&case_root, &meta.id.0)
+    source_kernel::storage::initialize_case(&case_root, &meta.id.0)
         .expect("initialize case storage manifest");
-    source_kernel::active_case::ActiveCase::new(meta, case_root, connection)
+    source_kernel::source_db::ActiveCase::new(meta, case_root, connection)
 }
 
 #[macro_export]
@@ -67,9 +68,7 @@ macro_rules! native_source_test_support {
                         .expect("open native source database");
                     let evidence = root.path().join("evidence");
                     std::fs::create_dir(&evidence).expect("create logical evidence directory");
-                    persistence_source::repositories::datasource_repo::DataSourceRepo::new(
-                        &connection,
-                    )
+                    persistence_source::repositories::DataSourceRepo::new(&connection)
                         .upsert_source_local_metadata(
                             &domain::CaseId(case_id.to_owned()),
                             &domain::DataSource {
@@ -83,7 +82,8 @@ macro_rules! native_source_test_support {
                         )
                         .expect("register native source");
                     persistence_source::runtime::open_store_for_write(&connection)
-                        .expect("initialize source storage").expect("configured source");
+                        .expect("initialize source storage")
+                        .expect("configured source");
                     Self {
                         _root: root,
                         connection,
@@ -93,7 +93,7 @@ macro_rules! native_source_test_support {
                 }
 
                 pub(crate) fn insert_files(&self, files: &[FileEntry]) {
-                    persistence_source::repositories::file_repo::FileRepo::new(&self.connection)
+                    persistence_source::repositories::FileRepo::new(&self.connection)
                         .insert_batch(files)
                         .expect("insert native catalog records");
                 }
@@ -107,15 +107,22 @@ macro_rules! native_source_test_support {
                     if !root.join("app.db").exists() {
                         $crate::tests::support::publish_source(&self.connection, 0);
                     }
-                    let connection = persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
-                    let case = persistence_source::repositories::datasource_repo::DataSourceRepo::new(&self.connection)
-                        .case_id(&domain::DataSourceId(self.source_id.clone())).unwrap();
-                    let reference = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&connection)
-                        .current(&case.0, &self.source_id).unwrap().0;
-                    source_kernel::source_runtime::read_scope::SourceReadScope::acquire(&root, &reference)
-                        .unwrap().generation_ref().unwrap()
+                    let connection =
+                        persistence_sqlite::CaseReadSession::open(&root.join("app.db")).unwrap();
+                    let case =
+                        persistence_source::repositories::DataSourceRepo::new(&self.connection)
+                            .case_id(&domain::DataSourceId(self.source_id.clone()))
+                            .unwrap();
+                    let reference =
+                        persistence_sqlite::repositories::SourceRevisionRepo::new(&connection)
+                            .current(&case.0, &self.source_id)
+                            .unwrap()
+                            .0;
+                    source_kernel::source_runtime::SourceReadScope::acquire(&root, &reference)
+                        .unwrap()
+                        .generation_ref()
+                        .unwrap()
                 }
-
             }
 
             pub(crate) fn mark_source_projection_complete(
@@ -125,12 +132,14 @@ macro_rules! native_source_test_support {
                 let store = persistence_source::runtime::open_store_for_write(connection)
                     .expect("open native source store")
                     .expect("configured native source store");
-                let key = persistence_source::store::test_fixtures::encode_key(
+                let key = persistence_source::test_fixtures::encode_key(
                     "projection",
-                    &[persistence_source::store::test_fixtures::KeyPart::Text(source_id.to_owned())],
+                    &[persistence_source::test_fixtures::KeyPart::Text(
+                        source_id.to_owned(),
+                    )],
                 )
                 .expect("encode projection key");
-                let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{source_id}"),
@@ -140,7 +149,7 @@ macro_rules! native_source_test_support {
                 );
                 let receipt = store
                     .write_envelope(
-                        persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                        persistence_source::test_fixtures::KeyspaceName::Meta,
                         key,
                         &marker,
                         persistence_source::store::PersistMode::SyncAll,

@@ -16,7 +16,7 @@ pub(super) fn unavailable(check: AvailabilityCheck<'_>) -> Option<UnavailableRea
                 return None;
             }
             let expected = if version.native_object_id.adapter == "ceph-rbd" {
-                source_kernel::derived_source_catalog::catalog_fingerprint(&version.mapping_sha256)
+                source_kernel::storage::catalog_fingerprint(&version.mapping_sha256)
             } else {
                 version.id.0.clone()
             };

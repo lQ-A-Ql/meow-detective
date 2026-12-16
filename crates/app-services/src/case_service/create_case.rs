@@ -1,14 +1,11 @@
 use super::{CaseServiceError, Result};
 use chrono::Utc;
 use domain::{CaseId, CaseMeta};
-use persistence_sqlite::{
-    repositories::{
-        audit_repo::{AuditAction, AuditRepo},
-        case_repo::CaseRepo,
-    },
-    CaseWriteSession,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::CaseWriteSession;
+use source_kernel::source_db::ActiveCase;
 use std::{fs, path::Path};
 use uuid::Uuid;
 
@@ -84,7 +81,7 @@ pub fn create_case(root: &Path, name: &str, examiner: Option<&str>) -> Result<Ac
         case_root.join("case.json"),
         serde_json::to_string_pretty(&case)?,
     )?;
-    source_kernel::storage_manifest::initialize_case(&case_root, &case.id.0)
+    source_kernel::storage::initialize_case(&case_root, &case.id.0)
         .map_err(|error| CaseServiceError::InvalidCaseDir(error.to_string()))?;
     Ok(ActiveCase::new(case, case_root, conn))
 }

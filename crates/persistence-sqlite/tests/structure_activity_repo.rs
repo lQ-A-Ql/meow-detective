@@ -9,11 +9,8 @@ use domain::structure::{
     MetadataFailure, ResourceKind, TargetFailure,
 };
 use persistence_sqlite::{
-    repositories::{
-        case_repo::CaseRepo,
-        structure_activity_repo::{ActivityRecord, StructureActivityRepo},
-    },
-    test_fixtures::{insert_case, structure::activity},
+    repositories::{ActivityRecord, CaseRepo, StructureActivityRepo},
+    test_fixtures::{self as activity, insert_case},
     CaseWriteAccess, CaseWriteSession, DbError, ReadWrite,
 };
 

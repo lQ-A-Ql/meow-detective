@@ -6,7 +6,7 @@ use std::{
 };
 
 use domain::structure::StructureAttemptRef;
-use source_kernel::source_runtime::verification::VerificationBatch;
+use source_kernel::source_runtime::VerificationBatch;
 use structure_runtime::structure_runtime::{
     frontier::CapabilityIndex, registered_registry, run_resources::RunResources,
     target_control::ActivityConsumers, BindingContext, BindingDecision, ExecutionContext,

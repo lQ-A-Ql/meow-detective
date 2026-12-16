@@ -1,7 +1,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum RegisteredMappingError {
     #[error(transparent)]
-    Resource(#[from] source_kernel::resource_budget::ResourceError),
+    Resource(#[from] source_kernel::resources::ResourceError),
     #[error("native mapping size calculation overflowed")]
     Overflow,
     #[error("native mapping expansion contains a source dependency cycle")]
@@ -106,7 +106,7 @@ impl RegisteredMappingError {
         required: u64,
         limit: u64,
     ) -> Self {
-        source_kernel::resource_budget::ResourceError::Limit {
+        source_kernel::resources::ResourceError::Limit {
             resource,
             required,
             limit,

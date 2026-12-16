@@ -3,9 +3,10 @@ use std::{num::NonZeroUsize, sync::Mutex};
 use domain::structure::{canonical_identity_digest, RunKey};
 use domain::structure_query::RunPageRequest;
 use lru::LruCache;
-use persistence_sqlite::repositories::structure_run_repo::{RunPageCursor, RunRecord};
+use persistence_sqlite::repositories::RunPageCursor;
+use persistence_sqlite::repositories::RunRecord;
 use rand::{rngs::OsRng, RngCore};
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 use super::{Result, StructureRunQueryError};
 

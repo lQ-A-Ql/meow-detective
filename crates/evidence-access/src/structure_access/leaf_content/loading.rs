@@ -5,14 +5,16 @@ use std::{
 
 use domain::structure::{ByteRange, NativeReadService, NativeReadServiceKind};
 use evidence_core::EvidenceReader;
-use source_kernel::{
-    resource_budget::Resources,
-    source_runtime::{
-        leaf_admission::{global_leaf_admission, LeafAdmissionError},
-        leaf_cache::{global_leaf_cache, VerifiedLeafBuffer},
-        leaf_schedule::{ConsumerTarget, GoalId, HostIoDomainId, LeafConsumer, LeafReadKey},
-    },
-};
+use source_kernel::resources::Resources;
+use source_kernel::source_runtime::global_leaf_admission;
+use source_kernel::source_runtime::global_leaf_cache;
+use source_kernel::source_runtime::ConsumerTarget;
+use source_kernel::source_runtime::GoalId;
+use source_kernel::source_runtime::HostIoDomainId;
+use source_kernel::source_runtime::LeafAdmissionError;
+use source_kernel::source_runtime::LeafConsumer;
+use source_kernel::source_runtime::LeafReadKey;
+use source_kernel::source_runtime::VerifiedLeafBuffer;
 
 use super::{cache_io, invalid, LeafContentReader};
 

@@ -80,9 +80,9 @@ impl ImageCollectionPlan {
         if content.fingerprint() != snapshot.content_fingerprint {
             return Err(CollectionPlanError::MemberMismatch);
         }
-        let reservation = source_kernel::resource_budget::global_pool()
+        let reservation = source_kernel::resources::global_pool()
             .acquire(
-                source_kernel::resource_budget::Resources {
+                source_kernel::resources::Resources {
                     bytes: collection_memory::PREPARATION_BYTES,
                     metadata: collection_memory::RETAINED_BYTES,
                     catalogs: 1,
@@ -90,7 +90,7 @@ impl ImageCollectionPlan {
                 },
                 Some(cancel),
             )
-            .map_err(source_kernel::resource_budget::ResourceError::into_io)?;
+            .map_err(source_kernel::resources::ResourceError::into_io)?;
         let memory = collection_memory::retain(
             reservation,
             &snapshot.sources,

@@ -1,9 +1,9 @@
 use app_services::{case_service, timeline_service};
 use chrono::{TimeZone, Utc};
 use domain::{CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance};
-use persistence_source::repositories::timeline_repo::TimelineRepo;
+use persistence_source::repositories::TimelineRepo;
 use persistence_source::SourceWriteAccess;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteAccess;
 use std::path::Path;
 use timeline_service::{TimelineQuery, TimelineServiceError};
@@ -37,7 +37,7 @@ fn register_source(
     query_identity::register(conn, case, &source.id).unwrap();
     let database =
         persistence_source::SourceWriteSession::open_or_create(root, &source.id).unwrap();
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&database)
+    persistence_source::repositories::DataSourceRepo::new(&database)
         .upsert_source_local_metadata(case, &source)
         .unwrap();
     database
@@ -275,14 +275,14 @@ fn publish_source(conn: &(impl SourceWriteAccess + ?Sized), source_id: &str) {
         &"a".repeat(64),
     )
     .unwrap();
-    let key = persistence_source::store::test_fixtures::encode_key(
+    let key = persistence_source::test_fixtures::encode_key(
         "projection",
-        &[persistence_source::store::test_fixtures::KeyPart::Text(
+        &[persistence_source::test_fixtures::KeyPart::Text(
             source_id.to_string(),
         )],
     )
     .unwrap();
-    let marker = persistence_source::store::test_fixtures::VersionedEnvelope::new(
+    let marker = persistence_source::test_fixtures::VersionedEnvelope::new(
         "source_projection_complete",
         1,
         format!("projection:{source_id}"),
@@ -292,7 +292,7 @@ fn publish_source(conn: &(impl SourceWriteAccess + ?Sized), source_id: &str) {
     );
     store
         .write_envelope(
-            persistence_source::store::test_fixtures::KeyspaceName::Meta,
+            persistence_source::test_fixtures::KeyspaceName::Meta,
             key,
             &marker,
             persistence_source::store::PersistMode::SyncAll,

@@ -3,14 +3,13 @@ use super::{
     Result,
 };
 use domain::{CaseId, CaseMeta};
-use persistence_sqlite::{
-    repositories::{
-        audit_repo::{AuditAction, AuditRepo},
-        case_repo::CaseRepo,
-    },
-    runner, CaseReadAccess, CaseWriteSession,
-};
-use source_kernel::active_case::ActiveCase;
+use persistence_sqlite::repositories::AuditAction;
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::runner;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteSession;
+use source_kernel::source_db::ActiveCase;
 use std::{fs, path::Path};
 
 pub fn open_case(root: &Path) -> Result<ActiveCase> {
@@ -115,7 +114,7 @@ fn queue_retired_generation_cleanup(
     root: &Path,
     case_id: &CaseId,
 ) -> persistence_sqlite::DbResult<()> {
-    let sources = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn);
+    let sources = persistence_sqlite::repositories::DataSourceRepo::new(conn);
     for source in sources.find_by_case(case_id)? {
         let Some(storage) = sources.find_storage(&source.id)? else {
             continue;
@@ -136,7 +135,7 @@ fn queue_retired_generation_cleanup(
 }
 
 fn ensure_storage_manifest(root: &Path, case_id: &CaseId) -> Result<()> {
-    source_kernel::storage_manifest::validate_case(root, &case_id.0)
+    source_kernel::storage::validate_case(root, &case_id.0)
         .map(|_| ())
         .map_err(|error| CaseServiceError::UnsupportedStorageFormat(error.to_string()))
 }
@@ -156,7 +155,7 @@ fn ensure_current_source_schemas(
     root: &Path,
     case_id: &CaseId,
 ) -> Result<()> {
-    let repo = persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(conn);
+    let repo = persistence_sqlite::repositories::DataSourceRepo::new(conn);
     for source in repo.find_by_case(case_id)? {
         let Some(storage) = repo.find_storage(&source.id)? else {
             return Err(CaseServiceError::InvalidCaseDir(format!(

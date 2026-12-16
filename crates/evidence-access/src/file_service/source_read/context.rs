@@ -5,10 +5,10 @@ impl<'a> SourceReadContext<'a> {
         source_conn: &'a (impl persistence_source::SourceReadAccess + ?Sized),
         case_conn: &'a (impl persistence_sqlite::CaseReadAccess + ?Sized),
         case_root: &'a Path,
-        read_scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+        read_scope: source_kernel::source_runtime::SourceReadScope,
     ) -> Result<Self, FileServiceError> {
         read_scope.validate_cached()?;
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(case_conn)
+        persistence_sqlite::repositories::SourceRevisionRepo::new(case_conn)
             .require_current(read_scope.source())?;
         validate_source_catalog(&read_scope, source_conn)?;
         Ok(Self {
@@ -270,10 +270,10 @@ impl<'a> SourceReadContext<'a> {
 }
 
 fn validate_source_catalog(
-    scope: &source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: &source_kernel::source_runtime::SourceReadScope,
     source: &(impl persistence_source::SourceReadAccess + ?Sized),
 ) -> Result<(), FileServiceError> {
-    if persistence_source::control::identity::source_id(source)?.as_deref()
+    if persistence_source::control::source_id(source)?.as_deref()
         != Some(scope.source().source_id.as_str())
     {
         return Err(FileServiceError::security(
@@ -283,8 +283,8 @@ fn validate_source_catalog(
     if scope.generation_name().is_some() {
         let native = persistence_source::runtime::open_source_for_read(source)?;
         let generation =
-            source_kernel::source_runtime::read_scope::catalog_generation(scope.source(), &native)?;
-        source_kernel::source_runtime::read_scope::require_generation(scope, &generation)?;
+            source_kernel::source_runtime::catalog_generation(scope.source(), &native)?;
+        source_kernel::source_runtime::require_generation(scope, &generation)?;
     }
     Ok(())
 }

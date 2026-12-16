@@ -4,7 +4,9 @@ use evidence_access::{
     partition_query_service::PartitionQueryRepo,
 };
 use evidence_core::{EvidenceReader, FileSystemReader};
-use persistence_source::{repositories::file_repo::FileRepo, SourceReadAccess, SourceWriteAccess};
+use persistence_source::repositories::FileRepo;
+use persistence_source::SourceReadAccess;
+use persistence_source::SourceWriteAccess;
 use std::{path::Path, sync::atomic::AtomicBool};
 
 use super::{BitLockerCatalogError, BitLockerCatalogIdentity};

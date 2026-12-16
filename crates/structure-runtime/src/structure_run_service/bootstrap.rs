@@ -4,16 +4,19 @@ use domain::structure::{
     ActivityState, BootstrapActivityDefinition, SourceCaptureRef, StructureBootstrapResult,
     StructureInputRef,
 };
-use persistence_sqlite::repositories::{
-    structure_intake_repo::{StructureIntakeRepo, StructureIntakeState},
-    structure_run_control_repo::{RunControlScope, StructureRunControlRepo},
-    structure_run_input_repo::{
-        RunInputSourceReceipt, StructureRunInputError, StructureRunInputRepo,
-    },
-    structure_run_repo::{RunActivityUpdate, StructureRunRepo, MAX_REGISTRATION_BATCH},
-};
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::RunInputSourceReceipt;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeState;
+use persistence_sqlite::repositories::StructureRunControlRepo;
+use persistence_sqlite::repositories::StructureRunInputError;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
+use persistence_sqlite::repositories::MAX_REGISTRATION_BATCH;
 
-use persistence_source::{repositories::source_meta_repo::SourceMetaRepo, SourceReadSession};
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::SourceReadSession;
 use persistence_sqlite::CaseReadAccess;
 
 use super::{

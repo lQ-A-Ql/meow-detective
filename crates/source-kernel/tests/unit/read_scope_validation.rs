@@ -4,14 +4,12 @@ mod fixture;
 use crate as kernel;
 
 use domain::{CaseId, DataSourceId};
-use persistence_source::{
-    repositories::datasource_repo::DataSourceRepo,
-    test_fixtures::{attach_source_scope_query_observer, SourceScopeQueryObserver},
-};
-use persistence_sqlite::{
-    repositories::case_repo::CaseRepo,
-    test_fixtures::source_kernel::{attach_case_scope_query_observer, CaseScopeQueryObserver},
-};
+use persistence_source::repositories::DataSourceRepo;
+use persistence_source::test_fixtures::attach_source_scope_query_observer;
+use persistence_source::test_fixtures::SourceScopeQueryObserver;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::test_fixtures::attach_case_scope_query_observer;
+use persistence_sqlite::test_fixtures::CaseScopeQueryObserver;
 
 use super::SourceReadScope;
 use fixture::Fixture;

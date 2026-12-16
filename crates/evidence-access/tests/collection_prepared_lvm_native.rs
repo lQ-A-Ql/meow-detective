@@ -7,7 +7,9 @@ use std::{
 
 use domain::DataSourceKind;
 use evidence_access::datasource_service::{ImageCollectionPlan, LvmDiscoverySource};
-use source_kernel::resource_budget::{global_pool, Resources, MIB};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::Resources;
+use source_kernel::resources::MIB;
 
 #[test]
 fn native_collection_lvm_reuses_prepared_sources_under_import_memory_pressure() {

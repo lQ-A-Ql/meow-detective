@@ -1,6 +1,8 @@
 use super::super::*;
 use evidence_core::reader::{ReaderAllocationScope, ReaderResourceHold};
-use source_kernel::resource_budget::{ResourcePool, Resources, MIB};
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
+use source_kernel::resources::MIB;
 use std::{
     io::{self, Cursor, Read, Seek, SeekFrom},
     sync::{
@@ -18,7 +20,7 @@ impl ReaderAllocationScope for Scope {
         self.0.available().bytes
     }
     fn require_reader_capacity(&self, readers: u64, handles: u64) -> io::Result<()> {
-        source_kernel::source_runtime::resources::WorkspaceAdmission(self.0.clone())
+        source_kernel::source_runtime::WorkspaceAdmission(self.0.clone())
             .require_reader_capacity(readers, handles)
     }
     fn acquire(&self, _: u64, _: u64) -> io::Result<Arc<dyn ReaderResourceHold>> {

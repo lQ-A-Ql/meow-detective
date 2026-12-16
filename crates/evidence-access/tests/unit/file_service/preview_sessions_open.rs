@@ -34,11 +34,9 @@ fn native_preview_preparation_propagates_invalid_filesystem_and_partition() {
     let fixture = fixture::Fixture::new();
     let reference = fixture.source("source", &[0; 8192], &[]);
     let image = fixture.path("source");
-    let read_scope = source_kernel::source_runtime::read_scope::SourceReadScope::acquire(
-        fixture.root.path(),
-        &reference,
-    )
-    .unwrap();
+    let read_scope =
+        source_kernel::source_runtime::SourceReadScope::acquire(fixture.root.path(), &reference)
+            .unwrap();
     let source = persistence_source::SourceReadSession::open_registered(
         &fixture.conn,
         fixture.root.path(),

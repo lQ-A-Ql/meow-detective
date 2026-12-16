@@ -10,11 +10,8 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, JobId,
 };
 use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    source_revision_repo::SourceRevisionRepo,
-    structure_run_control_repo::RunControlScope,
-    structure_run_repo::{RunRecord, RunRegistration, StructureRunRepo},
+    DataSourceRepo, JobRepo, RunControlScope, RunRecord, RunRegistration, SourceRevisionRepo,
+    StructureRunRepo,
 };
 use persistence_sqlite::{test_fixtures::insert_case, CaseWriteSession};
 use sha2::{Digest, Sha256};
@@ -158,11 +155,9 @@ impl Fixture {
 
     pub fn cancel_attempt(&self) {
         let owner = &self.run.registration.owner;
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            &self.connection,
-        )
-        .cancel(owner, &RunControlScope::Run)
-        .unwrap();
+        persistence_sqlite::repositories::StructureRunControlRepo::new(&self.connection)
+            .cancel(owner, &RunControlScope::Run)
+            .unwrap();
         StructureRunRepo::new(&self.connection)
             .transition(owner, RunState::Queued, RunState::Cancelled)
             .unwrap();

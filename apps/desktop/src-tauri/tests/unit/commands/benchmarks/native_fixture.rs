@@ -1,10 +1,11 @@
 use app_services::{case_service, structure_run_capabilities::StructureRunCapabilityPort};
 use domain::{DataSourceId, FileEntry};
-use persistence_source::{
-    repositories::file_repo::FileRepo, SourceReadSession, SourceWriteSession,
-};
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
-use source_kernel::active_case::ActiveCase;
+use persistence_source::repositories::FileRepo;
+use persistence_source::SourceReadSession;
+use persistence_source::SourceWriteSession;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use source_kernel::source_db::ActiveCase;
 use std::{
     collections::BTreeSet,
     path::Path,

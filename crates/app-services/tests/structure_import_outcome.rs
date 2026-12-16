@@ -13,13 +13,12 @@ use domain::structure::{
     RunState, StructureBootstrapResult, StructureGoalFailure, StructureInputRef, TargetFailure,
     TargetStatus,
 };
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo,
-    linux_import_set_repo::LinuxImportSetRepo,
-    storage_control_repo::{StorageControlRepo, StorageOperationState},
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::StructureRunRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::LinuxImportSetRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_import_service::publish_import_outcome;
 
 use fixture::Fixture;
@@ -254,13 +253,12 @@ fn a_real_failed_input_keeps_its_reason_while_the_independent_published_member_s
             && goal.status == TargetStatus::Verified
             && !goal.evidence_ids.is_empty()
     }));
-    let stored =
-        persistence_sqlite::test_fixtures::app_services::structure::import::import_set_outcome(
-            &fixture.runtime.connection,
-            &fixture.runtime.case_id.0,
-            &plan.import_set_id,
-        )
-        .unwrap();
+    let stored = persistence_sqlite::test_fixtures::import_set_outcome(
+        &fixture.runtime.connection,
+        &fixture.runtime.case_id.0,
+        &plan.import_set_id,
+    )
+    .unwrap();
     let totals = (stored.0, stored.1, stored.2);
     assert_eq!(totals, ("partial".into(), 1, 1));
     assert_eq!(fixture.job().status, "completed");
@@ -271,10 +269,7 @@ fn a_real_failed_input_keeps_its_reason_while_the_independent_published_member_s
 #[test]
 fn interrupted_finalization_projects_the_real_published_member_without_an_invalid_sql_state() {
     let mut fixture = Fixture::evidence_set(false);
-    persistence_sqlite::test_fixtures::app_services::structure::import::reject_run_completion(
-        &fixture.runtime.connection,
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::reject_run_completion(&fixture.runtime.connection).unwrap();
     assert!(fixture.execute(false).is_err());
     assert_eq!(
         StructureRunRepo::new(&fixture.runtime.connection)
@@ -294,9 +289,7 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
     .unwrap();
     assert_eq!(fixture.saved_outputs(), saved);
     let lifecycle =
-        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
-            &fixture.runtime.connection,
-        );
+        persistence_sqlite::repositories::StructureLifecycleRepo::new(&fixture.runtime.connection);
     let outcome = lifecycle.get_outcome(&fixture.owner).unwrap().unwrap();
     let summary: serde_json::Value = serde_json::from_str(&outcome.summary_json).unwrap();
     assert!(summary["sources"]
@@ -322,12 +315,10 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
         0
     );
     assert_eq!(
-        persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo::new(
-            &fixture.runtime.connection
-        )
-        .get_outcome(&fixture.owner)
-        .unwrap()
-        .unwrap(),
+        persistence_sqlite::repositories::StructureLifecycleRepo::new(&fixture.runtime.connection)
+            .get_outcome(&fixture.owner)
+            .unwrap()
+            .unwrap(),
         outcome
     );
     let members = LinuxImportSetRepo::new(&fixture.runtime.connection)
@@ -337,14 +328,13 @@ fn interrupted_finalization_projects_the_real_published_member_without_an_invali
     assert!(members.iter().all(|member| member.import_state == "ready"));
     assert_eq!(fixture.job().status, "failed");
     assert_eq!(fixture.job().detail, "Import interrupted");
-    let set_state =
-        persistence_sqlite::test_fixtures::app_services::structure::import::import_set_outcome(
-            &fixture.runtime.connection,
-            &fixture.runtime.case_id.0,
-            &fixture.plan.as_ref().unwrap().import_set_id,
-        )
-        .unwrap()
-        .0;
+    let set_state = persistence_sqlite::test_fixtures::import_set_outcome(
+        &fixture.runtime.connection,
+        &fixture.runtime.case_id.0,
+        &fixture.plan.as_ref().unwrap().import_set_id,
+    )
+    .unwrap()
+    .0;
     assert_eq!(set_state, "interrupted");
 }
 
@@ -382,10 +372,7 @@ fn rejected_job_completion_rolls_back_member_and_job_projection_together() {
     let sets = LinuxImportSetRepo::new(&fixture.runtime.connection);
     let set_id = &fixture.plan.as_ref().unwrap().import_set_id;
     let members = sets.find_members(set_id).unwrap();
-    persistence_sqlite::test_fixtures::app_services::structure::import::reject_job_completion(
-        &fixture.runtime.connection,
-    )
-    .unwrap();
+    persistence_sqlite::test_fixtures::reject_job_completion(&fixture.runtime.connection).unwrap();
     assert!(publish_import_outcome(
         &mut fixture.runtime.connection,
         fixture.runtime.root.path(),

@@ -2,7 +2,7 @@ use domain::{
     structure::{NativeObservation, SourceRevisionRef},
     DataSourceId,
 };
-use persistence_sqlite::repositories::structure_observation_repo::StructureObservationRepo;
+use persistence_sqlite::repositories::StructureObservationRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::StructureObservationError;
@@ -27,7 +27,7 @@ pub fn read_source_observations(
         store.path(),
         &source.source_id,
     )?;
-    let generation = persistence_source::control::generation::generation_name(&source_conn)?;
+    let generation = persistence_source::control::generation_name(&source_conn)?;
     let mut observations = Vec::with_capacity(indexes.len());
     for index in indexes {
         if index.generation != generation
@@ -36,10 +36,8 @@ pub fn read_source_observations(
         {
             return Err(StructureObservationError::InvalidGeneration);
         }
-        let detail = persistence_source::repositories::observation_repo::read_observation_detail(
-            &source_conn,
-            &index,
-        )?;
+        let detail =
+            persistence_source::repositories::read_observation_detail(&source_conn, &index)?;
         observations.push(NativeObservation {
             native_identity: index.native_identity,
             version: index.version,

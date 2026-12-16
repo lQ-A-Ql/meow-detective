@@ -8,7 +8,7 @@ impl AppState {
         Ok(())
     }
 
-    pub(crate) fn set_test_case(&self, active: Option<source_kernel::active_case::ActiveCase>) {
+    pub(crate) fn set_test_case(&self, active: Option<source_kernel::source_db::ActiveCase>) {
         *self.active_case.lock().unwrap() = active;
         *self.read_pool.lock().unwrap() = None;
     }

@@ -1,6 +1,6 @@
-use persistence_source::repositories::ceph_rocksdb_repo::{
-    CephRocksdbAggregate, CephRocksdbColumnFamilyRecord, CephRocksdbManifestRecord,
-};
+use persistence_source::repositories::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbColumnFamilyRecord;
+use persistence_source::repositories::CephRocksdbManifestRecord;
 
 use super::{parse_rocksdb_sharding_definition, validate_active_column_families};
 

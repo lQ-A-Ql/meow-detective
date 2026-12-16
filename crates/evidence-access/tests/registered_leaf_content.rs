@@ -17,10 +17,9 @@ use evidence_access::structure_access::{
     open_verified_view, plan_registered_access, verify_registered_access, RegisteredAccessRequest,
 };
 use sha2::{Digest, Sha256};
-use source_kernel::source_runtime::{
-    leaf_admission::global_leaf_admission, leaf_cache::global_leaf_cache,
-    verification::VerificationBatch,
-};
+use source_kernel::source_runtime::global_leaf_admission;
+use source_kernel::source_runtime::global_leaf_cache;
+use source_kernel::source_runtime::VerificationBatch;
 use support::registered_source::bytes;
 use support::{demand, Fixture};
 
@@ -206,10 +205,10 @@ fn concurrent_overlapping_receipts_share_one_running_load_and_cancel_only_one_co
         let source = fixture.source("concurrent-leaf", &content, &[]);
         let before = global_leaf_cache().snapshot().unwrap();
         let admission_before = global_leaf_admission().snapshot();
-        let pool = source_kernel::resource_budget::global_pool();
+        let pool = source_kernel::resources::global_pool();
         let held = pool
             .acquire(
-                source_kernel::resource_budget::Resources {
+                source_kernel::resources::Resources {
                     cpu: pool.limits().cpu,
                     ..Default::default()
                 },

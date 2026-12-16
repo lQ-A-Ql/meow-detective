@@ -3,12 +3,16 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    EvidenceLineageRepo, ExecutionBinding, PreparedProjectionBatch, ProjectionExecutionAuthority,
-    SnapshotExecutionEvidence, VerifiedLineagePage,
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::ExecutionBinding;
+use persistence_sqlite::repositories::PreparedProjectionBatch;
+use persistence_sqlite::repositories::ProjectionExecutionAuthority;
+use persistence_sqlite::repositories::SnapshotExecutionEvidence;
+use persistence_sqlite::repositories::VerifiedLineagePage;
 use persistence_sqlite::CaseWriteTx;
-use source_kernel::resource_budget::{current_pool, ResourcePermit, Resources};
+use source_kernel::resources::current_pool;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::resources::Resources;
 
 use super::{
     pages::LineageManifest, record_batch::ComputeLanes, LineagePublicationError,

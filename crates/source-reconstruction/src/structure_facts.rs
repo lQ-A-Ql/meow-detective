@@ -1,5 +1,6 @@
 use domain::{structure::StructureGraph, CaseId};
-use persistence_sqlite::{repositories::datasource_repo::DataSourceRepo, CaseReadAccess};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::CaseReadAccess;
 
 mod backend;
 mod collect;

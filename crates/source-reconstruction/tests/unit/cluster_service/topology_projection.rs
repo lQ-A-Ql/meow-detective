@@ -5,11 +5,10 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_source::repositories::file_repo::FileRepo;
-use persistence_source::repositories::{
-    ceph_osd_repo::{CephOsdInventoryRecord, CephOsdRepo},
-    datasource_repo::DataSourceRepo,
-};
+use persistence_source::repositories::CephOsdInventoryRecord;
+use persistence_source::repositories::CephOsdRepo;
+use persistence_source::repositories::DataSourceRepo;
+use persistence_source::repositories::FileRepo;
 
 #[test]
 fn observation_collects_original_scope_ids_and_source_file_evidence() {

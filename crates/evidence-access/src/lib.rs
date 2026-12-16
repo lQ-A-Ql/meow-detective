@@ -9,9 +9,6 @@
 //! `ceph-reconstruction` and must never depend on `app-services`.
 
 pub(crate) use ::ceph_reconstruction::ceph_reconstruction;
-pub(crate) use source_kernel::{
-    derived_source_catalog, e01_reader_cache, resource_budget, runtime_resources, source_db,
-};
 
 pub mod bitlocker_runtime;
 pub mod bolt_reader_service;

@@ -6,7 +6,7 @@ use crate::analysis_service::candidates::{
 use crate::analysis_service::capability::PLUGIN_CAPABILITY_KEY;
 use infrastructure::constants::IMAGE_MAGIC_HEADER_BYTES;
 use infrastructure::file_magic;
-use persistence_source::repositories::analysis_scan_repo::CompleteAnalysisCandidateScan;
+use persistence_source::repositories::CompleteAnalysisCandidateScan;
 use persistence_source::store::FileEntryRecord;
 use std::collections::HashMap;
 

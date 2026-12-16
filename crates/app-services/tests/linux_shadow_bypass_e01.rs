@@ -11,7 +11,7 @@ use persistence_sqlite::CaseReadAccess;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 #[path = "support/unified_import_fixture.rs"]
 mod unified_import;
@@ -42,7 +42,7 @@ fn linux_shadow_bypass_edits_only_the_overlay() {
                 domain::DataSourcePlatform::Linux,
             )
             .map_err(|error| persistence_sqlite::DbError::System(error.to_string()))?;
-            let job_id = persistence_sqlite::repositories::job_repo::JobRepo::new(case_conn)
+            let job_id = persistence_sqlite::repositories::JobRepo::new(case_conn)
                 .create(&active.meta.id.0, "linux bypass import")?;
             let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
             unified_import::execute(

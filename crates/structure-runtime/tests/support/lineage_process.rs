@@ -1,10 +1,13 @@
 use crate as structure_runtime;
 use domain::structure::{canonical_identity, ActivityState, RunOwner, StructureRequest};
-use persistence_sqlite::repositories::{
-    evidence_lineage_repo::{EvidenceLineageRepo, ProjectionState},
-    structure_receipt_repo::{StoredStructureReceipt, StructureReceiptRepo, StructureReceiptScope},
-    structure_run_repo::{RunActivityUpdate, RunCheckpoint, StructureRunRepo},
-};
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::ProjectionState;
+use persistence_sqlite::repositories::RunActivityUpdate;
+use persistence_sqlite::repositories::RunCheckpoint;
+use persistence_sqlite::repositories::StoredStructureReceipt;
+use persistence_sqlite::repositories::StructureReceiptRepo;
+use persistence_sqlite::repositories::StructureReceiptScope;
+use persistence_sqlite::repositories::StructureRunRepo;
 use persistence_sqlite::CaseReadAccess as _;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -131,8 +134,7 @@ pub fn accept(phase: &str) {
     );
     if !committed {
         let count: u64 =
-            persistence_sqlite::test_fixtures::runtime::assertion_version_count(&case.connection)
-                .unwrap();
+            persistence_sqlite::test_fixtures::assertion_version_count(&case.connection).unwrap();
         assert_eq!(count, 0);
     }
     if phase == "after_case_commit" {
@@ -144,9 +146,7 @@ pub fn accept(phase: &str) {
     }
     if phase == "replaced_source" {
         let source = &scenario.request.source_scope[0].source;
-        let repo = persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &case.connection,
-        );
+        let repo = persistence_sqlite::repositories::SourceRevisionRepo::new(&case.connection);
         let (_, mut content) = repo.current(&source.case_id, &source.source_id).unwrap();
         content.metadata_identity = Some("registered-source-metadata-replacement".into());
         repo.bind(&source.case_id, &source.source_id, &content, true)
@@ -155,7 +155,7 @@ pub fn accept(phase: &str) {
         assert!(launch(case.root.path(), &path, "recover").success());
         assert_eq!(facts(&case.connection), before);
         let failure: String =
-            persistence_sqlite::test_fixtures::runtime::failed_projection_code(&case.connection)
+            persistence_sqlite::test_fixtures::failed_projection_code(&case.connection)
                 .map(|code| code.unwrap())
                 .unwrap();
         assert_eq!(failure, "source_unavailable");
@@ -216,10 +216,7 @@ fn assert_pending_resumption(
         pending
     );
     let counts = facts(connection);
-    let controls =
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            connection,
-        );
+    let controls = persistence_sqlite::repositories::StructureRunControlRepo::new(connection);
     runs.transition(
         &scenario.owner,
         domain::structure::RunState::Running,
@@ -269,13 +266,18 @@ fn assert_concurrent_resume(
     let database = connection.database_path().unwrap();
     let barrier = std::sync::Barrier::new(2);
     std::thread::scope(|scope| {
-        let workers = (0..2).map(|_| scope.spawn(|| {
-            let connection = persistence_sqlite::CaseWriteSession::open_existing(&database).unwrap();
-            barrier.wait();
-            persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-                &connection,
-            ).resume_completed(owner,request).unwrap()
-        })).collect::<Vec<_>>();
+        let workers = (0..2)
+            .map(|_| {
+                scope.spawn(|| {
+                    let connection =
+                        persistence_sqlite::CaseWriteSession::open_existing(&database).unwrap();
+                    barrier.wait();
+                    persistence_sqlite::repositories::StructureRunControlRepo::new(&connection)
+                        .resume_completed(owner, request)
+                        .unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
         for worker in workers {
             assert!(worker.join().unwrap());
         }
@@ -283,12 +285,12 @@ fn assert_concurrent_resume(
 }
 
 fn facts(connection: &persistence_sqlite::CaseWriteSession) -> Vec<(String, String)> {
-    persistence_sqlite::test_fixtures::runtime::assertion_versions(connection).unwrap()
+    persistence_sqlite::test_fixtures::assertion_versions(connection).unwrap()
 }
 
 fn wait_for_lease(connection: &persistence_sqlite::CaseWriteSession) {
     let (lease, pages): (u64, u64) =
-        persistence_sqlite::test_fixtures::runtime::running_projection_lease(connection).unwrap();
+        persistence_sqlite::test_fixtures::running_projection_lease(connection).unwrap();
     assert!(pages > 0);
     loop {
         let now = std::time::SystemTime::now()
@@ -325,7 +327,7 @@ pub fn worker() {
             .unwrap()
             .unwrap();
         if saved.registration.activity.state == ActivityState::Succeeded {
-            let pool = source_kernel::resource_budget::current_pool();
+            let pool = source_kernel::resources::current_pool();
             let before = pool.snapshot().0;
             evidence_lineage::recover_pending_for_run(
                 &mut connection,
@@ -355,7 +357,7 @@ fn execute(
     register_native_discovery(&mut registry).unwrap();
     let resources = RunResources::new(&scenario.request.resource_policy).unwrap();
     let _scope = resources.enter();
-    let batch = source_kernel::source_runtime::verification::VerificationBatch::new(Some(
+    let batch = source_kernel::source_runtime::VerificationBatch::new(Some(
         domain::structure::StructureAttemptRef {
             attempt_id: scenario.owner.attempt_id.clone(),
             owner: scenario.owner.owner_id.clone(),
@@ -486,10 +488,8 @@ fn execute(
             Some(1),
         )
         .unwrap();
-        persistence_sqlite::test_fixtures::runtime::exit_before_projection_completion(
-            connection, 73,
-        )
-        .unwrap();
+        persistence_sqlite::test_fixtures::exit_before_projection_completion(connection, 73)
+            .unwrap();
     }
     evidence_lineage::drain(
         connection,
@@ -509,11 +509,11 @@ fn assert_page_replay(
     mut recovered: evidence_lineage::RecoveredLineage,
     cancel: &Arc<AtomicBool>,
 ) {
-    let pool = source_kernel::resource_budget::current_pool();
+    let pool = source_kernel::resources::current_pool();
     let before = pool.snapshot().0;
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::ProjectionPageWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::ProjectionPageWrite,
         true,
     )
     .unwrap();
@@ -542,9 +542,9 @@ fn assert_page_replay(
     )
     .is_err());
     cancel.store(false, std::sync::atomic::Ordering::Release);
-    persistence_sqlite::test_fixtures::runtime::set_runtime_fault(
+    persistence_sqlite::test_fixtures::set_runtime_fault(
         connection,
-        persistence_sqlite::test_fixtures::runtime::RuntimeFault::ProjectionPageWrite,
+        persistence_sqlite::test_fixtures::RuntimeFault::ProjectionPageWrite,
         false,
     )
     .unwrap();
@@ -568,9 +568,9 @@ fn assert_cancelled_prefetch(
     checkpoint: &LineageCheckpoint,
     mut recovered: evidence_lineage::RecoveredLineage,
     cancel: &Arc<AtomicBool>,
-    before: source_kernel::resource_budget::Resources,
+    before: source_kernel::resources::Resources,
 ) {
-    let pool = source_kernel::resource_budget::current_pool();
+    let pool = source_kernel::resources::current_pool();
     let page_memory = scenario.request.resource_policy.page_bytes * 2;
     assert_eq!(pool.snapshot().0.bytes, before.bytes + page_memory);
     cancel.store(true, std::sync::atomic::Ordering::Release);
@@ -588,27 +588,31 @@ fn assert_cancelled_prefetch(
     assert_eq!(released.cpu, before.cpu);
     assert_eq!(released.workers, before.workers);
     assert!(released.bytes <= before.bytes - page_memory);
-    connection.with_immediate_tx(|transaction| -> persistence_sqlite::repositories::evidence_lineage_repo::LineageRepoResult<()> {
-    let repository = EvidenceLineageRepo::new(transaction);
-    let intent = repository
-        .projection_intent(&scenario.owner.key.case_id, &checkpoint.intent_id)
-        .unwrap()
-        .unwrap();
-    assert_eq!(intent.progress.completed_items, 1);
-    repository
-        .finish_projection_in_transaction(
-            transaction,
-            intent.claim.as_ref().unwrap(),
-            &intent.progress,
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis() as u64,
-            Some("cancelled"),
+    connection
+        .with_immediate_tx(
+            |transaction| -> persistence_sqlite::repositories::LineageRepoResult<()> {
+                let repository = EvidenceLineageRepo::new(transaction);
+                let intent = repository
+                    .projection_intent(&scenario.owner.key.case_id, &checkpoint.intent_id)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(intent.progress.completed_items, 1);
+                repository
+                    .finish_projection_in_transaction(
+                        transaction,
+                        intent.claim.as_ref().unwrap(),
+                        &intent.progress,
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap()
+                            .as_millis() as u64,
+                        Some("cancelled"),
+                    )
+                    .unwrap();
+                Ok(())
+            },
         )
         .unwrap();
-        Ok(())
-    }).unwrap();
     cancel.store(false, std::sync::atomic::Ordering::Release);
     let mut recovered = evidence_lineage::recover(
         connection,

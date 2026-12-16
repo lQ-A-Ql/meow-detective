@@ -2,8 +2,9 @@ use analysis_core::analysis_service;
 use app_services::{case_service, structure_run_capabilities};
 use domain::{DataSourceId, DataSourcePlatform};
 use import_core::{import_analysis::ImportAnalysisMode, import_precheck};
-use persistence_source::store::instrumentation;
-use persistence_sqlite::repositories::{datasource_repo::DataSourceRepo, job_repo::JobRepo};
+use persistence_source::instrumentation;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
 use std::{
     path::Path,
     sync::{atomic::AtomicBool, Arc},
@@ -55,14 +56,12 @@ fn repeated_runtime_linux_artifacts_preserve_confirmed_generation_and_cached_sum
     let case_id = case.case_id.clone();
     let source_id = case.source_id.clone();
     let receipt = |connection: &persistence_sqlite::CaseWriteSession| {
-        persistence_sqlite::repositories::source_capability_repo::SourceCapabilityRepo::new(
-            connection,
-        )
-        .get(&case_id.0, &source_id.0, "artifacts")
-        .unwrap()
-        .unwrap()
-        .result_receipt_id
-        .unwrap()
+        persistence_sqlite::repositories::SourceCapabilityRepo::new(connection)
+            .get(&case_id.0, &source_id.0, "artifacts")
+            .unwrap()
+            .unwrap()
+            .result_receipt_id
+            .unwrap()
     };
     let first_receipt = receipt(&case.connection);
     let source = persistence_source::SourceReadSession::open_registered(
@@ -119,10 +118,7 @@ fn repeated_runtime_linux_artifacts_preserve_confirmed_generation_and_cached_sum
             .unwrap(),
         sequence,
     );
-    let (revision, _) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &case.connection,
-        )
+    let (revision, _) = persistence_sqlite::repositories::SourceRevisionRepo::new(&case.connection)
         .current(&case.case_id.0, &case.source_id.0)
         .unwrap();
     let stored = persistence_source::analysis_results::read_analysis_result(
@@ -133,12 +129,10 @@ fn repeated_runtime_linux_artifacts_preserve_confirmed_generation_and_cached_sum
     .unwrap();
     assert_eq!(stored.receipt.source_revision, revision);
     assert_eq!(
-        persistence_sqlite::repositories::structure_receipt_repo::StructureReceiptRepo::new(
-            &case.connection,
-        )
-        .confirmed_snapshot(&case.case_id.0, &next_receipt)
-        .unwrap()
-        .as_ref(),
+        persistence_sqlite::repositories::StructureReceiptRepo::new(&case.connection,)
+            .confirmed_snapshot(&case.case_id.0, &next_receipt)
+            .unwrap()
+            .as_ref(),
         Some(&stored.receipt),
     );
 }
@@ -318,7 +312,7 @@ fn assert_completion_timing(
 
 fn unanalyzed_source() -> (
     tempfile::TempDir,
-    source_kernel::active_case::ActiveCase,
+    source_kernel::source_db::ActiveCase,
     DataSourceId,
 ) {
     init_test_tracing();
@@ -378,7 +372,7 @@ fn unanalyzed_source() -> (
     (directory, active, source)
 }
 
-fn binding(active: &source_kernel::active_case::ActiveCase, source: &DataSourceId) -> String {
+fn binding(active: &source_kernel::source_db::ActiveCase, source: &DataSourceId) -> String {
     active
         .with_write::<_, persistence_sqlite::DbError>(|connection| {
             let source = persistence_source::SourceReadSession::open_registered(

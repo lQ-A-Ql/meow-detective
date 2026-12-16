@@ -2,11 +2,10 @@
 use domain::{evidence_lineage::GenerationRef, DataSourceId, FileEntry};
 use persistence_source::{SourceReadAccess, SourceWriteSession};
 use search::SearchFileDocument;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::source_runtime::SourceReadScope;
 
-pub use persistence_source::runtime::search_marker::{
-    SearchProjectionMarker, SEARCH_PROJECTION_MARKER_SCHEMA_VERSION,
-};
+pub use persistence_source::runtime::SearchProjectionMarker;
+pub use persistence_source::runtime::SEARCH_PROJECTION_MARKER_SCHEMA_VERSION;
 
 pub fn publish_generation(
     connection: &(impl SourceReadAccess + ?Sized),
@@ -57,12 +56,10 @@ fn publish_with_writer(
             index_path: index_path.to_string_lossy().into_owned(),
         };
         let source = persistence_source::runtime::open_source_for_build(transaction, &source_id)?;
-        persistence_source::store::meta::publish_search_projection_marker(
-            &source,
-            &source_id.0,
-            &marker,
-        )
-        .map_err(|error| crate::import_analysis::ImportAnalysisError::Other(error.to_string()))?;
+        persistence_source::store::publish_search_projection_marker(&source, &source_id.0, &marker)
+            .map_err(|error| {
+                crate::import_analysis::ImportAnalysisError::Other(error.to_string())
+            })?;
         scope.validate_full()?;
         Ok(())
     })
@@ -71,9 +68,8 @@ fn publish_with_writer(
 pub fn input_revision(
     connection: &(impl SourceReadAccess + ?Sized),
 ) -> Result<String, persistence_sqlite::DbError> {
-    use persistence_source::repositories::source_meta_repo::{
-        SourceMetaRepo, SEARCH_INPUT_REVISION_KEY,
-    };
+    use persistence_source::repositories::SourceMetaRepo;
+    use persistence_source::repositories::SEARCH_INPUT_REVISION_KEY;
     SourceMetaRepo::new(connection)
         .read_revision(SEARCH_INPUT_REVISION_KEY)
         .map(|revision| revision.to_string())

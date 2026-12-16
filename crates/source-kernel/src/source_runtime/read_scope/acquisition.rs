@@ -5,7 +5,8 @@ use std::{
 };
 
 use domain::structure::{AcquisitionId, SourceRevisionRef};
-use persistence_sqlite::{repositories::source_revision_repo::SourceRevisionRepo, CaseReadSession};
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::CaseReadSession;
 
 use super::{snapshot, Database, Scope, SourceReadLease, SourceReadScope};
 

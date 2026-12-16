@@ -1,7 +1,8 @@
 use super::digest_writer::DigestWriter;
 use super::{ReportError, ReportExportContext, ReportReadContext};
 use domain::report::ReportHistoryItem;
-use persistence_sqlite::repositories::report_repo::{ReportRecord, ReportRepo};
+use persistence_sqlite::repositories::ReportRecord;
+use persistence_sqlite::repositories::ReportRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::io::Write;
 
@@ -113,8 +114,9 @@ fn complete(
     size: u64,
     hash: &str,
 ) -> Result<(), ReportError> {
-    use persistence_sqlite::repositories::audit_repo::{AuditAction, AuditRepo};
-    use source_kernel::source_runtime::lease::SourcePublicationFence;
+    use persistence_sqlite::repositories::AuditAction;
+    use persistence_sqlite::repositories::AuditRepo;
+    use source_kernel::source_runtime::SourcePublicationFence;
     let guards = lineage
         .scopes
         .iter()

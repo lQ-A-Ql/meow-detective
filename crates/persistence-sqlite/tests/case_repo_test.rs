@@ -1,6 +1,6 @@
 use chrono::Utc;
 use domain::{CaseId, CaseMeta};
-use persistence_sqlite::{repositories::case_repo::CaseRepo, CaseWriteSession, ReadWrite};
+use persistence_sqlite::{repositories::CaseRepo, CaseWriteSession, ReadWrite};
 
 struct TestCtx {
     conn: CaseWriteSession,

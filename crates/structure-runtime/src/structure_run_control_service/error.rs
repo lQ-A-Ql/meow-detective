@@ -1,7 +1,6 @@
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use persistence_sqlite::repositories::{
-    structure_run_control_repo::RunControlError, structure_run_repo::RunRepoError,
-};
+use persistence_sqlite::repositories::RunControlError;
+use persistence_sqlite::repositories::RunRepoError;
 use source_kernel::task_runtime::TaskRegistrationError;
 
 #[derive(Debug, thiserror::Error)]

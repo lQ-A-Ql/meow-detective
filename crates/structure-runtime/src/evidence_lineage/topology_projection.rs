@@ -3,10 +3,9 @@ mod environment;
 mod rows;
 
 use domain::evidence_lineage::AssertionSemanticVersion;
-use persistence_sqlite::repositories::{
-    provenance_assertion_repo::{ProvenanceAssertionRecord, ProvenanceAssertionRepo},
-    storage_object_repo::StorageObjectRepo,
-};
+use persistence_sqlite::repositories::ProvenanceAssertionRecord;
+use persistence_sqlite::repositories::ProvenanceAssertionRepo;
+use persistence_sqlite::repositories::StorageObjectRepo;
 use persistence_sqlite::CaseWriteTx;
 use source_reconstruction::cluster_service::SourceTopologyFacts;
 

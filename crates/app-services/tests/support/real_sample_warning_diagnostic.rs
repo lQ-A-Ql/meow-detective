@@ -121,7 +121,7 @@ pub(super) fn run() {
                 &source.id,
             )?;
             let reference =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
+                persistence_sqlite::repositories::SourceRevisionRepo::new(
                     connection,
                 ).current(&active.meta.id.0, &source.id.0)?.0;
             let scope = evidence_access::source_runtime::content::acquire_catalog_scope(

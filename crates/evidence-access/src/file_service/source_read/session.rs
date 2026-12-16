@@ -4,8 +4,8 @@ use crate::file_service::FileServiceError;
 use domain::DataSourceId;
 use persistence_source::SourceReadAccess;
 use persistence_sqlite::CaseReadAccess;
-use source_kernel::resource_budget::ResourcePermit;
-use source_kernel::source_runtime::read_scope::SourceReadScope;
+use source_kernel::resources::ResourcePermit;
+use source_kernel::source_runtime::SourceReadScope;
 use std::path::{Path, PathBuf};
 
 /// Owns one source's connections and caches for a bounded analysis worker.
@@ -26,11 +26,11 @@ impl SourceReadSession {
     pub fn open_bound(root: &Path, read_scope: SourceReadScope) -> Result<Self, FileServiceError> {
         read_scope.validate_cached()?;
         let source_id = DataSourceId(read_scope.source().source_id.clone());
-        let reservation = source_kernel::resource_budget::global_pool()
+        let reservation = source_kernel::resources::global_pool()
             .acquire(cache_limits::reservation(), None)
             .map_err(|error| FileServiceError::Io(error.into_io()))?;
         let case = persistence_sqlite::CaseReadSession::open(&root.join("app.db"))?;
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(&case)
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&case)
             .require_current(read_scope.source())?;
         let source = match read_scope.generation_name() {
             Some(generation) => persistence_source::SourceReadSession::open_registered_generation(

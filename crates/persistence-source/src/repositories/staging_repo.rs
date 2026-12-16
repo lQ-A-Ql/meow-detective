@@ -1,6 +1,6 @@
 use crate::staging::session::read_conn;
 use crate::staging::{StagingReadAccess, StagingSession};
-use persistence_sqlite::connection::DbResult;
+use persistence_sqlite::DbResult;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 

@@ -9,11 +9,12 @@ use domain::{
     Artifact, ArtifactId, CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, EntryType,
     FileEntry, FileEntryId,
 };
-use persistence_source::repositories::{
-    artifact_repo::ArtifactRepo, file_repo::FileRepo, timeline_repo::TimelineRepo,
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_source::repositories::TimelineRepo;
 use persistence_source::{SourceWriteAccess, SourceWriteSession};
-use persistence_sqlite::repositories::{case_repo::CaseRepo, datasource_repo::DataSourceRepo};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use persistence_sqlite::CaseWriteSession;
 
 use std::{
@@ -104,7 +105,7 @@ fn setup_case_db() -> (SourceWriteSession, TempDir, DataSourceId) {
     persistence_source::runtime::open_store_for_write(&source_connection)
         .unwrap()
         .expect("initialize native source generation");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&source_connection)
+    persistence_source::repositories::DataSourceRepo::new(&source_connection)
         .upsert_source_local_metadata(&case.id, &source)
         .unwrap();
     (source_connection, tmp, ds_id)
@@ -120,13 +121,13 @@ pub(crate) fn reseal_source_generation(connection: &(impl SourceWriteAccess + ?S
     let store = persistence_source::runtime::open_store_for_write(connection)
         .expect("open native source store")
         .expect("native source store is configured");
-    let source_id = persistence_source::control::identity::source_id(connection)
+    let source_id = persistence_source::control::source_id(connection)
         .expect("read source identity")
         .expect("source identity is configured");
     if store
         .database()
         .path()
-        .join(persistence_source::store::test_fixtures::SOURCE_GENERATION_SEAL_FILE)
+        .join(persistence_source::test_fixtures::SOURCE_GENERATION_SEAL_FILE)
         .try_exists()
         .unwrap()
     {
@@ -261,10 +262,10 @@ fn evtx_summary_pages_the_requested_view_and_counts_the_full_dataset() {
         .insert_batch(&artifacts, "case-analysis", &data_source_id.0)
         .unwrap();
 
-    persistence_source::store::instrumentation::enable();
-    persistence_source::store::instrumentation::reset();
+    persistence_source::instrumentation::enable();
+    persistence_source::instrumentation::reset();
     let first_page = get_evtx_event_summary(&conn, Some(EvtxEventViewDto::Process), 0, 1).unwrap();
-    let reads = persistence_source::store::instrumentation::snapshot();
+    let reads = persistence_source::instrumentation::snapshot();
     assert_eq!(reads.scan_entries, 3);
     let second_page = get_evtx_event_summary(&conn, Some(EvtxEventViewDto::Process), 1, 1).unwrap();
     let third_page = get_evtx_event_summary(&conn, Some(EvtxEventViewDto::Process), 2, 1).unwrap();
@@ -1497,11 +1498,10 @@ fn run_analysis_extraction_extracts_linux_artifacts_and_persists() {
         pve_log_count > 0,
         "expected PVE logs to use generic text fallback"
     );
-    let linux_catalog =
-        persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&conn)
-            .read(crate::analysis_service::candidates::LINUX_CATALOG_METADATA_KEY)
-            .unwrap()
-            .expect("Linux extraction should persist its candidate catalog");
+    let linux_catalog = persistence_source::repositories::SourceMetaRepo::new(&conn)
+        .read(crate::analysis_service::candidates::LINUX_CATALOG_METADATA_KEY)
+        .unwrap()
+        .expect("Linux extraction should persist its candidate catalog");
     assert!(linux_catalog.contains("home/alice/.bash_history"));
 
     let summary = get_linux_artifact_summary(&conn, 0, 200).unwrap();
@@ -1691,7 +1691,7 @@ fn linux_summary_catalog_collects_candidates_and_kernel_versions_together() {
         &candidates,
         kernel,
     );
-    persistence_source::repositories::source_meta_repo::SourceMetaRepo::new(&conn)
+    persistence_source::repositories::SourceMetaRepo::new(&conn)
         .write(
             crate::analysis_service::candidates::LINUX_CATALOG_METADATA_KEY,
             &serde_json::to_string(&metadata).unwrap(),

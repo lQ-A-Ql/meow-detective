@@ -4,7 +4,7 @@ use domain::structure::{
     RunOwner, StructureBootstrapResult, StructureGoal, StructureGoalFailure, StructureGoalReport,
     StructureInputRef, StructureSubmission,
 };
-use persistence_sqlite::repositories::structure_run_input_repo::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunInputRepo;
 use persistence_sqlite::CaseReadAccess;
 
 use super::super::RuntimeError;
@@ -17,10 +17,7 @@ pub fn bootstrap_goal_report(
     submission: &StructureSubmission,
 ) -> Result<StructureGoalReport, RuntimeError> {
     validate_analysis_profiles(&submission.goals, &submission.analysis_profiles)?;
-    let required =
-        persistence_sqlite::repositories::structure_run_control_repo::StructureRunControlRepo::new(
-            connection,
-        )
+    let required = persistence_sqlite::repositories::StructureRunControlRepo::new(connection)
         .required_input_source_ids(owner)
         .map_err(super::super::target_control::TargetControlError::from)?;
     let mut results = Vec::new();

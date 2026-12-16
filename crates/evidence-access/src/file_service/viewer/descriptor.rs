@@ -5,7 +5,7 @@ use crate::file_service::viewer::{
 };
 use crate::file_service::{metadata::lookup::mime_for_entry, FileServiceError};
 use domain::{FileEntry, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 use persistence_source::SourceReadAccess;
 
 pub fn preview_descriptor_for_case(
@@ -115,12 +115,9 @@ fn cephfs_descriptor(
             return cephfs_descriptor_from_parser_record(&record, entry);
         }
     }
-    let locator =
-        persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepo::new(conn)
-            .find_file_locator(&entry.data_source_id.0, &entry.id.0)?
-            .ok_or_else(|| {
-                FileServiceError::not_found("Published CephFS file locator not found")
-            })?;
+    let locator = persistence_source::repositories::CephFsNamespaceRepo::new(conn)
+        .find_file_locator(&entry.data_source_id.0, &entry.id.0)?
+        .ok_or_else(|| FileServiceError::not_found("Published CephFS file locator not found"))?;
     if !matches!(locator.entry_kind.as_str(), "file" | "symlink")
         || locator.size != entry.size.unwrap_or(0)
     {
@@ -359,7 +356,7 @@ fn cephfs_descriptor_is_fresh(
     let Some(cached) = cached else {
         return false;
     };
-    persistence_source::repositories::ceph_fs_namespace_repo::CephFsNamespaceRepo::new(conn)
+    persistence_source::repositories::CephFsNamespaceRepo::new(conn)
         .find_file_locator(&entry.data_source_id.0, &entry.id.0)
         .ok()
         .flatten()

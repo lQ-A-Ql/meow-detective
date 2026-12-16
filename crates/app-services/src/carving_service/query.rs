@@ -2,10 +2,9 @@ use super::CarvingError;
 use domain::carving::{CarvedArtifactPage, CarvedSearchRequest};
 use domain::{CaseId, DataSourceId};
 use infrastructure::paging::{decode_opaque_cursor, encode_opaque_cursor};
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use persistence_source::repositories::source_meta_repo::{
-    SourceMetaRepo, ARTIFACT_CURSOR_REVISION_KEY,
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::repositories::ARTIFACT_CURSOR_REVISION_KEY;
 use persistence_sqlite::CaseReadAccess;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -33,10 +32,9 @@ pub fn search_carved_artifacts(
     }
     let source_revision =
         super::access::source_revision(conn, root, case, &request.data_source_id)?;
-    let reference =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(conn)
-            .current(&case.0, &request.data_source_id)?
-            .0;
+    let reference = persistence_sqlite::repositories::SourceRevisionRepo::new(conn)
+        .current(&case.0, &request.data_source_id)?
+        .0;
     let mut source = source_kernel::source_db::open_ready_source_read_only_by_id(
         conn,
         root,

@@ -6,7 +6,7 @@ use domain::{
     DataSourceId,
 };
 use evidence_access::file_service::{FileServiceError, SourceReadContext};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 use serde_json::{json, Value};
 
 use source_reconstruction::cluster_service::{
@@ -214,7 +214,7 @@ fn parser_error(error: KubernetesParserError) -> RuntimeError {
                 | BoltReadError::EntryLimit
                 | BoltReadError::DepthLimit => unsupported(),
                 BoltReadError::InvalidInput => RuntimeError::InvalidDefinition,
-                BoltReadError::Budget(source_kernel::resource_budget::ResourceError::Cancelled) => {
+                BoltReadError::Budget(source_kernel::resources::ResourceError::Cancelled) => {
                     RuntimeError::cancelled(CancellationScope::Target)
                 }
                 BoltReadError::InvalidResponse | BoltReadError::Protocol(_) => {

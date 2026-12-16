@@ -91,9 +91,9 @@ pub fn enumerate_partition(
 ) -> DbResult<EnumerationStats> {
     let mut admitted = admission::prepare_readers(
         &factory,
-        source_kernel::resource_budget::default_cpu_budget(),
+        source_kernel::resources::default_cpu_budget(),
         reader_bytes,
-        source_kernel::resource_budget::ENUMERATION_BYTES,
+        source_kernel::resources::ENUMERATION_BYTES,
         None,
         cancel,
     )?;

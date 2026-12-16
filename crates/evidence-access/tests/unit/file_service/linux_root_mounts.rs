@@ -92,7 +92,7 @@ fn insert_fstab(
     path: &str,
     text: &str,
 ) {
-    persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
+    persistence_source::repositories::upsert_files_with_partition(
         conn,
         &[FileEntry {
             id: FileEntryId(format!("{source}-{index}")),
@@ -198,7 +198,7 @@ fn fstab_is_source_scoped_case_sensitive_and_requires_complete_bytes() {
     let conn = setup();
     let text = format!("UUID={FS_UUID} / ext4 defaults 0 1\n");
     assert!(
-        persistence_source::repositories::catalog_file_repo::upsert_files_with_partition(
+        persistence_source::repositories::upsert_files_with_partition(
             &conn.conn,
             &[FileEntry {
                 id: FileEntryId("foreign-fstab".into()),

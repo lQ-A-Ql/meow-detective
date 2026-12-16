@@ -5,18 +5,15 @@ use std::{collections::BTreeSet, sync::atomic::AtomicBool};
 use domain::structure::{
     NamespaceOrdering, NamespaceQuery, SourceRevisionRef, StructureAttemptRef,
 };
-use source_kernel::source_runtime::namespace_snapshot::{
-    FILE_NAMESPACE_ORDERING_ID, FILE_NAMESPACE_PROJECTION,
-};
+use source_kernel::source_runtime::FILE_NAMESPACE_ORDERING_ID;
+use source_kernel::source_runtime::FILE_NAMESPACE_PROJECTION;
 use structure_runtime::structure_runtime::{NamespaceRun, NamespaceRunMode, NamespaceRunRequest};
 
 fn request(fixture: &fixture::Fixture, source: SourceRevisionRef) -> NamespaceRunRequest {
     let (_, content) =
-        persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-            &fixture.connection,
-        )
-        .current(&source.case_id, &source.source_id)
-        .unwrap();
+        persistence_sqlite::repositories::SourceRevisionRepo::new(&fixture.connection)
+            .current(&source.case_id, &source.source_id)
+            .unwrap();
     let policy = fixture
         .request(vec![domain::structure::SourceCaptureRef::new(
             source.clone(),

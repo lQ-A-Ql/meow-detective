@@ -6,7 +6,7 @@ use ceph_reconstruction::ceph_reconstruction::{
     RbdImageDescriptor, RbdReplicaPolicy,
 };
 use domain::{CaseId, CephScopeId, DataSourceId};
-use persistence_sqlite::repositories::ceph_rbd_lineage_repo::CephRbdReplicaRecord;
+use persistence_sqlite::repositories::CephRbdReplicaRecord;
 
 use super::{
     materialization::{materialize_one_rbd_source, RbdMaterializationContext},
@@ -110,9 +110,8 @@ pub fn validate_rbd_registration(
         connection, root, source_id,
     )?;
     let case_id =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(connection)
-            .case_id(source_id)?;
-    let source = persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+        persistence_sqlite::repositories::DataSourceRepo::new(connection).case_id(source_id)?;
+    let source = persistence_source::repositories::DataSourceRepo::new(&control)
         .find_by_case(&case_id)?
         .into_iter()
         .find(|source| source.id == *source_id)

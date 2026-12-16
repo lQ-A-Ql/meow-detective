@@ -2,10 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::CephMetadataError;
-use persistence_source::repositories::ceph_rocksdb_repo::CephRocksdbAggregate;
-use persistence_source::repositories::ceph_rocksdb_wal_repo::{
-    CephRocksdbWalAggregate, CephRocksdbWalFileRecord, CephRocksdbWalRecord,
-};
+use persistence_source::repositories::CephRocksdbAggregate;
+use persistence_source::repositories::CephRocksdbWalAggregate;
+use persistence_source::repositories::CephRocksdbWalFileRecord;
+use persistence_source::repositories::CephRocksdbWalRecord;
 use rocksdb_wire::{
     decode_log, decode_write_batch, LogDecodeOptions, WriteBatchAuxiliaryKind, WriteBatchLimits,
 };

@@ -8,7 +8,8 @@ use domain::{
     },
 };
 use persistence_source::store::TimelineRecord;
-use source_kernel::resource_budget::{ResourcePool, Resources};
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
 
 use super::*;
 
@@ -141,35 +142,32 @@ fn parallel_timeline_facts_preserve_exact_serial_bytes_order_and_release_cpu_per
                 facts: raw_chunk,
             };
             let bytes = serde_json::to_vec(&encoded_page).unwrap();
-            let reference =
-                persistence_sqlite::repositories::evidence_lineage_repo::SealedLineagePage {
-                    binding_sha256: binding_sha256.clone(),
-                    index: index as u64,
-                    previous: previous.clone(),
-                    facts: fact_chunk
-                        .iter()
-                        .map(|fact| {
-                            serde_json::from_value(serde_json::to_value(fact).unwrap()).unwrap()
-                        })
-                        .collect(),
-                };
+            let reference = persistence_sqlite::repositories::SealedLineagePage {
+                binding_sha256: binding_sha256.clone(),
+                index: index as u64,
+                previous: previous.clone(),
+                facts: fact_chunk
+                    .iter()
+                    .map(|fact| {
+                        serde_json::from_value(serde_json::to_value(fact).unwrap()).unwrap()
+                    })
+                    .collect(),
+            };
             assert_eq!(bytes, serde_json::to_vec(&reference).unwrap());
-            let cursor =
-                persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageCursor {
-                    index: index as u64,
-                    page_sha256: infrastructure::hashing::sha256_bytes(&bytes),
-                };
-            let verified =
-                persistence_sqlite::repositories::evidence_lineage_repo::VerifiedLineagePage::decode(
-                    &bytes,
-                    &cursor,
-                    &binding_sha256,
-                    8,
-                    16,
-                    bytes.len() as u64,
-                    std::num::NonZeroUsize::MIN,
-                )
-                .unwrap();
+            let cursor = persistence_sqlite::repositories::SealedLineageCursor {
+                index: index as u64,
+                page_sha256: infrastructure::hashing::sha256_bytes(&bytes),
+            };
+            let verified = persistence_sqlite::repositories::VerifiedLineagePage::decode(
+                &bytes,
+                &cursor,
+                &binding_sha256,
+                8,
+                16,
+                bytes.len() as u64,
+                std::num::NonZeroUsize::MIN,
+            )
+            .unwrap();
             assert_eq!(verified.cursor(), &cursor);
             previous = Some(cursor);
             pages.push(bytes);
@@ -265,32 +263,30 @@ fn encoded_page_matches_serde_bytes_for_quotes_escapes_control_chars_and_non_asc
             facts: &raw_facts,
         })
         .unwrap();
-        let reference_bytes = serde_json::to_vec(
-            &persistence_sqlite::repositories::evidence_lineage_repo::SealedLineagePage {
+        let reference_bytes =
+            serde_json::to_vec(&persistence_sqlite::repositories::SealedLineagePage {
                 binding_sha256: binding_sha256.clone(),
                 index: page_index as u64,
                 previous: previous.clone(),
                 facts: reference_facts,
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         assert_eq!(encoded_bytes, reference_bytes);
         assert_eq!(predicted_len, encoded_bytes.len() as u64);
-        let cursor = persistence_sqlite::repositories::evidence_lineage_repo::SealedLineageCursor {
+        let cursor = persistence_sqlite::repositories::SealedLineageCursor {
             index: page_index as u64,
             page_sha256: infrastructure::hashing::sha256_bytes(&encoded_bytes),
         };
-        let verified =
-            persistence_sqlite::repositories::evidence_lineage_repo::VerifiedLineagePage::decode(
-                &encoded_bytes,
-                &cursor,
-                &binding_sha256,
-                2,
-                2,
-                encoded_bytes.len() as u64,
-                std::num::NonZeroUsize::new(2).unwrap(),
-            )
-            .unwrap();
+        let verified = persistence_sqlite::repositories::VerifiedLineagePage::decode(
+            &encoded_bytes,
+            &cursor,
+            &binding_sha256,
+            2,
+            2,
+            encoded_bytes.len() as u64,
+            std::num::NonZeroUsize::new(2).unwrap(),
+        )
+        .unwrap();
         assert_eq!(verified.page().facts.len(), 2);
         previous = Some(cursor);
     }

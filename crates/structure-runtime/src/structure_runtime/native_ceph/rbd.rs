@@ -133,15 +133,14 @@ impl StructureOperation for CephRbdOperation {
             .iter()
             .map(|proof| proof.publication_guard())
             .collect::<Vec<_>>();
-        let source =
-            source_kernel::source_runtime::lease::SourcePublicationFence::with_case_guards(
-                &mut writer,
-                guards,
-                |writer| {
-                    super::scope::register(writer, activity, context, &plan)?;
-                    materialize(writer, activity, context, &plan)
-                },
-            )?;
+        let source = source_kernel::source_runtime::SourcePublicationFence::with_case_guards(
+            &mut writer,
+            guards,
+            |writer| {
+                super::scope::register(writer, activity, context, &plan)?;
+                materialize(writer, activity, context, &plan)
+            },
+        )?;
         context.require_running_activity(&writer, activity)?;
         let result = super::publication::query(
             &writer,
@@ -207,7 +206,7 @@ fn materialize(
             Ok(())
         };
         validation().map_err(|error| {
-            persistence_source::publication::catalog_publication::StructurePublicationError::Validation(
+            persistence_source::publication::StructurePublicationError::Validation(
                 error.to_string(),
             )
         })

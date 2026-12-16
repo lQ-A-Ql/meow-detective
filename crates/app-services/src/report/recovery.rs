@@ -1,6 +1,6 @@
 use super::ReportError;
 use domain::CaseId;
-use persistence_sqlite::repositories::report_repo::ReportRepo;
+use persistence_sqlite::repositories::ReportRepo;
 use std::path::{Component, Path};
 
 /// Case opening owns recovery before new report work is admitted.
@@ -27,11 +27,10 @@ pub fn recover_reports_for_case(
             {
                 return Err(ReportError::Other("invalid report file name".into()));
             }
-            let destination =
-                persistence_source::control::path_safety::safe_case_managed_destination(
-                    root,
-                    &root.join("reports").join(path),
-                )?;
+            let destination = persistence_source::control::safe_case_managed_destination(
+                root,
+                &root.join("reports").join(path),
+            )?;
             match std::fs::remove_file(&destination) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

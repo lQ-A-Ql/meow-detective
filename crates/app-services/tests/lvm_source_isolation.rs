@@ -15,15 +15,15 @@ use domain::{
 use evidence_access::datasource_service::{
     self, ImageCollectionPlan, ImageFilesystemSource, LvmDiscoverySource,
 };
-use persistence_sqlite::repositories::{
-    catalog_publication_repo::CatalogPublicationRepo,
-    datasource_repo::DataSourceRepo,
-    job_repo::JobRepo,
-    source_revision_repo::SourceRevisionRepo,
-    storage_control_repo::{StorageControlRepo, StorageOperationState},
-    structure_run_input_repo::StructureRunInputRepo,
-    structure_run_repo::{RunPageRequest, StructureRunRepo},
-};
+use persistence_sqlite::repositories::CatalogPublicationRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::RunPageRequest;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::repositories::StorageControlRepo;
+use persistence_sqlite::repositories::StorageOperationState;
+use persistence_sqlite::repositories::StructureRunInputRepo;
+use persistence_sqlite::repositories::StructureRunRepo;
 use structure_runtime::structure_runtime::{
     native_discovery::{NativeObservationKind, NativeObservationResult, STORAGE_MEMBER_ROLE},
     CapabilityEntry,

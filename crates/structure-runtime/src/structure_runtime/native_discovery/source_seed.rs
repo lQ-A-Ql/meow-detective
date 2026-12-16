@@ -8,7 +8,7 @@ use domain::{
     },
     DataSourceKind,
 };
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 use super::super::{frontier::CapabilityEntry, RuntimeError};
 

@@ -1,8 +1,7 @@
 use domain::DataSource;
 use evidence_access::lvm::{LvmPlanError, LvmVolumePlan};
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 pub(super) fn validate_registered(
     conn: &(impl persistence_sqlite::CaseReadAccess + ?Sized),

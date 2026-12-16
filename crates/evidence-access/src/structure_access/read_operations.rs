@@ -41,13 +41,13 @@ pub fn plan_registered_read_operations(
 pub fn prepare_registered_read_operations(
     connection: &(impl CaseReadAccess + ?Sized),
     case_root: &Path,
-    scope: source_kernel::source_runtime::read_scope::SourceReadScope,
+    scope: source_kernel::source_runtime::SourceReadScope,
     range: ByteRange,
     cancel: &AtomicBool,
 ) -> Result<RegisteredPreparedPlan, RegisteredMappingError> {
     let prepared = selected::prepared(connection, case_root, scope, range, cancel)?;
     prepared.prepared().scope().validate_full()?;
-    source_kernel::source_runtime::range_view::check_active(cancel, None)?;
+    source_kernel::source_runtime::check_active(cancel, None)?;
     Ok(prepared)
 }
 
@@ -100,7 +100,7 @@ struct Projection<'a> {
 
 impl Projection<'_> {
     fn project(&mut self, node: &BlockMappingNode) -> Result<String, RegisteredMappingError> {
-        source_kernel::source_runtime::range_view::check_active(self.cancel, None)?;
+        source_kernel::source_runtime::check_active(self.cancel, None)?;
         if let Some(id) = self.completed.get(&node.id) {
             return Ok(id.clone());
         }
@@ -156,11 +156,9 @@ impl Projection<'_> {
         digest: &str,
         value: &T,
     ) -> Result<NativeMappingRef, RegisteredMappingError> {
-        let object = persistence_sqlite::repositories::storage_object_repo::StorageObjectRepo::new(
-            &self.connection,
-        )
-        .version_for_source(&node.source.case_id, &node.source.source_id)?
-        .ok_or(RegisteredMappingError::MissingVersion)?;
+        let object = persistence_sqlite::repositories::StorageObjectRepo::new(&self.connection)
+            .version_for_source(&node.source.case_id, &node.source.source_id)?
+            .ok_or(RegisteredMappingError::MissingVersion)?;
         if object.mapping_sha256 != digest {
             return Err(RegisteredMappingError::Changed);
         }

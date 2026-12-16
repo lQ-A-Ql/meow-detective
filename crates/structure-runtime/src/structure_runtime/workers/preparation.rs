@@ -10,7 +10,7 @@ pub(super) fn prepare<P>(
     super::super::completion_fence::require_owner(context.owner, &context.request.case_id, output)?;
     let _scope = item.resource_pool.as_ref().map_or_else(
         || context.resources.enter(),
-        source_kernel::resource_budget::ResourcePool::enter,
+        source_kernel::resources::ResourcePool::enter,
     );
     output.validate_binding(&item.definition)?;
     let cancel = item.cancel.as_ref().unwrap_or(context.cancel);

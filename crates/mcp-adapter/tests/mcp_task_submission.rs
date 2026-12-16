@@ -1,10 +1,9 @@
 use app_services::{case_service, job_service};
 use domain::report::ReportFormat;
 use mcp_adapter::task_submission::{self, TaskSubmission};
-use persistence_sqlite::repositories::{
-    evidence_task_repo::EvidenceTaskRepo, job_repo::JobRepo,
-    mcp_task_binding_repo::McpTaskBindingRepo,
-};
+use persistence_sqlite::repositories::EvidenceTaskRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::McpTaskBindingRepo;
 use std::process::Command;
 
 #[path = "support/evidence_case.rs"]

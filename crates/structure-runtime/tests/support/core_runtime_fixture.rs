@@ -12,9 +12,9 @@ use domain::{
     },
     CaseId, CaseMeta, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance,
 };
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 pub struct Fixture {
     pub connection: persistence_sqlite::CaseWriteSession,
@@ -75,7 +75,7 @@ impl Fixture {
             .unwrap();
         let control =
             persistence_source::control::open_source_db(self.root.path(), &source.id).unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&control)
+        persistence_source::repositories::DataSourceRepo::new(&control)
             .upsert_source_local_metadata(&self.case_id, &source)
             .unwrap();
         let content = evidence_access::source_runtime::content::capture(
@@ -112,18 +112,16 @@ impl Fixture {
                 .unwrap(),
         )
         .unwrap();
-        let key = persistence_source::store::test_fixtures::encode_key(
+        let key = persistence_source::test_fixtures::encode_key(
             "projection",
-            &[persistence_source::store::test_fixtures::KeyPart::Text(
-                id.into(),
-            )],
+            &[persistence_source::test_fixtures::KeyPart::Text(id.into())],
         )
         .unwrap();
         store
             .write_envelope(
-                persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                persistence_source::test_fixtures::KeyspaceName::Meta,
                 key,
-                &persistence_source::store::test_fixtures::VersionedEnvelope::new(
+                &persistence_source::test_fixtures::VersionedEnvelope::new(
                     "source_projection_complete",
                     1,
                     format!("projection:{id}"),
@@ -146,7 +144,7 @@ impl Fixture {
             goals: BTreeSet::from([StructureGoal::Inventory]),
             analysis_profiles: BTreeSet::new(),
             resource_policy: StructureResourcePolicy {
-                bytes: source_kernel::resource_budget::GLOBAL_BYTES,
+                bytes: source_kernel::resources::GLOBAL_BYTES,
                 readers: 2,
                 handles: 64,
                 cpu: 2,

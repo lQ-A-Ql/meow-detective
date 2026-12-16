@@ -6,7 +6,7 @@ use analysis_core::analysis_service::{
 };
 use domain::error::{ErrorCategory, ServiceErrorCategory};
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
-use persistence_source::repositories::file_repo::FileRepo;
+use persistence_source::repositories::FileRepo;
 
 fn candidate(path: &str) -> EvidenceCandidate {
     EvidenceCandidate {

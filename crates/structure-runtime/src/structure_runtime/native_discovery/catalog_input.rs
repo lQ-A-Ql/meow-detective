@@ -7,7 +7,7 @@ use evidence_access::datasource_service::{
     FrozenCollectionSource, ImageCollectionCatalogSnapshot, ImageCollectionPlan,
     ImageFilesystemProbe,
 };
-use source_kernel::source_runtime::snapshot_analysis::SnapshotAnalysisProof;
+use source_kernel::source_runtime::SnapshotAnalysisProof;
 
 use super::super::{
     frontier::CapabilityEntry, ActivityDefinition, ActivityProof, BindingContext, ExecutionContext,
@@ -135,9 +135,8 @@ fn read_observation(
         .validate()
         .map_err(super::super::proof_state::classify)?;
     let source = &proof.receipt().source_revision;
-    let kind =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&context.connection)
-            .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
+    let kind = persistence_sqlite::repositories::DataSourceRepo::new(&context.connection)
+        .source_kind(&domain::DataSourceId(source.source_id.clone()))?;
     let stored = persistence_source::analysis_results::read_analysis_result_with_scope(
         context.case_root,
         source,
@@ -162,8 +161,7 @@ fn frozen_inputs(
     inputs: &[NativeInputBinding],
     context: &ExecutionContext<'_>,
 ) -> Result<Vec<FrozenCollectionSource>, RuntimeError> {
-    let repository =
-        persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&context.connection);
+    let repository = persistence_sqlite::repositories::DataSourceRepo::new(&context.connection);
     let mut frozen = Vec::new();
     for (index, source) in snapshot.sources.iter().enumerate() {
         let mut matching = Vec::new();

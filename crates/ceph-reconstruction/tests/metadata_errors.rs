@@ -1,6 +1,8 @@
 use ceph_reconstruction::import_pipeline::CephMetadataError;
 use domain::error::{ErrorCategory, ServiceErrorCategory};
-use source_kernel::resource_budget::{ResourceError, ResourcePool, Resources};
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::ResourcePool;
+use source_kernel::resources::Resources;
 
 fn sst_source(error: impl std::error::Error + Send + Sync + 'static) -> CephMetadataError {
     CephMetadataError::from(rocksdb_wire::RocksDbWireError::SstSourceRead {

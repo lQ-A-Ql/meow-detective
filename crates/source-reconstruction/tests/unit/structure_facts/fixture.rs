@@ -6,10 +6,11 @@ use domain::{
     CaseId, DataSource, DataSourceId, DataSourceKind, DataSourceProvenance, EntryType, FileEntry,
     FileEntryId,
 };
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
-use persistence_sqlite::repositories::{
-    case_repo::CaseRepo, datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -68,7 +69,7 @@ impl CaseFixture {
         let conn =
             persistence_source::SourceWriteSession::open_or_create(self.root.path(), &source.id)
                 .unwrap();
-        persistence_source::repositories::datasource_repo::DataSourceRepo::new(&conn)
+        persistence_source::repositories::DataSourceRepo::new(&conn)
             .upsert_source_local_metadata(&self.case_id, &source)
             .unwrap();
         let mut identity = Sha256::new();

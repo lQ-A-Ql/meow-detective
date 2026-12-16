@@ -13,7 +13,9 @@ use evidence_access::{
 };
 use evidence_core::{EvidenceReader, SharedReaderFactory};
 use sha2::{Digest, Sha256};
-use source_kernel::resource_budget::{global_pool, ResourceError, Resources};
+use source_kernel::resources::global_pool;
+use source_kernel::resources::ResourceError;
+use source_kernel::resources::Resources;
 
 enum Plan {
     Md(MdRaidArrayPlan),
@@ -104,8 +106,8 @@ impl Fixture {
 
 fn limits(readers: u64, handles: u64) -> Resources {
     Resources {
-        bytes: source_kernel::resource_budget::GLOBAL_BYTES,
-        metadata: source_kernel::resource_budget::GLOBAL_BYTES,
+        bytes: source_kernel::resources::GLOBAL_BYTES,
+        metadata: source_kernel::resources::GLOBAL_BYTES,
         readers,
         handles,
         workers: 1,
@@ -143,9 +145,9 @@ fn reject_small_budget(fixture: &Fixture, factory: &SharedReaderFactory) {
         assert_limit(&error, resource, required, limit);
         assert_eq!(pool.snapshot().0, Resources::default());
         drop(routing);
-        factory.bind_reader_scope(Arc::new(
-            source_kernel::source_runtime::resources::WorkspaceAdmission(pool.clone()),
-        ));
+        factory.bind_reader_scope(Arc::new(source_kernel::source_runtime::WorkspaceAdmission(
+            pool.clone(),
+        )));
         let error = factory.open_reader_with_cancel(&cancel).err().unwrap();
         assert_limit(&error, resource, required, limit);
         assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
@@ -165,9 +167,9 @@ fn read_complete(
         .unwrap();
     let pool = workspace.pool();
     let routing = pool.enter();
-    factory.bind_reader_scope(Arc::new(
-        source_kernel::source_runtime::resources::WorkspaceAdmission(pool.clone()),
-    ));
+    factory.bind_reader_scope(Arc::new(source_kernel::source_runtime::WorkspaceAdmission(
+        pool.clone(),
+    )));
     let occupied = pool
         .acquire(
             Resources {

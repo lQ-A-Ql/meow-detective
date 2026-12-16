@@ -11,7 +11,8 @@ use analysis_core::analysis_service::{
 use analysis_plugins::plugin_loader::load_plugins_from_dirs;
 use artifacts_core::{ArtifactExtractor, VecSink};
 use domain::{DataSourceId, EntryType, FileEntry, FileEntryId};
-use persistence_source::repositories::{artifact_repo::ArtifactRepo, file_repo::FileRepo};
+use persistence_source::repositories::ArtifactRepo;
+use persistence_source::repositories::FileRepo;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
@@ -19,7 +20,7 @@ fn source_connection(root: &std::path::Path) -> persistence_source::SourceWriteS
     let source_id = DataSourceId("source-1".into());
     let connection = persistence_source::SourceWriteSession::open_or_create(root, &source_id)
         .expect("open source database");
-    persistence_source::repositories::datasource_repo::DataSourceRepo::new(&connection)
+    persistence_source::repositories::DataSourceRepo::new(&connection)
         .upsert_source_local_metadata(
             &domain::CaseId("case-1".into()),
             &domain::DataSource {

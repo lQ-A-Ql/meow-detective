@@ -22,16 +22,15 @@ pub(super) fn execute(
     request: &NativeProcessingRequest<'_>,
     input: &ProcessingInput,
 ) -> Result<serde_json::Value, NativeProcessingError> {
-    let _reservation = source_kernel::resource_budget::pool_for(Some(&input.publication))
-        .wait_for(
-            source_kernel::resource_budget::Resources {
-                bytes: 128 * source_kernel::resource_budget::MIB
-                    + 2 * infrastructure::constants::IMPORT_TEXT_INDEX_FILE_LIMIT_BYTES,
-                workers: 1,
-                ..Default::default()
-            },
-            &request.cancel,
-        )?;
+    let _reservation = source_kernel::resources::pool_for(Some(&input.publication)).wait_for(
+        source_kernel::resources::Resources {
+            bytes: 128 * source_kernel::resources::MIB
+                + 2 * infrastructure::constants::IMPORT_TEXT_INDEX_FILE_LIMIT_BYTES,
+            workers: 1,
+            ..Default::default()
+        },
+        &request.cancel,
+    )?;
     let index_path = persistence_source::control::registered_source_index_dir(
         &*request.case_conn,
         request.case_root,
@@ -108,7 +107,7 @@ fn index_content(
         )?;
         for record in page.records {
             check_cancel(&request.cancel)?;
-            let file = persistence_source::repositories::file_repo::file_entry(record);
+            let file = persistence_source::repositories::file_entry(record);
             let document = projection
                 .entry(&file)
                 .map_err(|_| NativeProcessingError::OutputUnavailable("search metadata"))?;

@@ -1,4 +1,5 @@
-use source_kernel::resource_budget::{Resources, MIB};
+use source_kernel::resources::Resources;
+use source_kernel::resources::MIB;
 
 pub(crate) const MAX_SOURCE_DESCRIPTOR_CACHE_ENTRIES: usize = 4_096;
 pub(crate) const MAX_SOURCE_PARTITION_CACHE_ENTRIES: usize = 64;

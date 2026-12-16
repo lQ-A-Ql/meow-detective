@@ -1,7 +1,7 @@
 use domain::{DataSourceId, FileEntryId};
 use evidence_access::file_service::{RangeContentReader, SourceReadSession};
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
-use persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 use std::{io::Read, path::PathBuf};
 
 #[test]

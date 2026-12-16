@@ -3,7 +3,7 @@ use domain::evidence_lineage::{EvidenceRef, LineagePageSizing};
 use domain::evidence_lineage::{
     LineageEntry as Entry, LineagePage as Page, LineageStopReason as Reason,
 };
-use persistence_sqlite::repositories::evidence_lineage_repo::EvidenceLineageRepo;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
 
 use super::{
     cursor::Continuation, cursor::TOKEN_BYTES, traversal, EvidenceLineageQueryError as Error,

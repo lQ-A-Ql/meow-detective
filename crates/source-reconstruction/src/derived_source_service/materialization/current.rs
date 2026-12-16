@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use domain::DataSource;
-use persistence_sqlite::repositories::datasource_repo::DataSourceRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
 
 use super::{publication::RbdPublicationValidator, DerivedSourceResult, MaterializedRbdSource};
 use crate::derived_source_service::{
@@ -49,7 +49,7 @@ pub(in crate::derived_source_service) fn ready_source_summary_if_current(
         case_root,
         publication_guard: None,
     };
-    if let Err(error) = persistence_source::publication::catalog_publication::verify_publication(
+    if let Err(error) = persistence_source::publication::verify_publication(
         case_conn,
         case_root,
         &data_source,
@@ -57,7 +57,7 @@ pub(in crate::derived_source_service) fn ready_source_summary_if_current(
             &lineage_fingerprint,
         ),
         &case_id,
-        persistence_source::publication::catalog_publication::CatalogProjection::Partition,
+        persistence_source::publication::CatalogProjection::Partition,
         &validator,
     ) {
         tracing::warn!(

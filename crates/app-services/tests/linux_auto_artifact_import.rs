@@ -4,8 +4,8 @@ use app_services::{case_service, structure_run_capabilities};
 use import_core::{
     import_analysis::ImportAnalysisMode, import_precheck::prepare_import_source_config_from_path,
 };
-use persistence_source::repositories::artifact_repo::ArtifactRepo;
-use persistence_sqlite::repositories::job_repo::JobRepo;
+use persistence_source::repositories::ArtifactRepo;
+use persistence_sqlite::repositories::JobRepo;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use structure_run_capabilities::StructureRunCapabilityPort;
@@ -75,13 +75,12 @@ fn linux_logical_import_auto_extracts_identity_and_service_artifacts() {
                 &active,
                 domain::capability::CapabilityState::Partial,
             );
-            let source_id =
-                persistence_sqlite::repositories::datasource_repo::DataSourceRepo::new(&*conn)
-                    .find_by_case(&active.meta.id)?
-                    .first()
-                    .expect("imported source")
-                    .id
-                    .clone();
+            let source_id = persistence_sqlite::repositories::DataSourceRepo::new(&*conn)
+                .find_by_case(&active.meta.id)?
+                .first()
+                .expect("imported source")
+                .id
+                .clone();
             let source_conn = persistence_source::SourceReadSession::open_registered(
                 &*conn,
                 &active.case_root,

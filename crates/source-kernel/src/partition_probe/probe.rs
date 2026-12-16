@@ -1,5 +1,5 @@
 mod gpt;
-pub mod identity;
+pub(crate) mod identity;
 
 use self::gpt::detect_gpt_filesystems;
 use self::identity::read_filesystem_uuid;

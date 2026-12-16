@@ -18,10 +18,7 @@ fn result_identity_reuses_dependency_validation_until_database_versions_change()
     let native = native_from_connection(&connection).unwrap();
     let revision = native.artifact_cursor_revision(&native.snapshot()).unwrap();
     let dependency_reads =
-        persistence_sqlite::test_fixtures::app_services::unit::report::observe_view_input_reads(
-            &mut case,
-        )
-        .unwrap();
+        persistence_sqlite::test_fixtures::observe_view_input_reads(&mut case).unwrap();
     let identity =
         ResultReadIdentity::capture(&case, &case_id, &source, native, revision, "artifacts")
             .unwrap();
@@ -33,7 +30,7 @@ fn result_identity_reuses_dependency_validation_until_database_versions_change()
             .unwrap();
     }
     assert_eq!(dependency_reads.load(Ordering::Relaxed), initial);
-    persistence_sqlite::test_fixtures::app_services::unit::lifecycle::set_case_notes(
+    persistence_sqlite::test_fixtures::set_lifecycle_case_notes(
         &case,
         &case_id,
         "query-version-check",
@@ -82,10 +79,9 @@ fn artifact_cursor_rejects_changed_source_revision_and_equal_revision_generation
             None,
         )
         .unwrap();
-        let revision =
-            persistence_source::repositories::artifact_repo::ArtifactRepo::new(&connection)
-                .cursor_revision()
-                .unwrap();
+        let revision = persistence_source::repositories::ArtifactRepo::new(&connection)
+            .cursor_revision()
+            .unwrap();
         if change == 1 {
             query_identity_change::clone_generation(
                 &connection,
@@ -104,10 +100,9 @@ fn artifact_cursor_rejects_changed_source_revision_and_equal_revision_generation
             )
             .unwrap();
         }
-        let current_revision =
-            persistence_source::repositories::artifact_repo::ArtifactRepo::new(&connection)
-                .cursor_revision()
-                .unwrap();
+        let current_revision = persistence_source::repositories::ArtifactRepo::new(&connection)
+            .cursor_revision()
+            .unwrap();
         if change == 2 {
             assert_ne!(current_revision, revision);
         } else {

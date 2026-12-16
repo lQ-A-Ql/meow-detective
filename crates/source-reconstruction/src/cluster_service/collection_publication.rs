@@ -2,13 +2,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::{structure::CollectionMemberVerification, CaseId, DataSourceId};
 use evidence_access::datasource_service::ImageCollectionPlan;
-use persistence_sqlite::repositories::{
-    datasource_repo::DataSourceRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
-use persistence_source::repositories::source_meta_repo::{
-    SourceMetaRepo, COLLECTION_MEMBER_VERIFICATION_KEY,
-};
+use persistence_source::repositories::SourceMetaRepo;
+use persistence_source::repositories::COLLECTION_MEMBER_VERIFICATION_KEY;
 
 use super::{ClusterServiceError, LinuxEvidenceSetImportPlan, Result};
 

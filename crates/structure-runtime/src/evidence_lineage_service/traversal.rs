@@ -3,9 +3,10 @@ use domain::evidence_lineage::{
     EvidenceKind, LineageDirection, LineageEntry as Entry, LineageStopReason as Reason,
     MAX_LINEAGE_EDGES, MAX_LINEAGE_NODES,
 };
-use persistence_sqlite::repositories::evidence_lineage_repo::{
-    AdjacencyQuery, EvidenceLineageRepo, LineagePageRequest, MAX_LINEAGE_PAGE_BYTES,
-};
+use persistence_sqlite::repositories::AdjacencyQuery;
+use persistence_sqlite::repositories::EvidenceLineageRepo;
+use persistence_sqlite::repositories::LineagePageRequest;
+use persistence_sqlite::repositories::MAX_LINEAGE_PAGE_BYTES;
 
 use super::{
     cursor::Continuation, cursor::Visit, projection, EvidenceLineageQueryError as Error, Result,

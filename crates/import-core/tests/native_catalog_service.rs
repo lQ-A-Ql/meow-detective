@@ -20,14 +20,12 @@ use import_core::{
         NativeCatalogError, NativeCatalogRequest,
     },
 };
-use persistence_source::repositories::datasource_repo::DataSourceRepo as SourceDataSourceRepo;
-use persistence_sqlite::{
-    repositories::{
-        case_repo::CaseRepo, datasource_repo::DataSourceRepo, job_repo::JobRepo,
-        source_revision_repo::SourceRevisionRepo,
-    },
-    CaseWriteSession,
-};
+use persistence_source::repositories::DataSourceRepo as SourceDataSourceRepo;
+use persistence_sqlite::repositories::CaseRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::JobRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
+use persistence_sqlite::CaseWriteSession;
 
 #[path = "support/native_catalog_cancellation.rs"]
 mod cancellation;
@@ -350,19 +348,19 @@ fn assert_catalog_only(fixture: &Fixture, result: &CatalogBuildResult) {
     let source =
         persistence_source::control::open_source_db(fixture.root.path(), &fixture.source.id)
             .unwrap();
-    let graph = persistence_source::repositories::graph_repo::GraphRepo::new(&source)
+    let graph = persistence_source::repositories::GraphRepo::new(&source)
         .get_snapshot(&fixture.case_id.0)
         .unwrap();
     assert_eq!(graph.total_nodes, 0);
     assert_eq!(graph.total_edges, 0);
     assert_eq!(
-        persistence_source::repositories::artifact_repo::ArtifactRepo::new(&source)
+        persistence_source::repositories::ArtifactRepo::new(&source)
             .count_for_family(None)
             .unwrap(),
         0
     );
     assert_eq!(
-        persistence_source::repositories::timeline_repo::TimelineRepo::new(&source)
+        persistence_source::repositories::TimelineRepo::new(&source)
             .count_filtered(None, None, None)
             .unwrap(),
         0
@@ -373,9 +371,9 @@ fn assert_catalog_only(fixture: &Fixture, result: &CatalogBuildResult) {
     )
     .unwrap();
     for family in ["analysis_projection", "analysis_projection_state"] {
-        let key = persistence_source::store::test_fixtures::encode_key(
+        let key = persistence_source::test_fixtures::encode_key(
             family,
-            &[persistence_source::store::test_fixtures::KeyPart::Text(
+            &[persistence_source::test_fixtures::KeyPart::Text(
                 fixture.source.id.0.clone(),
             )],
         )
@@ -383,7 +381,7 @@ fn assert_catalog_only(fixture: &Fixture, result: &CatalogBuildResult) {
         assert!(native
             .read_envelope(
                 &native.snapshot(),
-                persistence_source::store::test_fixtures::KeyspaceName::Meta,
+                persistence_source::test_fixtures::KeyspaceName::Meta,
                 &key
             )
             .unwrap()
@@ -703,7 +701,7 @@ fn published_catalog_query_validates_platform_and_all_payload_fields() {
         )
         .is_err()
     );
-    persistence_sqlite::test_fixtures::metadata::set_source_platform(
+    persistence_sqlite::test_fixtures::set_source_platform(
         &fixture.connection,
         &fixture.source.id,
         "windows",
@@ -734,7 +732,7 @@ fn prepared_catalog_handoff_recovers_through_the_typed_writer() {
     )
     .unwrap();
     persistence_source::test_fixtures::remove_native_catalog_publication_result(&control).unwrap();
-    let changed = persistence_sqlite::test_fixtures::metadata::prepare_native_catalog_handoff(
+    let changed = persistence_sqlite::test_fixtures::prepare_native_catalog_handoff(
         &fixture.connection,
         &fixture.source.id,
     )
@@ -814,17 +812,15 @@ fn frozen_catalog_rejects_a_different_native_file_with_identical_content() {
         "frozen"
     );
     assert!(
-        persistence_sqlite::repositories::storage_control_repo::StorageControlRepo::new(
-            &fixture.connection,
-        )
-        .find_operation(
-            &import_core::native_catalog_service::source_import_operation_id(
-                &fixture.source.id,
-                &fixture.job,
+        persistence_sqlite::repositories::StorageControlRepo::new(&fixture.connection,)
+            .find_operation(
+                &import_core::native_catalog_service::source_import_operation_id(
+                    &fixture.source.id,
+                    &fixture.job,
+                )
             )
-        )
-        .unwrap()
-        .is_none()
+            .unwrap()
+            .is_none()
     );
 }
 
@@ -866,13 +862,13 @@ fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
             case_conn: &mut fixture.connection,
             case_root: fixture.root.path(),
             capture: capture.clone(),
-            scope: source_kernel::source_runtime::snapshot_analysis::acquire_published_scope(
+            scope: source_kernel::source_runtime::acquire_published_scope(
                 fixture.root.path(),
                 &capture.source,
             )
             .unwrap(),
             cancel: Arc::clone(&fixture.cancel),
-            run_budget: source_kernel::resource_budget::current_pool(),
+            run_budget: source_kernel::resources::current_pool(),
             kind,
             analysis_mode: ImportAnalysisMode::MetadataOnly,
             projection_policy: Default::default(),
@@ -900,7 +896,7 @@ fn published_catalog_and_namespace_survive_native_postprocessing_generations() {
     )
     .unwrap();
     assert_ne!(
-        persistence_source::control::generation::generation_name(&source).unwrap(),
+        persistence_source::control::generation_name(&source).unwrap(),
         original.publication.generation
     );
     assert_eq!(

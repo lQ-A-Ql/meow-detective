@@ -58,9 +58,7 @@ impl BtrfsPoolPlan {
 #[derive(Debug, thiserror::Error)]
 pub enum BtrfsSourceError {
     #[error("Btrfs source publication failed: {0}")]
-    Publication(
-        #[from] persistence_source::publication::catalog_publication::StructurePublicationError,
-    ),
+    Publication(#[from] persistence_source::publication::StructurePublicationError),
     #[error("Btrfs source I/O failed: {0}")]
     Io(#[from] std::io::Error),
     #[error("Btrfs source storage failed: {0}")]

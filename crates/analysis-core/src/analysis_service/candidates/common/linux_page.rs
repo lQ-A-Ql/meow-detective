@@ -19,7 +19,7 @@ pub fn linux_evidence_candidate(
         AnalysisServiceError::InvalidInput("source detail storage is missing".into())
     })?;
     let catalog = CatalogRecordStore::from_read_handle(&store);
-    let owner = persistence_source::control::identity::source_id(connection)?
+    let owner = persistence_source::control::source_id(connection)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
     let Some(entry) = catalog
         .get(&catalog.read_snapshot(), &owner, &file_id.0)
@@ -51,7 +51,7 @@ pub fn linux_evidence_candidate_page(
         AnalysisServiceError::InvalidInput("source detail storage is missing".into())
     })?;
     let catalog = CatalogRecordStore::from_read_handle(&store);
-    let owner = persistence_source::control::identity::source_id(connection)?
+    let owner = persistence_source::control::source_id(connection)?
         .ok_or_else(|| AnalysisServiceError::InvalidInput("source identity is missing".into()))?;
     let page = catalog
         .list_all_bounded(
@@ -65,7 +65,7 @@ pub fn linux_evidence_candidate_page(
         .map_err(|error| match error {
             persistence_source::store::StorageError::ReadPageLimit { bytes, limit } => {
                 AnalysisServiceError::Io(
-                    source_kernel::resource_budget::ResourceError::Limit {
+                    source_kernel::resources::ResourceError::Limit {
                         resource: domain::structure::ResourceKind::Bytes,
                         required: bytes as u64,
                         limit: limit as u64,

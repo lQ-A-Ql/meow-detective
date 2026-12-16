@@ -3,9 +3,9 @@ use domain::analysis_query::{
     VerificationGuaranteeLevelDto,
 };
 use domain::DataSourceHashStatus;
-use persistence_sqlite::repositories::{
-    audit_repo::AuditRepo, datasource_repo::DataSourceRepo, report_repo::ReportRepo,
-};
+use persistence_sqlite::repositories::AuditRepo;
+use persistence_sqlite::repositories::DataSourceRepo;
+use persistence_sqlite::repositories::ReportRepo;
 use persistence_sqlite::CaseReadAccess;
 use std::path::Path;
 
@@ -241,7 +241,7 @@ pub(crate) fn is_sensitive_audit_entry(action: &str) -> bool {
 }
 
 pub(crate) fn audit_summary(
-    entry: &persistence_sqlite::repositories::audit_repo::AuditLogEntry,
+    entry: &persistence_sqlite::repositories::AuditLogEntry,
 ) -> Option<String> {
     let details: serde_json::Value = serde_json::from_str(&entry.details).ok()?;
     if let Some(status) = details.get("status").and_then(|value| value.as_str()) {

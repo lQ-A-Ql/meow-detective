@@ -5,11 +5,10 @@ use std::{
 
 use domain::structure::RunState;
 use domain::structure_query::{CancelRunRequest, RunSummary};
-use persistence_sqlite::repositories::structure_run_control_repo::{
-    RunControlScope, StructureRunControlRepo,
-};
+use persistence_sqlite::repositories::RunControlScope;
+use persistence_sqlite::repositories::StructureRunControlRepo;
 use persistence_sqlite::CaseWriteSession;
-use source_kernel::active_case::ActiveCase;
+use source_kernel::source_db::ActiveCase;
 
 use crate::structure_run_service::StructureRunExecution;
 

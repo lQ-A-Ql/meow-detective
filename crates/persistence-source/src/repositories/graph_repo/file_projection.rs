@@ -49,7 +49,7 @@ impl<M: crate::session::SourceAccessMode> GraphRepo<'_, M> {
         let mut node_count = 0;
         let mut edge_count = 0;
         loop {
-            persistence_sqlite::read_operation::ensure_active()?;
+            persistence_sqlite::ensure_active()?;
             let page = fetch_page(cursor.as_deref())?;
             let mut nodes = Vec::with_capacity(page.records.len());
             let mut edges = Vec::with_capacity(page.records.len());

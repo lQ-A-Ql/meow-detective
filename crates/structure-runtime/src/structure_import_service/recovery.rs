@@ -2,7 +2,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 use super::StructureImportError;
-use persistence_sqlite::repositories::structure_lifecycle_repo::StructureLifecycleRepo;
+use persistence_sqlite::repositories::StructureLifecycleRepo;
 
 pub fn recover_pending_manifests(
     connection: &(impl persistence_sqlite::CaseWriteAccess + ?Sized),
@@ -29,9 +29,7 @@ pub fn recover_pending_manifests(
                 .join("import-sets")
                 .join(&handoff.import_set_id)
                 .join("import-set-manifest.json");
-            persistence_source::control::path_safety::safe_case_managed_destination(
-                case_root, &path,
-            )?;
+            persistence_source::control::safe_case_managed_destination(case_root, &path)?;
             if path.exists() {
                 if std::fs::read(&path)
                     .map_err(source_reconstruction::cluster_service::ClusterServiceError::from)?

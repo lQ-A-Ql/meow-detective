@@ -1,4 +1,4 @@
 //! Semantic fixtures for app-service unit tests.
 
-pub mod lifecycle;
-pub mod report;
+pub(crate) mod lifecycle;
+pub(crate) mod report;

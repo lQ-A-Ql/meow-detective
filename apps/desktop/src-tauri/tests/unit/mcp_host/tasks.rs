@@ -55,7 +55,7 @@ async fn reopening_dispatches_the_original_pending_report_and_reuses_its_binding
     assert_eq!(replay_job.status, jobs_wire::JobStatus::Completed as i32);
     let connection = persistence_sqlite::CaseReadSession::open(&snapshot.db_path()).unwrap();
     assert_eq!(
-        persistence_sqlite::repositories::job_repo::JobRepo::new(&connection)
+        persistence_sqlite::repositories::JobRepo::new(&connection)
             .list_recent(10)
             .unwrap()
             .len(),

@@ -9,9 +9,8 @@ use domain::{
     evidence_lineage::{EvidenceRef, GenerationRef},
     notebook::CitationTarget,
 };
-use persistence_sqlite::repositories::{
-    notebook_repo::NotebookRepo, source_revision_repo::SourceRevisionRepo,
-};
+use persistence_sqlite::repositories::NotebookRepo;
+use persistence_sqlite::repositories::SourceRevisionRepo;
 
 #[test]
 fn notebook_citations_keep_full_file_identity_and_reject_changed_inputs() {
@@ -138,9 +137,8 @@ fn notebook_citations_keep_full_file_identity_and_reject_changed_inputs() {
 
 #[test]
 fn notebook_citations_keep_artifact_and_timeline_record_generations() {
-    use persistence_source::repositories::{
-        artifact_repo::ArtifactRepo, timeline_repo::TimelineRepo,
-    };
+    use persistence_source::repositories::ArtifactRepo;
+    use persistence_source::repositories::TimelineRepo;
     let case = fixture::EvidenceCase::new();
     case.active
         .with_write(|connection| {

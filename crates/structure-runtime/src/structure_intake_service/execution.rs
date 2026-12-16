@@ -3,12 +3,11 @@ use domain::{
     DataSourceId,
 };
 use persistence_source::SourceWriteSession;
-use persistence_sqlite::{
-    repositories::structure_intake_repo::{
-        StructureIntakeRecord, StructureIntakeRepo, StructureIntakeState,
-    },
-    CaseReadAccess, CaseWriteAccess,
-};
+use persistence_sqlite::repositories::StructureIntakeRecord;
+use persistence_sqlite::repositories::StructureIntakeRepo;
+use persistence_sqlite::repositories::StructureIntakeState;
+use persistence_sqlite::CaseReadAccess;
+use persistence_sqlite::CaseWriteAccess;
 
 use super::{
     capture, completion, locator::IntakeLocator, persistence, registration,
@@ -212,10 +211,8 @@ fn terminal_result(
             persistence::require_definition(&control, locator)?;
             let receipt = persistence::load_observation_receipt(&control, execution.definition)?;
             let content =
-                persistence_sqlite::repositories::source_revision_repo::SourceRevisionRepo::new(
-                    &*execution.connection,
-                )
-                .find_revision(&receipt.capture.source)?;
+                persistence_sqlite::repositories::SourceRevisionRepo::new(&*execution.connection)
+                    .find_revision(&receipt.capture.source)?;
             if stored.capture.as_ref() != Some(&receipt.capture)
                 || stored.owner_id.as_deref() != Some(receipt.owner_id.as_str())
                 || content.as_ref() != Some(&receipt.content)

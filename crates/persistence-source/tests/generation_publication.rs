@@ -4,15 +4,13 @@ use std::{
 };
 
 use persistence_source::{
-    publication::generation::{
+    publication::{
         active_generation_root, publish_generation, GenerationProgress, GenerationPublication,
         GenerationPublicationError,
     },
     runtime::ReadWriteStorageRuntime,
-    store::{
-        test_fixtures::{encode_key, DatabaseConfig, KeyPart, KeyspaceName, VersionedEnvelope},
-        PersistMode, SourceBuildLayout, SourceStore,
-    },
+    store::{PersistMode, SourceBuildLayout, SourceStore},
+    test_fixtures::{encode_key, DatabaseConfig, KeyPart, KeyspaceName, VersionedEnvelope},
 };
 
 fn workspace() -> tempfile::TempDir {
@@ -209,8 +207,7 @@ fn live_detail_store_prevents_generation_publication() {
     let control = persistence_source::control::open_source_db(workspace.path(), &source).unwrap();
     let layout = SourceBuildLayout::for_case_source(workspace.path(), "source", "first").unwrap();
     let digest = prepare(&layout);
-    persistence_source::control::generation::bind_generation(&control, "source.fjall.build.first")
-        .unwrap();
+    persistence_source::control::bind_generation(&control, "source.fjall.build.first").unwrap();
     let held = persistence_source::runtime::require_source_store(&control).unwrap();
     drop(control);
     let root = layout.build_path();

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use domain::DataSourceId;
-use persistence_sqlite::repositories::catalog_publication_repo::CatalogPublicationRepo;
+use persistence_sqlite::repositories::CatalogPublicationRepo;
 
 use persistence_sqlite::CaseReadAccess;
 
