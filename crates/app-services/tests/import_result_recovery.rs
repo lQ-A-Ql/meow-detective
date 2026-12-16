@@ -1,5 +1,7 @@
 #[path = "support/import_manifest_isolation.rs"]
 mod fixture;
+#[path = "import_result_recovery/missing_store.rs"]
+mod missing_store;
 
 use app_services::{cases, import::StructureRunCapabilityPort, tasks};
 use domain::{

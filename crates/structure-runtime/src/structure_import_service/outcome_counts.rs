@@ -278,8 +278,7 @@ impl OutcomeReport {
             &receipt.id,
             stored.scope,
         )
-        .map_err(RuntimeError::from)
-        .map_err(StructureRunServiceError::from)?;
+        .map_err(saved_result_error)?;
         if body.reference != stored.reference || body.receipt != receipt {
             return Err(StructureImportError::InputSettings);
         }
@@ -439,6 +438,21 @@ fn sum(left: u64, right: u64) -> Result<u64> {
 
 fn overflow() -> StructureImportError {
     StructureRunServiceError::Runtime(RuntimeError::Capacity).into()
+}
+
+// This classifier belongs to the read of the attempt's recorded analysis result.
+// A missing result store must not classify unrelated source or case opens.
+fn saved_result_error(
+    error: persistence_source::analysis_results::AnalysisResultError,
+) -> StructureImportError {
+    match error {
+        persistence_source::analysis_results::AnalysisResultError::Runtime(
+            persistence_source::runtime::StorageRuntimeError::MissingRoot(_),
+        ) => {
+            StructureImportError::ResultRecovery(domain::structure::RunRecoveryCode::ResultMissing)
+        }
+        error => StructureRunServiceError::from(RuntimeError::from(error)).into(),
+    }
 }
 
 fn saved_receipt_error(

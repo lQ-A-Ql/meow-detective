@@ -235,7 +235,7 @@
 
 #### Stage 3 追加审计（2026-12-16 20:08 用户补充；按专项独立修复与验收）
 
-本节保留对 `588dcbf13` 及 Phase 3.2 冻结工作树的源码复核，修复进展按各专项验收记录更新，不把源码审查或候选提交当作已完成运行验收。`588dcbf13` 已修复摘要历史请求中途换用目录代际，继续列为已修；逻辑子文件持续身份另列第 5 项，不能混同。门面提交 `e58e46608` 已独立收口；行为修复按用户要求先合修第 1、2 项，随后取消（第 3 项）和重复提交（第 4 项）。其余按优先级独立实施，不混入纯可见性提交，不提前进入 Stage 4；后续不默认重跑工作区 Nextest 或 release，只补实际受影响契约与覆盖缺口。
+本节保留对 `588dcbf13` 及 Phase 3.2 冻结工作树的源码复核，修复进展按各专项验收记录更新，不把源码审查或候选提交当作已完成运行验收。2026-12-17 对 `14a10b64b` 的用户复核发现：结果库缺版本标记仍会中断开案，第 3 项尚未向界面公开后端准备失败取消能力，另有执行/补发共用重试键冲突。因此撤回“八项全部闭环”的结论；旧定向通过只证明其实际覆盖范围，新缺口须分别修复与验收。`588dcbf13` 已修复摘要历史请求中途换用目录代际，继续列为已修；逻辑子文件持续身份另列第 5 项，不能混同。门面提交 `e58e46608` 已独立收口；行为修复按用户要求先合修第 1、2 项，随后取消（第 3 项）和重复提交（第 4 项）。其余按优先级独立实施，不混入纯可见性提交，不提前进入 Stage 4；后续不默认重跑工作区 Nextest 或 release，只补实际受影响契约与覆盖缺口。
 
 **专项 I（P1，合修用户 1/2）：结果发布逐 Run 隔离与统一 Run/Job 恢复**
 
@@ -249,6 +249,8 @@
 
 - **本笔实现与定向验收（2026-12-16）**：迁移 `0099_structure_run_recovery` 把类型化 preparation/publication 故障存入原 attempt，控制状态、脱敏原因和原 Job 同事务结算；通用 Job 恢复按真实 Run 绑定跳过。案件恢复继续处理其他 Run，成功执行但发布失败可按独立 publication 请求键重试原 attempt；失败/中断重执行沿用原 Run/Job 并保留历史。`failed→prepared` 只接受同 owner/state/hash，已有摘要字节也校验实际 SHA-256。状态查询、Protobuf 与 UI 显示具体可重试原因。
 - **已运行证据与限度**：旧生产代码两条实际运行红例后，最终定向应用矩阵 58 个唯一用例全部取得 PASS（包括实际 A/B 四文件字节 oracle、三类已准备摘要故障、原选择重试及取消、固定 300 秒准入超时）。仓储 15 个唯一用例、分类 3 例、Rust 协议 2 例、前端 13 例与 typecheck 通过；受影响五包严格 library Clippy、模块/函数/测试布局、SQL/SQLite/门面及文档守卫通过。不重跑已绿用例或工作区/release；额外 saved receipt `Invalid/Binding` 只在实际读取边界分类，真实数据库和其他 receipt 错误保留。坏不可变回执不通过关闭触发器或约束注入，其证据限于类型级回归与现有真实缺结果 A/B 验收。
+
+- **2026-12-17 补验修正（P1 结果库缺失）**：`14a10b64b` 的上述 A/B 缺失验收删除的是输出 checkpoint，未触达结果库目录存在而 Fjall `version` 缺失的路径，不能据此宣称结果库故障已全部隔离。新增真实 A/B 用例先完成两个 ISO 导入、读取实际结果成功，保留全部 catalog 输出 checkpoint/receipt，仅移除 A 的 `analysis-results/publication-pages/version`；旧实现实际返回 `InvalidCaseDir`。修复仅在原 attempt 的 `read_analysis_result_with_scope` 读取边界把 typed `Runtime(MissingRoot)` 转为 `ResultMissing`，不修改来源通用 open、不按路径/文案猜错。修后案件正常打开，B 发布且四个文件字节 oracle 正确，A 诊断为 `result_missing`；恢复原 version 字节后原 Run/Job/attempt 可补发。该真实例和两条案件记账/投影故障负例 3/3 通过，普通 Runtime/Control/Source I/O/PermissionDenied/Database 类型保留负例 1/1 通过，structure-runtime/app-services 严格 library Clippy 通过；原检查点与回执前后完全相同。其余旧通过结果不作新增缺口的替代证据。
 
 **专项 J（P1，用户 3）：未启动取消直接控制结算**
 
