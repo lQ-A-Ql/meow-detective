@@ -25,6 +25,14 @@ pub fn summary_response(result: Result<model::RunSummary, CommandError>) -> Vec<
                 query_version: value.query_version,
                 target_count: value.target_count,
                 activity_count: value.activity_count,
+                recovery_failure: value
+                    .recovery_failure
+                    .map(|failure| query::RunRecoveryFailure {
+                        stage: failure.stage.as_str().into(),
+                        code: failure.code.as_str().into(),
+                        message: failure.message().into(),
+                        retryable: failure.retryable(),
+                    }),
                 plan: value.plan.map(|value| query::RunPlan {
                     request_sha256: value.request_sha256,
                     submission: Some(super::submission::output(&value.submission)),

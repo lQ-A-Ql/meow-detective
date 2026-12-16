@@ -261,9 +261,11 @@ impl<'a, M: crate::CaseAccessMode> JobRepo<'a, M> {
 
     /// Pending jobs have no live worker after a process restart either.
     pub fn find_interrupted(&self) -> DbResult<Vec<JobId>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id FROM jobs WHERE status IN ('pending', 'running', 'cancelling')")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT job.id FROM jobs AS job
+                WHERE job.status IN ('pending', 'running', 'cancelling')
+                AND NOT EXISTS(SELECT 1 FROM structure_runs AS run WHERE run.job_id=job.id)",
+        )?;
         let rows = stmt.query_map([], |row| {
             let raw: String = row.get(0)?;
             Ok(JobId(raw))

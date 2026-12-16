@@ -62,7 +62,7 @@ fn worker_start_and_case_recovery_ignore_an_unrelated_failed_manifest() {
             .unwrap()
             .unwrap()
             .state,
-        RunState::Queued
+        RunState::Interrupted
     );
     assert_eq!(fixture.handoff(&failed).status, "failed");
     assert_eq!(
@@ -408,8 +408,8 @@ fn case_recovery_publishes_unrelated_pending_run_without_touching_failed_manifes
         .get(&failed.key)
         .unwrap()
         .unwrap();
-    assert_eq!(unchanged.state, before.state);
-    assert_eq!(unchanged.event_sequence, before.event_sequence);
+    assert_eq!(unchanged.state, RunState::Interrupted);
+    assert!(unchanged.event_sequence > before.event_sequence);
     assert_eq!(fixture.handoff(&failed).status, "failed");
     let recovered = StructureRunRepo::new(&fixture.connection)
         .get(&single.run.registration.owner.key)
@@ -430,7 +430,7 @@ fn case_recovery_publishes_unrelated_pending_run_without_touching_failed_manifes
             .unwrap()
             .unwrap()
             .status,
-        "pending"
+        "failed"
     );
 }
 

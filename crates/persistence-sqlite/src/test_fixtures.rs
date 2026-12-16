@@ -14,6 +14,12 @@ pub(crate) mod desktop;
 pub(crate) mod errors;
 pub(crate) mod evidence;
 pub(crate) mod import_pipeline;
+mod import_recovery;
+pub use import_recovery::{
+    allow_job_completion, corrupt_run_outcome, reject_run_recovery_write,
+    remove_run_output_checkpoint, run_job_binding_count, seed_execution_resume_request,
+    RemovedRunCheckpoint, RunOutcomeFault, SavedRunOutcome,
+};
 pub(crate) mod lineage;
 pub(crate) mod metadata;
 pub(crate) mod provenance;

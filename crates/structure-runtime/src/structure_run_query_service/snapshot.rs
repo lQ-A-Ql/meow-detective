@@ -61,6 +61,7 @@ pub(super) fn summary(
     // Counts are indexed, scoped reads; execution rows remain owned by StructureRunRepo.
     let (target_count, activity_count) =
         StructureRunRepo::new(connection).snapshot_counts(owner, record.event_sequence)?;
+    let recovery_failure = StructureRunRepo::new(connection).recovery_failure(owner)?;
     let query_version = canonical_identity_digest(
         "structure-run-summary-v1",
         &(
@@ -69,6 +70,7 @@ pub(super) fn summary(
             &active.session_id,
             &record.registration.request.request_sha256,
             record.event_sequence,
+            &recovery_failure,
         ),
     )
     .map_err(|_| StructureRunQueryError::InvalidStoredRecord)?;
@@ -82,6 +84,7 @@ pub(super) fn summary(
         // The repository stores submission, activity definitions and target results.
         // It has no persisted aggregate coverage, execution plan or run result.
         plan: None,
+        recovery_failure,
     };
     Ok(result)
 }

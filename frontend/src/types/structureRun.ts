@@ -1,5 +1,8 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { RunScopeSchema } from '@/gen/proto/meow/structure/v1/run_pb';
+export type StructureRunRecoveryFailure = NonNullable<
+  ReturnType<typeof import('@/lib/api/structure-codec').recoveryFailure>
+>;
 export type StructureRunSummary = ReturnType<typeof import('@/lib/api/structure-codec').summary>;
 export type StructureRunSubmissionResult = ReturnType<typeof import('@/lib/api/structure-codec').runReference>;
 export type StructureRunState = ReturnType<typeof import('@/lib/api/structure-codec').runState>;

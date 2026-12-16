@@ -1,5 +1,5 @@
 import type { RunReference, RunState, ActivityState, TargetStatus } from '@/gen/proto/meow/structure/v1/run_pb';
-import type { RunSummary } from '@/gen/proto/meow/structure/query/v1/query_pb';
+import type { RunRecoveryFailure, RunSummary } from '@/gen/proto/meow/structure/query/v1/query_pb';
 import type { Goal } from '@/gen/proto/meow/structure/primitives/v1/primitives_pb';
 
 const runStates = [
@@ -78,7 +78,21 @@ export function runReference(
   return { ...value, state: runState(value.state) };
 }
 
+export function recoveryFailure(value: RunRecoveryFailure | undefined) {
+  if (!value) return undefined;
+  if (value.stage !== 'preparation' && value.stage !== 'publication') {
+    throw new Error('Unknown run recovery stage');
+  }
+  if (!value.code || !value.message) throw new Error('Incomplete run recovery failure');
+  return {
+    stage: value.stage,
+    code: value.code,
+    message: value.message,
+    retryable: value.retryable,
+  };
+}
+
 export function summary(value: RunSummary) {
   if (!value.reference) throw new Error('Missing run reference');
-  return { ...value, ...runReference(value.reference) };
+  return { ...value, ...runReference(value.reference), recoveryFailure: recoveryFailure(value.recoveryFailure) };
 }

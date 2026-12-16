@@ -7,6 +7,17 @@ pub struct RunPlan {
     #[prost(message, optional, tag = "2")]
     pub submission: ::core::option::Option<super::super::submission::v1::StructureSubmission>,
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RunRecoveryFailure {
+    #[prost(string, tag = "1")]
+    pub stage: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub code: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub message: ::prost::alloc::string::String,
+    #[prost(bool, tag = "4")]
+    pub retryable: bool,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunSummary {
     #[prost(message, optional, tag = "1")]
@@ -23,6 +34,8 @@ pub struct RunSummary {
     pub activity_count: u64,
     #[prost(message, optional, tag = "7")]
     pub plan: ::core::option::Option<RunPlan>,
+    #[prost(message, optional, tag = "8")]
+    pub recovery_failure: ::core::option::Option<RunRecoveryFailure>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunSummaryResponse {

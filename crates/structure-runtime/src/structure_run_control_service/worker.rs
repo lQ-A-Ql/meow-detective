@@ -107,9 +107,22 @@ pub(super) fn execute_validated_and_publish(
     let outcome = observed
         .map_err(StructureRunControlError::from)
         .and_then(|result| result);
-    if outcome.is_err() {
-        interrupt_job_outcome(connection, root, owner, &job, run)?;
-    }
+    let outcome = match outcome {
+        Ok(state) => Ok(state),
+        Err(StructureRunControlError::Recovery(failure)) => {
+            super::recovery_failure::record(connection, owner, &failure)?;
+            Err(StructureRunControlError::Recovery(failure))
+        }
+        Err(error) => {
+            if let Some(failure) = super::recovery_errors::publication(&error) {
+                super::recovery_failure::record(connection, owner, &failure)?;
+                Err(StructureRunControlError::Recovery(failure))
+            } else {
+                interrupt_job_outcome(connection, root, owner, &job, run)?;
+                Err(error)
+            }
+        }
+    };
     let record = StructureRunRepo::new(connection)
         .get(&owner.key)?
         .ok_or(StructureRunControlError::Unavailable)?;
@@ -142,7 +155,16 @@ fn execute_observed_and_publish(
     } = execution;
     run.require_queued(owner)
         .map_err(|_| StructureRunControlError::Unavailable)?;
-    crate::structure_import_service::recover_run_manifest(connection, root, &owner.key)?;
+    if let Err(error) =
+        crate::structure_import_service::recover_run_manifest(connection, root, &owner.key)
+    {
+        if let crate::structure_import_service::StructureImportError::Manifest(failure) = error {
+            let failure = super::recovery_errors::manifest(failure);
+            super::recovery_failure::record(connection, owner, &failure)?;
+            return Err(StructureRunControlError::Recovery(failure));
+        }
+        return Err(error.into());
+    }
     if cancel.load(Ordering::Acquire)
         || StructureRunControlRepo::new(connection)
             .snapshot(owner)?

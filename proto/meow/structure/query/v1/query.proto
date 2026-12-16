@@ -11,6 +11,13 @@ message RunPlan {
   meow.structure.submission.v1.StructureSubmission submission = 2;
 }
 
+message RunRecoveryFailure {
+  string stage = 1;
+  string code = 2;
+  string message = 3;
+  bool retryable = 4;
+}
+
 message RunSummary {
   meow.structure.v1.RunReference reference = 1;
   uint32 attempt_number = 2;
@@ -19,6 +26,7 @@ message RunSummary {
   uint64 target_count = 5;
   uint64 activity_count = 6;
   RunPlan plan = 7;
+  RunRecoveryFailure recovery_failure = 8;
 }
 
 message RunSummaryResponse {

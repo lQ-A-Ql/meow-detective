@@ -25,7 +25,7 @@ pub(crate) fn prepare(
     let repository = StructureLifecycleRepo::new(connection);
     if let Some(existing) = repository.get_outcome(owner)? {
         if existing.state != state {
-            return Err(StructureRunControlError::InvalidRequest);
+            return Err(invalid_result());
         }
         let publication = repository.get_publication(owner)?;
         let already_published = publication
@@ -33,7 +33,10 @@ pub(crate) fn prepare(
             .is_some_and(|value| value.status == "published");
         if let Some(publication) = publication {
             if publication.summary_sha256 != existing.summary_sha256 {
-                return Err(StructureRunControlError::InvalidRequest);
+                return Err(invalid_result());
+            }
+            if publication.status == "failed" {
+                repository.prepare_publication(owner, state, &existing.summary_sha256)?;
             }
         } else {
             repository.prepare_publication(owner, state, &existing.summary_sha256)?;
@@ -75,15 +78,28 @@ pub(crate) fn mark_published(
     owner: &RunOwner,
     summary_sha256: &str,
 ) -> Result<()> {
-    StructureLifecycleRepo::new(transaction)
-        .mark_published(owner, summary_sha256)
-        .map_err(Into::into)
+    StructureLifecycleRepo::new(transaction).mark_published(owner, summary_sha256)?;
+    let repository = persistence_sqlite::repositories::StructureRunRepo::new(transaction);
+    let state = repository
+        .get(&owner.key)?
+        .ok_or(StructureRunControlError::Unavailable)?
+        .state;
+    repository.clear_recovery_failure_in_transaction(owner, state)?;
+    Ok(())
 }
 
 fn deserialize_report(outcome: &AttemptOutcome) -> Result<OutcomeReport> {
-    if outcome.summary_schema != "run-outcome-v1" {
-        return Err(StructureRunControlError::InvalidRequest);
+    if outcome.summary_schema != "run-outcome-v1"
+        || hex::encode(Sha256::digest(outcome.summary_json.as_bytes())) != outcome.summary_sha256
+    {
+        return Err(invalid_result());
     }
-    serde_json::from_str(&outcome.summary_json)
-        .map_err(|_| StructureRunControlError::InvalidRequest)
+    serde_json::from_str(&outcome.summary_json).map_err(|_| invalid_result())
+}
+
+fn invalid_result() -> StructureRunControlError {
+    StructureRunControlError::Recovery(domain::structure::RunRecoveryFailure {
+        stage: domain::structure::RunRecoveryStage::Publication,
+        code: domain::structure::RunRecoveryCode::ResultInvalid,
+    })
 }

@@ -233,9 +233,9 @@
 - **能力边界**：审计从事务、访问 trait、runtime 和 repository 返回可写 store 的全部可达链路；只移除事务方法而让同等写能力经 trait 原路返回不算修复。读句柄仍不能提升为写；写会话和已发布读取者的代次 pin、source/case fence、manifest/seal 核对保持原语义。消费方在同一专项原子迁移，不保留新旧写链路。
 - **验收**：用故障注入覆盖暂存写后闭包失败、SQLite COMMIT 拒绝、密封后崩溃、指针提交前后重启及清理失败；断言当前发布代次与已发布内容不受失败写入影响，未发布且所有权证据完整的代次可恢复/回收；未知或未密封的崩溃残留在缺少所有权证据时保留，不承诺现有 GC 会清理全部残留；恢复不重复发布。保留只读/快照无写权限和会话编译负例，不把“SQLite 回滚成功”误当作跨库存储回滚的证明。
 
-#### Stage 3 追加审计（2026-12-16 20:08 用户补充，源码复核完成；修复待执行）
+#### Stage 3 追加审计（2026-12-16 20:08 用户补充；按专项独立修复与验收）
 
-本节逐项复核当前 `588dcbf13` 及 Phase 3.2 冻结工作树。以下均为源码审计结论，尚未执行新增故障红例，不表述为已完成修复。`588dcbf13` 已修复摘要历史请求中途换用目录代际，继续列为已修；逻辑子文件持续身份另列第 5 项，不能混同。先独立收口门面及其干净检出验收，再合修用户第 1、2 项，随后取消（第 3 项）和重复提交（第 4 项）；其余按后续优先级独立实施，不混入本次可见性提交，不提前进入 Stage 4。
+本节保留对 `588dcbf13` 及 Phase 3.2 冻结工作树的源码复核，修复进展按各专项验收记录更新，不把源码审查或候选提交当作已完成运行验收。`588dcbf13` 已修复摘要历史请求中途换用目录代际，继续列为已修；逻辑子文件持续身份另列第 5 项，不能混同。门面提交 `e58e46608` 已独立收口；行为修复按用户要求先合修第 1、2 项，随后取消（第 3 项）和重复提交（第 4 项）。其余按优先级独立实施，不混入纯可见性提交，不提前进入 Stage 4；后续不默认重跑工作区 Nextest 或 release，只补实际受影响契约与覆盖缺口。
 
 **专项 I（P1，合修用户 1/2）：结果发布逐 Run 隔离与统一 Run/Job 恢复**
 
@@ -246,6 +246,9 @@
 - **恢复与重试闭环**：[publication.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_run_control_service/publication.rs#L18-L70) 的 `collect_outcome` 可在 publication row 建立前失败；现有 `mark_publication_failed` 只更新已有 row 且无生产调用，单独调用它不足以持久化此类故障。现 `prepare_publication` 冲突不更新、`mark_published` 只接受 prepared/published，因此需补合法的失败后重新准备/清错转换。复用既有生命周期存储与所有者类型化方法，确需扩字段时显式迁移，不伪造成功 outcome/hash，不造平行恢复表或万能状态机。查询链必须把实际故障投影到 Run、Job、既有传输和 UI，而非仅写日志。
 - **原 Run/Job 重试**：[retry.rs](file:///d:/process/forensic/crates/structure-runtime/src/structure_run_control_service/retry.rs#L63-L87) 当前要求旧 attempt 未发布时先 publish；缺失旧结果会再次阻断重试。可修复结果允许精确 owner/attempt/hash 核验后幂等补发；不可恢复且用户重跑时，应按既有 retry 所有权创建新 attempt，保留旧故障和不可用证据边界，复用原 Run/Job，不要求先将坏结果伪称发布成功。
 - **首条验收**：A 已有成功活动但缺输出/回执，B 结果完整；退出重开后案件正常打开，B 正常发布且校验独立字节/namespace oracle，A 不发布坏结果并显示同一具体故障及可恢复状态。修好或重试 A 保留原 Run ID/Job ID；旧失败/receipt 历史保留，无新增绑定/Job。另覆盖 >256 Runs 与 >128 清单跨页局部失败、重复开案、publication 建 row 前后失败及 failed→prepared 恢复、控制记账事务回滚和案件库真实故障。保留并更新 D 原隔离回归的状态断言，不删测试/弱化计数。
+
+- **本笔实现与定向验收（2026-12-16）**：迁移 `0099_structure_run_recovery` 把类型化 preparation/publication 故障存入原 attempt，控制状态、脱敏原因和原 Job 同事务结算；通用 Job 恢复按真实 Run 绑定跳过。案件恢复继续处理其他 Run，成功执行但发布失败可按独立 publication 请求键重试原 attempt；失败/中断重执行沿用原 Run/Job 并保留历史。`failed→prepared` 只接受同 owner/state/hash，已有摘要字节也校验实际 SHA-256。状态查询、Protobuf 与 UI 显示具体可重试原因。
+- **已运行证据与限度**：旧生产代码两条实际运行红例后，最终定向应用矩阵 58 个唯一用例全部取得 PASS（包括实际 A/B 四文件字节 oracle、三类已准备摘要故障、原选择重试及取消、固定 300 秒准入超时）。仓储 15 个唯一用例、分类 3 例、Rust 协议 2 例、前端 13 例与 typecheck 通过；受影响五包严格 library Clippy、模块/函数/测试布局、SQL/SQLite/门面及文档守卫通过。不重跑已绿用例或工作区/release；额外 saved receipt `Invalid/Binding` 只在实际读取边界分类，真实数据库和其他 receipt 错误保留。坏不可变回执不通过关闭触发器或约束注入，其证据限于类型级回归与现有真实缺结果 A/B 验收。
 
 **专项 J（P1，用户 3）：未启动取消直接控制结算**
 
@@ -263,6 +266,8 @@
 - **复用与所有权**：[bind_file](file:///d:/process/forensic/crates/app-services/src/evidence_tasks/input.rs#L196-L241) 已经从受控文件 ID/context 取得逻辑文件或 archive backing path，并以 `with_backing_files` 绑定。将可共用能力放回已有 evidence-access/source-kernel 所有者，任务输入与摘要共用，不反依赖 app-services 私有 helper。采样前绑定、返回前复核同一物理观察，并持续持有原 catalog scope；不按裸 ID 重开当前代、不在返回前重新采样替代原绑定。处理现有 `Arc::get_mut` 约束，不跳过分享检查。
 - **验收**：真实摘要先确认当前，确定性在 metadata 采样后/finish 前改写该实际 child，保持 catalog generation/revision/租约不变，旧请求返回 evidence_changed；覆盖替换/删除、等长改写恢复 mtime 与共享冲突规则、正常不变 child、空结果及来源级混合结果。保留等摘要目录 successor、F 换代/撤销/删除回归和实际内容摘要回归。只做身份复核，不整文件重哈希、不修改 USN，普通权限/I/O/不支持身份保原 typed 原因。
 
+- **独立提交验收（已完成）**：`c183e3f61` 将实际文件身份绑定归回证据访问所有者，摘要查询与任务输入共用；保持原目录 scope 到返回前复核。作者专项 17/17 通过，主树实际摘要发布 1/1、任务协议 11/11 通过；受影响 evidence-access/app-services 严格 library Clippy 通过。原 F 目录代际保持不回退，普通 I/O 与不支持身份未泛化为证据变化。
+
 **专项 M（P2，用户 6）：Desktop/MCP 目录查询共有校验与结果组装**
 
 - **已复核链路**：Desktop [evidence::rows](file:///d:/process/forensic/crates/app-services/src/evidence/catalog.rs#L53-L63) 传完整 FileRowsRequest；MCP [list_files](file:///d:/process/forensic/crates/mcp-adapter/src/list_files.rs#L7-L25) 另调底层 file_page，仅 parent/offset/limit；[数据源列表](file:///d:/process/forensic/crates/mcp-adapter/src/data_sources.rs#L32-L40) 绕过现成 evidence::sources。metadata 已共用应用入口，不重列待修。MCP 当前协议未开放排序/隐藏参数，不能写成已吞用户字段或当前结果必然不同。
@@ -277,6 +282,8 @@
 
 - **已复核**：[cases.rs](file:///d:/process/forensic/crates/app-services/src/cases.rs#L3-L36) 将 settings/log/governance 与案件能力聚合，`cases::load` 实为全局 app-settings；[导入调度](file:///d:/process/forensic/apps/desktop/src-tauri/src/commands/import/schedule/request.rs#L17-L42) 与两条 settings 命令共三个真实生产调用。新 facade guard 验证深度/数量和路径形状，不证明职责聚合合理；不能以通过它代替 API 审核。
 - **范围与验收**：先仅命名导出 `load as load_app_settings`、`save as save_app_settings`，原子迁移真实调用及现有测试，不搬文件、不加包装/新 pub module、不保留旧模糊入口。保留缺文件时创建 cases 目录但不写配置 JSON、严格解析/验证错误、默认值和原子替换语义。AppSettings/SettingsError 及日志/治理有真实消费者，不因当前生产未直呼就删除健康 API。原设置往返/无效不覆盖/损坏报错、Desktop codec、公开 API inventory/旧入口拒绝、strict Clippy 与 facade guard 验收；此项后续独立执行，不改冻结门面行为。
+
+- **独立提交验收（已完成）**：`d40a91b5c` 仅把设置读写命名为 `load_app_settings` / `save_app_settings`，迁移三个真实生产调用及两个既有测试文件。应用设置三例和 Desktop codec 两例共 5/5 通过，定向格式、diff 及旧模糊入口库存核查通过；设置实现、默认值、缺配置初始化、错误和原子保存不变。最终受影响壳层编译与门面守卫随 Stage 3 收尾核验，不额外扩大到工作区测试。
 
 **Phase 3.2 本笔提交收尾：新文件索引与干净树验收**
 

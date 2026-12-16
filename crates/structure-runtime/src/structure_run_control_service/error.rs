@@ -5,6 +5,8 @@ use source_kernel::task_runtime::TaskRegistrationError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StructureRunControlError {
+    #[error(transparent)]
+    Recovery(#[from] domain::structure::RunRecoveryFailure),
     #[error("structure run control parameters are invalid")]
     InvalidRequest,
     #[error("structure run is unavailable in the active case")]
@@ -75,6 +77,7 @@ impl ServiceErrorCategory for StructureRunControlError {
             }
             Self::CancellationPending | Self::ImportAdmissionTimeout => ErrorCategory::Timeout,
             Self::Cancelled => ErrorCategory::Cancelled,
+            Self::Recovery(_) => ErrorCategory::Validation,
             Self::Execution(error) => error.category(),
             Self::Query(error) => error.category(),
             Self::Import(error) => error.category(),
@@ -85,6 +88,7 @@ impl ServiceErrorCategory for StructureRunControlError {
     fn code(&self) -> Option<&'static str> {
         match self {
             Self::Execution(error) => error.code(),
+            Self::Recovery(failure) => Some(failure.code.as_str()),
             _ => Some("STRUCTURE_RUN_CONTROL"),
         }
     }
@@ -92,6 +96,9 @@ impl ServiceErrorCategory for StructureRunControlError {
     fn user_message(&self) -> Option<&'static str> {
         if let Self::Execution(error) = self {
             return error.user_message();
+        }
+        if let Self::Recovery(failure) = self {
+            return Some(failure.message());
         }
         Some(match self {
             Self::InvalidRequest => "The structure run control parameters are invalid",

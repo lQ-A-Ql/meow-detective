@@ -15,6 +15,7 @@ pub struct RunSummary {
     pub target_count: u64,
     pub activity_count: u64,
     pub plan: Option<RunPlan>,
+    pub recovery_failure: Option<crate::structure::RunRecoveryFailure>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

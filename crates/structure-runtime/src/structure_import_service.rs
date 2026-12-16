@@ -56,6 +56,8 @@ pub enum StructureImportError {
     EmptySources,
     #[error(transparent)]
     Manifest(#[from] ManifestRecoveryFailure),
+    #[error("the import result is unavailable: {0:?}")]
+    ResultRecovery(domain::structure::RunRecoveryCode),
     #[error("structure import input settings do not match its evidence set")]
     InputSettings,
     #[error("structure import source kind cannot be authorized")]
@@ -96,7 +98,7 @@ impl domain::error::ServiceErrorCategory for StructureImportError {
             Self::Manifest(ManifestRecoveryFailure::WriteUnavailable) => {
                 domain::error::ErrorCategory::Io
             }
-            Self::Manifest(_) => domain::error::ErrorCategory::Validation,
+            Self::Manifest(_) | Self::ResultRecovery(_) => domain::error::ErrorCategory::Validation,
             Self::SourceKind => domain::error::ErrorCategory::Unsupported,
             Self::Intake(_) | Self::Catalog(_) | Self::Submission(_) | Self::Collection(_) => {
                 domain::error::ErrorCategory::Parser

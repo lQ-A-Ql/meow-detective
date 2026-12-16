@@ -80,8 +80,8 @@ pub use revocation::{
     revoke_case_revisions, revoke_source_generation, revoke_source_revision, RevisionReadLease,
 };
 pub use run::{
-    RunKey, RunOwner, RunRequestEnvelope, RunState, StructureRunError, MAX_RUN_EVENT_SEQUENCE,
-    MAX_RUN_REQUEST_BYTES,
+    RunKey, RunOwner, RunRecoveryCode, RunRecoveryFailure, RunRecoveryStage, RunRequestEnvelope,
+    RunState, StructureRunError, MAX_RUN_EVENT_SEQUENCE, MAX_RUN_REQUEST_BYTES,
 };
 pub use run_reference::RunReference;
 pub use snapshot_receipt::{SnapshotAnalysisReceipt, SnapshotAnalysisReceiptError};

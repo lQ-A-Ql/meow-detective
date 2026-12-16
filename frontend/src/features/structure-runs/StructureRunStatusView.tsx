@@ -19,6 +19,11 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
   const { t } = useTranslation();
   const summary = model.summary;
   const active = summary?.state === 'queued' || summary?.state === 'running';
+  const recovery = summary?.recoveryFailure;
+  const canRetry =
+    summary &&
+    (['partial', 'failed', 'cancelled', 'interrupted'].includes(summary.state) ||
+      (summary.state === 'succeeded' && recovery?.stage === 'publication' && recovery.retryable));
   return (
     <div className="mt-2 min-w-0 space-y-2 text-[11px]" aria-live="polite">
       {summary ? (
@@ -33,6 +38,7 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
         </>
       ) : null}
       {active || model.loading ? <Progress value={null} indeterminate aria-label={t('structureRun.loading')} /> : null}
+      {recovery ? <div role="alert">{recovery.message}</div> : null}
       {model.errorText ? <div role="alert">{model.errorText}</div> : null}
       {model.errorText ? (
         <Button shape="pill" variant="ghost" onClick={model.reloadResults}>
@@ -45,7 +51,7 @@ export function StructureRunStatusView({ model, expanded, onExpandedChange }: Pr
             {t('common.cancel')}
           </Button>
         ) : null}
-        {summary && ['partial', 'failed', 'cancelled', 'interrupted'].includes(summary.state) ? (
+        {canRetry ? (
           <Button shape="pill" variant="ghost" disabled={model.actions.pending} onClick={model.actions.retry}>
             {t('common.retry')}
           </Button>

@@ -1,8 +1,10 @@
 mod identity;
+mod recovery;
 mod request;
 mod state;
 
 pub use identity::{RunKey, RunOwner};
+pub use recovery::{RunRecoveryCode, RunRecoveryFailure, RunRecoveryStage};
 pub use request::{RunRequestEnvelope, MAX_RUN_REQUEST_BYTES};
 pub use state::RunState;
 

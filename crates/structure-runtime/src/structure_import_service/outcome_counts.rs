@@ -233,10 +233,13 @@ impl OutcomeReport {
         row: RunActivity,
     ) -> Result<()> {
         let activity = row.registration.activity;
-        let output_receipt = activity
-            .output_receipt
-            .as_deref()
-            .ok_or(StructureImportError::InputSettings)?;
+        let output_receipt =
+            activity
+                .output_receipt
+                .as_deref()
+                .ok_or(StructureImportError::ResultRecovery(
+                    domain::structure::RunRecoveryCode::ResultMissing,
+                ))?;
         let checkpoint = StructureRunRepo::new(connection)
             .get_checkpoint(
                 &owner.key,
@@ -244,7 +247,9 @@ impl OutcomeReport {
                 &activity.work_key,
                 output_receipt,
             )?
-            .ok_or(StructureImportError::InputSettings)?;
+            .ok_or(StructureImportError::ResultRecovery(
+                domain::structure::RunRecoveryCode::ResultMissing,
+            ))?;
         let stored: StoredOutputMetadata =
             serde_json::from_value(checkpoint.payload).map_err(StructureRunServiceError::from)?;
         match definition.work.adapter_id.as_str() {
@@ -260,8 +265,10 @@ impl OutcomeReport {
         }
         let receipt = StructureReceiptRepo::new(connection)
             .get_for_run(owner, &checkpoint.checkpoint_id)
-            .map_err(StructureRunServiceError::from)?
-            .ok_or(StructureImportError::InputSettings)?;
+            .map_err(saved_receipt_error)?
+            .ok_or(StructureImportError::ResultRecovery(
+                domain::structure::RunRecoveryCode::ResultMissing,
+            ))?;
         let StoredStructureReceipt::Snapshot(receipt) = receipt else {
             return Err(StructureImportError::InputSettings);
         };
@@ -433,3 +440,19 @@ fn sum(left: u64, right: u64) -> Result<u64> {
 fn overflow() -> StructureImportError {
     StructureRunServiceError::Runtime(RuntimeError::Capacity).into()
 }
+
+fn saved_receipt_error(
+    error: persistence_sqlite::repositories::StructureReceiptError,
+) -> StructureImportError {
+    use persistence_sqlite::repositories::StructureReceiptError;
+    match error {
+        StructureReceiptError::Invalid(_) | StructureReceiptError::Binding => {
+            StructureImportError::ResultRecovery(domain::structure::RunRecoveryCode::ResultInvalid)
+        }
+        error => StructureRunServiceError::from(error).into(),
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/structure_outcome_receipt_errors.rs"]
+mod tests;

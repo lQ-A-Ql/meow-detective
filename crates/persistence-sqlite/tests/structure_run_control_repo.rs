@@ -1,6 +1,8 @@
 #[path = "support/structure_run_control_fixture.rs"]
 mod fixture;
 
+#[path = "structure_run_control_repo/recovery.rs"]
+mod recovery;
 #[path = "structure_run_control_repo/selection.rs"]
 mod selection;
 

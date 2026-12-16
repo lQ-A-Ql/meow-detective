@@ -18,6 +18,7 @@ mod lineage_progress;
 mod pagination;
 mod processing_query;
 mod records;
+mod recovery;
 mod registration;
 mod retry_inputs;
 mod runtime_queries;

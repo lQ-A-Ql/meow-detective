@@ -29,6 +29,10 @@ pub(super) fn retry(
         return Err(StructureRunControlError::Unavailable);
     }
     let scope = metadata::scope(&request.scope)?;
+    if let Some(reference) = super::retry_publication::retry_publication(service, active, request)?
+    {
+        return Ok(reference);
+    }
     if let Some(reference) = resume_completed(service, active, request, &scope, &capabilities)? {
         return Ok(reference);
     }
@@ -67,6 +71,9 @@ pub(super) fn retry(
             let owner = run.record.registration.owner.clone();
             let state = run.record.state;
             if state.allows_retry()
+                && StructureRunRepo::new(&*connection)
+                    .recovery_failure(&owner)?
+                    .is_none()
                 && StructureLifecycleRepo::new(&*connection)
                     .get_publication(&owner)?
                     .is_none_or(|publication| publication.status != "published")
@@ -111,6 +118,12 @@ fn resume_completed(
             .write_session()
             .map_err(|_| StructureRunControlError::SessionUnavailable)?;
         let run = metadata::run(&*connection, &active.meta.id, &request.run_id)?;
+        if StructureRunRepo::new(&*connection)
+            .recovery_failure(&run.record.registration.owner)?
+            .is_some()
+        {
+            return Ok(None);
+        }
         crate::structure_import_service::recover_run_manifest(
             &*connection,
             &active.case_root,

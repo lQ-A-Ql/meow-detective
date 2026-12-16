@@ -5,28 +5,94 @@ use super::{model::label, RunControlError, RunControlResult, StructureRunControl
 use crate::repositories::structure_run_repo::StructureRunRepo;
 
 impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
+    /// Bind a publication-only retry to its original attempt and request identity.
+    pub fn bind_publication_retry(
+        &self,
+        owner: &RunOwner,
+        request_key: &str,
+    ) -> RunControlResult<()>
+    where
+        M: crate::CaseWriteMode,
+    {
+        label(request_key)?;
+        let transaction = self.write()?;
+        let run = self.current(owner)?;
+        let failure = StructureRunRepo::<M>::from_conn(self.conn).recovery_failure(owner)?;
+        if run.state != RunState::Succeeded
+            || failure.is_none_or(|failure| {
+                failure.stage != domain::structure::RunRecoveryStage::Publication
+            })
+        {
+            return Err(super::RunControlError::NotRetryable);
+        }
+        if self.resumed_request(&owner.key, request_key)?.is_some() {
+            return Err(RunControlError::Conflict);
+        }
+        if let Some(previous) = self.publication_retry_request(&owner.key, request_key)? {
+            if previous != *owner {
+                return Err(RunControlError::LostOwner);
+            }
+            return Ok(());
+        }
+        self.conn.execute(
+            "INSERT INTO structure_run_resume_requests
+             (case_id,run_id,attempt_id,owner_id,client_request_key,request_kind)
+             VALUES(?1,?2,?3,?4,?5,'publication')",
+            params![
+                owner.key.case_id,
+                owner.key.run_id,
+                owner.attempt_id,
+                owner.owner_id,
+                request_key
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn publication_retry_request(
+        &self,
+        key: &RunKey,
+        request_key: &str,
+    ) -> RunControlResult<Option<RunOwner>> {
+        self.request_owner(key, request_key, "publication")
+    }
+
     pub fn resumed_request(
         &self,
         key: &RunKey,
         request_key: &str,
     ) -> RunControlResult<Option<RunOwner>> {
+        self.request_owner(key, request_key, "execution")
+    }
+
+    fn request_owner(
+        &self,
+        key: &RunKey,
+        request_key: &str,
+        kind: &str,
+    ) -> RunControlResult<Option<RunOwner>> {
         key.validate().map_err(|_| RunControlError::InvalidScope)?;
         label(request_key)?;
-        Ok(self
+        let row: Option<(String, String, String)> = self
             .conn
             .query_row(
-                "SELECT attempt_id,owner_id FROM structure_run_resume_requests
+                "SELECT attempt_id,owner_id,request_kind FROM structure_run_resume_requests
              WHERE case_id=?1 AND run_id=?2 AND client_request_key=?3",
                 params![key.case_id, key.run_id, request_key],
-                |row| {
-                    Ok(RunOwner {
-                        key: key.clone(),
-                        attempt_id: row.get(0)?,
-                        owner_id: row.get(1)?,
-                    })
-                },
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
-            .optional()?)
+            .optional()?;
+        match row {
+            Some((attempt_id, owner_id, request_kind)) if request_kind == kind => {
+                Ok(Some(RunOwner {
+                    key: key.clone(),
+                    attempt_id,
+                    owner_id,
+                }))
+            }
+            Some(_) | None => Ok(None),
+        }
     }
 
     pub fn resume_completed(&self, owner: &RunOwner, request_key: &str) -> RunControlResult<bool>
@@ -35,6 +101,12 @@ impl<M: crate::CaseAccessMode> StructureRunControlRepo<'_, M> {
     {
         label(request_key)?;
         let transaction = self.write()?;
+        if self
+            .publication_retry_request(&owner.key, request_key)?
+            .is_some()
+        {
+            return Err(RunControlError::Conflict);
+        }
         if let Some(previous) = self.resumed_request(&owner.key, request_key)? {
             if previous != *owner {
                 return Err(RunControlError::LostOwner);
