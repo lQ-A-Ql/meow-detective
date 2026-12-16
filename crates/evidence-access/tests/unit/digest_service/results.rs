@@ -13,6 +13,8 @@ use fixture::{Fixture, Successor, OLD_BYTES};
 
 #[path = "results_child.rs"]
 mod child;
+#[path = "results_classification.rs"]
+mod classification;
 #[path = "file_binding.rs"]
 mod file_binding;
 

@@ -150,11 +150,11 @@ pub(super) fn snapshot_bound_file(
     )?;
     let mut context =
         crate::file_service::SourceReadContext::new_bound(&source, conn, root, scope.clone())
-            .map_err(bound_file_error)?;
+            .map_err(DigestServiceError::from)?;
     hash_file_entry(&mut hasher, &entry);
     if kind == DataSourceKind::LogicalDirectory {
         let path = crate::file_service::get_file_path_for_entry(&mut context, &file.local_id.0)
-            .map_err(bound_file_error)?;
+            .map_err(DigestServiceError::from)?;
         hash_metadata(&mut hasher, &path)?;
     }
     scope.validate_full().map_err(scope_error)?;
@@ -168,34 +168,7 @@ pub(super) fn snapshot_bound_file(
 }
 
 pub(super) fn scope_error(error: std::io::Error) -> DigestServiceError {
-    if invalidated(&error) {
-        DigestServiceError::EvidenceChanged
-    } else {
-        error.into()
-    }
-}
-
-fn invalidated(error: &std::io::Error) -> bool {
-    error
-        .get_ref()
-        .is_some_and(|cause| cause.is::<source_kernel::source_runtime::SourceInvalidated>())
-}
-
-fn bound_file_error(error: crate::file_service::FileServiceError) -> DigestServiceError {
-    use crate::file_service::FileServiceError;
-    use source_kernel::source_runtime::BindingError;
-    match &error {
-        FileServiceError::Io(cause) | FileServiceError::Binding(BindingError::Scope(cause))
-            if invalidated(cause) =>
-        {
-            DigestServiceError::EvidenceChanged
-        }
-        FileServiceError::Binding(BindingError::Changed)
-        | FileServiceError::Db(persistence_sqlite::DbError::SourceRevisionChanged) => {
-            DigestServiceError::EvidenceChanged
-        }
-        _ => DigestServiceError::File(error),
-    }
+    error.into()
 }
 
 fn hash_file_entry(hasher: &mut Sha256, entry: &domain::FileEntry) {

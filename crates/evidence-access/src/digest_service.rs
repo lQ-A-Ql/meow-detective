@@ -10,6 +10,7 @@ use persistence_sqlite::repositories::EvidenceDigestRepo;
 use persistence_sqlite::{CaseReadAccess, CaseReadView, CaseWriteSession};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+mod classification;
 mod executor;
 mod identity;
 mod results;
@@ -54,20 +55,17 @@ pub struct DigestExecution<'a> {
 }
 impl From<persistence_sqlite::DbError> for DigestServiceError {
     fn from(error: persistence_sqlite::DbError) -> Self {
-        match error {
-            persistence_sqlite::DbError::SourceRevisionChanged => Self::EvidenceChanged,
-            error => Self::Database(error),
-        }
+        classification::database(error)
     }
 }
 impl From<file_service::FileServiceError> for DigestServiceError {
     fn from(error: file_service::FileServiceError) -> Self {
-        Self::File(error)
+        classification::file(error)
     }
 }
 impl From<std::io::Error> for DigestServiceError {
     fn from(error: std::io::Error) -> Self {
-        Self::File(file_service::FileServiceError::Io(error))
+        classification::io(error)
     }
 }
 
@@ -81,10 +79,17 @@ impl ServiceErrorCategory for DigestServiceError {
     fn user_message(&self) -> Option<&'static str> {
         match self {
             Self::EvidenceChanged => {
-                Some("Evidence changed during calculation; retry against the current revision")
+                Some("Evidence changed; refresh the directory and select the evidence again")
             }
             _ => Some("Evidence digest operation failed"),
         }
+    }
+    fn recoverable(&self) -> Option<bool> {
+        matches!(self, Self::EvidenceChanged).then_some(true)
+    }
+    fn suggestion(&self) -> Option<&'static str> {
+        matches!(self, Self::EvidenceChanged)
+            .then_some("Refresh the directory and select the evidence again before retrying")
     }
     fn category(&self) -> ErrorCategory {
         match self {

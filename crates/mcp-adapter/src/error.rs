@@ -101,6 +101,16 @@ impl domain::error::ServiceErrorCategory for McpHostServiceError {
     fn user_message(&self) -> Option<&'static str> {
         match self {
             Self::Registry(error) => error.user_message(),
+            Self::EvidenceTask(error)
+                if matches!(
+                    error.as_ref(),
+                    app_services::tasks::EvidenceTaskError::Digest(
+                        evidence_access::digest_service::DigestServiceError::EvidenceChanged
+                    )
+                ) =>
+            {
+                evidence_access::digest_service::DigestServiceError::EvidenceChanged.user_message()
+            }
             _ => None,
         }
     }
@@ -110,6 +120,16 @@ impl domain::error::ServiceErrorCategory for McpHostServiceError {
             Self::File(error) | Self::DataSource(error) => error.recoverable(),
             Self::SourceRead { source, .. } => source.recoverable(),
             Self::Registry(error) => error.recoverable(),
+            Self::EvidenceTask(error)
+                if matches!(
+                    error.as_ref(),
+                    app_services::tasks::EvidenceTaskError::Digest(
+                        evidence_access::digest_service::DigestServiceError::EvidenceChanged
+                    )
+                ) =>
+            {
+                evidence_access::digest_service::DigestServiceError::EvidenceChanged.recoverable()
+            }
             _ => None,
         }
     }

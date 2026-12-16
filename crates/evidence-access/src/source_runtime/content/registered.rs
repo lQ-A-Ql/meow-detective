@@ -150,8 +150,8 @@ pub fn acquire_catalog_scope(
     root: &Path,
     source: &SourceRevisionRef,
 ) -> persistence_sqlite::DbResult<source_kernel::source_runtime::SourceReadScope> {
-    let mut scope =
-        source_kernel::source_runtime::SourceReadScope::acquire(root, source).map_err(error)?;
+    let mut scope = source_kernel::source_runtime::SourceReadScope::acquire(root, source)
+        .map_err(persistence_sqlite::DbError::Io)?;
     let sources = DataSourceRepo::new(conn);
     let mut contents = Vec::new();
     let mut paths = std::collections::BTreeSet::new();
@@ -169,12 +169,14 @@ pub fn acquire_catalog_scope(
     if !paths.is_empty() {
         scope = scope
             .with_backing_files(&paths.into_iter().collect::<Vec<_>>())
-            .map_err(error)?;
+            .map_err(persistence_sqlite::DbError::Io)?;
         for (content, _permit) in &contents {
             content.snapshot.validate().map_err(error)?;
         }
     }
-    scope.validate_full().map_err(error)?;
+    scope
+        .validate_full()
+        .map_err(persistence_sqlite::DbError::Io)?;
     Ok(scope)
 }
 
