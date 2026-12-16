@@ -1,6 +1,5 @@
 mod codec;
 
-use app_services::cases as settings_service;
 use tauri::{
     ipc::{Request, Response},
     State,
@@ -19,7 +18,8 @@ pub fn get_app_settings(
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
             request?;
-            settings_service::load(&path).map_err(CommandError::from_typed_service_error)
+            app_services::cases::load_app_settings(&path)
+                .map_err(CommandError::from_typed_service_error)
         })
         .await
         .map_err(CommandError::from_join_error)
@@ -38,7 +38,8 @@ pub fn save_app_settings(
     let path = state.app_settings_path().clone();
     async move {
         let result = tauri::async_runtime::spawn_blocking(move || {
-            settings_service::save(&path, settings?).map_err(CommandError::from_typed_service_error)
+            app_services::cases::save_app_settings(&path, settings?)
+                .map_err(CommandError::from_typed_service_error)
         })
         .await
         .map_err(CommandError::from_join_error)

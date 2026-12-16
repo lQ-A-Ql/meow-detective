@@ -13,7 +13,9 @@ pub use crate::case_projection_service::{
     CASE_PROJECTION_TASK_GROUP_PREFIX,
 };
 
-pub use crate::settings_service::{load, save, AppSettings, SettingsError};
+pub use crate::settings_service::{
+    load as load_app_settings, save as save_app_settings, AppSettings, SettingsError,
+};
 
 pub use crate::application_log_service::{
     ApplicationLogError, ApplicationLogPage, ApplicationLogRequest, ApplicationLogService,

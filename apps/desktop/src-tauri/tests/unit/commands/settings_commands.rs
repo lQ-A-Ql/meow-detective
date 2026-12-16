@@ -3,7 +3,8 @@ use super::*;
 #[test]
 fn load_app_settings_returns_default_when_file_is_missing() {
     let temp = tempfile::tempdir().unwrap();
-    let settings = app_services::cases::load(&temp.path().join("missing.json")).unwrap();
+    let settings =
+        app_services::cases::load_app_settings(&temp.path().join("missing.json")).unwrap();
 
     settings.validate().unwrap();
     assert_eq!(
@@ -51,8 +52,8 @@ fn persisted_app_settings_roundtrip() {
         settings: Some(value),
     })
     .unwrap();
-    app_services::cases::save(&path, decoded).unwrap();
-    let loaded = app_services::cases::load(&path).unwrap();
+    app_services::cases::save_app_settings(&path, decoded).unwrap();
+    let loaded = app_services::cases::load_app_settings(&path).unwrap();
 
     assert_eq!(loaded.case_root, settings.case_root);
     assert_eq!(loaded.image_search_paths, settings.image_search_paths);
